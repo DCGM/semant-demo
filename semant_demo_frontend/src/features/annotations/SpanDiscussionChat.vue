@@ -3,7 +3,7 @@
     <!-- Conversation -->
     <div ref="scrollContainer" class="conversation col q-pa-md" aria-live="polite">
       <!-- Suggested questions, as the messages the user could send, while the conversation is
-           empty. Pointing at one sets it apart; a click sends it. -->
+           empty, at the bottom next to the input. Pointing at one sets it apart; a click sends it. -->
       <div v-if="messages.length === 0 && !isStreaming" class="suggested" role="group" aria-label="Suggested questions">
         <div class="msg-role suggested__label" aria-hidden="true">Suggested</div>
         <button
@@ -144,12 +144,20 @@ const onSuggestionClick = async (prompt: string) => {
 }
 
 .conversation {
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   min-height: 0;
   background: #fcfcfc;
 }
 
+.conversation > * {
+  flex-shrink: 0;
+}
+
+/* At the bottom, next to the input the user looks at to write. */
 .suggested {
+  margin-top: auto;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
