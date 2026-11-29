@@ -63,7 +63,7 @@ describe('export requests', () => {
 
   it('reads the closing completion of a JSON file and rejects a file without it', async () => {
     const whole = new Blob(['{"manifest":{},"annotations":[{"a":1}],"completion":{"complete":false,"missing_ids":["x","y"]}}'])
-    expect(await jsonCompletion(whole)).toEqual({ complete: false, missingIds: ['x', 'y'] })
+    expect(await jsonCompletion(whole)).toEqual({ complete: false, missingIds: ['x', 'y'], statusCounts: {} })
     await expect(jsonCompletion(new Blob(['{"manifest":{},"annotations":[{"a":1}']))).rejects.toBeInstanceOf(InterruptedDownload)
     await expect(jsonCompletion(new Blob(['']))).rejects.toBeInstanceOf(InterruptedDownload)
   })
@@ -71,7 +71,7 @@ describe('export requests', () => {
   it('finds a completion longer than the first tail it reads', async () => {
     const ids = Array.from({ length: 50 }, (_, i) => `id-${i}`)
     const whole = new Blob([`{"manifest":{},"annotations":[],"completion":{"complete":false,"missing_ids":${JSON.stringify(ids)}}}`])
-    expect(await jsonCompletion(whole, 16)).toEqual({ complete: false, missingIds: ids })
+    expect(await jsonCompletion(whole, 16)).toEqual({ complete: false, missingIds: ids, statusCounts: {} })
     await expect(jsonCompletion(new Blob(['{"manifest":{},"annotations":[{"t":"x"}]}']), 4)).rejects.toBeInstanceOf(InterruptedDownload)
   })
 
@@ -80,6 +80,13 @@ describe('export requests', () => {
       .toBe('Saved a.csv: 2 annotations (selected annotations). 1 selected annotation no longer exists and was not exported.')
     expect(resultText({ scope: AnnotationExportScope.collection, count: 0, missing: 0, deleted: 0, filename: 'b.csv' }))
       .toBe('Saved b.csv: 0 annotations (all annotations in the collection).')
+    expect(resultText({ scope: AnnotationExportScope.filters, count: 5, missing: 0, deleted: 0, proposals: 2, filename: 'c.json' }))
+      .toBe('Saved c.json: 5 annotations (current filter matches). Including 2 pending proposals (not accepted).')
+  })
+
+  it('reads the per-status counts of a JSON file', async () => {
+    const whole = new Blob(['{"manifest":{},"annotations":[],"completion":{"complete":true,"missing_ids":[],"status_counts":{"confirmed":3,"proposal":2,"rejected":0}}}'])
+    expect((await jsonCompletion(whole)).statusCounts).toEqual({ confirmed: 3, proposal: 2, rejected: 0 })
   })
 })
 
@@ -207,7 +214,29 @@ describe('AnnotationExportDialog', () => {
     await flushPromises()
     expect(byTestId('export-download')?.textContent).toContain('Download JSON')
     expect(separator.style.display).toBe('none')
-    expect(byTestId('export-scope-selection')?.closest('fieldset')?.querySelector('.text-caption')).toBeNull()
+    // The only note of the scopes is the one about pending proposals.
+    const captions = byTestId('export-scope-selection')?.closest('fieldset')?.querySelectorAll('.text-caption') ?? []
+    expect(Array.from(captions).map(c => c.getAttribute('data-testid'))).toEqual(['export-proposals-note'])
     wrapper.unmount()
+  })
+
+  it('says before the export when pending proposals are included', async () => {
+    const note = () => byTestId('export-proposals-note')?.textContent ?? null
+    const shown = await open({ filters: filters({ types: [SpanType.pos, SpanType.auto] }) })
+    expect(checked('export-scope-filters')).toBe(true)
+    expect(note()).toContain('Remove Proposals from the status filter')
+    byTestId('export-scope-collection')?.click()
+    await flushPromises()
+    expect(note()).toContain('Uncheck Proposals')
+    byTestId('export-status-auto')?.click()
+    await flushPromises()
+    expect(note()).toBeNull()
+    shown.unmount()
+    const confirmedOnly = await open({ filters: filters({ types: [SpanType.pos] }) })
+    expect(note()).toBeNull()
+    confirmedOnly.unmount()
+    const selected = await open({ selectedIds: new Set(['a']), filters: filters({ types: [SpanType.pos] }) })
+    expect(note()).toContain('pending proposals (not accepted) included')
+    selected.unmount()
   })
 })

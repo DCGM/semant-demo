@@ -546,6 +546,7 @@ async def test_json_retained_values_only_in_audit_mode_and_never_accepted(store)
     assert load(plain)["manifest"]["categories"]["audit"] is False
     records = {r["annotation_id"]: r for r in load(audit)["annotations"]}
     assert load(audit)["manifest"]["categories"]["audit"] is True
+    assert load(audit)["completion"]["status_counts"] == {"confirmed": 1, "proposal": 0, "rejected": 1}
     assert records[str(retagged.id)]["attributes"] == [{"attribute_id": str(TOPIC), "value_ids": [str(UNKNOWN)]}]
     assert records[str(retagged.id)]["retained_attribute_values"] == [
         {"attribute_id": str(SPEAKER), "value_ids": [str(MAN)], "accepted": False, "reason": "inapplicable_to_tag"}]
@@ -572,6 +573,19 @@ async def test_json_selection_manifest_counts_requested_and_missing(store):
     assert data["manifest"]["result_kind"] == "selection"
     assert data["manifest"]["query"] == {"scope": "selection", "requested_ids": 2, "not_found": 1}
     assert [r["annotation_id"] for r in data["annotations"]] == [str(kept.id)]
+
+
+async def test_json_exports_the_proposals_of_the_scope_and_counts_them_per_status(store):
+    confirmed, proposal = row(DOC_A, 0), row(DOC_A, 5, type=SpanType.auto)
+    store.spans.rows = [confirmed, proposal, row(DOC_B, 0, type=SpanType.neg)]
+    _, selected = await run(store, format="json", scope="selection", annotation_ids=[confirmed.id, proposal.id],
+                            types=None)
+    data = load(selected)
+    assert {r["annotation_id"]: r["status"] for r in data["annotations"]} == {
+        str(confirmed.id): "confirmed", str(proposal.id): "proposal"}
+    assert data["completion"]["status_counts"] == {"confirmed": 1, "proposal": 1, "rejected": 0}
+    _, without = await run(store, format="json", types=["pos", "neg"])
+    assert load(without)["completion"]["status_counts"] == {"confirmed": 1, "proposal": 0, "rejected": 1}
 
 
 async def test_json_optional_groups_and_document_fields(store):

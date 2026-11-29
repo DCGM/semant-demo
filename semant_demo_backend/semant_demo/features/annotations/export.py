@@ -541,11 +541,13 @@ def _json_record(row: AnnotationRow, rank: int, context: _Context, document: Doc
 async def _json_content(store: AnnotationStore, cid: UUID, resolved: list[UUID], context: _Context,
                         manifest: dict[str, Any]) -> AsyncIterator[bytes]:
     """``{"manifest": …, "annotations": [ … ], "completion": …}`` written as it is read. The closing
-    ``completion`` (``complete``, counts, annotations deleted meanwhile) is the last thing written:
+    ``completion`` (``complete``, counts, the written records per status in ``status_counts``,
+    annotations deleted meanwhile) is the last thing written:
     a file without it (cancelled, interrupted, aborted by a failed read) is not valid JSON."""
     request = context.request
     yield f'{{"manifest":{_dumps(manifest)},"annotations":['.encode()
     written, missing_ids, first = 0, [], True
+    status_counts = {label: 0 for label in STATUS_LABELS.values()}
     try:
         for offset in range(0, len(resolved), EXPORT_PAGE):
             page = resolved[offset:offset + EXPORT_PAGE]
@@ -563,6 +565,8 @@ async def _json_content(store: AnnotationStore, cid: UUID, resolved: list[UUID],
             out = []
             for row in rows:
                 document = documents.get(row.documentId) if row.documentId else None
+                if row.type in STATUS_LABELS:
+                    status_counts[STATUS_LABELS[row.type]] += 1
                 out.append(_dumps(_json_record(row, offset + page.index(row.id) + 1, context, document,
                                                chunks.get(row.chunkId) if row.chunkId else None, spans.get(row.id))))
             written += len(out)
@@ -574,5 +578,5 @@ async def _json_content(store: AnnotationStore, cid: UUID, resolved: list[UUID],
                        type(exc).__name__)
         raise ExportInterrupted("Reading the annotations failed during the export") from exc
     completion = {"complete": not missing_ids, "expected_count": len(resolved), "written_count": written,
-                  "missing_ids": missing_ids, "finished_at": datetime.now(UTC)}
+                  "missing_ids": missing_ids, "status_counts": status_counts, "finished_at": datetime.now(UTC)}
     yield f'],"completion":{_dumps(completion)}}}'.encode()

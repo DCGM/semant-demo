@@ -81,6 +81,16 @@ export interface ExportResult {
   filename: string
   /** JSON: annotations deleted during the export, listed in its completion; 0 when none. */
   deleted: number
+  /** JSON: pending proposals (not accepted) in the file, from its completion; unknown for CSV. */
+  proposals?: number
+}
+
+/** The closing `completion` of a JSON export as the panel reports it. */
+export interface JsonCompletion {
+  complete: boolean
+  missingIds: string[]
+  /** Written records per status label (`confirmed`, `proposal`, `rejected`). */
+  statusCounts: Record<string, number>
 }
 
 const COMPLETION_MARK = '],"completion":'
@@ -91,7 +101,7 @@ const COMPLETION_MARK = '],"completion":'
  * it is cut short and not valid JSON). The mark cannot occur inside a string value: its quote
  * would be escaped there.
  */
-export async function jsonCompletion (blob: Blob, firstTail = 1_000_000): Promise<{ complete: boolean, missingIds: string[] }> {
+export async function jsonCompletion (blob: Blob, firstTail = 1_000_000): Promise<JsonCompletion> {
   for (let size = Math.min(firstTail, blob.size); ; size = Math.min(size * 4, blob.size)) {
     const tail = await blob.slice(blob.size - size).text()
     if (!tail.endsWith('}')) throw new InterruptedDownload()
@@ -99,7 +109,11 @@ export async function jsonCompletion (blob: Blob, firstTail = 1_000_000): Promis
     if (start >= 0) {
       try {
         const completion = JSON.parse(tail.slice(start + COMPLETION_MARK.length, -1))
-        return { complete: completion.complete === true, missingIds: completion.missing_ids ?? [] }
+        return {
+          complete: completion.complete === true,
+          missingIds: completion.missing_ids ?? [],
+          statusCounts: completion.status_counts ?? {}
+        }
       } catch {
         throw new InterruptedDownload()
       }
@@ -158,7 +172,8 @@ export async function downloadExport (collectionId: string, request: AnnotationE
     count: Number(raw.headers.get('X-Export-Count') ?? NaN),
     missing: Number(raw.headers.get('X-Export-Missing') ?? 0),
     filename: filenameOf(raw.headers.get('Content-Disposition'), `annotations-${request.scope}.${request.format === ExportFormat.json ? 'json' : 'csv'}`),
-    deleted: completion?.missingIds.length ?? 0
+    deleted: completion?.missingIds.length ?? 0,
+    ...(completion ? { proposals: completion.statusCounts.proposal ?? 0 } : {})
   }
   save(blob, result.filename)
   return result
@@ -188,5 +203,8 @@ export function resultText (result: ExportResult): string {
   const deleted = result.deleted > 0
     ? ` ${plural(result.deleted, 'annotation was', 'annotations were')} deleted during the export and ${result.deleted === 1 ? 'is' : 'are'} listed in the file's completion: it is not a complete dataset.`
     : ''
-  return `Saved ${result.filename}: ${rows} (${SCOPE_NAMES[result.scope].toLowerCase()}).${missing}${deleted}`
+  const proposals = result.proposals
+    ? ` Including ${plural(result.proposals, 'pending proposal')} (not accepted).`
+    : ''
+  return `Saved ${result.filename}: ${rows} (${SCOPE_NAMES[result.scope].toLowerCase()}).${missing}${proposals}${deleted}`
 }
