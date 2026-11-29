@@ -503,9 +503,7 @@
         :active="visible && !sidebarSettling"
         :collection-id="collectionId"
         :filters="store.filters"
-        :filter-summary="filterSummary"
         :selected-ids="selection.ids"
-        :hidden-selected="store.hiddenSelected"
         :total="store.total"
         :ranked="ranked"
         @busy="exportBusy = $event"
@@ -553,7 +551,6 @@ import ProvenanceSummary from './ProvenanceSummary.vue'
 import BoundaryEditor from './BoundaryEditor.vue'
 import AnnotationAttributes from './AnnotationAttributes.vue'
 import AnnotationExportPanel from './AnnotationExportPanel.vue'
-import { exportFilterSummary } from './annotationExport'
 import { useAttributesStore } from 'src/features/attributes/attributesStore'
 import { assignMayHaveChanged, useAttributeAssignStore } from 'src/features/attributes/attributeAssignStore'
 import AssignAttributeDialog from 'src/features/attributes/AssignAttributeDialog.vue'
@@ -563,7 +560,7 @@ import {
 } from './boundaryEdit'
 import { useAnnotationReviewStore, type ReviewReport } from './annotationReviewStore'
 import { PAGE_SIZE, defaultFilters, useConcordanceStore } from './concordanceStore'
-import { concordanceChips, proximityLabel, rankedLabel, unsortableLabel } from './filterChips'
+import { proximityLabel, rankedLabel, unsortableLabel } from './filterChips'
 import { formatWhen, personName } from './provenance'
 import { useUserStore } from 'src/features/auth/userStore'
 import type { SelectionEntry } from 'src/features/annotations/annotationSelectionStore'
@@ -677,10 +674,6 @@ function openExport () {
   rightSidebar.miniState = false
   rightSidebar.activate(EXPORT_PANEL_ID)
 }
-/** The active filters in words, for the export's filter scope. */
-const filterSummary = computed(() => exportFilterSummary(store.filters,
-  concordanceChips(store.filters, tags.value, store.documents, attributesStore.attributes)))
-
 /** A ranked page's description (#664): top k, truncation and vector coverage. */
 const rankedText = computed(() => rankedLabel(store.page?.result, store.total))
 

@@ -4,7 +4,6 @@ import {
 import { apiErrorMessage, errorStatus, isAbortError, useApi } from 'src/shared/api'
 import { plural } from 'src/shared/plural'
 import { annotationFilters, ranking, type ConcordanceFilters } from './concordanceStore'
-import type { ConcordanceChip } from './filterChips'
 
 /**
  * CSV or JSON export of the workspace's annotations (#719, #826): what to export and which column groups,
@@ -48,12 +47,6 @@ export const STATUS_NAMES: Record<SpanType, string> = {
   [SpanType.pos]: 'Confirmed',
   [SpanType.auto]: 'Proposals',
   [SpanType.neg]: 'Rejected'
-}
-
-/** The filters of the filter scope in words, the statuses always named ("Status: Confirmed, Proposals · Tag: Osoba"). */
-export function exportFilterSummary (filters: ConcordanceFilters, chips: ConcordanceChip[]): string {
-  const statuses = filters.types.map(t => STATUS_NAMES[t]).join(', ')
-  return `Filters: ${[`Status: ${statuses}`, ...chips.filter(c => c.key !== 'types').map(c => `${c.group}: ${c.label}`)].join(' · ')}.`
 }
 
 /** The request of the options: the selection's ids, the current filters, or the chosen statuses. */
