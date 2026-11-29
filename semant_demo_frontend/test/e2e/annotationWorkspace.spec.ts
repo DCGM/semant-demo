@@ -1171,9 +1171,11 @@ test('on a phone the Statistics panel closes to show what its actions lead to (#
   await expect(rows(page)).not.toHaveCount(0)
   await expect(rows(page).locator('.kwic__tag').filter({ hasNotText: place.name })).toHaveCount(0)
 
-  // Open statistics shows the full view of the same query.
+  // Open statistics shows the full view of the same query. Reopened, the panel shows its previous
+  // counts until it has read them again for the narrowed query.
   await toggle.click()
   await expect(page.getByTestId('statistics-sidebar-total')).toBeVisible()
+  await expect(statistics).toHaveAttribute('aria-busy', 'false')
   const total = await page.getByTestId('statistics-sidebar-total').textContent()
   await page.getByTestId('statistics-sidebar-open').click()
   await expect(statistics).toBeHidden()
