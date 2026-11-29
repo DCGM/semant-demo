@@ -497,7 +497,7 @@
       />
     </RightSidebarPanel>
 
-    <!-- Export (#719, #826): stays the open panel while the user keeps it, also while a row is opened. -->
+    <!-- Export (#719, #826): stays in view while a file is being written, also when a row is opened. -->
     <RightSidebarPanel :id="EXPORT_PANEL_ID" label="Export" icon="file_download" :order="3" :busy="exportBusy" v-slot="{ visible }">
       <AnnotationExportPanel
         :active="visible && !sidebarSettling"
@@ -809,8 +809,9 @@ async function openContext (row: AnnotationListRow) {
   selection.focus(row)
   const opening = showContext(row)
   await nextTick() // the panel registers when the first row is opened
-  // The panel the user chose stays: an open export (its options, or a file being written) is not replaced.
-  if (rightSidebar.activePanelId !== EXPORT_PANEL_ID) rightSidebar.activate(CONTEXT_PANEL_ID)
+  // A file being written keeps the Export panel in view; otherwise the row's context is shown, as the
+  // review shortcuts need it.
+  if (!(exportBusy.value && rightSidebar.activePanelId === EXPORT_PANEL_ID)) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
 

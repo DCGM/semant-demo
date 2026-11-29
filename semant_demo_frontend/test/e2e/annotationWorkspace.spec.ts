@@ -1611,10 +1611,9 @@ test('the selection, outside the filters too, and the filter matches download as
   const matches = await csvRows(await downloading)
   expect(matches.map(r => r.status)).toEqual(['confirmed', 'confirmed'])
   expect((await downloading).suggestedFilename()).toMatch(/^annotations-filters-\d{4}-\d{2}-\d{2}\.csv$/)
-  // The chosen panel stays when a row is opened (its options and result are not replaced).
+  // A finished export gives way: opening a row shows its context (the review shortcuts need it).
   await rows(page).first().click()
-  await expect(dialog).toBeVisible()
-  await expect(page.getByTestId('right-sidebar-title')).toHaveText('Export')
+  await expect(page.getByTestId('right-sidebar-title')).toHaveText('Annotation')
 })
 
 test('the collection header settles once the sidebar is open (#838)', async ({ page, request }) => {
