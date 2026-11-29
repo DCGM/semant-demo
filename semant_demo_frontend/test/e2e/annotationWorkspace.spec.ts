@@ -16,6 +16,19 @@ const rows = (page: Page) => page.getByTestId('kwic-row')
 const row = (page: Page, text: string) => rows(page).filter({ has: page.locator('.kwic__key', { hasText: text }) })
 const panel = (page: Page) => page.getByTestId('chunk-context')
 
+/** The sidebar starts as the rail of icons and expands (animated) when a row opens or a panel is
+ * chosen (#680): waits until it is expanded and its width no longer changes. */
+async function sidebarExpanded (page: Page) {
+  await expect(page.locator('.q-drawer--right:not(.q-drawer--mini)')).toBeVisible()
+  let lastWidth = -1
+  await expect.poll(async () => {
+    const width = await page.evaluate(() => document.querySelector('.q-drawer--right')?.getBoundingClientRect().width ?? 0)
+    const settled = width === lastWidth
+    lastWidth = width
+    return settled
+  }, { message: 'the sidebar width settles' }).toBe(true)
+}
+
 async function openWorkspace (page: Page, userKey = 'owner') {
   await ensureLoggedIn(page, userKey)
   await page.goto(`/#/collections/${chronicles.id}/annotations`)
@@ -371,15 +384,7 @@ test('Next brings the open row into view and keeps focus on the sidebar (#704)',
   await expect(rows(page).first()).toHaveAttribute('aria-current', 'true')
   // The sidebar slides in and narrows the page, which can wrap the toolbar: measure the rows
   // only once it is fully in and the page ends where it starts.
-  // The sidebar starts as the rail of icons and expands when the row opens: wait until its width settles.
-  await expect(page.locator('.q-drawer--right:not(.q-drawer--mini)')).toBeVisible()
-  let lastWidth = -1
-  await expect.poll(async () => {
-    const width = await page.evaluate(() => document.querySelector('.q-drawer--right')?.getBoundingClientRect().width ?? 0)
-    const settled = width === lastWidth
-    lastWidth = width
-    return settled
-  }).toBe(true)
+  await sidebarExpanded(page)
   await expect.poll(() => page.evaluate(() => {
     const drawer = document.querySelector('.q-drawer--right')?.getBoundingClientRect()
     const workspace = document.querySelector('[data-testid=collection-annotations]')?.getBoundingClientRect()
@@ -1618,6 +1623,7 @@ test('the collection header settles once the sidebar is open (#838)', async ({ p
   await openWorkspace(page)
   await row(page, 'Jan Novák').click()
   await expect(page.getByTestId('right-sidebar-title')).toHaveText('Annotation')
+  await sidebarExpanded(page) // from the rail (#680): its animation is not the oscillation
   const title = page.locator('.collection-page-title')
   await expect(title).toHaveText(longName)
   // The title and the tabs once resized each other for ever at a width where both only just
