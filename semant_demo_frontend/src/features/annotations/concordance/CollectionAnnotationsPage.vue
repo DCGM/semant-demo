@@ -492,8 +492,20 @@
       </ChunkContextPanel>
     </RightSidebarPanel>
 
+    <!-- Asking AI about the open annotation (#679): one conversation per annotation, as Annotation
+         available once a row is open. The workspace's only AI panel; #339 widens its scope. -->
+    <RightSidebarPanel :id="AI_PANEL_ID" label="AI" icon="smart_toy" :order="2" :disabled="!selection.focused" :busy="discussion.isStreaming.value" fill>
+      <SpanDiscussionPanel
+        :discussion="discussion"
+        :tag-name="focusedTag?.name ?? null"
+        :tag-color="focusedTag?.color ?? null"
+        :span-text="selection.focused?.text ?? null"
+        :empty-text="selection.focusedGone ? 'This annotation was deleted. Open another one to ask AI about it.' : undefined"
+      />
+    </RightSidebarPanel>
+
     <!-- Always registered (#680): the counts of the list beside it; read only while shown. -->
-    <RightSidebarPanel :id="STATISTICS_PANEL_ID" label="Statistics" icon="bar_chart" :order="2" v-slot="{ visible }">
+    <RightSidebarPanel :id="STATISTICS_PANEL_ID" label="Statistics" icon="bar_chart" :order="3" v-slot="{ visible }">
       <AnnotationStatisticsSidebar
         :collection-id="collectionId"
         :filters="store.filters"
@@ -526,6 +538,8 @@ import { useTagSpansRepository } from 'src/features/annotations/useTagSpansRepos
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
+import SpanDiscussionPanel from 'src/features/annotations/SpanDiscussionPanel.vue'
+import useSpanDiscussion from 'src/features/annotations/useSpanDiscussion'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
 import { useTagsStore } from 'src/features/annotations/tagsStore'
 import { MAX_SELECTION, useAnnotationSelectionStore } from 'src/features/annotations/annotationSelectionStore'
@@ -565,6 +579,7 @@ import { useUserStore } from 'src/features/auth/userStore'
 import type { SelectionEntry } from 'src/features/annotations/annotationSelectionStore'
 
 const CONTEXT_PANEL_ID = 'annotation-context'
+const AI_PANEL_ID = 'annotation-ai'
 const STATISTICS_PANEL_ID = 'annotation-statistics'
 
 const route = useRoute()
@@ -723,6 +738,14 @@ const isConfirmed = computed(() => selection.focused?.type === SpanType.pos)
 const isRejected = computed(() => selection.focused?.type === SpanType.neg)
 const decisionDisabled = computed(() => review.running || savingBoundary.value)
 const focusedTag = computed(() => tags.value.find(t => t.id === selection.focused?.tagId) ?? null)
+
+// The AI panel's conversation (#679) is about the open annotation only: opening another one, or
+// its deletion, stops a running answer and starts anew; leaving the page stops it.
+const discussion = useSpanDiscussion()
+watch(() => [collectionId.value, selection.focusedGone ? null : selection.focused?.id ?? null] as const, ([cid, id]) => {
+  discussion.reset(cid && id ? { collectionId: cid, spanId: id } : null)
+}, { immediate: true })
+onBeforeUnmount(() => discussion.cancel())
 
 // A long annotated text shows its first lines; the whole span is also marked in the passage.
 // Its height is animated between those lines and the whole text (capped, then scrolled).
