@@ -1591,7 +1591,7 @@ test('the selection, outside the filters too, and the filter matches download as
   await expect(rows(page)).toHaveCount(2)
   await expect(page.getByTestId('hidden-selected')).toContainText('2 selected not shown')
 
-  await page.getByTestId('export-csv').click()
+  await page.getByTestId('export-open').click()
   const dialog = page.getByTestId('export-panel')
   await expect(dialog.getByTestId('export-scope-selection')).toHaveAttribute('aria-checked', 'true')
   await expect(dialog.getByTestId('export-target')).toHaveText('Exports 2 selected annotations.')

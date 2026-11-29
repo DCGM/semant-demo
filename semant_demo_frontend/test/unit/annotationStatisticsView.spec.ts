@@ -81,7 +81,7 @@ describe('the statistics view of the annotations page', () => {
     expect(router.currentRoute.value.query).toEqual({ view: 'statistics' })
     expect(statisticsReads()).toHaveLength(1)
     expect(wrapper.get('[data-testid="statistics-summary"]').text()).toContain('confirmed, proposals')
-    expect(wrapper.find('[data-testid="export-csv"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="export-open"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="annotations-view-list"]').trigger('click')
     await flushPromises()

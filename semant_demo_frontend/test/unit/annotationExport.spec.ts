@@ -217,4 +217,35 @@ describe('AnnotationExportDialog', () => {
     expect(byTestId('export-scope-selection')?.closest('fieldset')?.querySelector('.text-caption')).toBeNull()
     wrapper.unmount()
   })
+
+  it('keeps the scope the user chose when the panel is shown again, and reads the counts again', async () => {
+    const wrapper = await open()
+    expect(checked('export-scope-filters')).toBe(true)
+    byTestId('export-scope-collection')?.click()
+    await flushPromises()
+    await wrapper.setProps({ active: false })
+    await wrapper.setProps({ active: true })
+    await flushPromises()
+    expect(checked('export-scope-collection')).toBe(true)
+    // A scope that cannot be exported any more gives way.
+    byTestId('export-scope-filters')?.click()
+    await flushPromises()
+    await wrapper.setProps({ active: false, ranked: true, total: 0 })
+    await wrapper.setProps({ active: true })
+    await flushPromises()
+    expect(checked('export-scope-collection')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('exports a ranked top list only as JSON', async () => {
+    const wrapper = await open({ ranked: true, total: 5 })
+    expect(checked('export-scope-filters')).toBe(true)
+    expect(byTestId('export-download')?.textContent).toContain('Download JSON')
+    const csv = byTestId('export-format')?.querySelectorAll<HTMLElement>('[role="radio"]')[0]
+    expect(csv?.getAttribute('aria-disabled')).toBe('true')
+    byTestId('export-scope-collection')?.click()
+    await flushPromises()
+    expect(byTestId('export-format')?.querySelectorAll<HTMLElement>('[role="radio"]')[0]?.getAttribute('aria-disabled')).not.toBe('true')
+    wrapper.unmount()
+  })
 })

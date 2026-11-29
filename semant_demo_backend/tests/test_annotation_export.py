@@ -601,7 +601,9 @@ async def test_json_optional_groups_and_document_fields(store):
     assert record["provenance"]["created_by"] == {"id": str(OWNER.id), "name": "Owner Name"}
     assert record["document"]["title"] is not None
     _, bare = await run(store, format="json", document_metadata=False)
-    assert set(load(bare)["annotations"][0]["document"]) == {"id", "available", "url"}
+    document = load(bare)["annotations"][0]["document"]
+    assert set(document) == {"id", "available", "library", "url"}
+    assert document["available"] is True  # read although the bibliographic fields are off
 
 
 async def test_json_deleted_annotations_are_reported_not_hidden(store, monkeypatch):
@@ -639,6 +641,7 @@ async def test_json_interrupted_export_is_not_a_valid_document(store, monkeypatc
     {"scope": "collection", "types": ["pos"], "audit": True},
     {"scope": "collection", "types": ["pos"], "format": "json", "ranking": {"mode": "semantic"}},
     {"scope": "filters", "filters": {}, "format": "json", "ranking": {"mode": "lexical"}},
+    {"scope": "filters", "filters": {"ranking_query": "x"}, "ranking": {"mode": "semantic"}},  # a CSV has no manifest
 ])
 def test_json_options_are_checked(fields):
     with pytest.raises(ValidationError):
