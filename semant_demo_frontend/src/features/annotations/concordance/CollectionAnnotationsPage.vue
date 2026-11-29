@@ -129,10 +129,10 @@
         color="primary"
         icon="file_download"
         label="Export"
-        data-testid="export-csv"
+        data-testid="export-open"
         @click="openExport"
       >
-        <q-tooltip>Download the selected annotations, the filter matches or all annotations as a spreadsheet file</q-tooltip>
+        <q-tooltip>Export the selected annotations, the filter matches or all annotations as CSV or JSON</q-tooltip>
       </q-btn>
       <PagerButtons v-if="store.total > PAGE_SIZE && !statisticsView" />
     </div>

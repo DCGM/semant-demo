@@ -56,7 +56,7 @@
         v-model="options.format"
         inline
         dense
-        :options="FORMATS"
+        :options="formats"
         :disable="running"
         data-testid="export-format"
       />
@@ -163,10 +163,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{ busy: [value: boolean] }>()
 
-const FORMATS = [
-  { value: ExportFormat.csv, label: 'CSV (spreadsheet)' },
-  { value: ExportFormat.json, label: 'JSON with manifest (reproducible dataset)' }
-]
 const TYPES = [SpanType.pos, SpanType.auto, SpanType.neg]
 const DELIMITERS = [
   { value: CsvDelimiter.comma, label: 'Comma (,)' },
@@ -183,6 +179,13 @@ let controller: AbortController | null = null
 const selectedCount = computed(() => props.selectedIds.size)
 const filtersExportable = computed(() => !props.ranked || props.total > 0)
 const isJson = computed(() => options.value.format === ExportFormat.json)
+/** A ranked top k is only exported as JSON: its manifest says it is not every match; a CSV cannot. */
+const topKOnly = computed(() => props.ranked && options.value.scope === AnnotationExportScope.filters)
+const formats = computed(() => [
+  { value: ExportFormat.csv, label: topKOnly.value ? 'CSV (not for a ranked top list)' : 'CSV (spreadsheet)', disable: topKOnly.value },
+  { value: ExportFormat.json, label: 'JSON with manifest (reproducible dataset)' }
+])
+watch(topKOnly, only => { if (only) options.value.format = ExportFormat.json }, { immediate: true })
 
 function statusLabel (type: SpanType): string {
   const n = counts.value && { [SpanType.pos]: counts.value.approved, [SpanType.auto]: counts.value.suggestions, [SpanType.neg]: counts.value.rejected }[type]
@@ -214,24 +217,35 @@ const targetText = computed(() => {
   }
 })
 
-/** Opens on the selection when there is one, else on the filter matches when exportable. */
+/** Whether the scope can be exported now. */
+function usable (scope: AnnotationExportScope): boolean {
+  if (scope === AnnotationExportScope.selection) return selectedCount.value > 0
+  if (scope === AnnotationExportScope.filters) return filtersExportable.value
+  return true
+}
+
+let started = false
+/**
+ * Shown (again): the status counts are read again; the scope the user chose is kept while it can still
+ * be exported. The first time, and when it cannot (the selection was cleared, the results are empty),
+ * it starts on the selection when there is one, else on the filter matches when exportable.
+ */
 function opened () {
-  const scope = selectedCount.value
-    ? AnnotationExportScope.selection
-    : filtersExportable.value ? AnnotationExportScope.filters : AnnotationExportScope.collection
-  options.value = { ...options.value, scope }
+  if (!running.value && (!started || !usable(options.value.scope))) {
+    const scope = selectedCount.value
+      ? AnnotationExportScope.selection
+      : filtersExportable.value ? AnnotationExportScope.filters : AnnotationExportScope.collection
+    options.value = { ...options.value, scope }
+  }
+  started = true
   error.value = null
-  result.value = null
-  counts.value = null
   const id = props.collectionId
   countAnnotations(id).then(c => { if (props.collectionId === id) counts.value = c }).catch(() => {
     // Counts only label the statuses; the export does not need them.
   })
 }
 
-// Shown again: counts and the default scope are read again, unless a file is being written or its
-// result is still on show.
-watch(() => props.active, isActive => { if (isActive && !running.value && !result.value) opened() }, { immediate: true })
+watch(() => props.active, isActive => { if (isActive) opened() }, { immediate: true })
 watch(running, value => emit('busy', value))
 
 async function download () {

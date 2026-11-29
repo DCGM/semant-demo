@@ -1132,8 +1132,9 @@ class AnnotationExportRequest(BaseModel):
     delimiter: CsvDelimiter = CsvDelimiter.comma
     format: ExportFormat = ExportFormat.csv
     ranking: AnnotationRanking | None = None
-    """Scope ``filters``: a ranked mode exports exactly its top ``k``, labeled as such in the manifest
-    (#826); ``ranking_query`` of ``filters`` is the ranked text. Without it a ranked filter is refused."""
+    """Scope ``filters``, format ``json`` only: a ranked mode exports exactly its top ``k``, labeled as such
+    in the manifest (#826); ``ranking_query`` of ``filters`` is the ranked text. A CSV has no manifest to say it
+    is not every match, so a ranked CSV is refused, as is a ranked filter without ``ranking``."""
     audit: bool = False
     """JSON only: also list attribute values retained on rejected, proposed or inapplicable annotations,
     apart and labeled as not accepted (``retained_attribute_values``)."""
@@ -1144,6 +1145,8 @@ class AnnotationExportRequest(BaseModel):
             raise ValueError("audit needs format json")
         if self.ranking is not None and (self.scope != AnnotationExportScope.filters or not self.ranking.ranked):
             raise ValueError("ranking needs scope filters and a ranked mode")
+        if self.ranking is not None and self.format != ExportFormat.json:
+            raise ValueError("a ranked top k is only exported as JSON: its manifest says it is not every match")
         given = {"annotation_ids": self.annotation_ids is not None, "filters": self.filters is not None,
                  "types": self.types is not None}
         needed = {AnnotationExportScope.selection: "annotation_ids", AnnotationExportScope.filters: "filters",

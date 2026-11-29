@@ -1,5 +1,5 @@
 """HTTP routes of the Annotations feature (tags and spans); the rules live in ``service.py``."""
-from datetime import date
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
@@ -496,7 +496,7 @@ async def export_collection_annotations(
     except UnavailableFilter as e:
         raise _unavailable(e) from e
     json_format = result.format == ExportFormat.json
-    filename = f"annotations-{result.scope.value}-{date.today().isoformat()}.{'json' if json_format else 'csv'}"
+    filename = f"annotations-{result.scope.value}-{datetime.now(UTC).date().isoformat()}.{'json' if json_format else 'csv'}"
     return StreamingResponse(result.content, media_type="application/json" if json_format
                              else "text/csv; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="{filename}"',

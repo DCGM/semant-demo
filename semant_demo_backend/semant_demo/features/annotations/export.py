@@ -513,7 +513,8 @@ def _json_record(row: AnnotationRow, rank: int, context: _Context, document: Doc
         "position": {"chunk_id": row.chunkId, "chunk_start": row.start, "chunk_end": row.end,
                      "document_start_char": row.documentStartChar if ready else None,
                      "document_end_char": row.documentEndChar if ready else None},
-        "document": {"id": row.documentId, "available": document is not None, "url": document.url if document else None,
+        "document": {"id": row.documentId, "available": document is not None,
+                     "library": document.library if document else None, "url": document.url if document else None,
                      **({name.removeprefix("document_"): read(document) if document else None
                          for name, read in _DOCUMENT_FIELDS} if request.document_metadata else {})},
         "attributes": accepted,
@@ -555,19 +556,20 @@ async def _json_content(store: AnnotationStore, cid: UUID, resolved: list[UUID],
             present = [i for i in page if i in found]
             missing_ids += [i for i in page if i not in found]
             rows = [found[i] for i in present]
+            # Always read: ``document.available``, ``library`` and ``url`` are members of every record.
             documents, chunks, spans = await asyncio.gather(
-                store.documents.read_many(list({r.documentId for r in rows if r.documentId is not None}))
-                if request.document_metadata else _empty(),
+                store.documents.read_many(list({r.documentId for r in rows if r.documentId is not None})),
                 store.documents.read_chunk_metadata(
                     list({r.chunkId for r in rows if r.chunkId is not None}),
                     [LANGUAGE_PROPERTY, *context.classifications]) if request.chunk_metadata else _empty(),
                 store.spans.read_many(cid, present) if request.provenance else _empty())
+            ranks = {i: n for n, i in enumerate(page, offset + 1)}
             out = []
             for row in rows:
                 document = documents.get(row.documentId) if row.documentId else None
                 if row.type in STATUS_LABELS:
                     status_counts[STATUS_LABELS[row.type]] += 1
-                out.append(_dumps(_json_record(row, offset + page.index(row.id) + 1, context, document,
+                out.append(_dumps(_json_record(row, ranks[row.id], context, document,
                                                chunks.get(row.chunkId) if row.chunkId else None, spans.get(row.id))))
             written += len(out)
             if out:
