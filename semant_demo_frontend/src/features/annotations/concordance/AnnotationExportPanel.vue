@@ -1,17 +1,11 @@
 <template>
-  <!-- CSV or JSON export of the workspace's annotations (#719, #826): what to export, the format, which
-       column groups, the separator; the file is saved only once it arrived whole, and the dialog then says what it
-       holds. It stays open (and cannot be dismissed) while the file is being written. -->
-  <q-dialog :model-value="modelValue" :persistent="running" @update:model-value="close">
-    <q-card class="annotation-export" data-testid="export-dialog">
-      <q-card-section class="annotation-export__head">
-        <div class="text-h6">Export annotations</div>
-        <q-space />
-        <q-btn flat round dense icon="close" aria-label="Close" :disable="running" @click="close(false)" />
-      </q-card-section>
-
-      <q-card-section class="annotation-export__body">
-        <fieldset class="annotation-export__group" :disabled="running">
+  <!-- Export of the workspace's annotations as CSV or JSON (#719, #826), in the right sidebar: what to
+       export, the format, which groups, the separator; the file is saved only once it arrived whole, and
+       the panel then says what it holds. The page keeps this panel open while it is the chosen one. -->
+  <div class="annotation-export" data-testid="export-panel">
+    <div class="text-subtitle1 annotation-export__title">Export annotations</div>
+      <div class="annotation-export__body">
+    <fieldset class="annotation-export__group" :disabled="running">
           <legend class="text-subtitle2">Annotations</legend>
 
           <div class="annotation-export__choice">
@@ -87,7 +81,7 @@
           </div>
         </fieldset>
 
-        <fieldset class="annotation-export__group" :disabled="running">
+    <fieldset class="annotation-export__group" :disabled="running">
           <legend class="text-subtitle2">Format</legend>
           <q-option-group
             v-model="options.format"
@@ -103,7 +97,7 @@
           </div>
         </fieldset>
 
-        <fieldset class="annotation-export__group" :disabled="running">
+    <fieldset class="annotation-export__group" :disabled="running">
           <legend class="text-subtitle2">{{ isJson ? 'Content' : 'Columns' }}</legend>
           <div class="text-caption text-grey-8 q-mb-xs">
             Always included: annotation and tag ids, tag, status, annotated text with left and right context,
@@ -136,7 +130,7 @@
           />
         </fieldset>
 
-        <fieldset v-if="!isJson" class="annotation-export__group" :disabled="running">
+    <fieldset v-if="!isJson" class="annotation-export__group" :disabled="running">
           <legend class="text-subtitle2">Separator</legend>
           <q-option-group
             v-model="options.delimiter"
@@ -147,9 +141,9 @@
             data-testid="export-delimiter"
           />
         </fieldset>
-      </q-card-section>
+      </div>
 
-      <q-card-section class="annotation-export__status q-pt-none" aria-live="polite">
+      <div class="annotation-export__status" aria-live="polite">
         <div v-if="error" class="text-negative" role="alert" data-testid="export-error">{{ error }}</div>
         <div v-else-if="result" class="annotation-export__result" role="status" data-testid="export-result">
           <q-icon name="task_alt" color="positive" size="1.2em" aria-hidden="true" />
@@ -159,10 +153,8 @@
           <q-spinner size="1.1em" color="primary" /> Writing the file…
         </div>
         <div v-else class="text-grey-8" data-testid="export-target">{{ targetText }}</div>
-      </q-card-section>
-
-      <q-card-actions align="right">
-        <q-btn flat no-caps color="primary" label="Close" :disable="running" @click="close(false)" />
+      </div>
+      <div class="annotation-export__actions">
         <q-btn
           unelevated
           no-caps
@@ -174,16 +166,13 @@
           data-testid="export-download"
           @click="download"
         />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+      </div>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import {
-  QBtn, QCard, QCardActions, QCardSection, QCheckbox, QDialog, QIcon, QOptionGroup, QRadio, QSpace, QSpinner, QToggle
-} from 'quasar'
+import { QBtn, QCheckbox, QIcon, QOptionGroup, QRadio, QSpinner, QToggle } from 'quasar'
 import { AnnotationExportScope, CsvDelimiter, ExportFormat, SpanType, type AnnotationCounts } from 'src/generated/api'
 import { countAnnotations } from 'src/features/annotations/annotationCounts'
 import { plural } from 'src/shared/plural'
@@ -194,7 +183,8 @@ import {
 } from './annotationExport'
 
 const props = defineProps<{
-  modelValue: boolean
+  /** The panel is shown: the counts are read then, and the scope starts from the page's state. */
+  active: boolean
   collectionId: string
   filters: ConcordanceFilters
   /** The active filters in words ("Tag: Osoba · Status: Rejected"). */
@@ -209,7 +199,7 @@ const props = defineProps<{
   /** A ranked mode waits for its text. */
 }>()
 
-const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
+const emit = defineEmits<{ busy: [value: boolean] }>()
 
 const FORMATS = [
   { value: ExportFormat.csv, label: 'CSV (spreadsheet)' },
@@ -277,12 +267,10 @@ function opened () {
   })
 }
 
-watch(() => props.modelValue, isOpen => { if (isOpen) opened() }, { immediate: true })
-
-function close (value: boolean) {
-  if (running.value) return
-  emit('update:modelValue', value)
-}
+// Shown again: counts and the default scope are read again, unless a file is being written or its
+// result is still on show.
+watch(() => props.active, isActive => { if (isActive && !running.value && !result.value) opened() }, { immediate: true })
+watch(running, value => emit('busy', value))
 
 async function download () {
   if (!canExport.value) return
@@ -307,22 +295,21 @@ onBeforeUnmount(() => controller?.abort())
 
 <style scoped>
 .annotation-export {
-  width: 600px;
-  max-width: 95vw;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
 }
 
-.annotation-export__head {
+.annotation-export__actions {
   display: flex;
-  align-items: center;
-  padding-bottom: 0;
+  justify-content: flex-end;
 }
 
 .annotation-export__body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: 65vh;
-  overflow-y: auto;
 }
 
 .annotation-export__group {

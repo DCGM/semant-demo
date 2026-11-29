@@ -130,7 +130,7 @@
         icon="file_download"
         label="Export"
         data-testid="export-csv"
-        @click="exportOpen = true"
+        @click="openExport"
       >
         <q-tooltip>Download the selected annotations, the filter matches or all annotations as a spreadsheet file</q-tooltip>
       </q-btn>
@@ -153,17 +153,6 @@
       @retry="loadStatistics"
     />
     <template v-else>
-
-    <AnnotationExportDialog
-      v-model="exportOpen"
-      :collection-id="collectionId"
-      :filters="store.filters"
-      :filter-summary="filterSummary"
-      :selected-ids="selection.ids"
-      :hidden-selected="store.hiddenSelected"
-      :total="store.total"
-      :ranked="ranked"
-    />
 
     <div v-if="store.error" class="collection-annotations__state text-negative" role="alert" data-testid="concordance-error">
       {{ store.error }}
@@ -507,6 +496,21 @@
         @open-attribute="openAttributeFromSidebar"
       />
     </RightSidebarPanel>
+
+    <!-- Export (#719, #826): stays the open panel while the user keeps it, also while a row is opened. -->
+    <RightSidebarPanel :id="EXPORT_PANEL_ID" label="Export" icon="file_download" :order="3" :busy="exportBusy" v-slot="{ visible }">
+      <AnnotationExportPanel
+        :active="visible && !sidebarSettling"
+        :collection-id="collectionId"
+        :filters="store.filters"
+        :filter-summary="filterSummary"
+        :selected-ids="selection.ids"
+        :hidden-selected="store.hiddenSelected"
+        :total="store.total"
+        :ranked="ranked"
+        @busy="exportBusy = $event"
+      />
+    </RightSidebarPanel>
   </q-page>
 </template>
 
@@ -548,7 +552,7 @@ import TagChipMenu from './TagChipMenu.vue'
 import ProvenanceSummary from './ProvenanceSummary.vue'
 import BoundaryEditor from './BoundaryEditor.vue'
 import AnnotationAttributes from './AnnotationAttributes.vue'
-import AnnotationExportDialog from './AnnotationExportDialog.vue'
+import AnnotationExportPanel from './AnnotationExportPanel.vue'
 import { exportFilterSummary } from './annotationExport'
 import { useAttributesStore } from 'src/features/attributes/attributesStore'
 import { assignMayHaveChanged, useAttributeAssignStore } from 'src/features/attributes/attributeAssignStore'
@@ -566,6 +570,7 @@ import type { SelectionEntry } from 'src/features/annotations/annotationSelectio
 
 const CONTEXT_PANEL_ID = 'annotation-context'
 const STATISTICS_PANEL_ID = 'annotation-statistics'
+const EXPORT_PANEL_ID = 'annotation-export'
 
 const route = useRoute()
 const $q = useQuasar()
@@ -664,7 +669,14 @@ const rangeLabel = computed(() => {
 })
 
 // ── CSV export (#719) ──
-const exportOpen = ref(false)
+const exportBusy = ref(false)
+
+/** Shows the export panel (opening the sidebar, also the phone overlay). */
+function openExport () {
+  rightSidebar.open = true
+  rightSidebar.miniState = false
+  rightSidebar.activate(EXPORT_PANEL_ID)
+}
 /** The active filters in words, for the export's filter scope. */
 const filterSummary = computed(() => exportFilterSummary(store.filters,
   concordanceChips(store.filters, tags.value, store.documents, attributesStore.attributes)))
@@ -804,7 +816,8 @@ async function openContext (row: AnnotationListRow) {
   selection.focus(row)
   const opening = showContext(row)
   await nextTick() // the panel registers when the first row is opened
-  rightSidebar.activate(CONTEXT_PANEL_ID)
+  // The panel the user chose stays: an open export (its options, or a file being written) is not replaced.
+  if (rightSidebar.activePanelId !== EXPORT_PANEL_ID) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
 

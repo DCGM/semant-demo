@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { Quasar } from 'quasar'
 
-import AnnotationExportDialog from 'src/features/annotations/concordance/AnnotationExportDialog.vue'
+import AnnotationExportPanel from 'src/features/annotations/concordance/AnnotationExportPanel.vue'
 import {
   defaultExportOptions, downloadExport, jsonCompletion, exportFailure, exportFilterSummary, exportRequest, InterruptedDownload, resultText
 } from 'src/features/annotations/concordance/annotationExport'
@@ -145,7 +145,7 @@ describe('AnnotationExportDialog', () => {
   })
 
   const props = {
-    modelValue: false,
+    active: false,
     collectionId: 'col-1',
     filters: filters(),
     filterSummary: 'Filters: Status: Confirmed, Proposals.',
@@ -155,8 +155,8 @@ describe('AnnotationExportDialog', () => {
     ranked: false
   }
   const open = async (change: Partial<typeof props> = {}) => {
-    const wrapper = mount(AnnotationExportDialog, { props: { ...props, ...change }, global: { plugins: [[Quasar, {}]] }, attachTo: document.body })
-    await wrapper.setProps({ modelValue: true })
+    const wrapper = mount(AnnotationExportPanel, { props: { ...props, ...change }, global: { plugins: [[Quasar, {}]] }, attachTo: document.body })
+    await wrapper.setProps({ active: true })
     await flushPromises()
     return wrapper
   }
