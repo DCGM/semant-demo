@@ -14,7 +14,10 @@
       >
         <div class="msg-bubble">
           <div class="msg-role">{{ m.role === 'user' ? 'You' : 'Assistant' }}</div>
-          <div class="msg-content">{{ m.content }}<span v-if="isStreaming && i === messages.length - 1 && m.role === 'assistant'" class="cursor">▍</span></div>
+          <div v-if="m.role === 'user'" class="msg-content msg-content--plain">{{ m.content }}</div>
+          <!-- Markdown rendered safely (src/shared/markdown.ts): no raw HTML, scripts or images. -->
+          <div v-else class="msg-content msg-content--markdown" v-html="renderAnswerMarkdown(m.content)" />
+          <span v-if="isStreaming && i === messages.length - 1 && m.role === 'assistant'" class="cursor" aria-hidden="true">▍</span>
         </div>
       </div>
       <q-banner v-if="error" dense class="bg-red-1 text-negative q-mt-sm" role="alert">
@@ -88,6 +91,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 
+import { renderAnswerMarkdown } from 'src/shared/markdown'
 import type useSpanDiscussion from './useSpanDiscussion'
 
 /**
@@ -229,9 +233,56 @@ const showSuggestions = computed(() => {
   max-width: 85%;
   padding: 8px 12px;
   border-radius: 10px;
-  white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.45;
+}
+
+.msg-content--plain {
+  white-space: pre-wrap;
+}
+
+.msg-content--markdown :deep(p),
+.msg-content--markdown :deep(ul),
+.msg-content--markdown :deep(ol),
+.msg-content--markdown :deep(pre),
+.msg-content--markdown :deep(blockquote) {
+  margin: 0 0 0.5em;
+}
+
+.msg-content--markdown :deep(> :last-child) {
+  margin-bottom: 0;
+}
+
+.msg-content--markdown :deep(ul),
+.msg-content--markdown :deep(ol) {
+  padding-left: 1.3em;
+}
+
+.msg-content--markdown :deep(h1),
+.msg-content--markdown :deep(h2),
+.msg-content--markdown :deep(h3),
+.msg-content--markdown :deep(h4) {
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0.4em 0 0.3em;
+}
+
+.msg-content--markdown :deep(pre) {
+  white-space: pre-wrap;
+  background: rgba(0, 0, 0, 0.05);
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+
+.msg-content--markdown :deep(code) {
+  font-size: 0.9em;
+}
+
+.msg-content--markdown :deep(blockquote) {
+  border-left: 3px solid #bdbdbd;
+  padding-left: 8px;
+  color: #555;
 }
 
 .msg-user .msg-bubble {

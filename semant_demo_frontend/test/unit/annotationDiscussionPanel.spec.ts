@@ -13,7 +13,8 @@ import type { AnnotationListRow } from 'src/generated/api'
 
 // The AI panel of the annotation workspace sidebar (#679): a conversation about the open
 // annotation only, sent with its collection and id; opening another annotation stops a running
-// answer and starts a new conversation, and leaving the page stops it.
+// answer, and each annotation's conversation is kept while the page is open; leaving the page
+// stops it. Answers are Markdown, rendered without raw HTML.
 
 const encoder = new TextEncoder()
 
@@ -114,7 +115,7 @@ describe('the AI panel of the annotations sidebar', () => {
     wrapper.unmount()
   })
 
-  it('stops a running answer and starts a new conversation when another annotation is opened', async () => {
+  it('stops a running answer when another annotation is opened and keeps a conversation per annotation', async () => {
     const { wrapper, sidebar, selection } = await mountPage()
     selection.focus(row('a1', 'Karel Čapek'))
     await flushPromises()
@@ -132,8 +133,65 @@ describe('the AI panel of the annotations sidebar', () => {
 
     await ask('About a2')
     expect(chats[1].body).toMatchObject({ span_id: 'a2', messages: [{ role: 'user', content: 'About a2' }] })
+
+    // Back to a1: its conversation, with what had arrived, continues.
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    expect(chats[1].signal?.aborted).toBe(true)
+    const answers = () => Array.from(panel()!.querySelectorAll('[data-testid="span-discussion-answer"] .msg-content')).map(e => e.textContent?.trim())
+    expect(answers()).toEqual(['Partial'])
+    await ask('And now?')
+    expect(chats[2].body).toMatchObject({
+      span_id: 'a1',
+      messages: [{ role: 'user', content: 'About a1' }, { role: 'assistant', content: 'Partial' }, { role: 'user', content: 'And now?' }]
+    })
+    reply(2, 'Done.')
+    chats[2].controller.close()
+    await flushPromises()
+
+    // a2's question is kept too; a new conversation forgets a1's.
+    selection.focus(row('a2', 'Praha'))
+    await flushPromises()
+    expect(panel()?.querySelectorAll('[data-testid="span-discussion-question"]')).toHaveLength(1)
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    expect(answers()).toEqual(['Partial', 'Done.'])
+    panel()!.querySelector<HTMLElement>('[data-testid="span-discussion-new"]')!.click()
+    await flushPromises()
+    selection.focus(row('a2', 'Praha'))
+    await flushPromises()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    expect(answers()).toEqual([])
     wrapper.unmount()
-    expect(chats[1].signal?.aborted).toBe(true) // leaving the page stops it
+  })
+
+  it('stops a running answer when the page is left', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    await ask('About a1')
+    wrapper.unmount()
+    expect(chats[0].signal?.aborted).toBe(true)
+  })
+
+  it('renders the answer as Markdown without its raw HTML', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    await ask('Why?')
+    reply(0, '**Yes**, a person.\n\n- name <img src=x onerror="alert(1)">')
+    chats[0].controller.close()
+    await flushPromises()
+    const answer = panel()!.querySelector('[data-testid="span-discussion-answer"]')!
+    expect(answer.querySelector('strong')?.textContent).toBe('Yes')
+    expect(answer.querySelector('li')?.textContent).toContain('<img src=x')
+    expect(answer.querySelector('img')).toBeNull()
+    wrapper.unmount()
   })
 
   it('explains a quota refusal and that a deleted annotation cannot be discussed', async () => {

@@ -1699,7 +1699,7 @@ test.describe('saved filters (#824)', () => {
   })
 })
 
-test('the AI panel discusses the open annotation and starts anew for another one (#679)', async ({ page }) => {
+test('the AI panel discusses the open annotation, one conversation per annotation (#679)', async ({ page }) => {
   await useViewport(page, 'wide')
   await openWorkspace(page)
   const ai = page.locator('[data-sidebar-panel="annotation-ai"]')
@@ -1713,10 +1713,15 @@ test('the AI panel discusses the open annotation and starts anew for another one
   // The e2e profile's fake LLM (tests/fake_providers.py::fake_chat_answer), streamed.
   await expect(ai.getByTestId('span-discussion-answer')).toContainText('Fake summary without passages.')
 
-  // Another annotation: a new conversation about it, the panel stays.
+  // Another annotation: its own conversation, the panel stays.
   await row(page, 'Brně').click()
   await sidebarPanelButton(page, 'AI').click()
   await expect(ai.getByTestId('span-discussion-subject')).toContainText('Brně')
   await expect(ai.getByTestId('span-discussion-question')).toHaveCount(0)
   await expect(ai.getByTestId('span-discussion-answer')).toHaveCount(0)
+
+  // Back to the first one: its conversation continues.
+  await row(page, 'Jan Novák').click()
+  await sidebarPanelButton(page, 'AI').click()
+  await expect(ai.getByTestId('span-discussion-answer')).toContainText('Fake summary without passages.')
 })

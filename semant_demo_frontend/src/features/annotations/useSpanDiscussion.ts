@@ -42,11 +42,15 @@ export function useSpanDiscussion() {
   const turn = createContextGuard()
   let activeAbort: AbortController | null = null
 
-  /** Reset all state (called when dialog closes / reopens for another span). */
-  const reset = (ctx: SpanChatStartArgs | null = null) => {
+  /**
+   * Starts another conversation (the dialog reopened, another span): a running reply stops and
+   * cannot touch it. `history` continues an earlier conversation about that span (the annotation
+   * workspace keeps them per annotation, #679); its messages are copied.
+   */
+  const reset = (ctx: SpanChatStartArgs | null = null, history: readonly SpanChatMessage[] = []) => {
     cancel()
     conversation.enter()
-    messages.value = []
+    messages.value = history.map((m) => ({ role: m.role, content: m.content }))
     error.value = null
     context.value = ctx
   }

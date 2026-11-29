@@ -1,7 +1,21 @@
 <template>
   <div class="span-discussion-panel column no-wrap" data-testid="span-discussion-panel">
     <div v-if="discussion.context.value" class="subject q-px-md q-pt-sm q-pb-sm" data-testid="span-discussion-subject">
-      <div class="text-caption text-grey-7">About the open annotation</div>
+      <div class="row items-center no-wrap">
+        <div class="col text-caption text-grey-7">About the open annotation</div>
+        <q-btn
+          v-if="discussion.messages.value.length"
+          flat
+          dense
+          no-caps
+          size="sm"
+          color="primary"
+          icon="restart_alt"
+          label="New conversation"
+          data-testid="span-discussion-new"
+          @click="discussion.reset(discussion.context.value)"
+        />
+      </div>
       <div class="row items-center no-wrap q-gutter-x-xs">
         <span class="tag-dot" :style="{ backgroundColor: tagColor || '#9e9e9e' }" aria-hidden="true" />
         <span class="text-subtitle2 ellipsis">{{ tagName || 'Unknown tag' }}</span>
@@ -10,7 +24,7 @@
         {{ spanText }}
       </blockquote>
       <div class="text-caption text-grey-7 q-mt-xs">
-        Opening another annotation starts a new conversation.
+        Each annotation has its own conversation, kept while this page is open.
       </div>
     </div>
     <div v-else class="q-pa-md text-grey-7" data-testid="span-discussion-empty">
@@ -29,8 +43,8 @@ import type useSpanDiscussion from './useSpanDiscussion'
 
 /**
  * The annotation workspace's *AI* sidebar panel (#679): a conversation about the open
- * annotation only. The page owns the discussion and resets it when another annotation is
- * opened; this panel shows which annotation it is about.
+ * annotation only. The page owns the discussion and switches it with the open annotation
+ * (keeping one per annotation); this panel shows which annotation it is about.
  */
 withDefaults(defineProps<{
   discussion: ReturnType<typeof useSpanDiscussion>

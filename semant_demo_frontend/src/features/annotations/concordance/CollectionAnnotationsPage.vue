@@ -540,6 +540,7 @@ import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
 import SpanDiscussionPanel from 'src/features/annotations/SpanDiscussionPanel.vue'
 import useSpanDiscussion from 'src/features/annotations/useSpanDiscussion'
+import { useSpanConversations } from 'src/features/annotations/spanConversations'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
 import { useTagsStore } from 'src/features/annotations/tagsStore'
 import { MAX_SELECTION, useAnnotationSelectionStore } from 'src/features/annotations/annotationSelectionStore'
@@ -739,11 +740,18 @@ const isRejected = computed(() => selection.focused?.type === SpanType.neg)
 const decisionDisabled = computed(() => review.running || savingBoundary.value)
 const focusedTag = computed(() => tags.value.find(t => t.id === selection.focused?.tagId) ?? null)
 
-// The AI panel's conversation (#679) is about the open annotation only: opening another one, or
-// its deletion, stops a running answer and starts anew; leaving the page stops it.
+// The AI panel's conversation (#679) is about the open annotation only. Opening another one stops a
+// running answer; its conversation (what arrived so far) is kept for this page, one per annotation,
+// and continues when the annotation is opened again. A deleted annotation's is dropped; leaving
+// the page stops the answer and forgets them all.
 const discussion = useSpanDiscussion()
-watch(() => [collectionId.value, selection.focusedGone ? null : selection.focused?.id ?? null] as const, ([cid, id]) => {
-  discussion.reset(cid && id ? { collectionId: cid, spanId: id } : null)
+const conversations = useSpanConversations()
+watch(() => [collectionId.value, selection.focused?.id ?? null, selection.focusedGone] as const, ([cid, id, gone], old) => {
+  const [oldCid, oldId, oldGone] = old ?? [null, null, false]
+  if (cid === oldCid && id === oldId && gone === oldGone) return
+  if (oldCid && oldId) conversations.keep(oldCid, oldId, oldGone ? [] : discussion.messages.value)
+  if (cid && id && gone) conversations.keep(cid, id, [])
+  discussion.reset(cid && id && !gone ? { collectionId: cid, spanId: id } : null, cid && id && !gone ? conversations.get(cid, id) : [])
 }, { immediate: true })
 onBeforeUnmount(() => discussion.cancel())
 
