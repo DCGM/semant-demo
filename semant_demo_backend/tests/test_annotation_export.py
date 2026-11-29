@@ -600,3 +600,30 @@ def test_json_options_are_checked(fields):
 async def test_a_ranked_filter_without_a_ranking_is_still_refused(store):
     with pytest.raises(InvalidRequestError, match="top k"):
         await run(store, scope="filters", types=None, filters=AnnotationFilters(ranking_query="x"), format="json")
+
+
+async def test_a_ranked_filter_exports_exactly_its_top_k_labeled_as_such():
+    from semant_demo.features.annotations.enrichment import AnnotationVector, AnnotationVectorSettings, Enrichment
+    from tests.test_annotation_ranking import CONFIG_ID, FakeEmbedder, RankingSpans, put, ranked_row
+
+    class Spans(RankingSpans, ExportSpans):
+        def __init__(self):
+            ExportSpans.__init__(self)
+            RankingSpans.__init__(self)
+
+    vector = AnnotationVector(AnnotationVectorSettings.model_validate(
+        {"id": CONFIG_ID, "embedding": {"provider": "embedding_service"}}), FakeEmbedder())
+    store = AnnotationStore(collections=FakeCollections(), tags=FakeTags(), spans=Spans(), documents=ExportDocuments(),
+                            enrichment=Enrichment(derived=True, vector=vector))
+    rows = put(store, *(ranked_row(DOC_A, d / 10) for d in range(1, 8)))
+    _, content = await run(store, scope="filters", types=None, format="json", ranking={"mode": "semantic", "k": 3},
+                           filters=AnnotationFilters(ranking_query="hejtman"))
+    data = load(content)
+    assert [r["annotation_id"] for r in data["annotations"]] == [str(i) for i in rows[:3]]
+    assert [r["rank"] for r in data["annotations"]] == [1, 2, 3]
+    manifest = data["manifest"]
+    assert manifest["result_kind"] == "top_k" and manifest["record_count"] == 3
+    assert manifest["query"]["ranking"]["k"] == 3 and manifest["query"]["ranking"]["truncated"] is True
+    assert manifest["query"]["ranking"]["coverage"]["with_vector"] == 7
+    assert manifest["embedding"]["config_id"] == CONFIG_ID and "base_url" not in manifest["embedding"]
+    assert data["completion"]["complete"] is True

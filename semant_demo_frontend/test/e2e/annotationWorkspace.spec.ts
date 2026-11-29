@@ -1569,7 +1569,7 @@ test('undoing a batch approval restores the proposals not changed since; a delet
   }
 })
 
-test('the selection, outside the filters too, and the filter matches download as CSV (#719)', async ({ page }) => {
+test('the selection, outside the filters too, and the filter matches download as CSV from the sidebar (#719)', async ({ page }) => {
   await useViewport(page, 'wide')
   await openWorkspace(page)
   /** The rows of a downloaded file of simple cells (no quoted commas or line breaks in this fixture). */
@@ -1592,7 +1592,7 @@ test('the selection, outside the filters too, and the filter matches download as
   await expect(page.getByTestId('hidden-selected')).toContainText('2 selected not shown')
 
   await page.getByTestId('export-csv').click()
-  const dialog = page.getByTestId('export-dialog')
+  const dialog = page.getByTestId('export-panel')
   await expect(dialog.getByTestId('export-scope-selection')).toHaveAttribute('aria-checked', 'true')
   await expect(dialog.getByTestId('export-hidden-selected')).toContainText('2 of them are not shown by the current filters')
   await expect(dialog.getByTestId('export-target')).toHaveText('Exports 2 selected annotations.')
@@ -1611,8 +1611,10 @@ test('the selection, outside the filters too, and the filter matches download as
   const matches = await csvRows(await downloading)
   expect(matches.map(r => r.status)).toEqual(['confirmed', 'confirmed'])
   expect((await downloading).suggestedFilename()).toMatch(/^annotations-filters-\d{4}-\d{2}-\d{2}\.csv$/)
-  await dialog.getByRole('button', { name: 'Close' }).last().click()
-  await expect(dialog).toHaveCount(0)
+  // The chosen panel stays when a row is opened (its options and result are not replaced).
+  await row(page, 'Lhoty').click()
+  await expect(dialog).toBeVisible()
+  await expect(page.getByTestId('right-sidebar-title')).toHaveText('Export')
 })
 
 test('the collection header settles once the sidebar is open (#838)', async ({ page, request }) => {
