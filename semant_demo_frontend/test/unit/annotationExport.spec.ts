@@ -65,6 +65,14 @@ describe('export requests', () => {
     const whole = new Blob(['{"manifest":{},"annotations":[{"a":1}],"completion":{"complete":false,"missing_ids":["x","y"]}}'])
     expect(await jsonCompletion(whole)).toEqual({ complete: false, missingIds: ['x', 'y'] })
     await expect(jsonCompletion(new Blob(['{"manifest":{},"annotations":[{"a":1}']))).rejects.toBeInstanceOf(InterruptedDownload)
+    await expect(jsonCompletion(new Blob(['']))).rejects.toBeInstanceOf(InterruptedDownload)
+  })
+
+  it('finds a completion longer than the first tail it reads', async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `id-${i}`)
+    const whole = new Blob([`{"manifest":{},"annotations":[],"completion":{"complete":false,"missing_ids":${JSON.stringify(ids)}}}`])
+    expect(await jsonCompletion(whole, 16)).toEqual({ complete: false, missingIds: ids })
+    await expect(jsonCompletion(new Blob(['{"manifest":{},"annotations":[{"t":"x"}]}']), 4)).rejects.toBeInstanceOf(InterruptedDownload)
   })
 
   it('describes what was saved, including missing selected annotations', () => {

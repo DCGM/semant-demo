@@ -10,6 +10,7 @@ read during the export aborts it instead of sending a shorter file.
 """
 import csv
 import io
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -420,7 +421,12 @@ async def test_annotations_created_or_edited_during_the_export_neither_abort_it_
 
 # ── HTTP ──────────────────────────────────────────────────────────────────
 
-async def test_route_streams_the_file_with_its_count_and_scope(tmp_path, store, monkeypatch):
+EXPORT_PATH = f"/api/user_collections/{COLLECTION}/annotations/export"
+
+
+@asynccontextmanager
+async def export_client(tmp_path, store, monkeypatch):
+    """An app on ``store`` and a client with the headers of a registered user who is ``OWNER``."""
     from asgi_lifespan import LifespanManager
     from httpx import ASGITransport, AsyncClient
 
@@ -433,13 +439,18 @@ async def test_route_streams_the_file_with_its_count_and_scope(tmp_path, store, 
     app.dependency_overrides[get_annotation_store] = lambda: store
     app.dependency_overrides[get_attribute_definitions] = FakeDefinitions
     app.dependency_overrides[get_user_lookup] = FakeUsers
-    kept = row(DOC_A, 0, "Lhota")
-    store.spans.rows = [kept, row(DOC_B, 0, type=SpanType.neg)]
-    path = f"/api/user_collections/{COLLECTION}/annotations/export"
     async with LifespanManager(app), AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         assert (await register(client, email="csv@example.com", password="StrongPassw0rd!")).status_code == 201
         headers = await auth_headers(client, "csv@example.com", "StrongPassw0rd!")
         monkeypatch.setattr(OWNER, "id", UUID((await client.get("/api/users/me", headers=headers)).json()["id"]))
+        yield client, headers
+
+
+async def test_route_streams_the_file_with_its_count_and_scope(tmp_path, store, monkeypatch):
+    kept = row(DOC_A, 0, "Lhota")
+    store.spans.rows = [kept, row(DOC_B, 0, type=SpanType.neg)]
+    path = EXPORT_PATH
+    async with export_client(tmp_path, store, monkeypatch) as (client, headers):
         anonymous = await client.post(path, json={"scope": "collection", "types": ["pos"]})
         filtered = await client.post(path, headers=headers, json={"scope": "filters", "filters": {"q": "lhota"}})
         selected = await client.post(path, headers=headers,
@@ -460,6 +471,28 @@ async def test_route_streams_the_file_with_its_count_and_scope(tmp_path, store, 
     assert [r["text"] for r in parse(filtered.content)] == ["Lhota"]
     assert (selected.headers["x-export-count"], selected.headers["x-export-missing"]) == ("1", "1")
     assert invalid.status_code == 422 and unknown.status_code == 422
+
+
+async def test_route_streams_a_json_document_with_its_count(tmp_path, store, monkeypatch):
+    kept = row(DOC_A, 0, "Příliš žluťoučký")
+    store.spans.rows = [kept, row(DOC_B, 0, type=SpanType.neg)]
+    async with export_client(tmp_path, store, monkeypatch) as (client, headers):
+        anonymous = await client.post(EXPORT_PATH, json={"scope": "collection", "types": ["pos"], "format": "json"})
+        selected = await client.post(EXPORT_PATH, headers=headers, json={
+            "scope": "selection", "annotation_ids": [str(kept.id), str(uuid4())], "format": "json", "audit": True})
+        csv_audit = await client.post(EXPORT_PATH, headers=headers,
+                                      json={"scope": "collection", "types": ["pos"], "audit": True})
+
+    assert anonymous.status_code == 401
+    assert selected.status_code == 200, selected.text
+    assert selected.headers["content-type"] == "application/json"
+    assert selected.headers["content-disposition"].startswith('attachment; filename="annotations-selection-')
+    assert selected.headers["content-disposition"].endswith('.json"')
+    assert (selected.headers["x-export-count"], selected.headers["x-export-missing"]) == ("1", "1")
+    data = load(selected.content)
+    assert [r["text"] for r in data["annotations"]] == ["Příliš žluťoučký"]
+    assert data["manifest"]["categories"]["audit"] is True and data["completion"]["complete"] is True
+    assert csv_audit.status_code == 422
 
 
 # ── JSON with manifest (#826) ─────────────────────────────────────────────
@@ -488,6 +521,7 @@ async def test_json_holds_manifest_records_and_a_closing_completion(store):
     assert {t["name"] for t in manifest["tags"]} == {"Osoba", "=Místo"}
     assert data["completion"]["complete"] is True
     assert (data["completion"]["expected_count"], data["completion"]["written_count"]) == (3, 3)
+    assert all(set(r) == set(manifest["fields"]) for r in data["annotations"])  # no rank outside a ranked export
     exported = records[str(multi.id)]
     assert exported["text"] == text  # exact: no spreadsheet protection, no CSV escaping
     assert sorted(r["text"] for r in records.values() if r["text"].startswith("=")) == ["=SUM(A1)"]
@@ -602,26 +636,51 @@ async def test_a_ranked_filter_without_a_ranking_is_still_refused(store):
         await run(store, scope="filters", types=None, filters=AnnotationFilters(ranking_query="x"), format="json")
 
 
-async def test_a_ranked_filter_exports_exactly_its_top_k_labeled_as_such():
+def ranked_store():
+    """A store with ranked queries and a fake query embedder (``store.enrichment.vector.embedder``)."""
     from semant_demo.features.annotations.enrichment import AnnotationVector, AnnotationVectorSettings, Enrichment
-    from tests.test_annotation_ranking import CONFIG_ID, FakeEmbedder, RankingSpans, put, ranked_row
+    from tests.test_annotation_ranking import CONFIG_ID, FakeEmbedder, RankingSpans
 
     class Spans(RankingSpans, ExportSpans):
         def __init__(self):
             ExportSpans.__init__(self)
             RankingSpans.__init__(self)
 
+    embedder = FakeEmbedder()
     vector = AnnotationVector(AnnotationVectorSettings.model_validate(
-        {"id": CONFIG_ID, "embedding": {"provider": "embedding_service"}}), FakeEmbedder())
+        {"id": CONFIG_ID, "embedding": {"provider": "embedding_service"}}), embedder)
     store = AnnotationStore(collections=FakeCollections(), tags=FakeTags(), spans=Spans(), documents=ExportDocuments(),
                             enrichment=Enrichment(derived=True, vector=vector))
+    return store, embedder
+
+
+RANKED = {"scope": "filters", "types": None, "format": "json", "ranking": {"mode": "semantic", "k": 3},
+          "filters": AnnotationFilters(ranking_query="hejtman")}
+
+
+@pytest.mark.parametrize("user, error", [(None, AuthenticationRequired), (OTHER, ResourceNotFound)])
+async def test_a_denied_ranked_export_embeds_and_reads_nothing(user, error):
+    from tests.test_annotation_ranking import put, ranked_row
+    store, embedder = ranked_store()
+    put(store, ranked_row(DOC_A, 0.1))
+    with pytest.raises(error):
+        await run(store, user=user, **RANKED)
+    assert embedder.queries == [] and store.spans.rankings == []
+    assert store.spans.queries == 0 and store.spans.row_reads == [] and store.documents.reads == []
+
+
+async def test_a_ranked_filter_exports_exactly_its_top_k_labeled_as_such():
+    from tests.test_annotation_ranking import CONFIG_ID, put, ranked_row
+    store, embedder = ranked_store()
     rows = put(store, *(ranked_row(DOC_A, d / 10) for d in range(1, 8)))
-    _, content = await run(store, scope="filters", types=None, format="json", ranking={"mode": "semantic", "k": 3},
-                           filters=AnnotationFilters(ranking_query="hejtman"))
+    _, content = await run(store, **RANKED)
+    assert embedder.queries  # the ranked text was embedded once access was granted
     data = load(content)
     assert [r["annotation_id"] for r in data["annotations"]] == [str(i) for i in rows[:3]]
     assert [r["rank"] for r in data["annotations"]] == [1, 2, 3]
     manifest = data["manifest"]
+    assert manifest["fields"][:2] == ["annotation_id", "rank"]
+    assert all(set(r) == set(manifest["fields"]) for r in data["annotations"])
     assert manifest["result_kind"] == "top_k" and manifest["record_count"] == 3
     assert manifest["query"]["ranking"]["k"] == 3 and manifest["query"]["ranking"]["truncated"] is True
     assert manifest["query"]["ranking"]["coverage"]["with_vector"] == 7

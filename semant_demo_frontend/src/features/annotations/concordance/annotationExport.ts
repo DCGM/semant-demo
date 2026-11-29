@@ -83,19 +83,28 @@ export interface ExportResult {
   deleted: number
 }
 
+const COMPLETION_MARK = '],"completion":'
+
 /**
- * The closing `completion` of a JSON export, read from the end of the file; `InterruptedDownload`
- * when it is missing (a file without it is cut short and not valid JSON).
+ * The closing `completion` of a JSON export, read from the end of the file (a growing tail, so a
+ * long `missing_ids` list is found too); `InterruptedDownload` when it is missing (a file without
+ * it is cut short and not valid JSON). The mark cannot occur inside a string value: its quote
+ * would be escaped there.
  */
-export async function jsonCompletion (blob: Blob): Promise<{ complete: boolean, missingIds: string[] }> {
-  const tail = await blob.slice(Math.max(0, blob.size - 1_000_000)).text()
-  const start = tail.lastIndexOf('],"completion":')
-  if (start < 0 || !tail.endsWith('}')) throw new InterruptedDownload()
-  try {
-    const completion = JSON.parse(tail.slice(start + '],"completion":'.length, -1))
-    return { complete: completion.complete === true, missingIds: completion.missing_ids ?? [] }
-  } catch {
-    throw new InterruptedDownload()
+export async function jsonCompletion (blob: Blob, firstTail = 1_000_000): Promise<{ complete: boolean, missingIds: string[] }> {
+  for (let size = Math.min(firstTail, blob.size); ; size = Math.min(size * 4, blob.size)) {
+    const tail = await blob.slice(blob.size - size).text()
+    if (!tail.endsWith('}')) throw new InterruptedDownload()
+    const start = tail.lastIndexOf(COMPLETION_MARK)
+    if (start >= 0) {
+      try {
+        const completion = JSON.parse(tail.slice(start + COMPLETION_MARK.length, -1))
+        return { complete: completion.complete === true, missingIds: completion.missing_ids ?? [] }
+      } catch {
+        throw new InterruptedDownload()
+      }
+    }
+    if (size >= blob.size) throw new InterruptedDownload()
   }
 }
 

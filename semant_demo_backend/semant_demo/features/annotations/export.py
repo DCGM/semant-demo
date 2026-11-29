@@ -388,8 +388,8 @@ SCHEMA = "semant.annotation-export"
 SCHEMA_VERSION = 1
 JSON_FIELDS = ["annotation_id", "revision", "edit_version", "tag", "status", "text_status", "text",
                "left_context", "right_context", "position", "document", "attributes"]
-"""The always present members of a record; ``retained_attribute_values`` (audit), ``chunk`` and
-``provenance`` are added by the request."""
+"""The always present members of a record; ``rank`` (ranked export), ``retained_attribute_values``
+(audit), ``chunk`` and ``provenance`` are added by the request."""
 SNAPSHOT = ("Not a snapshot. The annotations are resolved when the export starts (one created later is not in the "
             "file); each record holds the values read when its page was written. Annotations edited meanwhile may "
             "differ between records; annotations deleted meanwhile are listed in completion.missing_ids.")
@@ -436,6 +436,8 @@ def _manifest(request: AnnotationExportRequest, collection_id: UUID, context: _C
                                    AnnotationExportScope.filters: "complete_filter_matches",
                                    AnnotationExportScope.collection: "all_of_statuses"}[request.scope]
     fields = list(JSON_FIELDS)
+    if ranked:
+        fields.insert(1, "rank")
     if request.audit and context.attributes:
         fields.append("retained_attribute_values")
     if request.chunk_metadata:
