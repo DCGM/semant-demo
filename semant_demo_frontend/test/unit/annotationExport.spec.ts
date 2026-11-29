@@ -214,29 +214,7 @@ describe('AnnotationExportDialog', () => {
     await flushPromises()
     expect(byTestId('export-download')?.textContent).toContain('Download JSON')
     expect(separator.style.display).toBe('none')
-    // The only note of the scopes is the one about pending proposals.
-    const captions = byTestId('export-scope-selection')?.closest('fieldset')?.querySelectorAll('.text-caption') ?? []
-    expect(Array.from(captions).map(c => c.getAttribute('data-testid'))).toEqual(['export-proposals-note'])
+    expect(byTestId('export-scope-selection')?.closest('fieldset')?.querySelector('.text-caption')).toBeNull()
     wrapper.unmount()
-  })
-
-  it('says before the export when pending proposals are included', async () => {
-    const note = () => byTestId('export-proposals-note')?.textContent ?? null
-    const shown = await open({ filters: filters({ types: [SpanType.pos, SpanType.auto] }) })
-    expect(checked('export-scope-filters')).toBe(true)
-    expect(note()).toContain('Remove Proposals from the status filter')
-    byTestId('export-scope-collection')?.click()
-    await flushPromises()
-    expect(note()).toContain('Uncheck Proposals')
-    byTestId('export-status-auto')?.click()
-    await flushPromises()
-    expect(note()).toBeNull()
-    shown.unmount()
-    const confirmedOnly = await open({ filters: filters({ types: [SpanType.pos] }) })
-    expect(note()).toBeNull()
-    confirmedOnly.unmount()
-    const selected = await open({ selectedIds: new Set(['a']), filters: filters({ types: [SpanType.pos] }) })
-    expect(note()).toContain('pending proposals (not accepted) included')
-    selected.unmount()
   })
 })

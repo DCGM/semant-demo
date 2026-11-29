@@ -48,10 +48,6 @@
       >
         Choose at least one status.
       </div>
-      <!-- Pending proposals are exported as the results hold them, never silently (#826). -->
-      <div v-if="proposalsNote" class="text-caption text-orange-10" data-testid="export-proposals-note">
-        {{ proposalsNote }}
-      </div>
     </fieldset>
 
     <fieldset class="annotation-export__group" :disabled="running">
@@ -187,25 +183,6 @@ let controller: AbortController | null = null
 const selectedCount = computed(() => props.selectedIds.size)
 const filtersExportable = computed(() => !props.ranked || props.total > 0)
 const isJson = computed(() => options.value.format === ExportFormat.json)
-
-/**
- * Whether the file can hold pending proposals, said before the export: the selection as chosen,
- * the filter matches when the status filter shows proposals, the collection when Proposals is checked.
- */
-const proposalsNote = computed(() => {
-  switch (options.value.scope) {
-    case AnnotationExportScope.selection:
-      return 'The whole selection is exported, pending proposals (not accepted) included.'
-    case AnnotationExportScope.filters:
-      return props.filters.types.includes(SpanType.auto)
-        ? 'Includes pending proposals (not accepted): the status filter shows them. Remove Proposals from the status filter to leave them out.'
-        : null
-    default:
-      return options.value.types.includes(SpanType.auto)
-        ? 'Includes pending proposals (not accepted). Uncheck Proposals to leave them out.'
-        : null
-  }
-})
 
 function statusLabel (type: SpanType): string {
   const n = counts.value && { [SpanType.pos]: counts.value.approved, [SpanType.auto]: counts.value.suggestions, [SpanType.neg]: counts.value.rejected }[type]
