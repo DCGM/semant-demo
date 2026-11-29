@@ -2,8 +2,18 @@
   <div class="span-discussion-chat column no-wrap" data-testid="span-discussion">
     <!-- Conversation -->
     <div ref="scrollContainer" class="conversation col q-pa-md" aria-live="polite">
-      <div v-if="messages.length === 0 && !isStreaming" class="text-grey-7 q-py-sm text-center">
-        Ask the assistant whether this span fits the tag, or pick one of the suggestions below.
+      <!-- Suggested questions, as the messages the user could send, while the conversation is
+           empty. Pointing at one sets it apart; a click sends it. -->
+      <div v-if="messages.length === 0 && !isStreaming" class="suggested" role="group" aria-label="Suggested questions">
+        <div class="msg-role suggested__label" aria-hidden="true">Suggested</div>
+        <button
+          v-for="(prompt, i) in SUGGESTED_PROMPTS"
+          :key="i"
+          type="button"
+          class="suggested__item"
+          data-testid="span-discussion-suggestion"
+          @click="onSuggestionClick(prompt)"
+        >{{ prompt }}</button>
       </div>
       <div
         v-for="(m, i) in messages"
@@ -26,22 +36,6 @@
     </div>
 
     <q-separator />
-
-    <!-- Suggested prompts, while the conversation is idle (empty or after an answer). -->
-    <div v-if="showSuggestions" class="suggestions q-px-md q-pt-sm q-pb-xs">
-      <q-btn
-        v-for="(s, i) in SUGGESTED_PROMPTS"
-        :key="i"
-        no-caps
-        outline
-        color="primary"
-        class="suggestion-btn"
-        :class="{ 'suggestion-btn--compact': compact }"
-        :icon="s.icon"
-        :label="s.label"
-        @click="onSuggestionClick(s.prompt)"
-      />
-    </div>
 
     <!-- Input -->
     <div class="q-pa-md">
@@ -102,9 +96,7 @@ import type useSpanDiscussion from './useSpanDiscussion'
 const props = withDefaults(defineProps<{
   discussion: ReturnType<typeof useSpanDiscussion>
   autofocus?: boolean
-  /** Suggestions in a narrow column (the sidebar): one per line, smaller. */
-  compact?: boolean
-}>(), { autofocus: false, compact: false })
+}>(), { autofocus: false })
 
 const messages = computed(() => props.discussion.messages.value)
 const isStreaming = computed(() => props.discussion.isStreaming.value)
@@ -112,39 +104,13 @@ const error = computed(() => props.discussion.error.value)
 const draft = ref('')
 const scrollContainer = ref<HTMLElement | null>(null)
 
-// Quick-start prompts. They are sent verbatim as user messages: the model receives the span,
-// tag and document context anyway in its instructions.
-const SUGGESTED_PROMPTS: { icon: string; label: string; prompt: string }[] = [
-  {
-    icon: 'help_outline',
-    label: 'Does this tag fit the highlighted text?',
-    prompt: 'Does this tag fit the highlighted text? Explain why or why not.'
-  },
-  {
-    icon: 'thumb_up',
-    label: 'Arguments FOR this tagging',
-    prompt: 'Give arguments for why this span SHOULD be labelled with this tag.'
-  },
-  {
-    icon: 'thumb_down',
-    label: 'Arguments AGAINST this tagging',
-    prompt: 'Give arguments for why this span SHOULD NOT be labelled with this tag.'
-  },
-  {
-    icon: 'balance',
-    label: 'Summarise pros and cons',
-    prompt: 'In a single answer, summarise the arguments for and against tagging this span and recommend whether to keep or remove it.'
-  },
-  {
-    icon: 'travel_explore',
-    label: 'Explain the wider context',
-    prompt: 'Explain the wider context around the highlighted text — what is happening in the surrounding passage and how it relates to this span.'
-  },
-  {
-    icon: 'menu_book',
-    label: 'What is this text about?',
-    prompt: 'Explain what the surrounding text is actually about. I do not understand it.'
-  }
+// Suggested questions, sent as written: the model receives the span, tag and document context
+// anyway in its instructions.
+const SUGGESTED_PROMPTS = [
+  'Does this tag fit the highlighted text? Explain why or why not.',
+  'Summarise the arguments for and against this tag, and recommend whether to keep it.',
+  'Are the boundaries of the highlighted text right, or should it start or end elsewhere?',
+  'Explain the wider context: what is the surrounding passage about, and how does the highlighted text relate to it?'
 ]
 
 const scrollToBottom = () => {
@@ -170,12 +136,6 @@ const onSuggestionClick = async (prompt: string) => {
   if (isStreaming.value) return
   await props.discussion.send(prompt)
 }
-
-const showSuggestions = computed(() => {
-  if (isStreaming.value) return false
-  if (messages.value.length === 0) return true
-  return messages.value[messages.value.length - 1]?.role === 'assistant'
-})
 </script>
 
 <style scoped>
@@ -189,31 +149,50 @@ const showSuggestions = computed(() => {
   background: #fcfcfc;
 }
 
-.suggestions {
+.suggested {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
-  background: #fafafa;
 }
 
-.suggestion-btn {
-  white-space: normal;
-  line-height: 1.25;
-  text-transform: none;
-  font-size: 13px;
-  padding: 6px 12px;
+.suggested__label {
+  align-self: flex-end;
+  margin-bottom: 0;
 }
 
-.suggestion-btn--compact {
-  width: 100%;
-  font-size: 12px;
-  padding: 4px 10px;
-}
-
-.suggestion-btn :deep(.q-btn__content) {
-  justify-content: flex-start;
+.suggested__item {
+  max-width: 85%;
+  padding: 8px 12px;
+  border: 1px dashed #64b5f6;
+  border-radius: 10px;
+  border-bottom-right-radius: 2px;
+  background: #f5faff;
+  color: #0d47a1;
+  font: inherit;
+  line-height: 1.45;
   text-align: left;
-  flex-wrap: nowrap;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+/* The one pointed at (or focused) stands out: the others fade. */
+.suggested:hover .suggested__item:not(:hover),
+.suggested:has(.suggested__item:focus-visible) .suggested__item:not(:focus-visible) {
+  opacity: 0.45;
+}
+
+.suggested__item:hover,
+.suggested__item:focus-visible {
+  background: #e3f2fd;
+  outline: none;
+  border-style: solid;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suggested__item {
+    transition: none;
+  }
 }
 
 .msg-row {

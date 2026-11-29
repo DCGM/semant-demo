@@ -33,7 +33,7 @@
 
     <q-separator />
 
-    <SpanDiscussionChat v-if="discussion.context.value" :discussion="discussion" compact class="col" />
+    <SpanDiscussionChat v-if="discussion.context.value" :discussion="discussion" class="col" />
   </div>
 </template>
 

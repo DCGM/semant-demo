@@ -177,6 +177,30 @@ describe('the AI panel of the annotations sidebar', () => {
     expect(chats[0].signal?.aborted).toBe(true)
   })
 
+  it('offers suggested questions in an empty conversation only; one is sent as written', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    const suggestions = () => Array.from(panel()!.querySelectorAll<HTMLElement>('[data-testid="span-discussion-suggestion"]'))
+    expect(suggestions()).toHaveLength(4)
+    const prompt = suggestions()[2].textContent!.trim()
+    expect(prompt).toMatch(/boundaries/)
+    suggestions()[2].click()
+    await flushPromises()
+    expect(chats[0].body).toMatchObject({ messages: [{ role: 'user', content: prompt }] })
+    expect(suggestions()).toHaveLength(0)
+    reply(0, 'They are right.')
+    chats[0].controller.close()
+    await flushPromises()
+    expect(suggestions()).toHaveLength(0) // not after an answer either
+    panel()!.querySelector<HTMLElement>('[data-testid="span-discussion-new"]')!.click()
+    await flushPromises()
+    expect(suggestions()).toHaveLength(4)
+    wrapper.unmount()
+  })
+
   it('renders the answer as Markdown without its raw HTML', async () => {
     const { wrapper, sidebar, selection } = await mountPage()
     selection.focus(row('a1', 'Karel Čapek'))
