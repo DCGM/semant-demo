@@ -1596,7 +1596,6 @@ test('the selection, outside the filters too, and the filter matches download as
   await page.getByTestId('export-csv').click()
   const dialog = page.getByTestId('export-panel')
   await expect(dialog.getByTestId('export-scope-selection')).toHaveAttribute('aria-checked', 'true')
-  await expect(dialog.getByTestId('export-hidden-selected')).toContainText('2 of them are not shown by the current filters')
   await expect(dialog.getByTestId('export-target')).toHaveText('Exports 2 selected annotations.')
   let downloading = page.waitForEvent('download')
   await dialog.getByTestId('export-download').click()
@@ -1607,7 +1606,6 @@ test('the selection, outside the filters too, and the filter matches download as
 
   // The current filters: every confirmed annotation, not the selection.
   await dialog.getByTestId('export-scope-filters').click()
-  await expect(dialog.getByTestId('export-filter-summary')).toContainText('Status: Confirmed')
   downloading = page.waitForEvent('download')
   await dialog.getByTestId('export-download').click()
   const matches = await csvRows(await downloading)

@@ -4,7 +4,7 @@ import { Quasar } from 'quasar'
 
 import AnnotationExportPanel from 'src/features/annotations/concordance/AnnotationExportPanel.vue'
 import {
-  defaultExportOptions, downloadExport, jsonCompletion, exportFailure, exportFilterSummary, exportRequest, InterruptedDownload, resultText
+  defaultExportOptions, downloadExport, jsonCompletion, exportFailure, exportRequest, InterruptedDownload, resultText
 } from 'src/features/annotations/concordance/annotationExport'
 import { defaultFilters, type ConcordanceFilters } from 'src/features/annotations/concordance/concordanceStore'
 import { AnnotationExportScope, CsvDelimiter, ExportFormat, RetrievalMode, SpanType } from 'src/generated/api'
@@ -65,14 +65,6 @@ describe('export requests', () => {
     const whole = new Blob(['{"manifest":{},"annotations":[{"a":1}],"completion":{"complete":false,"missing_ids":["x","y"]}}'])
     expect(await jsonCompletion(whole)).toEqual({ complete: false, missingIds: ['x', 'y'] })
     await expect(jsonCompletion(new Blob(['{"manifest":{},"annotations":[{"a":1}']))).rejects.toBeInstanceOf(InterruptedDownload)
-  })
-
-  it('names the statuses of the filter scope even when they are the default', () => {
-    expect(exportFilterSummary(filters(), [])).toBe('Filters: Status: Confirmed, Proposals.')
-    expect(exportFilterSummary(filters({ types: [SpanType.neg] }), [
-      { key: 'types', group: 'Status', label: 'Rejected', remove: {} },
-      { key: 'tag:t', group: 'Tag', label: 'Osoba', remove: {} }
-    ])).toBe('Filters: Status: Rejected · Tag: Osoba.')
   })
 
   it('describes what was saved, including missing selected annotations', () => {
@@ -148,9 +140,7 @@ describe('AnnotationExportDialog', () => {
     active: false,
     collectionId: 'col-1',
     filters: filters(),
-    filterSummary: 'Filters: Status: Confirmed, Proposals.',
     selectedIds: new Set<string>(),
-    hiddenSelected: 0,
     total: 42,
     ranked: false
   }
@@ -163,11 +153,10 @@ describe('AnnotationExportDialog', () => {
   const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
   const checked = (id: string) => byTestId(id)?.getAttribute('aria-checked') === 'true'
 
-  it('opens on the selection, flags members outside the filters and shows its count', async () => {
-    const wrapper = await open({ selectedIds: new Set(['a', 'b', 'c']), hiddenSelected: 2 })
+  it('opens on the selection and shows its count', async () => {
+    const wrapper = await open({ selectedIds: new Set(['a', 'b', 'c']) })
     expect(checked('export-scope-selection')).toBe(true)
     expect(byTestId('export-scope-selection')?.textContent).toContain('Selected annotations (3)')
-    expect(byTestId('export-hidden-selected')?.textContent).toContain('2 of them are not shown by the current filters')
     expect(byTestId('export-target')?.textContent).toContain('Exports 3 selected annotations.')
     wrapper.unmount()
   })
@@ -181,7 +170,6 @@ describe('AnnotationExportDialog', () => {
     const lexical = await open()
     expect(checked('export-scope-filters')).toBe(true)
     expect(byTestId('export-scope-filters')?.textContent).toContain('Current filter matches (42)')
-    expect(byTestId('export-filter-summary')?.textContent).toContain('Status: Confirmed, Proposals')
     lexical.unmount()
   })
 
@@ -198,6 +186,20 @@ describe('AnnotationExportDialog', () => {
     expect(bodies).toEqual([{ scope: 'collection', types: ['pos', 'neg'], document_metadata: true, chunk_metadata: false, provenance: true, delimiter: 'comma', format: 'csv' }])
     expect(clicks).toHaveBeenCalledWith('annotations-collection.csv')
     expect(byTestId('export-result')?.textContent).toContain('Saved annotations-collection.csv: 7 annotations (all annotations in the collection).')
+    wrapper.unmount()
+  })
+
+  it('shows the separator under the format only for CSV', async () => {
+    const wrapper = await open()
+    const separator = byTestId('export-separator') as HTMLElement
+    const order = Array.from(document.querySelectorAll('[data-testid="export-format"], [data-testid="export-separator"], [data-testid="export-document-metadata"]'))
+    expect(order.map(e => e.getAttribute('data-testid'))).toEqual(['export-format', 'export-separator', 'export-document-metadata'])
+    expect(separator.style.display).not.toBe('none')
+    byTestId('export-format')?.querySelectorAll<HTMLElement>('[role="radio"]')[1]?.click()
+    await flushPromises()
+    expect(byTestId('export-download')?.textContent).toContain('Download JSON')
+    expect(separator.style.display).toBe('none')
+    expect(byTestId('export-scope-selection')?.closest('fieldset')?.querySelector('.text-caption')).toBeNull()
     wrapper.unmount()
   })
 })

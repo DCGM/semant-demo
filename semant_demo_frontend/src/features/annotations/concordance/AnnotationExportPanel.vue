@@ -1,178 +1,145 @@
 <template>
   <!-- Export of the workspace's annotations as CSV or JSON (#719, #826), in the right sidebar: what to
-       export, the format, which groups, the separator; the file is saved only once it arrived whole, and
-       the panel then says what it holds. The page keeps this panel open while it is the chosen one. -->
+       export, the format (the separator only for CSV), which groups; the file is saved only once it
+       arrived whole, and the panel then says what it holds. The page keeps this panel open while it is
+       the chosen one. -->
   <div class="annotation-export" data-testid="export-panel">
-    <div class="text-subtitle1 annotation-export__title">Export annotations</div>
-      <div class="annotation-export__body">
-    <fieldset class="annotation-export__group" :disabled="running">
-          <legend class="text-subtitle2">Annotations</legend>
-
-          <div class="annotation-export__choice">
-            <q-radio
-              v-model="options.scope"
-              :val="AnnotationExportScope.selection"
-              :disable="!selectedCount || running"
-              :label="`Selected annotations (${selectedCount})`"
-              data-testid="export-scope-selection"
-            />
-            <div class="annotation-export__caption text-caption text-grey-8">
-              <template v-if="!selectedCount">Nothing is selected.</template>
-              <template v-else>
-                Every selected annotation, whatever its status.
-                <span v-if="hiddenSelected" class="text-orange-10" data-testid="export-hidden-selected">
-                  {{ plural(hiddenSelected, 'of them is', 'of them are') }} not shown by the current filters (or no
-                  longer {{ hiddenSelected === 1 ? 'exists' : 'exist' }}); {{ hiddenSelected === 1 ? 'it is' : 'they are' }}
-                  exported too.
-                </span>
-              </template>
-            </div>
-          </div>
-
-          <div class="annotation-export__choice">
-            <q-radio
-              v-model="options.scope"
-              :val="AnnotationExportScope.filters"
-              :disable="!filtersExportable || running"
-              :label="ranked ? `Top ${total} of the ranked result` : `Current filter matches (${total})`"
-              data-testid="export-scope-filters"
-            />
-            <div class="annotation-export__caption text-caption text-grey-8">
-              <template v-if="ranked">
-                Exactly the ranked top list shown, not every match; the file says so. Clear <em>Similarity</em>
-                (or Find similar) to export every match.
-                <span data-testid="export-filter-summary">{{ filterSummary }}</span>
-              </template>
-              <template v-else>
-                Every match on all pages, not only the rows shown.
-                <span data-testid="export-filter-summary">{{ filterSummary }}</span>
-              </template>
-            </div>
-          </div>
-
-          <div class="annotation-export__choice">
-            <q-radio
-              v-model="options.scope"
-              :val="AnnotationExportScope.collection"
-              :disable="running"
-              label="All annotations in the collection"
-              data-testid="export-scope-collection"
-            />
-            <div class="annotation-export__caption text-caption text-grey-8">No filters; only the statuses chosen here.</div>
-            <div class="annotation-export__statuses" role="group" aria-label="Statuses to export">
-              <q-checkbox
-                v-for="type in TYPES"
-                :key="type"
-                v-model="options.types"
-                :val="type"
-                dense
-                :disable="options.scope !== AnnotationExportScope.collection || running"
-                :label="statusLabel(type)"
-                :data-testid="`export-status-${type}`"
-              />
-            </div>
-            <div
-              v-if="options.scope === AnnotationExportScope.collection && !options.types.length"
-              class="text-caption text-negative"
-              role="alert"
-            >
-              Choose at least one status.
-            </div>
-          </div>
-        </fieldset>
+    <div class="text-subtitle1">Export annotations</div>
 
     <fieldset class="annotation-export__group" :disabled="running">
-          <legend class="text-subtitle2">Format</legend>
-          <q-option-group
-            v-model="options.format"
-            inline
-            dense
-            :options="FORMATS"
-            :disable="running"
-            data-testid="export-format"
-          />
-          <div v-if="isJson" class="text-caption text-grey-8">
-            One JSON file: a manifest (scope, counts, tag and attribute definitions), the annotations with exact
-            text, and a closing completion record. A file without it is incomplete.
-          </div>
-        </fieldset>
+      <legend class="text-subtitle2">Annotations</legend>
+      <q-radio
+        v-model="options.scope"
+        :val="AnnotationExportScope.selection"
+        :disable="!selectedCount || running"
+        :label="`Selected annotations (${selectedCount})`"
+        data-testid="export-scope-selection"
+      />
+      <q-radio
+        v-model="options.scope"
+        :val="AnnotationExportScope.filters"
+        :disable="!filtersExportable || running"
+        :label="ranked ? `Top ${total} of the ranked result` : `Current filter matches (${total})`"
+        data-testid="export-scope-filters"
+      />
+      <q-radio
+        v-model="options.scope"
+        :val="AnnotationExportScope.collection"
+        :disable="running"
+        label="All annotations in the collection"
+        data-testid="export-scope-collection"
+      />
+      <div class="annotation-export__statuses" role="group" aria-label="Statuses to export">
+        <q-checkbox
+          v-for="type in TYPES"
+          :key="type"
+          v-model="options.types"
+          :val="type"
+          dense
+          :disable="options.scope !== AnnotationExportScope.collection || running"
+          :label="statusLabel(type)"
+          :data-testid="`export-status-${type}`"
+        />
+      </div>
+      <div
+        v-if="options.scope === AnnotationExportScope.collection && !options.types.length"
+        class="text-caption text-negative"
+        role="alert"
+      >
+        Choose at least one status.
+      </div>
+    </fieldset>
 
     <fieldset class="annotation-export__group" :disabled="running">
-          <legend class="text-subtitle2">{{ isJson ? 'Content' : 'Columns' }}</legend>
-          <div class="text-caption text-grey-8 q-mb-xs">
-            Always included: annotation and tag ids, tag, status, annotated text with left and right context,
-            document id with the start and end in the document's text, and attribute values.
-          </div>
-          <q-toggle
-            v-model="options.documentMetadata"
-            dense
-            label="Document metadata (title, year, authors, library, language, …)"
-            data-testid="export-document-metadata"
-          />
-          <q-toggle
-            v-model="options.chunkMetadata"
-            dense
-            label="Language and classifications of the passage where the annotation starts"
-            data-testid="export-chunk-metadata"
-          />
-          <q-toggle
-            v-model="options.provenance"
-            dense
-            label="Provenance (who created and reviewed it, when, AI run and confidence)"
-            data-testid="export-provenance"
-          />
-          <q-toggle
-            v-if="isJson"
-            v-model="options.audit"
-            dense
-            label="Audit: also list attribute values kept on proposed, rejected or inapplicable annotations (never accepted)"
-            data-testid="export-audit"
-          />
-        </fieldset>
-
-    <fieldset v-if="!isJson" class="annotation-export__group" :disabled="running">
-          <legend class="text-subtitle2">Separator</legend>
+      <legend class="text-subtitle2">Format</legend>
+      <q-option-group
+        v-model="options.format"
+        inline
+        dense
+        :options="FORMATS"
+        :disable="running"
+        data-testid="export-format"
+      />
+      <!-- Only a CSV has a separator: it slides in and out under the format. -->
+      <q-slide-transition>
+        <div v-show="!isJson" class="annotation-export__separator" data-testid="export-separator">
+          <div class="text-caption text-grey-8">Separator</div>
           <q-option-group
             v-model="options.delimiter"
             inline
             dense
             :options="DELIMITERS"
-            :disable="running"
+            :disable="running || isJson"
             data-testid="export-delimiter"
           />
-        </fieldset>
-      </div>
+        </div>
+      </q-slide-transition>
+    </fieldset>
 
-      <div class="annotation-export__status" aria-live="polite">
-        <div v-if="error" class="text-negative" role="alert" data-testid="export-error">{{ error }}</div>
-        <div v-else-if="result" class="annotation-export__result" role="status" data-testid="export-result">
-          <q-icon name="task_alt" color="positive" size="1.2em" aria-hidden="true" />
-          <span>{{ resultText(result) }}</span>
-        </div>
-        <div v-else-if="running" class="text-grey-8" role="status">
-          <q-spinner size="1.1em" color="primary" /> Writing the file…
-        </div>
-        <div v-else class="text-grey-8" data-testid="export-target">{{ targetText }}</div>
+    <fieldset class="annotation-export__group" :disabled="running">
+      <legend class="text-subtitle2">{{ isJson ? 'Content' : 'Columns' }}</legend>
+      <div class="text-caption text-grey-8 q-mb-xs">
+        Always included: annotation and tag ids, tag, status, annotated text with left and right context,
+        document id with the start and end in the document's text, and attribute values.
       </div>
-      <div class="annotation-export__actions">
-        <q-btn
-          unelevated
-          no-caps
-          color="primary"
-          icon="download"
-          :label="isJson ? 'Download JSON' : 'Download CSV'"
-          :loading="running"
-          :disable="!canExport"
-          data-testid="export-download"
-          @click="download"
-        />
+      <q-toggle
+        v-model="options.documentMetadata"
+        dense
+        label="Document metadata (title, year, authors, library, language, …)"
+        data-testid="export-document-metadata"
+      />
+      <q-toggle
+        v-model="options.chunkMetadata"
+        dense
+        label="Language and classifications of the passage where the annotation starts"
+        data-testid="export-chunk-metadata"
+      />
+      <q-toggle
+        v-model="options.provenance"
+        dense
+        label="Provenance (who created and reviewed it, when, AI run and confidence)"
+        data-testid="export-provenance"
+      />
+      <q-toggle
+        v-if="isJson"
+        v-model="options.audit"
+        dense
+        label="Audit: also list attribute values kept on proposed, rejected or inapplicable annotations (never accepted)"
+        data-testid="export-audit"
+      />
+    </fieldset>
+
+    <div class="annotation-export__status" aria-live="polite">
+      <div v-if="error" class="text-negative" role="alert" data-testid="export-error">{{ error }}</div>
+      <div v-else-if="result" class="annotation-export__result" role="status" data-testid="export-result">
+        <q-icon name="task_alt" color="positive" size="1.2em" aria-hidden="true" />
+        <span>{{ resultText(result) }}</span>
       </div>
+      <div v-else-if="running" class="text-grey-8" role="status">
+        <q-spinner size="1.1em" color="primary" /> Writing the file…
+      </div>
+      <div v-else class="text-grey-8" data-testid="export-target">{{ targetText }}</div>
+    </div>
+
+    <div class="annotation-export__actions">
+      <q-btn
+        unelevated
+        no-caps
+        color="primary"
+        icon="download"
+        :label="isJson ? 'Download JSON' : 'Download CSV'"
+        :loading="running"
+        :disable="!canExport"
+        data-testid="export-download"
+        @click="download"
+      />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { QBtn, QCheckbox, QIcon, QOptionGroup, QRadio, QSpinner, QToggle } from 'quasar'
+import { QBtn, QCheckbox, QIcon, QOptionGroup, QRadio, QSlideTransition, QSpinner, QToggle } from 'quasar'
 import { AnnotationExportScope, CsvDelimiter, ExportFormat, SpanType, type AnnotationCounts } from 'src/generated/api'
 import { countAnnotations } from 'src/features/annotations/annotationCounts'
 import { plural } from 'src/shared/plural'
@@ -187,16 +154,11 @@ const props = defineProps<{
   active: boolean
   collectionId: string
   filters: ConcordanceFilters
-  /** The active filters in words ("Tag: Osoba · Status: Rejected"). */
-  filterSummary: string
   selectedIds: Set<string>
-  /** Selected annotations the current filters do not show; null while unknown. */
-  hiddenSelected: number | null
   /** Matches of the current filters. */
   total: number
   /** The results are a ranked top k (#664): the filter scope then exports exactly that top k (#826). */
   ranked: boolean
-  /** A ranked mode waits for its text. */
 }>()
 
 const emit = defineEmits<{ busy: [value: boolean] }>()
@@ -306,12 +268,6 @@ onBeforeUnmount(() => controller?.abort())
   justify-content: flex-end;
 }
 
-.annotation-export__body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 .annotation-export__group {
   border: 0;
   margin: 0;
@@ -326,8 +282,8 @@ onBeforeUnmount(() => controller?.abort())
   margin-bottom: 4px;
 }
 
-.annotation-export__caption {
-  margin-left: 40px;
+.annotation-export__separator {
+  margin: 4px 0 0 4px;
 }
 
 .annotation-export__statuses {
