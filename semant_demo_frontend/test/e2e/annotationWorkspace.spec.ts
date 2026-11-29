@@ -1614,7 +1614,7 @@ test('the selection, outside the filters too, and the filter matches download as
   expect(matches.map(r => r.status)).toEqual(['confirmed', 'confirmed'])
   expect((await downloading).suggestedFilename()).toMatch(/^annotations-filters-\d{4}-\d{2}-\d{2}\.csv$/)
   // The chosen panel stays when a row is opened (its options and result are not replaced).
-  await row(page, 'Lhoty').click()
+  await rows(page).first().click()
   await expect(dialog).toBeVisible()
   await expect(page.getByTestId('right-sidebar-title')).toHaveText('Export')
 })
