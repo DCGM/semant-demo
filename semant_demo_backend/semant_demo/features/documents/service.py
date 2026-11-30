@@ -15,6 +15,9 @@ ids are not confirmed. Corpus-wide reads (browse, counts) without a collection c
 public documents (``DocumentRepository``). ``user`` is the authenticated user or ``None``;
 malformed ids are "not found".
 """
+import asyncio
+from collections.abc import Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
@@ -25,7 +28,7 @@ from semant_demo.features.user_collections.access import Principal
 from semant_demo.features.documents.criteria import (
     ChunkFilters, ChunkVocabulary, Condition, DocumentFilters, document_level_conditions)
 from semant_demo.features.documents.schemas import DocumentChunk, AdjacentChunks, Document, DocumentBrowse, DocumentChunkWindow, DocumentDetail, \
-    DocumentViewChunk
+    DocumentViewChunk, ContextPassage, DocumentRange, HitContexts
 
 Id = str | UUID
 
@@ -193,6 +196,199 @@ async def read_chunks_in_collection(documents: DocumentRepository, collections: 
     if detail is None:
         raise NotFoundError(f"Document with id {document_id} not found")
     return detail
+
+
+#########################################
+# Document-scoped reads (#842, #248)    #
+#########################################
+
+@dataclass(frozen=True)
+class DocumentScope:
+    """The chunks of one document a caller may read, checked by ``document_scope`` (build it only
+    there): a public document (``collection_id`` None, all its chunks), or a document in a
+    collection the caller can read, of which only the chunks linked to that collection count
+    (ADR 0006: the scope of the document chat and summary), never the whole document (#279)."""
+    document_id: UUID
+    collection_id: UUID | None = None
+
+
+async def document_scope(documents: DocumentRepository, collections: UserCollectionRepository,
+                         user: Principal | None, document_id: Id, collection_id: Id | None = None) -> DocumentScope:
+    """The scope of ``document_id`` for ``user`` (``readable_document``'s rule); "not found" when the
+    document is not readable, and the collection's access errors propagate."""
+    if collection_id is None:
+        return DocumentScope(await readable_document(documents, collections, user, document_id))
+    grant = await access.require_collection_read(collections, user, collection_id)
+    doc = await access.require_document_in_collection(collections, access.parse_id(document_id, "Document"),
+                                                      grant.collection_id)
+    return DocumentScope(doc, grant.collection_id)
+
+
+MAX_ORDER = 10_000_000
+"""The highest chunk order a document-scoped read or search accepts: far above any real document
+(the longest have thousands of chunks), and far below the store's 64-bit integer, which a larger
+value would overflow (a store error instead of an invalid request)."""
+MAX_RANGE_CHUNKS = 50
+"""Most orders one ``read_document_range`` covers."""
+MAX_CONTEXT_HITS = 25
+"""Most chunks one ``read_hit_contexts`` call expands."""
+MAX_CONTEXT_SIDE = 10
+"""Most neighbours read on either side of each chunk in ``read_hit_contexts``."""
+
+
+async def read_document_range(documents: DocumentRepository, scope: DocumentScope, start_order: int,
+                              limit: int) -> DocumentRange:
+    """The scope's chunks with ``start_order <= order < start_order + limit``, in document order.
+
+    Orders are listed, never compared (``>=``/``<=`` would cost the whole corpus, #376), so a
+    long document is read from any point without its beginning. A collection scope may have
+    gaps: then the range holds fewer chunks, also none, and ``has_more`` tells whether the
+    *document* continues, not whether the scope has more chunks further on (that would need a
+    ``>`` query over the whole corpus); a reader of a collection scope should not page to the
+    document's end through empty ranges."""
+    if not 0 <= start_order <= MAX_ORDER:
+        raise InvalidRequestError(f"start_order must be between 0 and {MAX_ORDER}")
+    if not 1 <= limit <= MAX_RANGE_CHUNKS:
+        raise InvalidRequestError(f"limit must be between 1 and {MAX_RANGE_CHUNKS}")
+    end = start_order + limit
+    if scope.collection_id is None:
+        # One order more tells whether the document continues.
+        chunks = await documents.read_chunks_at_orders(scope.document_id, range(start_order, end + 1))
+        has_more = any(chunk.order == end for chunk in chunks)
+        chunks = [chunk for chunk in chunks if chunk.order != end]
+    else:
+        chunks, following = await asyncio.gather(
+            documents.read_chunks_at_orders(scope.document_id, range(start_order, end), scope.collection_id),
+            documents.read_chunks_at_orders(scope.document_id, [end]))
+        has_more = bool(following)
+    return DocumentRange(start_order=start_order, next_order=end, chunks=chunks, has_more=has_more)
+
+
+@dataclass(frozen=True)
+class ScopeIndex:
+    """The scope's chunk orders, ascending, each once; the ids of all its chunks (``chunk_ids``);
+    and how many have no order (``unordered``): those cannot be read by order (ADR 0009 gives
+    every chunk one), so a reader of the scope must count them as left out. ``total`` counts
+    chunks, so several chunks with one order (a damaged import) all count."""
+    orders: list[int]
+    chunk_ids: frozenset[UUID] = frozenset()
+    unordered: int = 0
+
+    @property
+    def total(self) -> int:
+        return len(self.chunk_ids)
+
+
+async def read_scope_index(documents: DocumentRepository, scope: DocumentScope) -> ScopeIndex:
+    """The scope's chunk orders (no text): how long the scope is and where its beginning, middle and
+    end lie, also in a collection scope with gaps (#843). Raises ``ScopeTooLong`` (an invalid
+    request) for a scope of ``MAX_QUERY_RESULTS`` chunks or more."""
+    pairs = await documents.read_scope_orders(scope.document_id, scope.collection_id)
+    return ScopeIndex(orders=sorted({order for _, order in pairs if order is not None}),
+                      chunk_ids=frozenset(chunk_id for chunk_id, _ in pairs),
+                      unordered=sum(1 for _, order in pairs if order is None))
+
+
+async def read_scope_chunks(documents: DocumentRepository, scope: DocumentScope, orders: Sequence[int]
+                            ) -> list[DocumentChunk]:
+    """The scope's chunks at ``orders`` (from ``read_scope_index``), in document order: equality
+    lookups of the listed orders (#376), restricted to the scope's collection."""
+    if len(orders) > MAX_SCOPE_READ:
+        raise InvalidRequestError(f"At most {MAX_SCOPE_READ} orders can be read at once")
+    return await documents.read_chunks_at_orders(scope.document_id, orders, scope.collection_id)
+
+
+MAX_SCOPE_READ = 200
+"""Most orders one ``read_scope_chunks`` call lists."""
+
+
+def _uuid_or_none(value: Id) -> UUID | None:
+    try:
+        return value if isinstance(value, UUID) else UUID(str(value))
+    except ValueError:
+        return None
+
+
+async def read_hit_contexts(documents: DocumentRepository, scope: DocumentScope, chunk_ids: Sequence[Id],
+                            before: int, after: int, max_chars: int | None = None) -> HitContexts:
+    """The requested chunks of the scope, each with up to ``before``/``after`` neighbouring chunks
+    of the scope, merged into passages of consecutive orders (each chunk once), in document order.
+
+    ``chunk_ids`` are in priority order (e.g. search rank) and come from a client, so each is read
+    and kept only when it is a chunk of the scope; the others are ``omitted_chunk_ids``, and ids
+    that are not UUIDs at all (e.g. a garbled citation) are ignored rather than failing the call. Neighbours
+    stop at a gap of the scope (a chunk outside the collection), so a passage never skips one.
+    ``max_chars`` bounds the total text: first the requested chunks by priority, then their
+    neighbours by distance (all nearest neighbours, by priority, before any farther one); a chunk
+    that does not fit is left out, with the neighbours beyond it on that side (``truncated``). A
+    chunk without an order has no neighbours to read and is omitted."""
+    if len(chunk_ids) > MAX_CONTEXT_HITS:
+        raise InvalidRequestError(f"At most {MAX_CONTEXT_HITS} chunks can be expanded at once")
+    if not (0 <= before <= MAX_CONTEXT_SIDE and 0 <= after <= MAX_CONTEXT_SIDE):
+        raise InvalidRequestError(f"before and after must be between 0 and {MAX_CONTEXT_SIDE}")
+    if max_chars is not None and max_chars < 0:
+        raise InvalidRequestError("max_chars must not be negative")
+    requested = list(dict.fromkeys(chunk_id for chunk_id in map(_uuid_or_none, chunk_ids) if chunk_id is not None))
+    ordered = {chunk_id: order for chunk_id, order in
+               (await documents.read_chunk_orders(scope.document_id, requested)).items() if order is not None}
+    orders = {o for order in ordered.values() for o in range(max(order - before, 0), order + after + 1)}
+    by_order: dict[int, list[DocumentChunk]] = {}
+    for chunk in await documents.read_chunks_at_orders(scope.document_id, sorted(orders), scope.collection_id):
+        by_order.setdefault(chunk.order, []).append(chunk)
+    in_scope = {chunk.id for chunks in by_order.values() for chunk in chunks}
+
+    selected: dict[UUID, DocumentChunk] = {}
+    used, truncated = 0, False
+    omitted: list[UUID] = []
+
+    def take(chunks: list[DocumentChunk]) -> bool:
+        """Select ``chunks`` (one order) if they fit; whether they did."""
+        nonlocal used
+        size = sum(len(chunk.text) for chunk in chunks if chunk.id not in selected)
+        if max_chars is not None and used + size > max_chars:
+            return False
+        used += size
+        selected.update((chunk.id, chunk) for chunk in chunks)
+        return True
+
+    anchors_kept: list[UUID] = []
+    for chunk_id in requested:
+        if chunk_id not in ordered or chunk_id not in in_scope:
+            omitted.append(chunk_id)
+            continue
+        # The two reads are not atomic: a chunk whose order changed between them (a re-import or
+        # repair) is left out rather than failing the call.
+        anchor = next((c for c in by_order.get(ordered[chunk_id], ()) if c.id == chunk_id), None)
+        if anchor is None:
+            omitted.append(chunk_id)
+        elif take([anchor]):
+            anchors_kept.append(chunk_id)
+        else:
+            omitted.append(chunk_id)
+            truncated = True
+    # Neighbours by distance, in rounds over the kept chunks in priority order (before first).
+    stopped: set[tuple[UUID, int]] = set()  # (chunk, side: -1 before, 1 after) no longer extended
+    for step in range(1, max(before, after) + 1):
+        for chunk_id in anchors_kept:
+            for side, reach in ((-1, before), (1, after)):
+                order = ordered[chunk_id] + side * step
+                if step > reach or (chunk_id, side) in stopped:
+                    continue
+                if order not in by_order:  # a gap of the scope or the document's end
+                    stopped.add((chunk_id, side))
+                elif not take(by_order[order]):
+                    stopped.add((chunk_id, side))
+                    truncated = True
+
+    passages: list[ContextPassage] = []
+    for chunk in sorted(selected.values(), key=lambda c: c.order):
+        if not passages or chunk.order > passages[-1].chunks[-1].order + 1:
+            passages.append(ContextPassage(chunks=[], anchor_chunk_ids=[]))
+        passages[-1].chunks.append(chunk)
+    for passage in passages:
+        ids = {chunk.id for chunk in passage.chunks}
+        passage.anchor_chunk_ids = [chunk_id for chunk_id in anchors_kept if chunk_id in ids]
+    return HitContexts(passages=passages, omitted_chunk_ids=omitted, truncated=truncated)
 
 
 def chunks_in_collection(detail: DocumentDetail) -> list[DocumentViewChunk]:

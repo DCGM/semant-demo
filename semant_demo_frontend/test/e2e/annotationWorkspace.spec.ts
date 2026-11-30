@@ -16,10 +16,35 @@ const rows = (page: Page) => page.getByTestId('kwic-row')
 const row = (page: Page, text: string) => rows(page).filter({ has: page.locator('.kwic__key', { hasText: text }) })
 const panel = (page: Page) => page.getByTestId('chunk-context')
 
+/** The sidebar starts as the rail of icons and expands (animated) when a row opens or a panel is
+ * chosen (#680): waits until it is expanded and its width no longer changes. */
+async function sidebarExpanded (page: Page) {
+  await expect(page.locator('.q-drawer--right:not(.q-drawer--mini)')).toBeVisible()
+  let lastWidth = -1
+  await expect.poll(async () => {
+    const width = await page.evaluate(() => document.querySelector('.q-drawer--right')?.getBoundingClientRect().width ?? 0)
+    const settled = width === lastWidth
+    lastWidth = width
+    return settled
+  }, { message: 'the sidebar width settles' }).toBe(true)
+}
+
 async function openWorkspace (page: Page, userKey = 'owner') {
   await ensureLoggedIn(page, userKey)
   await page.goto(`/#/collections/${chronicles.id}/annotations`)
   await expect(page.getByTestId('concordance-range')).toContainText('matching annotations')
+}
+
+let chroniclesRenamed = false
+
+/** Renames the seeded collection as its owner. */
+async function renameChronicles (request: APIRequestContext, name: string) {
+  chroniclesRenamed = true
+  const response = await request.patch(`/api/user_collections/${chronicles.id}`, {
+    headers: { Authorization: `Bearer ${await apiToken(request, 'owner')}` },
+    data: { name }
+  })
+  expect(response.ok()).toBe(true)
 }
 
 /** Creates a confirmed span through the API (removed again by `deleteAddedSpans`). */
@@ -44,6 +69,9 @@ async function patchSpan (request: APIRequestContext, spanId: string, data: Reco
 
 test.afterEach(async ({ request }) => {
   await deleteAddedSpans(request, 'owner', 'chronicles')
+  // The #838 spec renames the collection; restore it even when that spec times out.
+  if (chroniclesRenamed) await renameChronicles(request, fixture.collection('chronicles').name)
+  chroniclesRenamed = false
 })
 
 test('one aligned line per annotation; rejected ones only on request', async ({ page }) => {
@@ -85,7 +113,7 @@ test('opening, checking and keyboard use are distinct; the source shows the exac
   // Checking a row does not open its source.
   await row(page, 'Prahy').getByRole('checkbox').click()
   await expect(page.getByTestId('concordance-selected')).toHaveText('1 selected')
-  await expect(sidebarPanelButton(page, 'Annotation')).toHaveCount(0)
+  await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-disabled', 'true') // on the rail, not selectable yet
 
   // Clicking a row opens it in the shared sidebar without checking it.
   await row(page, 'Jan Novák').click()
@@ -356,6 +384,7 @@ test('Next brings the open row into view and keeps focus on the sidebar (#704)',
   await expect(rows(page).first()).toHaveAttribute('aria-current', 'true')
   // The sidebar slides in and narrows the page, which can wrap the toolbar: measure the rows
   // only once it is fully in and the page ends where it starts.
+  await sidebarExpanded(page)
   await expect.poll(() => page.evaluate(() => {
     const drawer = document.querySelector('.q-drawer--right')?.getBoundingClientRect()
     const workspace = document.querySelector('[data-testid=collection-annotations]')?.getBoundingClientRect()
@@ -1063,6 +1092,95 @@ test('a long document title takes two lines above the passage, the whole title i
   expect(clipped, 'the title is longer than two lines here').toBe(true)
 })
 
+/** Whether the element's content fits its width (nothing cut off or scrolled sideways). */
+const fitsWidth = (locator: Locator) => locator.evaluate(e => e.scrollWidth <= e.clientWidth)
+
+test('the Statistics panel fits its 420 px sidebar beside a usable list on a 1440 px screen (#680)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openWorkspace(page)
+  const drawer = page.locator('.q-drawer--right')
+  const statistics = page.getByTestId('statistics-sidebar')
+  // Starts as the rail of icons: Annotation unavailable, nothing shown yet.
+  await expect(page.locator('.q-drawer--right.q-drawer--mini')).toBeVisible()
+  await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-disabled', 'true')
+  await expect(statistics).toBeHidden()
+
+  await sidebarPanelButton(page, 'Statistics').click()
+  await expect(page.locator('.q-drawer--right:not(.q-drawer--mini)')).toBeVisible()
+  await expect(page.getByTestId('statistics-sidebar-total')).toBeVisible()
+  await expect.poll(() => drawer.evaluate(e => Math.round(e.getBoundingClientRect().width))).toBe(420)
+  expect(await fitsWidth(statistics), 'panel content fits the sidebar').toBe(true)
+  const [panelBox, tagTable] = await Promise.all([statistics.boundingBox(), page.getByTestId('statistics-sidebar-table-tag').boundingBox()])
+  expect(tagTable!.x + tagTable!.width, 'tag rows within the panel').toBeLessThanOrEqual(panelBox!.x + panelBox!.width)
+
+  // The list beside it keeps its columns and does not scroll sideways.
+  const novak = row(page, 'Jan Novák')
+  await expect(novak.locator('.kwic__tag')).toBeVisible()
+  await expect(novak.locator('.kwic__review')).toBeVisible()
+  expect(await fitsWidth(page.getByTestId('kwic')), 'list fits beside the panel').toBe(true)
+
+  // A value narrows the list beside the panel, which stays open.
+  const place = fixture.tag('place')
+  await page.getByTestId(`statistics-sidebar-table-tag-show-${place.id}`).click()
+  await expect(rows(page).locator('.kwic__tag').filter({ hasNotText: place.name })).toHaveCount(0)
+  await expect(rows(page)).not.toHaveCount(0)
+  await expect(statistics).toBeVisible()
+
+  // Opening a row brings the Annotation panel.
+  await rows(page).first().click()
+  await expect(panel(page).getByTestId('annotation-context')).toBeVisible()
+  await expect(statistics).toBeHidden()
+})
+
+test('the Statistics panel fits the phone overlay and closing it returns to the list (#680)', async ({ page }) => {
+  await useViewport(page, 'phone')
+  await openWorkspace(page)
+  const drawer = page.locator('.q-drawer--right')
+  const statistics = page.getByTestId('statistics-sidebar')
+  // Closed on a phone: the list has the screen.
+  await expect(statistics).toBeHidden()
+  await expect(row(page, 'Jan Novák')).toBeInViewport()
+
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+  await expect(page.getByTestId('statistics-sidebar-total')).toBeVisible()
+  await expect.poll(() => drawer.evaluate(e => {
+    const box = e.getBoundingClientRect()
+    return box.left >= 0 && box.right <= window.innerWidth
+  }), 'the overlay within the screen').toBe(true)
+  expect(await fitsWidth(statistics), 'panel content fits the overlay').toBe(true)
+  await expect(page.getByTestId('statistics-sidebar-open')).toBeInViewport()
+
+  await page.getByRole('button', { name: 'Close sidebar' }).click()
+  await expect(statistics).toBeHidden()
+  await expect(row(page, 'Jan Novák')).toBeInViewport()
+})
+
+test('on a phone the Statistics panel closes to show what its actions lead to (#680 review)', async ({ page }) => {
+  await useViewport(page, 'phone')
+  await openWorkspace(page)
+  const statistics = page.getByTestId('statistics-sidebar')
+  const toggle = page.getByRole('button', { name: 'Toggle sidebar' })
+
+  // A value narrows the list, which the closed overlay then shows.
+  await toggle.click()
+  await expect(page.getByTestId('statistics-sidebar-total')).toBeVisible()
+  const place = fixture.tag('place')
+  await page.getByTestId(`statistics-sidebar-table-tag-show-${place.id}`).click()
+  await expect(statistics).toBeHidden()
+  await expect(rows(page).first()).toBeInViewport()
+  await expect(rows(page)).not.toHaveCount(0)
+  await expect(rows(page).locator('.kwic__tag').filter({ hasNotText: place.name })).toHaveCount(0)
+
+  // Open statistics shows the full view of the same query.
+  await toggle.click()
+  await expect(page.getByTestId('statistics-sidebar-total')).toBeVisible()
+  const total = await page.getByTestId('statistics-sidebar-total').textContent()
+  await page.getByTestId('statistics-sidebar-open').click()
+  await expect(statistics).toBeHidden()
+  await expect(page.getByTestId('annotation-statistics')).toBeInViewport()
+  await expect(page.getByTestId('statistics-total')).toHaveText(total!)
+})
+
 test('a shared user reads the same workspace', async ({ page }) => {
   await useViewport(page, 'phone')
   await openWorkspace(page, 'annotator')
@@ -1495,6 +1613,34 @@ test('the selection, outside the filters too, and the filter matches download as
   expect((await downloading).suggestedFilename()).toMatch(/^annotations-filters-\d{4}-\d{2}-\d{2}\.csv$/)
   await dialog.getByRole('button', { name: 'Close' }).last().click()
   await expect(dialog).toHaveCount(0)
+})
+
+test('the collection header settles once the sidebar is open (#838)', async ({ page, request }) => {
+  const longName = 'Kroniky a dopisy z Moravy a Čech'
+  // A name long enough to be truncated beside the open sidebar, as in the report.
+  await renameChronicles(request, longName)
+  await useViewport(page, 'wide')
+  await openWorkspace(page)
+  await row(page, 'Jan Novák').click()
+  await expect(page.getByTestId('right-sidebar-title')).toHaveText('Annotation')
+  await sidebarExpanded(page) // from the rail (#680): its animation is not the oscillation
+  const title = page.locator('.collection-page-title')
+  await expect(title).toHaveText(longName)
+  // The title and the tabs once resized each other for ever at a width where both only just
+  // fit. With this name the old layout oscillated (period about 200 ms) at about 2060-2090 px;
+  // each width is sampled for longer than one period.
+  for (const width of [2060, 2070, 2080]) {
+    await page.setViewportSize({ width, height: viewports.wide.height })
+    const widths = new Set<number>()
+    for (let sample = 0; sample < 8; sample++) {
+      await page.waitForTimeout(40)
+      widths.add(Math.round((await title.boundingBox())!.width))
+    }
+    expect([...widths], `${width}: the title width is stable`).toHaveLength(1)
+  }
+  // The tabs still fit the page beside the sidebar (their arrows take over when they do not, #489).
+  await page.setViewportSize({ width: 1000, height: viewports.wide.height })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 })
 
 test.describe('saved filters (#824)', () => {

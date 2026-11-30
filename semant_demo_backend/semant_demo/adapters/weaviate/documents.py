@@ -10,6 +10,8 @@ from weaviate import WeaviateAsyncClient
 from weaviate.classes.query import BM25Operator, Filter, QueryReference, Sort
 
 from semant_demo.adapters.weaviate import criteria
+from semant_demo.config import MAX_QUERY_RESULTS
+from semant_demo.core.errors import InvalidRequestError
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.adapters.weaviate.paging import fetch_all
@@ -69,6 +71,12 @@ def _to_text_chunk(obj, document_id: UUID) -> DocumentChunk:
 
 ID_BATCH = 200
 """Ids per query of reads by many ids."""
+SCOPE_PAGE = 2000
+"""Chunks per page of ``read_scope_orders``; ``MAX_QUERY_RESULTS`` is a multiple of it."""
+
+
+class ScopeTooLong(InvalidRequestError):
+    """A document scope has more chunks than one filtered read can reach (``read_scope_orders``)."""
 
 POSITION_PROPERTIES = {"startChar": "start_char", "startWord": "start_word", "wordOpenAtStart": "word_open_at_start"}
 """``Chunks`` properties of a chunk's absolute position in its document (#463), by field of
@@ -196,6 +204,41 @@ class DocumentRepository:
                               if (document_id := _document_id(o)) is not None})
         return documents
 
+    async def read_chunk_orders(self, document_id: UUID, chunk_ids: Sequence[UUID]) -> dict[UUID, int | None]:
+        """The order of each chunk among ``chunk_ids`` that exists and belongs to the document (no
+        text), in batches of ``ID_BATCH``; chunks of other documents are left out."""
+        orders: dict[UUID, int | None] = {}
+        ids = list(dict.fromkeys(chunk_ids))
+        for first in range(0, len(ids), ID_BATCH):
+            batch = ids[first:first + ID_BATCH]
+            response = await self._chunks().query.fetch_objects(
+                filters=Filter.all_of([Filter.by_id().contains_any(batch),
+                                       Filter.by_ref("document").by_id().equal(document_id)]),
+                limit=len(batch), return_properties=["order"])
+            orders.update({o.uuid: o.properties.get("order") for o in response.objects})
+        return orders
+
+    async def read_scope_orders(self, document_id: UUID, collection_id: UUID | None = None
+                                ) -> list[tuple[UUID, int | None]]:
+        """Every chunk of the document (with ``collection_id``, only those linked to that collection)
+        as (id, order), without text or vectors, in no particular order, read in pages of
+        ``SCOPE_PAGE``. Offset paging reaches at most ``MAX_QUERY_RESULTS`` objects (Weaviate's
+        ``QUERY_MAXIMUM_RESULTS``; a filtered read has no cursor): a scope that fills them raises
+        ``ScopeTooLong`` rather than being read in part. The longest documents have about 6,000."""
+        filters = Filter.by_ref("document").by_id().equal(document_id)
+        if collection_id is not None:
+            filters &= Filter.by_ref(link_on=self.collectionNames.user_collection_link_name).by_id().equal(collection_id)
+        objects: list = []
+        while True:
+            response = await self._chunks().query.fetch_objects(
+                filters=filters, limit=SCOPE_PAGE, offset=len(objects), return_properties=["order"])
+            objects.extend(response.objects)
+            if len(response.objects) < SCOPE_PAGE:
+                return [(UUID(str(o.uuid)), o.properties.get("order")) for o in objects]
+            if len(objects) >= MAX_QUERY_RESULTS:
+                raise ScopeTooLong(f"The document has {MAX_QUERY_RESULTS} or more passages here, more than can be "
+                                   "read at once.")
+
     async def _read_orders(self, document_id: UUID, first: int, last: int, **query) -> list:
         """The document's chunk objects with ``first <= order <= last``, sorted by order;
         several chunks with one order are all returned.
@@ -207,13 +250,34 @@ class DocumentRepository:
         """
         if last < first:
             return []
+        return await self._read_order_list(document_id, range(first, last + 1), **query)
+
+    async def _read_order_list(self, document_id: UUID, orders: Sequence[int], collection_id: UUID | None = None,
+                               **query) -> list:
+        """The document's chunk objects whose order is one of ``orders`` (and, with
+        ``collection_id``, that are linked to that collection), sorted by order. As
+        ``_read_orders``: equality lookups of the listed orders, no server-side sort."""
+        if not orders:
+            return []
+        filters = [Filter.by_ref("document").by_id().equal(document_id),
+                   Filter.by_property("order").contains_any(list(orders))]
+        if collection_id is not None:
+            filters.append(Filter.by_ref(link_on=self.collectionNames.user_collection_link_name)
+                           .by_id().equal(collection_id))
         response = await self._chunks().query.fetch_objects(
-            filters=Filter.all_of([Filter.by_ref("document").by_id().equal(document_id),
-                                   Filter.by_property("order").contains_any(list(range(first, last + 1)))]),
-            # A margin over the range, so that duplicate orders are seen rather than cut off.
-            limit=2 * (last - first + 1),
+            filters=Filter.all_of(filters),
+            # A margin over the orders, so that duplicate orders are seen rather than cut off.
+            limit=2 * len(orders),
             **query)
         return sorted(response.objects, key=lambda o: o.properties["order"])
+
+    async def read_chunks_at_orders(self, document_id: UUID, orders: Sequence[int],
+                                    collection_id: UUID | None = None) -> list[DocumentChunk]:
+        """The document's chunks whose order is one of ``orders``, in document order; with
+        ``collection_id`` only those linked to that collection (ADR 0006). Several chunks with
+        one order are all returned."""
+        objects = await self._read_order_list(document_id, sorted(set(orders)), collection_id)
+        return [_to_text_chunk(o, document_id) for o in objects]
 
     async def read_chunk_texts_in_range(self, document_id: UUID, first: int, last: int) -> list[AnnotationChunk]:
         """The document's chunks with ``first <= order <= last`` (order, text, position), in

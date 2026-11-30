@@ -40,7 +40,8 @@ class FakeCollections:
 
 
 class FakeDocuments:
-    """Only ``read_chunks`` is needed: ``read_chunks_in_collection`` never calls the others."""
+    """``read_chunks`` for the summary (``read_chunks_in_collection``); ``read``, ``read_scope_orders``
+    and ``read_chunks_at_orders`` for the document chat route (#843), which reads by scope."""
 
     def __init__(self, chunks: list[DocumentViewChunk], title: str = "Kronika obce Lhota"):
         self._chunks = chunks
@@ -52,6 +53,21 @@ class FakeDocuments:
         if document_id != DOCUMENT:
             return None
         return DocumentDetail(document=Document(id=document_id, title=self._title), chunks=self._chunks)
+
+    def _in_scope(self, document_id, collection_id):
+        return [c for c in self._chunks if document_id == DOCUMENT and collection_id == COLLECTION
+                and c.in_user_collection]
+
+    async def read(self, document_id):
+        return Document(id=document_id, title=self._title) if document_id == DOCUMENT else None
+
+    async def read_scope_orders(self, document_id, collection_id=None):
+        self.reads.append((document_id, collection_id))
+        return [(c.id, c.order) for c in self._in_scope(document_id, collection_id)]
+
+    async def read_chunks_at_orders(self, document_id, orders, collection_id=None):
+        return sorted((c for c in self._in_scope(document_id, collection_id) if c.order in orders),
+                      key=lambda c: c.order)
 
 
 def summarizer(llm, **overrides):

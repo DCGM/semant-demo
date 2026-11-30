@@ -23,10 +23,11 @@ from semant_demo.features.documents import pages as page_service
 from semant_demo.features.documents import service as document_service
 from semant_demo.features.documents.criteria import SearchCriteria
 from semant_demo.features.documents.schemas import (
-    Document, DocumentChunk, DocumentChunkWindow, DocumentPage, DocumentPages, PageChunks)
+    Document, DocumentChunk, DocumentChunkWindow, DocumentPage, DocumentPages, DocumentRange, PageChunks)
+from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import (
-    DocumentHit, DocumentRetrieval, DocumentSearchResponse, PassageSearchResponse, RankedDocument,
+    DocumentHit, DocumentPassageSearch, DocumentRetrieval, DocumentSearchResponse, PassageSearchResponse, RankedDocument,
     SearchResultChunk, SearchType)
 from semant_demo.main import create_app
 from semant_demo.mcp import server as mcp_server
@@ -34,7 +35,8 @@ from semant_demo.mcp.schemas import MAX_PASSAGE_CHARS
 from tests.app_support import make_test_config, offline_weaviate
 from tests.mcp_support import BASE_URL, error_text, mcp_session, structured
 
-TOOLS = {"search_passages", "search_documents", "get_document", "get_passage_context", "get_document_page"}
+TOOLS = {"search_passages", "search_documents", "search_document_passages", "get_document", "get_passage_context",
+         "get_document_range", "get_document_page"}
 DOC_ID = UUID("5e3a0000-0000-4000-8000-00000000d001")
 PAGE_ID = UUID("5e3a0000-0000-4000-8000-0000000d1f01")
 INITIALIZE = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -159,7 +161,7 @@ async def test_the_application_can_be_started_again(tmp_path):
 # Tools #
 #########
 
-async def test_exactly_the_five_read_only_tools(app):
+async def test_exactly_the_seven_read_only_tools(app):
     async with mcp_session(app) as session:
         tools = (await session.list_tools()).tools
         resources = (await session.list_resources()).resources
@@ -412,6 +414,99 @@ async def test_page_arguments_are_bounded(call, monkeypatch, arguments):
     result = await call("get_document_page", {"document_id": str(DOC_ID), **arguments})
 
     assert result.isError and calls == []
+
+
+##############################
+# Within one document (#842) #
+##############################
+
+def public_scope(monkeypatch):
+    """The public scope of DOC_ID, whose document is read without a second access check; the
+    recorded scope checks."""
+    monkeypatch.setattr(mcp_server, "_scope_document", lambda c, scope: _document(scope))
+    return record(monkeypatch, document_service, "document_scope", DocumentScope(DOC_ID))
+
+
+async def _document(scope):
+    assert scope == DocumentScope(DOC_ID)
+    return document()
+
+
+async def test_document_passage_search(call, monkeypatch):
+    scopes = public_scope(monkeypatch)
+    late = SearchResultChunk(**chunk("Roku 1848 přijel hejtman.", 5821).model_dump(), document_object=document())
+    searches = []
+
+    async def search(backends, scope, query, **options):
+        searches.append((scope, query, options))
+        return DocumentPassageSearch(hits=[late], bounded=True, vector="qwen")
+    monkeypatch.setattr(search_service, "search_document_passages", search)
+
+    answer = structured(await call("search_document_passages", {
+        "document_id": str(DOC_ID), "query": "hejtman", "limit": 3, "first_order": 5000, "last_order": 5900}))
+
+    [(_, _, user, document_id)] = scopes
+    # Anonymous and without a collection: only public documents (#279).
+    assert (user, document_id) == (None, DOC_ID)
+    [(scope, query, options)] = searches
+    assert (scope, query) == (DocumentScope(DOC_ID), "hejtman")
+    assert (options["limit"], options["mode"], options["order_range"]) == (3, SearchType.hybrid, (5000, 5900))
+    assert [(h["rank"], h["passage"]["order"], h["passage"]["text_form"]) for h in answer["hits"]] == [
+        (1, 5821, "display")]
+    assert (answer["bounded"], answer["vector"], answer["order_range"]) == (True, "qwen", [5000, 5900])
+    assert answer["document"]["title"] == "Kronika obce Lhota"
+
+
+@pytest.mark.parametrize("arguments", [
+    {"first_order": 3}, {"last_order": 3}, {"limit": 26}, {"query": ""}, {"first_order": -1, "last_order": 2},
+    {"first_order": 0, "last_order": 2 ** 63}, {"first_order": 10_000_001, "last_order": 10_000_001},
+    {"collection_id": str(uuid4())}, {"user_collection_id": str(uuid4())},
+])
+async def test_document_passage_search_is_bounded_and_public(call, monkeypatch, arguments):
+    calls = record(monkeypatch, search_service, "search_document_passages", RuntimeError("must not be called"))
+    public_scope(monkeypatch)
+
+    result = await call("search_document_passages", {"document_id": str(DOC_ID), "query": "hejtman", **arguments})
+
+    assert result.isError and calls == []
+
+
+async def test_document_range_is_canonical_text(call, monkeypatch):
+    scopes = public_scope(monkeypatch)
+    ranges = record(monkeypatch, document_service, "read_document_range", DocumentRange(
+        start_order=5800, next_order=5802, chunks=[chunk("Před-\nposlední", 5800), chunk("Konec", 5801)],
+        has_more=False))
+
+    answer = structured(await call("get_document_range", {"document_id": str(DOC_ID), "start_order": 5800,
+                                                          "limit": 2}))
+
+    assert [(user, document_id) for _, _, user, document_id in scopes] == [(None, DOC_ID)]
+    [(_, scope, start, limit)] = ranges
+    assert (scope, start, limit) == (DocumentScope(DOC_ID), 5800, 2)
+    assert [(p["order"], p["text"], p["text_form"]) for p in answer["passages"]] == [
+        (5800, "Před-\nposlední", "canonical"), (5801, "Konec", "canonical")]
+    assert (answer["start_order"], answer["next_order"], answer["has_more"]) == (5800, 5802, False)
+
+
+@pytest.mark.parametrize("arguments", [{"start_order": -1}, {"start_order": 2 ** 63}, {"start_order": 10_000_001},
+                                       {"limit": 0}, {"limit": 26},
+                                       {"collection_id": str(uuid4())}])
+async def test_document_range_is_bounded_and_public(call, monkeypatch, arguments):
+    calls = record(monkeypatch, document_service, "read_document_range", RuntimeError("must not be called"))
+
+    result = await call("get_document_range", {"document_id": str(DOC_ID), **arguments})
+
+    assert result.isError and calls == []
+
+
+@pytest.mark.parametrize("tool, arguments", [("search_document_passages", {"query": "hejtman"}),
+                                             ("get_document_range", {})])
+async def test_a_document_outside_the_public_corpus_is_not_found(call, monkeypatch, tool, arguments):
+    record(monkeypatch, document_service, "document_scope", NotFoundError(f"Document with id {DOC_ID} not found"))
+
+    result = await call(tool, {"document_id": str(DOC_ID), **arguments})
+
+    assert error_text(result).endswith(f"not_found: Document with id {DOC_ID} not found")
 
 
 ##########
