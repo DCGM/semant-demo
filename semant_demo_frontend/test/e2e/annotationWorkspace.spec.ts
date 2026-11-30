@@ -1701,29 +1701,36 @@ test.describe('saved filters (#824)', () => {
   })
 })
 
-test('the AI panel discusses the open annotation, one conversation per annotation (#679)', async ({ page }) => {
+test('the AI Chat panel discusses the open annotation, one conversation per annotation (#679)', async ({ page }) => {
   await useViewport(page, 'wide')
   await openWorkspace(page)
   const ai = page.locator('[data-sidebar-panel="annotation-ai"]')
-  await expect(sidebarPanelButton(page, 'AI')).toHaveAttribute('aria-disabled', 'true') // until a row is open
+  await expect(sidebarPanelButton(page, 'AI Chat')).toHaveAttribute('aria-disabled', 'true') // until a row is open
 
+  // The first row opens Annotation; the AI Chat chosen then stays while other rows are opened.
   await row(page, 'Jan Novák').click()
-  await sidebarPanelButton(page, 'AI').click()
+  await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-current', 'true')
+  await sidebarPanelButton(page, 'AI Chat').click()
   await expect(ai.getByTestId('span-discussion-subject')).toContainText('Jan Novák')
   await ai.getByRole('textbox', { name: 'Ask about this span' }).fill('Is this a person?')
   await ai.getByRole('textbox', { name: 'Ask about this span' }).press('Enter')
   // The e2e profile's fake LLM (tests/fake_providers.py::fake_chat_answer), streamed.
   await expect(ai.getByTestId('span-discussion-answer')).toContainText('Fake summary without passages.')
+  await expect(ai.getByTestId('span-discussion-stopped')).toHaveCount(0)
 
-  // Another annotation: its own conversation, the panel stays.
+  // Another annotation: its own conversation, in the same panel.
   await row(page, 'Brně').click()
-  await sidebarPanelButton(page, 'AI').click()
+  await expect(sidebarPanelButton(page, 'AI Chat')).toHaveAttribute('aria-current', 'true')
   await expect(ai.getByTestId('span-discussion-subject')).toContainText('Brně')
   await expect(ai.getByTestId('span-discussion-question')).toHaveCount(0)
   await expect(ai.getByTestId('span-discussion-answer')).toHaveCount(0)
 
   // Back to the first one: its conversation continues.
   await row(page, 'Jan Novák').click()
-  await sidebarPanelButton(page, 'AI').click()
   await expect(ai.getByTestId('span-discussion-answer')).toContainText('Fake summary without passages.')
+
+  // Annotation chosen again stays too.
+  await sidebarPanelButton(page, 'Annotation').click()
+  await row(page, 'Brně').click()
+  await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-current', 'true')
 })

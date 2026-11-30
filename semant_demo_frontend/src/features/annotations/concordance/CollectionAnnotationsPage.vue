@@ -494,7 +494,7 @@
 
     <!-- Asking AI about the open annotation (#679): one conversation per annotation, as Annotation
          available once a row is open. The workspace's only AI panel; #339 widens its scope. -->
-    <RightSidebarPanel :id="AI_PANEL_ID" label="AI" icon="smart_toy" :order="2" :disabled="!selection.focused" :busy="discussion.isStreaming.value" fill>
+    <RightSidebarPanel :id="AI_PANEL_ID" label="AI Chat" icon="forum" :order="2" :disabled="!selection.focused" :busy="discussion.isStreaming.value" fill>
       <SpanDiscussionPanel
         :discussion="discussion"
         :tag-name="focusedTag?.name ?? null"
@@ -749,6 +749,7 @@ const conversations = useSpanConversations()
 watch(() => [collectionId.value, selection.focused?.id ?? null, selection.focusedGone] as const, ([cid, id, gone], old) => {
   const [oldCid, oldId, oldGone] = old ?? [null, null, false]
   if (cid === oldCid && id === oldId && gone === oldGone) return
+  discussion.cancel() // a running answer is kept as stopped
   if (oldCid && oldId) conversations.keep(oldCid, oldId, oldGone ? [] : discussion.messages.value)
   if (cid && id && gone) conversations.keep(cid, id, [])
   discussion.reset(cid && id && !gone ? { collectionId: cid, spanId: id } : null, cid && id && !gone ? conversations.get(cid, id) : [])
@@ -835,7 +836,8 @@ async function openContext (row: AnnotationListRow) {
   selection.focus(row)
   const opening = showContext(row)
   await nextTick() // the panel registers when the first row is opened
-  rightSidebar.activate(CONTEXT_PANEL_ID)
+  // The AI Chat stays when the user chose it (#679 review): browsing annotations goes on there.
+  rightSidebar.activate(rightSidebar.activePanelId === AI_PANEL_ID ? AI_PANEL_ID : CONTEXT_PANEL_ID)
   await opening
 }
 

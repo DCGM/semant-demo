@@ -16,7 +16,7 @@ export function useSpanConversations (limit = KEPT_CONVERSATIONS) {
   function keep (collectionId: string, spanId: string, messages: readonly SpanChatMessage[]) {
     const k = key(collectionId, spanId)
     kept.delete(k)
-    const copy = messages.filter(m => m.role === 'user' || m.content).map(m => ({ role: m.role, content: m.content }))
+    const copy = messages.filter(m => m.role === 'user' || m.content).map(m => ({ role: m.role, content: m.content, ...(m.stopped ? { stopped: true } : {}) }))
     if (!copy.length) return
     kept.set(k, copy)
     while (kept.size > limit) kept.delete(kept.keys().next().value as string)

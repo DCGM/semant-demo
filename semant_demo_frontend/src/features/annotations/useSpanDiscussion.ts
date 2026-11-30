@@ -19,6 +19,8 @@ export type SpanChatRole = 'user' | 'assistant'
 export interface SpanChatMessage {
   role: SpanChatRole
   content: string
+  /** An assistant reply stopped before its end (the user, another span): only what arrived. */
+  stopped?: boolean
 }
 
 export interface SpanChatStartArgs {
@@ -41,6 +43,7 @@ export function useSpanDiscussion() {
   const conversation = createContextGuard()
   const turn = createContextGuard()
   let activeAbort: AbortController | null = null
+  let activeReply: SpanChatMessage | null = null
 
   /**
    * Starts another conversation (the dialog reopened, another span): a running reply stops and
@@ -50,12 +53,15 @@ export function useSpanDiscussion() {
   const reset = (ctx: SpanChatStartArgs | null = null, history: readonly SpanChatMessage[] = []) => {
     cancel()
     conversation.enter()
-    messages.value = history.map((m) => ({ role: m.role, content: m.content }))
+    messages.value = history.map((m) => ({ role: m.role, content: m.content, ...(m.stopped ? { stopped: true } : {}) }))
     error.value = null
     context.value = ctx
   }
 
+  /** Stops a running reply; what arrived stays, marked as stopped. */
   const cancel = () => {
+    if (isStreaming.value && activeReply) activeReply.stopped = true
+    activeReply = null
     if (activeAbort) {
       activeAbort.abort()
       activeAbort = null
@@ -83,6 +89,7 @@ export function useSpanDiscussion() {
     const history = messages.value.map((m) => ({ role: m.role, content: m.content }))
     messages.value.push({ role: 'assistant', content: '' })
     const reply = messages.value[messages.value.length - 1]
+    activeReply = reply
 
     turn.enter()
     const isCurrentTurn = turn.capture()
@@ -123,6 +130,7 @@ export function useSpanDiscussion() {
       reportAiOperation()
       if (isCurrentTurn()) {
         activeAbort = null
+        activeReply = null
         isStreaming.value = false
       }
       // Drop this turn's assistant message if nothing arrived (not another conversation's).

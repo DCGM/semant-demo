@@ -94,7 +94,7 @@ describe('the AI panel of the annotations sidebar', () => {
 
   it('is available once an annotation is open and asks about exactly that annotation', async () => {
     const { wrapper, sidebar, selection } = await mountPage()
-    expect(sidebar.sortedPanels.find(p => p.id === 'annotation-ai')).toMatchObject({ label: 'AI', icon: 'smart_toy', order: 2, disabled: true })
+    expect(sidebar.sortedPanels.find(p => p.id === 'annotation-ai')).toMatchObject({ label: 'AI Chat', icon: 'forum', order: 2, disabled: true })
 
     selection.focus(row('a1', 'Karel Čapek'))
     await flushPromises()
@@ -140,6 +140,8 @@ describe('the AI panel of the annotations sidebar', () => {
     expect(chats[1].signal?.aborted).toBe(true)
     const answers = () => Array.from(panel()!.querySelectorAll('[data-testid="span-discussion-answer"] .msg-content')).map(e => e.textContent?.trim())
     expect(answers()).toEqual(['Partial'])
+    // what arrived of an answer cut off by the switch is marked as such
+    expect(panel()?.querySelectorAll('[data-testid="span-discussion-stopped"]')).toHaveLength(1)
     await ask('And now?')
     expect(chats[2].body).toMatchObject({
       span_id: 'a1',

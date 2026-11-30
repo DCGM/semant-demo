@@ -3,7 +3,7 @@
     <q-card class="span-discussion-card column">
       <!-- Header -->
       <q-card-section class="row items-start no-wrap q-gutter-sm">
-        <q-icon name="smart_toy" size="md" color="info" class="q-mt-xs" />
+        <q-icon name="forum" size="md" color="info" class="q-mt-xs" />
         <div class="col">
           <div class="text-h6 q-mb-xs">Discuss with AI</div>
           <div v-if="props.tagName" class="row items-center q-gutter-xs">

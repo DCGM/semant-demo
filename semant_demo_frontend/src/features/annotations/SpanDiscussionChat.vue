@@ -1,38 +1,57 @@
 <template>
   <div class="span-discussion-chat column no-wrap" data-testid="span-discussion">
     <!-- Conversation -->
-    <div ref="scrollContainer" class="conversation col q-pa-md" aria-live="polite">
-      <!-- Suggested questions, as the messages the user could send, while the conversation is
-           empty, at the bottom next to the input. Pointing at one sets it apart; a click sends it. -->
-      <div v-if="messages.length === 0 && !isStreaming" class="suggested" role="group" aria-label="Suggested questions">
-        <div class="msg-role suggested__label" aria-hidden="true">Suggested</div>
-        <button
-          v-for="(prompt, i) in SUGGESTED_PROMPTS"
-          :key="i"
-          type="button"
-          class="suggested__item"
-          data-testid="span-discussion-suggestion"
-          @click="onSuggestionClick(prompt)"
-        >{{ prompt }}</button>
-      </div>
-      <div
-        v-for="(m, i) in messages"
-        :key="i"
-        class="msg-row"
-        :class="m.role === 'user' ? 'msg-user' : 'msg-assistant'"
-        :data-testid="m.role === 'user' ? 'span-discussion-question' : 'span-discussion-answer'"
-      >
-        <div class="msg-bubble">
-          <div class="msg-role">{{ m.role === 'user' ? 'You' : 'Assistant' }}</div>
-          <div v-if="m.role === 'user'" class="msg-content msg-content--plain">{{ m.content }}</div>
-          <!-- Markdown rendered safely (src/shared/markdown.ts): no raw HTML, scripts or images. -->
-          <div v-else class="msg-content msg-content--markdown" v-html="renderAnswerMarkdown(m.content)" />
-          <span v-if="isStreaming && i === messages.length - 1 && m.role === 'assistant'" class="cursor" aria-hidden="true">▍</span>
+    <div class="conversation-wrap col">
+      <div ref="scrollContainer" class="conversation q-pa-md" aria-live="polite" @scroll="measureEnd">
+        <!-- Suggested questions, as the messages the user could send, while the conversation is
+             empty, at the bottom next to the input. Pointing at one sets it apart; a click sends it. -->
+        <div v-if="messages.length === 0 && !isStreaming" class="suggested" role="group" aria-label="Suggested questions">
+          <div class="msg-role suggested__label" aria-hidden="true">Suggested</div>
+          <button
+            v-for="(prompt, i) in SUGGESTED_PROMPTS"
+            :key="i"
+            type="button"
+            class="suggested__item"
+            data-testid="span-discussion-suggestion"
+            @click="onSuggestionClick(prompt)"
+          >{{ prompt }}</button>
         </div>
+        <div
+          v-for="(m, i) in messages"
+          :key="i"
+          class="msg-row"
+          :class="m.role === 'user' ? 'msg-user' : 'msg-assistant'"
+          :data-testid="m.role === 'user' ? 'span-discussion-question' : 'span-discussion-answer'"
+        >
+          <div class="msg-bubble">
+            <div class="msg-role">{{ m.role === 'user' ? 'You' : 'Assistant' }}</div>
+            <div v-if="m.role === 'user'" class="msg-content msg-content--plain">{{ m.content }}</div>
+            <!-- Markdown rendered safely (src/shared/markdown.ts): no raw HTML, scripts or images. -->
+            <div v-else class="msg-content msg-content--markdown" v-html="renderAnswerMarkdown(m.content)" />
+            <span v-if="isStreaming && i === messages.length - 1 && m.role === 'assistant'" class="cursor" aria-hidden="true">▍</span>
+            <!-- Stopped by the user or by opening another annotation: what arrived, not a whole answer. -->
+            <div v-if="m.stopped" class="text-caption text-grey-7 q-mt-xs" data-testid="span-discussion-stopped">Stopped.</div>
+          </div>
+        </div>
+        <q-banner v-if="error" dense class="bg-red-1 text-negative q-mt-sm" role="alert">
+          {{ error }}
+        </q-banner>
       </div>
-      <q-banner v-if="error" dense class="bg-red-1 text-negative q-mt-sm" role="alert">
-        {{ error }}
-      </q-banner>
+      <!-- Scrolled up from the end: back to the latest message. -->
+      <q-btn
+        v-if="awayFromEnd"
+        round
+        unelevated
+        size="sm"
+        color="primary"
+        icon="arrow_downward"
+        class="to-end"
+        aria-label="Scroll to the latest message"
+        data-testid="span-discussion-to-end"
+        @click="scrollToEnd"
+      >
+        <q-tooltip>Latest message</q-tooltip>
+      </q-btn>
     </div>
 
     <q-separator />
@@ -113,14 +132,33 @@ const SUGGESTED_PROMPTS = [
   'Explain the wider context: what is the surrounding passage about, and how does the highlighted text relate to it?'
 ]
 
-const scrollToBottom = () => {
-  void nextTick(() => {
-    const el = scrollContainer.value
-    if (el) el.scrollTop = el.scrollHeight
-  })
+const NEAR_END_PX = 40
+/** The conversation is scrolled up from its end (the user reads earlier messages). */
+const awayFromEnd = ref(false)
+const isAtEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_END_PX
+function measureEnd () {
+  const el = scrollContainer.value
+  awayFromEnd.value = !!el && !isAtEnd(el)
+}
+function scrollToEnd () {
+  const el = scrollContainer.value
+  if (el) el.scrollTop = el.scrollHeight
+  awayFromEnd.value = false
 }
 
-watch(messages, scrollToBottom, { deep: true })
+// As the document's AI Chat (ScopedChatPanel): a new message or conversation scrolls to the end;
+// a streaming answer is followed only while the conversation is at its end, so the user can
+// scroll up and read. (Measured before the DOM update: the position the user left.)
+watch(() => {
+  const last = messages.value[messages.value.length - 1]
+  return [props.discussion.context.value, messages.value.length, last?.content.length ?? 0, last?.stopped ?? false] as const
+}, async ([context, count], [previousContext, previousCount]) => {
+  const el = scrollContainer.value
+  const follow = !el || isAtEnd(el) || count !== previousCount || context !== previousContext
+  await nextTick()
+  if (follow) scrollToEnd()
+  else measureEnd()
+})
 
 /** Another conversation (another span): the unsent draft belonged to the previous one. */
 watch(() => props.discussion.context.value, () => { draft.value = '' })
@@ -143,7 +181,21 @@ const onSuggestionClick = async (prompt: string) => {
   min-height: 0;
 }
 
+.conversation-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.to-end {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+}
+
 .conversation {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   overflow-y: auto;

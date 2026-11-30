@@ -111,6 +111,7 @@ describe('useSpanDiscussion', () => {
     await sending
 
     expect(chat.messages.value.map((m) => m.content)).toEqual(['Q1', 'partial', 'Q2', ''])
+    expect(chat.messages.value.map((m) => m.stopped ?? false)).toEqual([false, true, false, false]) // only the stopped reply
     expect(chat.isStreaming.value).toBe(true)
     streams[1].close()
     await next
