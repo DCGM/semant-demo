@@ -162,6 +162,13 @@ let targetGeneration = 0
 let ownTarget: string | null = null
 let manifestReady: () => void = () => undefined
 let manifest: Promise<void> = Promise.resolve()
+/** Text clicks and selections so far, also those still waiting for the manifest (#891). */
+let textInteractions = 0
+/**
+ * Changes whenever the reader does something in either pane, also before the scan's pages are
+ * known: a link or citation still opening then leaves both panes to what the reader did (#891).
+ */
+const interactionMark = () => textInteractions + sync.interactionCount()
 
 const workspace = useWorkspaceMode(parseMode(route.query.view))
 /** The collection the document was opened through (`?collection=`, #279): a restricted or
@@ -225,17 +232,21 @@ function onScanPage (page: DocumentPage, index: number) {
   void sync.onScanPage(page, index, { follow: following })
 }
 
+/** A text click or selection on the scan; one made before the scan's pages are known waits for them (#891). */
+function showInteractionOnScan (range: ChunkRange, options?: { markLine: boolean }) {
+  ++textInteractions
+  linkedRange.value = null
+  void manifest.then(() => sync.showTextOnScan(range, options))
+}
+
 function onTextClick (point: TextPoint | null) {
   if (!point) return
-  linkedRange.value = null
-  void sync.showTextOnScan({ chunkId: point.chunkId, start: point.charOffset, end: point.charOffset }, { markLine: true })
+  showInteractionOnScan({ chunkId: point.chunkId, start: point.charOffset, end: point.charOffset }, { markLine: true })
 }
 
 function onTextSelect ({ start, end }: TextSelection) {
   const range = selectionRange(start, end, text.chunks.value)
-  if (!range) return
-  linkedRange.value = null
-  void sync.showTextOnScan(range)
+  if (range) showInteractionOnScan(range)
 }
 
 /** Keys that scroll the page cancel a focus still on its way, like the wheel (not in the scan viewer or a field). */
@@ -282,6 +293,7 @@ async function open (documentId: string) {
 async function showPassage (documentId: string, chunkId: string, generation: number) {
   citedChunkId.value = null
   sync.clearCitationScan()
+  const mark = interactionMark()
   const chunk = await text.openChunk(chunkId)
   await manifest
   if (documentId !== props.documentId || generation !== targetGeneration) return
@@ -291,8 +303,13 @@ async function showPassage (documentId: string, chunkId: string, generation: num
   const start = Math.min(queryNumber('start') ?? 0, length)
   const end = Math.min(length, Math.max(start, queryNumber('end') ?? start))
   const wholeChunk = route.query.start == null && route.query.end == null
-  linkedRange.value = end > start ? { chunkId, start, end } : null
   citedChunkId.value = wholeChunk ? chunkId : null
+  // The reader clicked or selected while the link opened: the click wins, a cited chunk keeps its outline.
+  if (mark !== interactionMark()) {
+    if (wholeChunk) await sync.showCitationOnScan({ chunkId, start: 0, end: length }, { focus: false })
+    return
+  }
+  linkedRange.value = end > start ? { chunkId, start, end } : null
   await nextTick()
   textPane.value?.revealRange({ chunkId, start })
   if (wholeChunk) await sync.showCitationOnScan({ chunkId, start: 0, end: length })
@@ -348,14 +365,17 @@ watch(requestedCitation, async (citation) => {
   citedChunkId.value = null
   sync.clearCitationScan()
   if (!citation || citation.documentId !== props.documentId || citation.collectionId !== collectionId.value || documentError.value) return
+  const mark = interactionMark()
   const chunk = await text.openChunk(citation.chunkId)
   await manifest
   if (generation !== citationGeneration || !chunk || citation.documentId !== props.documentId) return
   await nextTick()
   if (generation !== citationGeneration) return
   citedChunkId.value = chunk.id
-  textPane.value?.scrollToChunk(chunk.id)
-  void sync.showCitationOnScan({ chunkId: chunk.id, start: 0, end: chunk.text.length })
+  // As for a link: a click or selection made meanwhile wins, and the outline is still drawn.
+  const untouched = mark === interactionMark()
+  if (untouched) textPane.value?.scrollToChunk(chunk.id)
+  void sync.showCitationOnScan({ chunkId: chunk.id, start: 0, end: chunk.text.length }, { focus: untouched })
 })
 
 // Another document is read anew; another link to this one (a query-only navigation: Vue

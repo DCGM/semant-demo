@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import {
-  answerChat, askChat, chatSource, chunkText, ensureLoggedIn, fixture, search, useViewport
+  answerChat, askChat, chatSource, chunkText, ensureLoggedIn, fixture, search, sidebarPanelButton, useViewport
 } from './support'
 
 // The paired document workspace (#545): the public document view (`/documents/:id`) and the
@@ -26,6 +26,20 @@ const highlights = (page: Page) => page.locator('polygon.scan-highlight')
 const overlay = (page: Page) => page.getByTestId('scan-overlay')
 const workspace = (page: Page) => page.getByTestId('document-workspace')
 const modes = (page: Page) => page.getByTestId('workspace-mode')
+const citationOutlines = (page: Page) => page.locator('polygon.scan-citation-outline')
+const MANIFEST = new RegExp(`/api/documents/${chronicle.id}/pages(\\?|$)`)
+const layoutOf = (pageId: string) => new RegExp(`/pages/${pageId}/layout`)
+
+/** Holds the responses to the matching requests until the returned function is called. */
+async function holdResponses (page: Page, url: RegExp): Promise<() => void> {
+  let release: () => void = () => undefined
+  const released = new Promise<void>(resolve => { release = resolve })
+  await page.route(url, async (route) => {
+    await released
+    await route.continue()
+  })
+  return release
+}
 
 /**
  * Waits until an element stops moving: the same box in ten animation frames in a row. After a
@@ -199,6 +213,43 @@ test.describe('the public document view', () => {
     await open(page, gazette.id, `?chunk=${passage.id}&start=0&end=0`)
     await expect(chunk(page, 'gazette_1')).not.toHaveClass(/is-cited-chunk/)
     await expect(citations).toHaveCount(0)
+  })
+
+  const linked = fixture.chunk('chronicle_3').id
+  for (const [target, query] of [
+    ['the whole chunk', `?chunk=${linked}`], ['a range', `?chunk=${linked}&start=0&end=5`], ['a point', `?chunk=${linked}&start=0&end=0`]
+  ] as const) {
+    test(`a text click before the scan's pages are known wins over a link to ${target} still opening (#891)`, async ({ page }) => {
+      await useViewport(page, 'wide')
+      const release = await holdResponses(page, MANIFEST)
+      await open(page, chronicle.id, query)
+      await expect(chunkText(page, 'chronicle_1')).toBeVisible()
+      await clickText(page, 'chronicle_1', 3)
+      await expect(overlay(page)).toHaveCount(0)
+      release()
+      await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_1)
+      await expect(highlights(page)).toHaveAttribute('data-highlight-line-id', 'r002-l001')
+      await panesSettled(page)
+      await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_1)
+      if (target === 'the whole chunk') await expect(chunk(page, 'chronicle_3')).toHaveClass(/is-cited-chunk/)
+    })
+  }
+
+  test('a text click while a cited chunk\'s lines load keeps the scan, and the outline is still drawn (#891)', async ({ page }) => {
+    await useViewport(page, 'wide')
+    // chronicle_2 runs from page 1 onto page 2: its outline is drawn on page 2 too, where the click goes.
+    const release = await holdResponses(page, layoutOf(PAGE_1))
+    const layoutRequest = page.waitForRequest(layoutOf(PAGE_1))
+    await open(page, chronicle.id, `?chunk=${fixture.chunk('chronicle_2').id}`)
+    await layoutRequest
+    await clickText(page, 'chronicle_3', 3)
+    await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
+    await expect(highlights(page)).toHaveAttribute('data-highlight-line-id', 'r002-l001')
+    release()
+    await expect(citationOutlines(page)).not.toHaveCount(0)
+    await panesSettled(page)
+    await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
+    await expect(chunk(page, 'chronicle_2')).toHaveClass(/is-cited-chunk/)
   })
 
   test('a deep-linked passage opens its page and exact words; a scan line selects its exact text', async ({ page }) => {
@@ -714,6 +765,29 @@ test.describe('the collection document view', () => {
     release()
     await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_1)
     await expect(highlights(page)).toHaveAttribute('data-highlight-line-id', 'r002-l001')
+  })
+
+  test('a text click while a chat citation\'s lines load keeps the scan, and the outline is still drawn (#891)', async ({ page }) => {
+    await useViewport(page, 'wide')
+    await ensureLoggedIn(page, 'owner')
+    // The answer cites chronicle_2, which runs from page 1 onto page 2, where the click goes.
+    const release = await holdResponses(page, layoutOf(PAGE_1))
+    await page.goto(collectionUrl(`?page=${PAGE_2}`))
+    await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
+    await sidebarPanelButton(page, 'AI Chat').click()
+    await page.getByLabel('Ask about this document').fill('O čem je dokument?')
+    await page.getByRole('button', { name: 'Send the question' }).click()
+    const answer = page.getByTestId('chat-answer')
+    await expect(answer).toHaveText('Fake summary of 2 passage(s); last [S1].')
+    await answer.getByRole('link', { name: '[S1]' }).click()
+    await expect(chunkText(page, 'chronicle_2')).toHaveClass(/is-cited-chunk/)
+
+    await clickText(page, 'chronicle_3', 3)
+    await expect(highlights(page)).toHaveAttribute('data-highlight-line-id', 'r002-l001')
+    release()
+    await expect(citationOutlines(page)).not.toHaveCount(0)
+    await panesSettled(page)
+    await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
   })
 
   test('the reader\'s page change replaces the linked annotation in the URL; a reload opens that page', async ({ page }) => {
