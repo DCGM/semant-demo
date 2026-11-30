@@ -318,8 +318,12 @@ async def read_hit_contexts(documents: DocumentRepository, scope: DocumentScope,
         if chunk_id not in ordered or chunk_id not in in_scope:
             omitted.append(chunk_id)
             continue
-        anchor = next(c for c in by_order[ordered[chunk_id]] if c.id == chunk_id)
-        if take([anchor]):
+        # The two reads are not atomic: a chunk whose order changed between them (a re-import or
+        # repair) is left out rather than failing the call.
+        anchor = next((c for c in by_order.get(ordered[chunk_id], ()) if c.id == chunk_id), None)
+        if anchor is None:
+            omitted.append(chunk_id)
+        elif take([anchor]):
             anchors_kept.append(chunk_id)
         else:
             omitted.append(chunk_id)
