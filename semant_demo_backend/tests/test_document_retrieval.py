@@ -213,6 +213,22 @@ async def test_a_requested_chunk_beyond_the_budget_is_omitted():
     assert (result.omitted_chunk_ids, result.truncated) == ([c[12].id], True)
 
 
+async def test_a_chunk_whose_order_changed_between_the_reads_is_omitted():
+    documents = FakeDocuments(count=10)
+    moved = documents.chunks[4]
+    read_orders = documents.read_chunk_orders
+
+    async def stale_orders(document_id, chunk_ids):  # the order before a re-import moved the chunk
+        return {**await read_orders(document_id, chunk_ids), moved.id: 7}
+    documents.read_chunk_orders = stale_orders
+    documents.chunks[4] = moved.model_copy(update={"order": 40})
+
+    result = await service.read_hit_contexts(documents, SCOPE, [moved.id, documents.chunks[2].id], 0, 0)
+
+    assert [orders(p) for p in result.passages] == [[2]]
+    assert (result.omitted_chunk_ids, result.truncated) == ([moved.id], False)
+
+
 async def test_ids_that_are_not_uuids_are_ignored():
     documents = FakeDocuments(count=10)
 
