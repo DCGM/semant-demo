@@ -31,6 +31,8 @@ SpanReader = Callable[[UUID], Awaitable[tuple[TagSpan, Tag | None]]]
 
 GONE_ANNOTATION = "The selected annotation no longer exists in this collection."
 GONE_TEXT = "The selected text is no longer in this collection's part of the document."
+OUTSIDE_TEXT = "The selection lies outside the text of its passage."
+STALE_ANNOTATION = "The selected annotation no longer matches the text of its passage."
 TAG_DEFINITION_CHARS = 1000
 """Longest tag definition given to the model with an annotation."""
 _FOLLOWING_BATCH = 8
@@ -112,7 +114,7 @@ async def resolve_focus(focus: DocumentFocus, retriever: DocumentRetriever, inde
     if anchor is None:
         raise NotFoundError(GONE_TEXT if focus.kind == "selection" else GONE_ANNOTATION)
     if start >= text_length(anchor.text):
-        raise InvalidRequestError("The selection lies outside the text of its passage.")
+        raise InvalidRequestError(OUTSIDE_TEXT if focus.kind == "selection" else STALE_ANNOTATION)
 
     chunks, cut = await _covering(anchor, end, retriever, index, max_chars, max_chunks)
     covered = sum(text_length(chunk.text) for chunk in chunks[:-1])
