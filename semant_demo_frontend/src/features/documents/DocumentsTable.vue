@@ -1,5 +1,6 @@
 <template>
   <q-table
+    class="documents-table"
     flat
     :columns="columns"
     :rows="documents"
@@ -83,8 +84,41 @@
     </template>
     <template #body-cell-documentTitle="props">
       <q-td :props="props">
-        {{ props.value }}
-        <DocumentRightsBadge :value="props.row._public" class="q-ml-xs" />
+        <div class="document-title-content">
+          <span
+            class="document-cell-text document-cell-text--title"
+            tabindex="0"
+            :aria-label="props.value || 'Untitled document'"
+            @keydown.enter.stop="handleTagDocument(props.row.id)"
+          >
+            {{ props.value || '-' }}
+            <q-tooltip v-if="props.value" style="max-width: min(420px, 90vw); overflow-wrap: anywhere; white-space: normal;">
+              {{ props.value }}
+            </q-tooltip>
+          </span>
+          <DocumentRightsBadge :value="props.row._public" class="document-rights-badge" />
+        </div>
+      </q-td>
+    </template>
+    <!-- These optional columns contain unbounded metadata; preserve their normal
+         values for searching and sorting, but constrain only their presentation. -->
+    <template
+      v-for="columnName in truncatedMetadataColumns"
+      :key="columnName"
+      #[`body-cell-${columnName}`]="props"
+    >
+      <q-td :props="props">
+        <span
+          class="document-cell-text"
+          tabindex="0"
+          :aria-label="props.value || '-'"
+          @keydown.enter.stop="handleTagDocument(props.row.id)"
+        >
+          {{ props.value || '-' }}
+          <q-tooltip v-if="props.value && props.value !== '-'" style="max-width: min(420px, 90vw); overflow-wrap: anywhere; white-space: normal;">
+            {{ props.value }}
+          </q-tooltip>
+        </span>
       </q-td>
     </template>
     <template #body-cell-docStats="props">
@@ -331,6 +365,16 @@ const visibleColumns = ref<string[]>([
   'placeOfPublication'
 ])
 
+// QTable uses these widths for its header AND body cells. Keeping text cells
+// bounded prevents a single long field from expanding the whole table.
+const titleColumnWidth = 'width: 320px; min-width: 200px; max-width: 360px;'
+const metadataColumnWidth = 'width: 180px; min-width: 120px; max-width: 240px;'
+const compactColumnWidth = 'width: 1%; white-space: nowrap;'
+const truncatedMetadataColumns = [
+  'author', 'dateIssued', 'language', 'publisher',
+  'placeOfPublication', 'documentType', 'keywords'
+] as const
+
 const columns: QTableColumn<Document>[] = [
   {
     name: 'actions',
@@ -338,8 +382,8 @@ const columns: QTableColumn<Document>[] = [
     field: () => '',
     align: 'center' as const,
     required: true,
-    headerStyle: 'width: 1%; white-space: nowrap;',
-    style: 'width: 1%; white-space: nowrap;'
+    headerStyle: 'width: 1%; min-width: 88px; white-space: nowrap;',
+    style: 'width: 1%; min-width: 88px; white-space: nowrap;'
   },
   {
     name: 'documentTitle',
@@ -347,69 +391,131 @@ const columns: QTableColumn<Document>[] = [
     field: (doc) => doc.title,
     align: 'left' as const,
     sortable: true,
-    required: true
+    required: true,
+    headerStyle: titleColumnWidth,
+    style: titleColumnWidth
   },
   {
     name: 'author',
     label: 'Author',
     field: (doc) => doc.author?.join(', ') ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'docStats',
     label: 'Usage in collection',
     field: () => '',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: compactColumnWidth,
+    style: compactColumnWidth
   },
   {
     name: 'dateIssued',
     label: 'Date Issued',
     field: (doc) => doc.dateIssued ?? '-',
     align: 'center' as const,
-    sortable: true
+    sortable: true,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'yearIssued',
     label: 'Year Issued',
     field: (doc) => doc.yearIssued ?? '-',
     align: 'center' as const,
-    sortable: true
+    sortable: true,
+    headerStyle: compactColumnWidth,
+    style: compactColumnWidth
   },
   {
     name: 'language',
     label: 'Language',
     field: (doc) => doc.language ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'publisher',
     label: 'Publisher',
     field: (doc) => doc.publisher ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'placeOfPublication',
     label: 'Place of Publication',
     field: (doc) => doc.placeOfPublication ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'documentType',
     label: 'Document Type',
     field: (doc) => doc.documentType ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'keywords',
     label: 'Keywords',
     field: (doc) => doc.keywords?.join(', ') ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   }
 ]
 
 </script>
 
 <style scoped>
+/* Quasar keeps horizontal scrolling available when many optional columns are shown. */
+.documents-table :deep(.q-table__middle) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The width is capped on the QTableColumn as well as its rendered text. */
+.document-cell-text {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document-title-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.document-title-content .document-cell-text {
+  flex: 1 1 auto;
+}
+
+.document-title-content .document-rights-badge {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+/* Keep useful title context visible, even for titles without spaces. */
+.document-cell-text--title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .bulk-action-bar {
   position: fixed;
   bottom: 28px;
