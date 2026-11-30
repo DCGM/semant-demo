@@ -603,7 +603,7 @@ example().catch(console.error);
 
 Chat About Document
 
-Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the document, from its chunks in the collection only (#248). The client sends the earlier turns (&#x60;&#x60;history&#x60;&#x60;) and never source text.
+Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (&#x60;&#x60;history&#x60;&#x60;) and never source text.
 
 ### Example
 
@@ -671,7 +671,6 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
-| **413** | The question and the document\&#39;s first passage do not fit the input limit. |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)

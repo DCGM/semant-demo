@@ -1,5 +1,5 @@
 import { readStored, removeStored, storedKeys, writeStored } from 'src/shared/browserStorage'
-import type { ChatCoverage, ChatMessage, ChatMessageStatus, ChatSource, DocumentChatScope } from './useScopedChat'
+import type { ChatCoverage, ChatMessage, ChatMessageStatus, ChatRetrieval, ChatSource, DocumentChatScope } from './useScopedChat'
 
 /**
  * Document chat conversations kept in this browser (ADR 0012 decision 1, maintainer
@@ -17,6 +17,7 @@ const MAX_AGE_MS = STORED_CONVERSATION_DAYS * 24 * 60 * 60 * 1000
 const PREFIX = 'semant.chat.v1.'
 // A conversation is saved only once its last answer has ended, so never with `streaming`.
 const STATUSES: readonly ChatMessageStatus[] = ['done', 'stopped', 'interrupted', 'error']
+const RETRIEVALS: readonly ChatRetrieval[] = ['search', 'beginning', 'middle', 'end']
 
 interface StoredConversation {
   savedAt: number
@@ -44,8 +45,9 @@ function isSource (value: unknown): value is ChatSource {
 
 function isCoverage (value: unknown): value is ChatCoverage {
   const c = value as Partial<ChatCoverage> | null
-  return !!c && typeof c === 'object' && (c.coverage === 'all' || c.coverage === 'part') &&
-    isNumber(c.usedChunks) && isNumber(c.totalChunks)
+  return !!c && typeof c === 'object' && (c.coverage === 'all' || c.coverage === 'part' || c.coverage === 'retrieved') &&
+    isNumber(c.usedChunks) && isNumber(c.totalChunks) &&
+    (c.retrieval === undefined || c.retrieval === null || RETRIEVALS.includes(c.retrieval as ChatRetrieval))
 }
 
 function isMessage (value: unknown): value is ChatMessage {

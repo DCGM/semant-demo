@@ -78,9 +78,16 @@ the backend. Already in place:
    - The document is only the chunks of it that are in the collection (ADR 0006: collection
      document context is limited to the included content); other chunks are never read or
      cited.
-   - These chunks go to the model whole when they fit the feature's input limit together
-     with the history. Otherwise each question retrieves the most relevant of them, and the
-     answer says it is based on a part of the document.
+   - These chunks go to the model whole when there are at most 100 of them and they fit the
+     feature's input limit beside the history budget. Otherwise each question gets passages
+     chosen for it, and the answer says so (#843, decided with the maintainer 2026-11-29/30):
+     one planning call turns the question and the end of the conversation into either one
+     to three standalone search queries within the document or a position (beginning,
+     middle, end) read by order; search hits come with one neighbour on each side. The
+     chat calls the shared document-scoped services (#842) directly, not through MCP, behind
+     a small retriever interface that #846's strategies can reuse. Budgets (configurable):
+     about 10,000 tokens of passages, 8,000 of history (newest exchanges first), at most two
+     model calls per question.
    - Asking about a selected passage comes later; the contract below leaves room for it.
    - The span discussion (*Discuss with AI* in an annotation's popover,
      `POST /api/ai/discuss_span`) stays a separate chat about one annotation and its tag.
@@ -131,8 +138,11 @@ the backend. Already in place:
   - `{"event": "delta", "text": ...}`;
   - `{"event": "sources", "sources": [{"citation": N, "chunk_id", "document_id", "order",
     "from_page", "to_page"}]}`;
-  - a final `{"event": "end", "coverage": "all" | "part", "used_chunks", "total_chunks"}`
-    or `{"event": "error", "code", "message"}`. No `end` means interrupted.
+  - a final `{"event": "end", "coverage": "all" | "part" | "retrieved", "used_chunks",
+    "total_chunks", "retrieval"}` (`retrieved`: a document chat chose `used_chunks` of the
+    document's `total_chunks` for the question; `retrieval` says how: `search`,
+    `beginning`, `middle` or `end`) or `{"event": "error", "code", "message"}`. No `end`
+    means interrupted.
   - `code` is `too_large` (the input went over the limit after the stream started, e.g. by
     a tool result), `refused` (the allowance or a call limit refused a further model call)
     or `failed`. Refusals before the stream starts stay HTTP errors (429, 413).
@@ -178,8 +188,8 @@ the backend. Already in place:
    sidebar, the document route with server-side loading and access checks, streamed answers,
    `[S1]` citations that scroll the reader, in-memory history. Only the document's chunks in
    the collection are used. A document that does not fit the input limit is cut to its first
-   chunks with a "based on the first N passages" note, as the document summary does;
-   retrieval within the document comes later if users need it.
+   chunks with a "based on the first N passages" note, as the document summary does.
+   Replaced by retrieval within the document (#843, decision 4).
 2. **Feedback** from users on test-main; this ADR is updated with what changes.
 3. Then the rest of document chat, Search chat (#245) and collection chat (#247).
 
