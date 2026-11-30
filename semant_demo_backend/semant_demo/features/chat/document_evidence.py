@@ -84,12 +84,13 @@ class ScopedRetriever:
     scope: DocumentScope
 
     async def search(self, query: str, limit: int) -> list[UUID]:
-        """Hybrid search, which embeds the query: an embedding service that cannot be reached or
-        fails is ``ServiceUnavailableError`` with a message the chat shows."""
+        """Hybrid search, which embeds the query: an embedding service that cannot be reached, fails
+        or answers unusably is ``ServiceUnavailableError`` with a message the chat shows."""
         try:
             found = await search_service.search_document_passages(self.backends, self.scope, query,
                                                                   mode=SearchType.hybrid, limit=limit)
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            # Unreachable, an error status, or an unusable answer (not JSON, wrong shape or count).
             logger.warning("Document chat search failed: %s", type(e).__name__)
             raise ServiceUnavailableError(SEARCH_UNAVAILABLE) from e
         return [hit.id for hit in found.hits]
@@ -141,9 +142,10 @@ class Plan:
 
 def parse_plan(reply: str, question: str, max_queries: int) -> Plan:
     """The plan in ``reply``; a search for ``question`` when the reply holds no usable plan."""
-    match = re.search(r"\{.*\}", reply, re.DOTALL)
+    start = reply.find("{")
     try:
-        data = json.loads(match.group(0)) if match else None
+        # The first JSON object; text after it (even with braces) is ignored.
+        data = json.JSONDecoder().raw_decode(reply, start)[0] if start >= 0 else None
     except ValueError:
         data = None
     if isinstance(data, dict):
@@ -244,31 +246,29 @@ def _within(chunks: list[DocumentChunk], position: Position, max_chars: int) -> 
     return [chunks[i] for i in sorted(kept)]
 
 
-async def gather_evidence(plan: Plan, retriever: DocumentRetriever, orders: Sequence[int],
+async def gather_evidence(plan: Plan, retriever: DocumentRetriever, index: documents_service.ScopeIndex,
                           settings: DocumentChatSettings, remembered: Sequence[UUID], max_chars: int) -> Evidence:
     """The passages for ``plan`` within ``max_chars``.
 
-    A search runs its queries at once, takes their hits rank by rank (the best of each query
-    first), adds the chunks the last answer cited (``remembered``) and reads them with
-    ``hit_neighbours`` on each side (``read_hit_contexts``: in-scope chunks only, the budget
-    filled by priority). A range reads the scope's chunks at the position."""
+    A search runs its queries at once (one failing cancels the others), takes their hits rank by
+    rank (the best of each query first) and reads them with ``hit_neighbours`` on each side
+    (``read_hit_contexts``: in-scope chunks only, the budget filled by priority). The chunks the
+    last answer cited (``remembered``) that are still in the scope come first, so a follow-up
+    keeps its evidence. A range reads the scope's chunks at the position."""
     if plan.action == "range" and plan.position is not None:
-        chunks = await retriever.chunks(position_orders(orders, plan.position, settings.range_chunks))
+        chunks = await retriever.chunks(position_orders(index.orders, plan.position, settings.range_chunks))
         return Evidence(_within(chunks, plan.position, max_chars), plan.position)
-    ranked = await asyncio.gather(*(retriever.search(query, settings.search_limit) for query in plan.queries))
-    hits: list[UUID] = []
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(retriever.search(query, settings.search_limit)) for query in plan.queries]
+    except ExceptionGroup as errors:
+        raise errors.exceptions[0] from None
+    ranked = [task.result() for task in tasks]
+    kept = [chunk_id for chunk_id in remembered[:settings.remembered_citations] if chunk_id in index.chunk_ids]
+    ids = list(dict.fromkeys(kept))
     for rank in range(max((len(found) for found in ranked), default=0)):
-        hits.extend(found[rank] for found in ranked if rank < len(found))
-    # The remembered chunks keep their room: a missing one replaces the last hit that is not one.
-    limit = documents_service.MAX_CONTEXT_HITS
-    kept = list(dict.fromkeys(remembered[:settings.remembered_citations]))
-    ids = list(dict.fromkeys(hits))[:limit]
-    for chunk_id in kept:
-        if chunk_id in ids:
-            continue
-        if len(ids) >= limit:
-            ids.remove(next(i for i in reversed(ids) if i not in kept))
-        ids.append(chunk_id)
+        ids.extend(found[rank] for found in ranked if rank < len(found))
+    ids = list(dict.fromkeys(ids))[:documents_service.MAX_CONTEXT_HITS]
     if not ids:
         return Evidence([], "search", plan.queries)
     found = await retriever.contexts(ids, settings.hit_neighbours, settings.hit_neighbours, max_chars)

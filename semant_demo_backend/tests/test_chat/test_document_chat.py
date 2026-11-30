@@ -2,6 +2,7 @@
 repositories, a fake search and a fake LLM: access, only the document's chunks in the collection,
 a short document sent whole, a long one through one planning call (search or position), one
 citation numbering per request, the history budget and stream errors."""
+import asyncio
 import json
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from semant_demo.features.chat.document_evidence import DocumentChatSettings, Pl
 from semant_demo.features.chat.schemas import ChatTurn, ContextChatRequest
 from semant_demo.features.documents.schemas import Document, DocumentChunk, DocumentViewChunk, HitContexts, \
     ContextPassage
+from semant_demo.features.documents.service import ScopeIndex
 from semant_demo.features.search.schemas import SearchResultChunk
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.search.vectors import SearchVector, SearchVectors
@@ -196,7 +198,20 @@ async def test_chunks_without_an_order_are_counted_as_left_out():
     chat, events = await run(llm, [chunk(0), chunk(1), chunk(2, text="Bez pořadí").model_copy(update={"order": None})])
 
     assert [c.order for c in chat.whole] == [0, 1] and "Bez pořadí" not in prompt(llm)
+    assert "(2 of its 3 passages; the others could not be read)" in prompt(llm)
     assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == ("part", 2, 3)
+
+
+async def test_a_document_whose_chunks_all_lack_an_order_says_why_it_cannot_be_read():
+    with pytest.raises(NotFoundError, match="no position in the document"):
+        await run(FakeLlm(), [chunk(0).model_copy(update={"order": None})])
+
+
+async def test_several_chunks_with_one_order_are_all_counted():
+    chat, events = await run(FakeLlm(), [chunk(0), chunk(1), chunk(1, text="Dvojník")])
+
+    assert len(chat.whole) == 3
+    assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == ("all", 3, 3)
 
 
 def test_a_blank_question_is_refused():
@@ -261,7 +276,7 @@ async def test_the_chunks_the_last_answer_cited_are_read_again_and_foreign_ones_
     await run(llm, chunks, settings=DocumentChatSettings(whole_document_chunks=3, hit_neighbours=0),
               request=ask("A dál?", history), hits={"hejtman": [1]})
 
-    assert "[doc1] Odstavec 1\n[…]\n[doc2] Odstavec 6" in prompt(llm)
+    assert "[doc1] Odstavec 1\n[…]\n[doc2] Odstavec 6" in prompt(llm)  # the foreign id took no slot
     # The earlier answer's citation now points to the chunk's new number; the foreign one is gone.
     assert llm.calls[-1][2] == {"role": "assistant", "content": "Hejtman [doc2], cizí ."}
 
@@ -287,11 +302,14 @@ async def test_a_position_in_a_collection_with_gaps_uses_the_scope_s_own_chunks(
     assert "[doc1] Odstavec 16\n[…]\n[doc2] Odstavec 18" in prompt(llm)
 
 
-async def test_an_unreachable_search_ends_with_a_clear_error_and_no_answer_call(caplog):
+@pytest.mark.parametrize("error", [httpx.ConnectError("embedding service down"),
+                                   json.JSONDecodeError("Expecting value", "<html>", 0),  # an HTML error page
+                                   ValueError("Expected 1 embedding, got 0"), KeyError("data")])
+async def test_an_unusable_search_ends_with_a_clear_error_and_no_answer_call(error, caplog):
     llm = FakeLlm()
 
     _, events = await run(llm, [chunk(i) for i in range(10)], settings=LONG, hits={"hejtman": [1]},
-                          search_error=httpx.ConnectError("embedding service down"))
+                          search_error=error)
 
     assert [e.event for e in events] == ["error"]
     assert (events[0].code, events[0].message) == ("failed", document_evidence.SEARCH_UNAVAILABLE)
@@ -449,6 +467,7 @@ async def test_a_partial_answer_keeps_its_citations_and_a_failure_before_any_tex
     ('{"action": "search", "queries": ["hejtman", " hejtman ", "1848", "obec", "kostel"]}',
      Plan("search", ("hejtman", "1848", "obec"))),
     ('Zde je plán: {"action": "range", "position": "end"} hotovo', Plan("range", position="end")),
+    ('{"action": "range", "position": "end"}\nNote: the {last} part.', Plan("range", position="end")),
     ('{"action": "range", "position": "top"}', Plan("search", ("Otázka?",), fallback=True)),
     ('{"action": "search", "queries": ["", 5]}', Plan("search", ("Otázka?",), fallback=True)),
     ("{nejde o JSON}", Plan("search", ("Otázka?",), fallback=True)),
@@ -475,14 +494,20 @@ class FakeRetriever:
         return []
 
 
-async def test_the_hits_of_several_queries_are_taken_rank_by_rank_then_the_remembered_chunks():
-    a1, a2, a3, b1, b2, remembered = (uuid4() for _ in range(6))
+def index_of(*chunk_ids) -> ScopeIndex:
+    return ScopeIndex(orders=list(range(100)), chunk_ids=frozenset(chunk_ids))
+
+
+async def test_the_remembered_chunks_come_first_then_the_hits_rank_by_rank():
+    a1, a2, a3, b1, b2, remembered, gone = (uuid4() for _ in range(7))
     retriever = FakeRetriever({"a": [a1, a2, a3], "b": [b1, a2, b2]})
 
-    await document_evidence.gather_evidence(Plan("search", ("a", "b")), retriever, list(range(10)),
-                                            DocumentChatSettings(), [remembered, a1], 10000)
+    await document_evidence.gather_evidence(Plan("search", ("a", "b")), retriever,
+                                            index_of(a1, a2, a3, b1, b2, remembered), DocumentChatSettings(),
+                                            [remembered, gone, a1], 10000)
 
-    assert retriever.context_calls == [[a1, b1, a2, a3, b2, remembered]]
+    # The id no longer in the scope takes no slot.
+    assert retriever.context_calls == [[remembered, a1, b1, a2, a3, b2]]
 
 
 async def test_the_remembered_chunks_keep_their_room_when_three_queries_fill_the_hits():
@@ -490,12 +515,33 @@ async def test_the_remembered_chunks_keep_their_room_when_three_queries_fill_the
     remembered = [uuid4(), uuid4()]
     retriever = FakeRetriever(ranked)
 
-    await document_evidence.gather_evidence(Plan("search", ("a", "b", "c")), retriever, list(range(100)),
+    await document_evidence.gather_evidence(Plan("search", ("a", "b", "c")), retriever,
+                                            index_of(*remembered, *(i for ids in ranked.values() for i in ids)),
                                             DocumentChatSettings(), remembered, 10000)
 
     [ids] = retriever.context_calls
-    assert len(ids) == 25 and ids[-2:] == remembered
-    assert ids[:3] == [ranked["a"][0], ranked["b"][0], ranked["c"][0]]
+    assert len(ids) == 25 and ids[:2] == remembered
+    assert ids[2:5] == [ranked["a"][0], ranked["b"][0], ranked["c"][0]]
+
+
+async def test_one_failing_search_cancels_the_others_and_raises_its_error():
+    cancelled = []
+
+    class Retriever(FakeRetriever):
+        async def search(self, query, limit):
+            if query == "bad":
+                raise RuntimeError("down")
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                cancelled.append(query)
+                raise
+
+    with pytest.raises(RuntimeError, match="down"):
+        await document_evidence.gather_evidence(Plan("search", ("slow", "bad")), Retriever({}), index_of(),
+                                                DocumentChatSettings(), [], 10000)
+
+    assert cancelled == ["slow"]
 
 
 def test_the_fixed_part_is_measured_with_the_header_that_is_sent():
@@ -503,6 +549,11 @@ def test_the_fixed_part_is_measured_with_the_header_that_is_sent():
 
     assert framing.question("", 3, 3, "Otázka?").startswith('Passages of the document "Kronika" (3 of its 900')
     assert framing.question("", 0, 0, "Otázka?").startswith("No passage of the document")
+
+
+def test_too_large_names_what_was_sent():
+    assert "first passage" in service.DocumentFraming("K").too_large
+    assert "passages chosen for it" in service.DocumentFraming("K", method="search").too_large
 
 
 def test_a_position_range_keeps_the_chunks_nearest_its_anchor_within_the_budget():

@@ -162,7 +162,12 @@ class DocumentFraming:
     method: Method = "whole"
     scope_total: int = 0
     system_prompt: str = DOCUMENT_PROMPT
-    too_large: str = "The question and the document's first passage are too large for the language model."
+
+    @property
+    def too_large(self) -> str:
+        if self.method == "whole":
+            return "The question and the document's first passage are too large for the language model."
+        return "The question and the passages chosen for it are too large for the language model."
 
     def passage(self, number: int, chunk: DocumentChunk) -> str:
         gap = "[…]\n" if chunk.id in self.breaks else ""
@@ -174,8 +179,12 @@ class DocumentFraming:
             return f"No passage of the document{name} was found for the question.\n\nQuestion: {question}"
         if self.method != "whole":
             part = f" ({used} of its {self.scope_total} passages: {_METHOD_NOTE[self.method]})"
+        elif used < total:
+            part = f" (only its first {used} of {total} passages fit)"
+        elif used < self.scope_total:
+            part = f" ({used} of its {self.scope_total} passages; the others could not be read)"
         else:
-            part = "" if used == total else f" (only its first {used} of {total} passages fit)"
+            part = ""
         return f"Passages of the document{name}{part}:\n\n{passages}\nQuestion: {question}"
 
 
@@ -333,13 +342,13 @@ class DocumentChat:
         """The model input: the whole scope, or the passages of a plan."""
         total = self.index.total
         if self.whole is not None:
-            prepared = fit_request(DocumentFraming(self.title, breaks=_breaks(self.whole)), self.whole, self.request,
-                                   self.max_input_tokens, self.history_chars)
+            framing = DocumentFraming(self.title, breaks=_breaks(self.whole), scope_total=total)
+            prepared = fit_request(framing, self.whole, self.request, self.max_input_tokens, self.history_chars)
             # Chunks without an order were not read: the answer is based on a part (``coverage: part``).
             return replace(prepared, total_chunks=total)
         plan = await plan_retrieval(llm, FEATURE, self.title, self.language, total, self.request, self.settings)
         last_answer = next((turn for turn in reversed(self.request.history) if turn.role == "assistant"), None)
-        evidence = await gather_evidence(plan, self.retriever, self.index.orders, self.settings,
+        evidence = await gather_evidence(plan, self.retriever, self.index, self.settings,
                                          last_answer.chunk_ids if last_answer else [],
                                          self.settings.evidence_tokens * CHARS_PER_TOKEN)
         framing = DocumentFraming(self.title, breaks=_breaks(evidence.chunks), method=evidence.method,
@@ -370,14 +379,16 @@ async def prepare_document_chat(documents: DocumentRepository, collections: User
     index = await documents_service.read_scope_index(documents, scope)
     orders = index.orders
     if not orders:
-        raise NotFoundError("The document has no passages in this collection.")
+        raise NotFoundError("The document's passages in this collection have no position in the document and "
+                            "cannot be read." if index.unordered else "The document has no passages in this collection.")
     document = await documents.read(scope.document_id)
     title, language = (document.title, document.language) if document else (None, None)
     limits = llm.catalog.policy(FEATURE).limits
     whole = None
     if index.total <= settings.whole_document_chunks:
         chunks = await documents_service.read_scope_chunks(documents, scope, orders)
-        if _fits_whole(DocumentFraming(title, breaks=_breaks(chunks)), chunks, request, limits.max_input_tokens,
+        if _fits_whole(DocumentFraming(title, breaks=_breaks(chunks), scope_total=index.total), chunks, request,
+                       limits.max_input_tokens,
                        settings.history_tokens * CHARS_PER_TOKEN):
             whole = chunks
     return DocumentChat(request=request, title=title, language=language,
