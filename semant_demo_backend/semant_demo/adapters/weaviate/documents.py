@@ -207,13 +207,34 @@ class DocumentRepository:
         """
         if last < first:
             return []
+        return await self._read_order_list(document_id, range(first, last + 1), **query)
+
+    async def _read_order_list(self, document_id: UUID, orders: Sequence[int], collection_id: UUID | None = None,
+                               **query) -> list:
+        """The document's chunk objects whose order is one of ``orders`` (and, with
+        ``collection_id``, that are linked to that collection), sorted by order. As
+        ``_read_orders``: equality lookups of the listed orders, no server-side sort."""
+        if not orders:
+            return []
+        filters = [Filter.by_ref("document").by_id().equal(document_id),
+                   Filter.by_property("order").contains_any(list(orders))]
+        if collection_id is not None:
+            filters.append(Filter.by_ref(link_on=self.collectionNames.user_collection_link_name)
+                           .by_id().equal(collection_id))
         response = await self._chunks().query.fetch_objects(
-            filters=Filter.all_of([Filter.by_ref("document").by_id().equal(document_id),
-                                   Filter.by_property("order").contains_any(list(range(first, last + 1)))]),
-            # A margin over the range, so that duplicate orders are seen rather than cut off.
-            limit=2 * (last - first + 1),
+            filters=Filter.all_of(filters),
+            # A margin over the orders, so that duplicate orders are seen rather than cut off.
+            limit=2 * len(orders),
             **query)
         return sorted(response.objects, key=lambda o: o.properties["order"])
+
+    async def read_chunks_at_orders(self, document_id: UUID, orders: Sequence[int],
+                                    collection_id: UUID | None = None) -> list[DocumentChunk]:
+        """The document's chunks whose order is one of ``orders``, in document order; with
+        ``collection_id`` only those linked to that collection (ADR 0006). Several chunks with
+        one order are all returned."""
+        objects = await self._read_order_list(document_id, sorted(set(orders)), collection_id)
+        return [_to_text_chunk(o, document_id) for o in objects]
 
     async def read_chunk_texts_in_range(self, document_id: UUID, first: int, last: int) -> list[AnnotationChunk]:
         """The document's chunks with ``first <= order <= last`` (order, text, position), in

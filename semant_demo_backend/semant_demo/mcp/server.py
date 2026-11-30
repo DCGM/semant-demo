@@ -1,7 +1,8 @@
 """The public read-only MCP endpoint (#635, docs/MCP.md): Streamable HTTP at ``/mcp``.
 
-Five read-only tools over the **public corpus**, anonymously: passage and document search,
-document metadata, a passage in its context and the passages of a page. Each tool is a thin
+Seven read-only tools over the **public corpus**, anonymously: passage and document search,
+search within one document, document metadata, a passage in its context, a range of a
+document's passages by order and the passages of a page. Each tool is a thin
 adapter of a feature service (``features/search/service``, ``features/documents/service`` and
 ``pages``) called as an anonymous user, on the application's own repositories and embedders; no
 other search, permission or storage logic lives here. Nothing here writes, calls an LLM or reads
@@ -51,8 +52,9 @@ from semant_demo.features.search.schemas import (
     DocumentSearchRequest, PassageSearchRequest, SearchFiltersResponse, SearchType)
 from semant_demo.features.search.service import DocumentLimits, SearchBackends
 from semant_demo.mcp.schemas import (
-    MAX_PASSAGE_CHARS, Criteria, DocumentHitResult, DocumentMetadata, DocumentRef, DocumentSearchResult,
-    PageText, Passage, PassageContext, PassageHit, PassageSearchResult)
+    MAX_PASSAGE_CHARS, Criteria, DocumentHitResult, DocumentMetadata, DocumentPassageHit,
+    DocumentPassageSearchResult, DocumentRangeText, DocumentRef, DocumentSearchResult, PageText, Passage,
+    PassageContext, PassageHit, PassageSearchResult)
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +81,9 @@ SOURCE_VIEWER = "https://www.digitalniknihovna.cz"
 INSTRUCTIONS = """\
 semANT searches a corpus of historical documents (mostly Czech, digitized by Czech libraries \
 and OCR'd). Tools return retrieval results and source text only; you do the reasoning. Search \
-first (search_passages for passages, search_documents for documents), then open a passage in \
-context (get_passage_context), a document's metadata (get_document) or a page's passages \
+first (search_passages for passages, search_documents for documents, search_document_passages \
+within one document), then open a passage in context (get_passage_context), a document's metadata \
+(get_document), consecutive passages by order (get_document_range) or a page's passages \
 (get_document_page). Cite document_id and chunk_id with the title, year and source_url or \
 semant_url. Search hits hold display-normalized text; context and page reads hold the canonical \
 stored OCR text, which may contain recognition errors. Only the public corpus is available."""
@@ -283,7 +286,7 @@ DocumentId = Annotated[UUID, Field(description="document_id from a search result
 
 
 def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP:
-    """The MCP server with exactly the five public read-only tools; ``corpus`` gives the
+    """The MCP server with exactly the seven public read-only tools; ``corpus`` gives the
     application's repositories for each call (None while the application is not started)."""
     calls = _Calls(config, corpus)
     base = public_base_url(config)
@@ -431,9 +434,65 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
                 has_more=chunks.has_more)
         return await calls.run("get_document_page", work, limit=limit)
 
+    async def search_document_passages(document_id: DocumentId, query: Query, mode: Mode = SearchType.hybrid,
+                                       vector: VectorArg = None, alpha: Alpha = 0.5, limit: Limit = 10,
+                                       first_order: Annotated[int | None, Field(
+                                           ge=0, description="Search only passages from this order on "
+                                                             "(with last_order).")] = None,
+                                       last_order: Annotated[int | None, Field(
+                                           ge=0, description=(
+                                               "Search only passages up to this order (inclusive, with first_order; "
+                                               f"at most {search_service.MAX_DOCUMENT_ORDER_RANGE} orders)."))] = None,
+                                       ) -> DocumentPassageSearchResult:
+        """Find the passages of one public corpus document that best match a text query, in rank
+        order (display-normalized text), e.g. to find where a long document mentions something
+        without reading it from the start. ``bounded`` tells whether more passages of the document
+        match than were returned. Open a hit in context with get_passage_context."""
+        async def work(c: Corpus) -> DocumentPassageSearchResult:
+            if (first_order is None) != (last_order is None):
+                raise InvalidRequestError("Give both first_order and last_order, or neither.")
+            collections = c.backends.collections
+            scope = await document_service.document_scope(c.documents, collections, None, document_id)
+            order_range = (first_order, last_order) if first_order is not None else None
+            document, found = await asyncio.gather(
+                document_service.read_document(c.documents, collections, None, scope.document_id),
+                search_service.search_document_passages(c.backends, scope, query, mode=mode, limit=limit,
+                                                        alpha=alpha, vector=vector, order_range=order_range))
+            return DocumentPassageSearchResult(
+                document=document_ref(document, base), query=query, mode=mode, vector=found.vector,
+                order_range=order_range,
+                hits=[DocumentPassageHit(rank=i + 1, passage=passage(hit, document, base, "display"))
+                      for i, hit in enumerate(found.hits)],
+                bounded=found.bounded)
+        return await calls.run("search_document_passages", work, limit=limit, search=True)
+
+    async def get_document_range(document_id: DocumentId,
+                                 start_order: Annotated[int, Field(ge=0, description=(
+                                     "Order of the first passage (0 is the document's start; a passage's "
+                                     "order is in search and context results)."))] = 0,
+                                 limit: Annotated[int, Field(ge=1, le=MAX_RESULTS, description=(
+                                     f"Passages to read (at most {MAX_RESULTS})."))] = 10,
+                                 ) -> DocumentRangeText:
+        """Consecutive passages of a public corpus document by order, as canonical stored text:
+        read a document from any point (continue from ``next_order`` while ``has_more``)."""
+        async def work(c: Corpus) -> DocumentRangeText:
+            collections = c.backends.collections
+            scope = await document_service.document_scope(c.documents, collections, None, document_id)
+            document, chunks = await asyncio.gather(
+                document_service.read_document(c.documents, collections, None, scope.document_id),
+                document_service.read_document_range(c.documents, scope, start_order, limit))
+            return DocumentRangeText(
+                document=document_ref(document, base), start_order=chunks.start_order,
+                next_order=chunks.next_order,
+                passages=[passage(chunk, document, base, "canonical") for chunk in chunks.chunks],
+                has_more=chunks.has_more)
+        return await calls.run("get_document_range", work, limit=limit)
+
     tools = [_forbid_extra_arguments(Tool.from_function(fn, title=title, annotations=READ_ONLY))
              for fn, title in ((search_passages, "Search passages"), (search_documents, "Search documents"),
+                               (search_document_passages, "Search a document's passages"),
                                (get_document, "Get document"), (get_passage_context, "Get passage context"),
+                               (get_document_range, "Get document range"),
                                (get_document_page, "Get document page"))]
     return FastMCP(
         name="semANT", instructions=INSTRUCTIONS, tools=tools, log_level=config.LOG_LEVEL,
