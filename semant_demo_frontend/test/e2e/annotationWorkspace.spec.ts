@@ -1174,6 +1174,8 @@ test('on a phone the Statistics panel closes to show what its actions lead to (#
   // Open statistics shows the full view of the same query.
   await toggle.click()
   await expect(page.getByTestId('statistics-sidebar-total')).toBeVisible()
+  // Opened again, the panel counts the narrowed query and shows its earlier counts meanwhile.
+  await expect(statistics).toHaveAttribute('aria-busy', 'false')
   const total = await page.getByTestId('statistics-sidebar-total').textContent()
   await page.getByTestId('statistics-sidebar-open').click()
   await expect(statistics).toBeHidden()
