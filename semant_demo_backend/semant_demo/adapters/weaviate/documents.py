@@ -196,6 +196,20 @@ class DocumentRepository:
                               if (document_id := _document_id(o)) is not None})
         return documents
 
+    async def read_chunk_orders(self, document_id: UUID, chunk_ids: Sequence[UUID]) -> dict[UUID, int | None]:
+        """The order of each chunk among ``chunk_ids`` that exists and belongs to the document (no
+        text), in batches of ``ID_BATCH``; chunks of other documents are left out."""
+        orders: dict[UUID, int | None] = {}
+        ids = list(dict.fromkeys(chunk_ids))
+        for first in range(0, len(ids), ID_BATCH):
+            batch = ids[first:first + ID_BATCH]
+            response = await self._chunks().query.fetch_objects(
+                filters=Filter.all_of([Filter.by_id().contains_any(batch),
+                                       Filter.by_ref("document").by_id().equal(document_id)]),
+                limit=len(batch), return_properties=["order"])
+            orders.update({o.uuid: o.properties.get("order") for o in response.objects})
+        return orders
+
     async def _read_orders(self, document_id: UUID, first: int, last: int, **query) -> list:
         """The document's chunk objects with ``first <= order <= last``, sorted by order;
         several chunks with one order are all returned.

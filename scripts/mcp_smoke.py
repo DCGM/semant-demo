@@ -54,7 +54,9 @@ async def main(url: str, query: str) -> None:
             within = await call("search_document_passages", document_id=hit["document_id"], query=query, limit=3)
             print(f"search_document_passages: {len(within['hits'])} hits (bounded={within['bounded']}), orders "
                   f"{[h['passage']['order'] for h in within['hits']]}")
-            span = await call("get_document_range", document_id=hit["document_id"], start_order=hit["order"], limit=3)
+            # A passage without an order (possible in older data) has no range to read from.
+            span = await call("get_document_range", document_id=hit["document_id"], start_order=hit["order"] or 0,
+                              limit=3)
             print(f"get_document_range from {span['start_order']}: {len(span['passages'])} passages, "
                   f"next_order {span['next_order']}, has_more={span['has_more']}")
 

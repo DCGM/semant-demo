@@ -224,6 +224,10 @@ async def document_scope(documents: DocumentRepository, collections: UserCollect
     return DocumentScope(doc, grant.collection_id)
 
 
+MAX_ORDER = 10_000_000
+"""The highest chunk order a document-scoped read or search accepts: far above any real document
+(the longest have thousands of chunks), and far below the store's 64-bit integer, which a larger
+value would overflow (a store error instead of an invalid request)."""
 MAX_RANGE_CHUNKS = 50
 """Most orders one ``read_document_range`` covers."""
 MAX_CONTEXT_HITS = 25
@@ -238,10 +242,12 @@ async def read_document_range(documents: DocumentRepository, scope: DocumentScop
 
     Orders are listed, never compared (``>=``/``<=`` would cost the whole corpus, #376), so a
     long document is read from any point without its beginning. A collection scope may have
-    gaps: then the range holds fewer chunks, also none, and ``has_more`` still tells whether the
-    document continues."""
-    if start_order < 0:
-        raise InvalidRequestError("start_order must not be negative")
+    gaps: then the range holds fewer chunks, also none, and ``has_more`` tells whether the
+    *document* continues, not whether the scope has more chunks further on (that would need a
+    ``>`` query over the whole corpus); a reader of a collection scope should not page to the
+    document's end through empty ranges."""
+    if not 0 <= start_order <= MAX_ORDER:
+        raise InvalidRequestError(f"start_order must be between 0 and {MAX_ORDER}")
     if not 1 <= limit <= MAX_RANGE_CHUNKS:
         raise InvalidRequestError(f"limit must be between 1 and {MAX_RANGE_CHUNKS}")
     end = start_order + limit
@@ -258,13 +264,21 @@ async def read_document_range(documents: DocumentRepository, scope: DocumentScop
     return DocumentRange(start_order=start_order, next_order=end, chunks=chunks, has_more=has_more)
 
 
+def _uuid_or_none(value: Id) -> UUID | None:
+    try:
+        return value if isinstance(value, UUID) else UUID(str(value))
+    except ValueError:
+        return None
+
+
 async def read_hit_contexts(documents: DocumentRepository, scope: DocumentScope, chunk_ids: Sequence[Id],
                             before: int, after: int, max_chars: int | None = None) -> HitContexts:
     """The requested chunks of the scope, each with up to ``before``/``after`` neighbouring chunks
     of the scope, merged into passages of consecutive orders (each chunk once), in document order.
 
     ``chunk_ids`` are in priority order (e.g. search rank) and come from a client, so each is read
-    and kept only when it is a chunk of the scope; the others are ``omitted_chunk_ids``. Neighbours
+    and kept only when it is a chunk of the scope; the others are ``omitted_chunk_ids``, and ids
+    that are not UUIDs at all (e.g. a garbled citation) are ignored rather than failing the call. Neighbours
     stop at a gap of the scope (a chunk outside the collection), so a passage never skips one.
     ``max_chars`` bounds the total text: first the requested chunks by priority, then their
     neighbours by distance (all nearest neighbours, by priority, before any farther one); a chunk
@@ -276,10 +290,9 @@ async def read_hit_contexts(documents: DocumentRepository, scope: DocumentScope,
         raise InvalidRequestError(f"before and after must be between 0 and {MAX_CONTEXT_SIDE}")
     if max_chars is not None and max_chars < 0:
         raise InvalidRequestError("max_chars must not be negative")
-    requested = list(dict.fromkeys(access.parse_id(chunk_id, "Chunk") for chunk_id in chunk_ids))
-    anchors = await asyncio.gather(*(documents.read_chunk(chunk_id) for chunk_id in requested))
-    ordered = {anchor.id: anchor.order for anchor in anchors
-               if anchor is not None and anchor.document == scope.document_id and anchor.order is not None}
+    requested = list(dict.fromkeys(chunk_id for chunk_id in map(_uuid_or_none, chunk_ids) if chunk_id is not None))
+    ordered = {chunk_id: order for chunk_id, order in
+               (await documents.read_chunk_orders(scope.document_id, requested)).items() if order is not None}
     orders = {o for order in ordered.values() for o in range(max(order - before, 0), order + after + 1)}
     by_order: dict[int, list[DocumentChunk]] = {}
     for chunk in await documents.read_chunks_at_orders(scope.document_id, sorted(orders), scope.collection_id):

@@ -168,7 +168,8 @@ class DocumentRange(BaseModel):
     next_order: int
     chunks: list[DocumentChunk]
     has_more: bool
-    """The document has a chunk at ``next_order`` (in a collection scope, possibly one outside it)."""
+    """The document has a chunk at ``next_order``. In a collection scope that chunk may be outside
+    the scope, and the scope may have no chunk further on."""
 
 
 class ContextPassage(BaseModel):

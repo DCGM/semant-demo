@@ -421,13 +421,19 @@ async def test_page_arguments_are_bounded(call, monkeypatch, arguments):
 ##############################
 
 def public_scope(monkeypatch):
-    """The public scope of DOC_ID; the recorded scope checks."""
+    """The public scope of DOC_ID, whose document is read without a second access check; the
+    recorded scope checks."""
+    monkeypatch.setattr(mcp_server, "_scope_document", lambda c, scope: _document(scope))
     return record(monkeypatch, document_service, "document_scope", DocumentScope(DOC_ID))
+
+
+async def _document(scope):
+    assert scope == DocumentScope(DOC_ID)
+    return document()
 
 
 async def test_document_passage_search(call, monkeypatch):
     scopes = public_scope(monkeypatch)
-    record(monkeypatch, document_service, "read_document", document())
     late = SearchResultChunk(**chunk("Roku 1848 přijel hejtman.", 5821).model_dump(), document_object=document())
     searches = []
 
@@ -453,12 +459,12 @@ async def test_document_passage_search(call, monkeypatch):
 
 @pytest.mark.parametrize("arguments", [
     {"first_order": 3}, {"last_order": 3}, {"limit": 26}, {"query": ""}, {"first_order": -1, "last_order": 2},
+    {"first_order": 0, "last_order": 2 ** 63}, {"first_order": 10_000_001, "last_order": 10_000_001},
     {"collection_id": str(uuid4())}, {"user_collection_id": str(uuid4())},
 ])
 async def test_document_passage_search_is_bounded_and_public(call, monkeypatch, arguments):
     calls = record(monkeypatch, search_service, "search_document_passages", RuntimeError("must not be called"))
     public_scope(monkeypatch)
-    record(monkeypatch, document_service, "read_document", document())
 
     result = await call("search_document_passages", {"document_id": str(DOC_ID), "query": "hejtman", **arguments})
 
@@ -467,7 +473,6 @@ async def test_document_passage_search_is_bounded_and_public(call, monkeypatch, 
 
 async def test_document_range_is_canonical_text(call, monkeypatch):
     scopes = public_scope(monkeypatch)
-    record(monkeypatch, document_service, "read_document", document())
     ranges = record(monkeypatch, document_service, "read_document_range", DocumentRange(
         start_order=5800, next_order=5802, chunks=[chunk("Před-\nposlední", 5800), chunk("Konec", 5801)],
         has_more=False))
@@ -483,7 +488,8 @@ async def test_document_range_is_canonical_text(call, monkeypatch):
     assert (answer["start_order"], answer["next_order"], answer["has_more"]) == (5800, 5802, False)
 
 
-@pytest.mark.parametrize("arguments", [{"start_order": -1}, {"limit": 0}, {"limit": 26},
+@pytest.mark.parametrize("arguments", [{"start_order": -1}, {"start_order": 2 ** 63}, {"start_order": 10_000_001},
+                                       {"limit": 0}, {"limit": 26},
                                        {"collection_id": str(uuid4())}])
 async def test_document_range_is_bounded_and_public(call, monkeypatch, arguments):
     calls = record(monkeypatch, document_service, "read_document_range", RuntimeError("must not be called"))
