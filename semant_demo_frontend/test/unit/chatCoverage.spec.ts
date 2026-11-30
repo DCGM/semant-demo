@@ -15,5 +15,6 @@ describe('documentCoverageText', () => {
     expect(text(1, 'search')).toBe('Based on 1 passage found for this question, of the 900 in the collection.')
     expect(text(0, 'search')).toBe('No passage of the 900 in the collection was found for this question.')
     expect(text(12, 'end')).toBe('Based on 12 passages from the end of the document (of 900 in the collection).')
+    expect(text(0, 'end')).toBe('No passage of the 900 in the collection was found for this question.')
   })
 })

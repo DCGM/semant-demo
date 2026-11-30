@@ -10,6 +10,8 @@ from weaviate import WeaviateAsyncClient
 from weaviate.classes.query import BM25Operator, Filter, QueryReference, Sort
 
 from semant_demo.adapters.weaviate import criteria
+from semant_demo.config import MAX_QUERY_RESULTS
+from semant_demo.core.errors import InvalidRequestError
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.adapters.weaviate.paging import fetch_all
@@ -69,6 +71,12 @@ def _to_text_chunk(obj, document_id: UUID) -> DocumentChunk:
 
 ID_BATCH = 200
 """Ids per query of reads by many ids."""
+SCOPE_PAGE = 2000
+"""Chunks per page of ``read_scope_orders``; ``MAX_QUERY_RESULTS`` is a multiple of it."""
+
+
+class ScopeTooLong(InvalidRequestError):
+    """A document scope has more chunks than one filtered read can reach (``read_scope_orders``)."""
 
 POSITION_PROPERTIES = {"startChar": "start_char", "startWord": "start_word", "wordOpenAtStart": "word_open_at_start"}
 """``Chunks`` properties of a chunk's absolute position in its document (#463), by field of
@@ -213,15 +221,23 @@ class DocumentRepository:
     async def read_scope_orders(self, document_id: UUID, collection_id: UUID | None = None
                                 ) -> list[tuple[UUID, int | None]]:
         """Every chunk of the document (with ``collection_id``, only those linked to that collection)
-        as (id, order), without text or vectors, in no particular order. One filtered read in large
-        pages: a document's chunks are thousands at most, below Weaviate's 10,000-result limit."""
-        filters = [Filter.by_ref("document").by_id().equal(document_id)]
+        as (id, order), without text or vectors, in no particular order, read in pages of
+        ``SCOPE_PAGE``. Offset paging reaches at most ``MAX_QUERY_RESULTS`` objects (Weaviate's
+        ``QUERY_MAXIMUM_RESULTS``; a filtered read has no cursor): a scope that fills them raises
+        ``ScopeTooLong`` rather than being read in part. The longest documents have about 6,000."""
+        filters = Filter.by_ref("document").by_id().equal(document_id)
         if collection_id is not None:
-            filters.append(Filter.by_ref(link_on=self.collectionNames.user_collection_link_name)
-                           .by_id().equal(collection_id))
-        objects = await fetch_all(self._chunks(), filters=Filter.all_of(filters), page_size=2000,
-                                  return_properties=["order"])
-        return [(UUID(str(o.uuid)), o.properties.get("order")) for o in objects]
+            filters &= Filter.by_ref(link_on=self.collectionNames.user_collection_link_name).by_id().equal(collection_id)
+        objects: list = []
+        while True:
+            response = await self._chunks().query.fetch_objects(
+                filters=filters, limit=SCOPE_PAGE, offset=len(objects), return_properties=["order"])
+            objects.extend(response.objects)
+            if len(response.objects) < SCOPE_PAGE:
+                return [(UUID(str(o.uuid)), o.properties.get("order")) for o in objects]
+            if len(objects) >= MAX_QUERY_RESULTS:
+                raise ScopeTooLong(f"The document has {MAX_QUERY_RESULTS} or more passages here, more than can be "
+                                   "read at once.")
 
     async def _read_orders(self, document_id: UUID, first: int, last: int, **query) -> list:
         """The document's chunk objects with ``first <= order <= last``, sorted by order;

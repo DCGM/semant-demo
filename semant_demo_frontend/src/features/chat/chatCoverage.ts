@@ -11,9 +11,9 @@ export function documentCoverageText (coverage: ChatCoverage): string {
   const { usedChunks: used, totalChunks: total, retrieval } = coverage
   if (coverage.coverage === 'part') return `Based on the first ${used} of the ${total} passages in the collection.`
   const passages = used === 1 ? 'passage' : 'passages'
+  if (used === 0) return `No passage of the ${total} in the collection was found for this question.`
   if (retrieval && retrieval in POSITION) {
     return `Based on ${used} ${passages} from the ${POSITION[retrieval]} of the document (of ${total} in the collection).`
   }
-  if (used === 0) return `No passage of the ${total} in the collection was found for this question.`
   return `Based on ${used} ${passages} found for this question, of the ${total} in the collection.`
 }

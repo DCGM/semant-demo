@@ -78,7 +78,7 @@ async def test_a_long_document_s_late_evidence_is_found_without_reading_its_begi
     # The fake provider's planning reply is not a plan, so the question itself is searched.
     prepared = await chat.prepare(fake_llm)
 
-    assert chat.whole is None and len(chat.orders) == LONG
+    assert chat.whole is None and chat.index.total == LONG
     orders = [c.order for c in prepared.chunks]
     # The hits (10 by default, hybrid ranks every chunk) with one neighbour each, not a prefix.
     assert LATE in orders and len(orders) <= 30 and orders != list(range(len(orders)))
@@ -121,4 +121,4 @@ async def test_the_scope_index_holds_only_the_collections_chunk_orders(documents
         scope = await documents_service.document_scope(documents, collections, owner(corpus), ids.doc["chronicle"],
                                                        ids.col[collection])
 
-        assert await documents_service.read_scope_orders(documents, scope) == expected
+        assert (await documents_service.read_scope_index(documents, scope)).orders == expected

@@ -264,17 +264,31 @@ async def read_document_range(documents: DocumentRepository, scope: DocumentScop
     return DocumentRange(start_order=start_order, next_order=end, chunks=chunks, has_more=has_more)
 
 
-async def read_scope_orders(documents: DocumentRepository, scope: DocumentScope) -> list[int]:
-    """The orders of the scope's chunks, ascending, each once (no text): how long the scope is and
-    where its beginning, middle and end lie, also in a collection scope with gaps (#843). Chunks
-    without an order cannot be read by order and are left out."""
+@dataclass(frozen=True)
+class ScopeIndex:
+    """The scope's chunk orders, ascending, each once, and how many of its chunks have no order
+    (``unordered``): those cannot be read by order (ADR 0009 gives every chunk one), so a reader
+    of the scope must count them as left out."""
+    orders: list[int]
+    unordered: int = 0
+
+    @property
+    def total(self) -> int:
+        return len(self.orders) + self.unordered
+
+
+async def read_scope_index(documents: DocumentRepository, scope: DocumentScope) -> ScopeIndex:
+    """The scope's chunk orders (no text): how long the scope is and where its beginning, middle and
+    end lie, also in a collection scope with gaps (#843). Raises ``ScopeTooLong`` (an invalid
+    request) for a scope of ``MAX_QUERY_RESULTS`` chunks or more."""
     pairs = await documents.read_scope_orders(scope.document_id, scope.collection_id)
-    return sorted({order for _, order in pairs if order is not None})
+    return ScopeIndex(orders=sorted({order for _, order in pairs if order is not None}),
+                      unordered=sum(1 for _, order in pairs if order is None))
 
 
 async def read_scope_chunks(documents: DocumentRepository, scope: DocumentScope, orders: Sequence[int]
                             ) -> list[DocumentChunk]:
-    """The scope's chunks at ``orders`` (from ``read_scope_orders``), in document order: equality
+    """The scope's chunks at ``orders`` (from ``read_scope_index``), in document order: equality
     lookups of the listed orders (#376), restricted to the scope's collection."""
     if len(orders) > MAX_SCOPE_READ:
         raise InvalidRequestError(f"At most {MAX_SCOPE_READ} orders can be read at once")

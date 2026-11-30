@@ -38,7 +38,7 @@ from semant_demo.adapters.llm.usage import CHARS_PER_TOKEN, LlmInputTooLarge, Ll
     LlmRequestRefused
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
-from semant_demo.core.errors import NotFoundError
+from semant_demo.core.errors import NotFoundError, ServiceUnavailableError
 from semant_demo.features.chat.document_evidence import DocumentChatSettings, DocumentRetriever, Method, \
     ScopedRetriever, exchanges, gather_evidence, plan_retrieval
 from semant_demo.features.chat.schemas import ChatDeltaEvent, ChatEndEvent, ChatErrorEvent, ChatEvent, ChatSource, \
@@ -170,7 +170,7 @@ class DocumentFraming:
 
     def question(self, passages: str, used: int, total: int, question: str) -> str:
         name = f' "{self.title}"' if self.title else ""
-        if not passages:
+        if not used:
             return f"No passage of the document{name} was found for the question.\n\nQuestion: {question}"
         if self.method != "whole":
             part = f" ({used} of its {self.scope_total} passages: {_METHOD_NOTE[self.method]})"
@@ -246,6 +246,9 @@ async def answer_events(llm: StreamingLlm, operation: OperationScope,
     except LlmOperationLimitExceeded as e:
         logger.warning("Context chat call refused")
         error = ChatErrorEvent(code="refused", message=str(e))
+    except ServiceUnavailableError as e:
+        # A server-authored message (document chat's search, #843).
+        error = ChatErrorEvent(code="failed", message=str(e))
     except Exception as e:
         # Content-free: a provider error may quote the request. A server refusal (e.g. a
         # provider without credentials) has a safe message.
@@ -307,13 +310,13 @@ def fit_request(framing: Framing[ChunkT], chunks: Sequence[ChunkT], request: Con
 
 @dataclass(frozen=True)
 class DocumentChat:
-    """An authorized document chat request (#843): the scope's chunk ``orders`` and, when the
-    scope is short enough and fits, its chunks (``whole``). Otherwise the passages are chosen
+    """An authorized document chat request (#843): the scope's chunk orders (``index``) and, when
+    the scope is short enough and fits, its chunks (``whole``). Otherwise the passages are chosen
     while the answer is streamed, inside its operation (``answer_events``)."""
     request: ContextChatRequest
     title: str | None
     language: str | None
-    orders: list[int]
+    index: documents_service.ScopeIndex
     whole: list[DocumentChunk] | None
     retriever: DocumentRetriever
     settings: DocumentChatSettings
@@ -328,21 +331,22 @@ class DocumentChat:
 
     async def prepare(self, llm: StreamingLlm) -> PreparedChat:
         """The model input: the whole scope, or the passages of a plan."""
+        total = self.index.total
         if self.whole is not None:
-            return fit_request(DocumentFraming(self.title, breaks=_breaks(self.whole)), self.whole, self.request,
-                               self.max_input_tokens, self.history_chars)
-        plan = await plan_retrieval(llm, FEATURE, self.title, self.language, len(self.orders), self.request,
-                                    self.settings)
+            prepared = fit_request(DocumentFraming(self.title, breaks=_breaks(self.whole)), self.whole, self.request,
+                                   self.max_input_tokens, self.history_chars)
+            # Chunks without an order were not read: the answer is based on a part (``coverage: part``).
+            return replace(prepared, total_chunks=total)
+        plan = await plan_retrieval(llm, FEATURE, self.title, self.language, total, self.request, self.settings)
         last_answer = next((turn for turn in reversed(self.request.history) if turn.role == "assistant"), None)
-        evidence = await gather_evidence(plan, self.retriever, self.orders, self.settings,
+        evidence = await gather_evidence(plan, self.retriever, self.index.orders, self.settings,
                                          last_answer.chunk_ids if last_answer else [],
                                          self.settings.evidence_tokens * CHARS_PER_TOKEN)
         framing = DocumentFraming(self.title, breaks=_breaks(evidence.chunks), method=evidence.method,
-                                  scope_total=len(self.orders))
+                                  scope_total=total)
         prepared = fit_request(framing, evidence.chunks, self.request, self.max_input_tokens, self.history_chars)
-        logger.info("Document chat evidence: %s, %d of %d chunks", evidence.method, len(prepared.chunks),
-                    len(self.orders))
-        return replace(prepared, total_chunks=len(self.orders), method=evidence.method)
+        logger.info("Document chat evidence: %s, %d of %d chunks", evidence.method, len(prepared.chunks), total)
+        return replace(prepared, total_chunks=total, method=evidence.method)
 
 
 def _breaks(chunks: Sequence[DocumentChunk]) -> frozenset[UUID]:
@@ -360,22 +364,24 @@ async def prepare_document_chat(documents: DocumentRepository, collections: User
     only its chunks in the collection (ADR 0006). A scope of at most ``whole_document_chunks``
     chunks that fits the input limit beside the history budget is read now and sent whole; a
     longer one is only indexed (orders, no text). Raises ``NotFoundError`` when the collection
-    holds none of the document's chunks."""
+    holds none of the document's chunks (none with an order), ``ScopeTooLong`` (400) for a scope
+    too long to index."""
     scope = await documents_service.document_scope(documents, collections, user, document_id, collection_id)
-    orders = await documents_service.read_scope_orders(documents, scope)
+    index = await documents_service.read_scope_index(documents, scope)
+    orders = index.orders
     if not orders:
         raise NotFoundError("The document has no passages in this collection.")
     document = await documents.read(scope.document_id)
     title, language = (document.title, document.language) if document else (None, None)
     limits = llm.catalog.policy(FEATURE).limits
     whole = None
-    if len(orders) <= settings.whole_document_chunks:
+    if index.total <= settings.whole_document_chunks:
         chunks = await documents_service.read_scope_chunks(documents, scope, orders)
         if _fits_whole(DocumentFraming(title, breaks=_breaks(chunks)), chunks, request, limits.max_input_tokens,
                        settings.history_tokens * CHARS_PER_TOKEN):
             whole = chunks
     return DocumentChat(request=request, title=title, language=language,
-                        orders=orders, whole=whole, retriever=ScopedRetriever(documents, backends, scope),
+                        index=index, whole=whole, retriever=ScopedRetriever(documents, backends, scope),
                         settings=settings, max_input_tokens=limits.max_input_tokens)
 
 
