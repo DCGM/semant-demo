@@ -59,10 +59,18 @@ export interface ChatSource {
   label: number
 }
 
+export type ChatRetrieval = 'search' | 'beginning' | 'middle' | 'end'
+
+/**
+ * What an answer was based on: the whole scope (`all`), its first `usedChunks` (`part`), or
+ * `usedChunks` passages a document chat chose for the question (`retrieved`, #843) by a search
+ * or at a position of the document (`retrieval`).
+ */
 export interface ChatCoverage {
-  coverage: 'all' | 'part'
+  coverage: 'all' | 'part' | 'retrieved'
   usedChunks: number
   totalChunks: number
+  retrieval?: ChatRetrieval | null
 }
 
 export type ChatMessageStatus = 'streaming' | 'done' | 'stopped' | 'interrupted' | 'error'
@@ -114,7 +122,7 @@ interface WireSource {
 type ChatEvent =
   | { event: 'delta', text: string }
   | { event: 'sources', sources: WireSource[] }
-  | { event: 'end', coverage: 'all' | 'part', used_chunks: number, total_chunks: number }
+  | { event: 'end', coverage: ChatCoverage['coverage'], used_chunks: number, total_chunks: number, retrieval?: ChatRetrieval | null }
   | { event: 'error', code: string, message: string }
 
 /** Earlier turns a request carries (`MAX_HISTORY_TURNS` of the backend). */
@@ -374,7 +382,12 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
               toPage: source.to_page
             })))
           } else if (event.event === 'end') {
-            reply.coverage = { coverage: event.coverage, usedChunks: event.used_chunks, totalChunks: event.total_chunks }
+            reply.coverage = {
+              coverage: event.coverage,
+              usedChunks: event.used_chunks,
+              totalChunks: event.total_chunks,
+              ...(event.retrieval ? { retrieval: event.retrieval } : {})
+            }
             reply.status = 'done'
           } else if (event.event === 'error') {
             reply.error = event.message || FAILED

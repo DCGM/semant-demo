@@ -72,12 +72,16 @@ class ChatSourcesEvent(BaseModel):
 
 
 class ChatEndEvent(BaseModel):
-    """``coverage`` is ``part`` when only ``used_chunks`` of the scope's ``total_chunks``
-    chunks fitted the input limit (the first ones, in document order)."""
+    """``coverage`` is ``all`` when every chunk of the scope was given to the model, ``part``
+    when only ``used_chunks`` of the scope's ``total_chunks`` fitted the input limit (the first
+    ones, in scope order), and ``retrieved`` when a document chat chose ``used_chunks`` of the
+    document's ``total_chunks`` for the question (#843): by a search, or at a position of the
+    document (``retrieval``)."""
     event: Literal["end"] = "end"
-    coverage: Literal["all", "part"]
+    coverage: Literal["all", "part", "retrieved"]
     used_chunks: int
     total_chunks: int
+    retrieval: Literal["search", "beginning", "middle", "end"] | None = None
 
 
 ChatErrorCode = Literal["too_large", "refused", "failed"]

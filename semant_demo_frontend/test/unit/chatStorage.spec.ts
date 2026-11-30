@@ -60,13 +60,23 @@ describe('chatStorage', () => {
     expect(loadConversation(key('d2'))).toBeNull()
   })
 
+  it('keeps the coverage of an answer based on passages chosen for the question (#843)', () => {
+    const [question, answer] = conversation('Q')
+    const retrieved: ChatMessage = { ...answer, coverage: { coverage: 'retrieved', usedChunks: 6, totalChunks: 900, retrieval: 'search' } }
+
+    saveConversation(key('d1'), [question, retrieved])
+
+    expect(loadConversation(key('d1'))?.[1].coverage).toEqual(retrieved.coverage)
+  })
+
   it('drops a value that is not a conversation', () => {
     const stored = (messages: unknown[]) => JSON.stringify({ savedAt: Date.now(), messages })
     const malformed = {
       d1: '{not json',
       d2: stored([{ role: 'system', text: 'x', sources: [], status: 'done' }]),
       d3: stored(conversation('Q', 'streaming')), // never saved while an answer streams
-      d4: stored([{ ...conversation('Q')[1], coverage: {} }])
+      d4: stored([{ ...conversation('Q')[1], coverage: {} }]),
+      d5: stored([{ ...conversation('Q')[1], coverage: { coverage: 'retrieved', usedChunks: 1, totalChunks: 9, retrieval: 'top' } }])
     }
     for (const [documentId, value] of Object.entries(malformed)) localStorage.setItem(key(documentId), value)
 

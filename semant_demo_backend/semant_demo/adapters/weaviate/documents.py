@@ -210,6 +210,19 @@ class DocumentRepository:
             orders.update({o.uuid: o.properties.get("order") for o in response.objects})
         return orders
 
+    async def read_scope_orders(self, document_id: UUID, collection_id: UUID | None = None
+                                ) -> list[tuple[UUID, int | None]]:
+        """Every chunk of the document (with ``collection_id``, only those linked to that collection)
+        as (id, order), without text or vectors, in no particular order. One filtered read in large
+        pages: a document's chunks are thousands at most, below Weaviate's 10,000-result limit."""
+        filters = [Filter.by_ref("document").by_id().equal(document_id)]
+        if collection_id is not None:
+            filters.append(Filter.by_ref(link_on=self.collectionNames.user_collection_link_name)
+                           .by_id().equal(collection_id))
+        objects = await fetch_all(self._chunks(), filters=Filter.all_of(filters), page_size=2000,
+                                  return_properties=["order"])
+        return [(UUID(str(o.uuid)), o.properties.get("order")) for o in objects]
+
     async def _read_orders(self, document_id: UUID, first: int, last: int, **query) -> list:
         """The document's chunk objects with ``first <= order <= last``, sorted by order;
         several chunks with one order are all returned.
