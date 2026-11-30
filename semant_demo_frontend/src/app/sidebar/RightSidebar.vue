@@ -27,8 +27,11 @@
           @click="sidebar.activate(panel.id)"
         >
           <q-item-section class="avatar" avatar>
-            <q-icon :name="panel.icon" />
-            <q-spinner v-if="panel.busy" class="rail-busy" color="primary" size="12px" />
+            <!-- The busy spinner sits on the icon's corner, whichever item is active. -->
+            <span class="rail-icon">
+              <q-icon :name="panel.icon" />
+              <q-spinner v-if="panel.busy" class="rail-busy" color="primary" size="12px" />
+            </span>
           </q-item-section>
           <q-tooltip class="text-subtitle2" anchor="center left" self="center right">
             {{ panel.label }}
@@ -125,10 +128,15 @@ onBeforeUnmount(() => {
   }
 }
 
+.rail-icon {
+  position: relative;
+  display: inline-flex;
+}
+
 .rail-busy {
   position: absolute;
-  right: -6px;
-  bottom: -4px;
+  top: -5px;
+  right: -9px;
 }
 
 .rail-item--active {
