@@ -1,0 +1,312 @@
+"""Document-scoped retrieval (#842): the checked document scope, search within one document,
+ranges by order and merged hit contexts, with in-memory fakes.
+
+A scope is a public document (all its chunks) or a document in a collection the caller can read,
+of which only the chunks linked to that collection count (ADR 0006). Every read stays inside it.
+"""
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from semant_demo.core.errors import InvalidRequestError, NotFoundError
+from semant_demo.features.documents import service
+from semant_demo.features.documents.schemas import Document, DocumentChunk
+from semant_demo.features.documents.service import DocumentScope
+from semant_demo.features.search import service as search_service
+from semant_demo.features.search.schemas import Op, SearchResultChunk, SearchType
+from semant_demo.features.search.service import SearchBackends
+from semant_demo.features.search.vectors import SearchVector, SearchVectors
+from semant_demo.features.user_collections.access import AuthenticationRequired
+
+OWNER, SHARED, OTHER = (SimpleNamespace(id=uuid4(), is_superuser=False) for _ in range(3))
+COLLECTION, OTHER_COLLECTION = uuid4(), uuid4()
+PUBLIC_DOC, RESTRICTED_DOC, OUTSIDE_DOC = uuid4(), uuid4(), uuid4()
+
+
+class FakeCollections:
+    async def read_access_record(self, cid):
+        return {COLLECTION: (OWNER.id, {SHARED.id}), OTHER_COLLECTION: (OTHER.id, set())}.get(cid)
+
+    async def document_in_collection(self, document_id, cid):
+        return cid == COLLECTION and document_id in (PUBLIC_DOC, RESTRICTED_DOC)
+
+
+def chunks_of(document_id, count, text=lambda order: f"chunk {order} " * 2):
+    return [DocumentChunk(id=uuid4(), document=document_id, order=order, text=text(order)) for order in range(count)]
+
+
+class FakeDocuments:
+    """``count`` chunks of RESTRICTED_DOC (orders 0..count-1); ``in_collection`` are the orders
+    linked to COLLECTION (default: all)."""
+
+    def __init__(self, count=10, in_collection=None, text=None):
+        self.chunks = chunks_of(RESTRICTED_DOC, count, **({"text": text} if text else {}))
+        self.foreign = chunks_of(OUTSIDE_DOC, 1)[0]
+        self.in_collection = set(range(count) if in_collection is None else in_collection)
+        self.order_reads: list[tuple[list[int], object]] = []
+
+    async def is_public(self, document_id):
+        return document_id in (PUBLIC_DOC, OUTSIDE_DOC)
+
+    async def read(self, document_id):
+        return Document(id=document_id, title="Kronika")
+
+    async def read_chunk(self, chunk_id):
+        return next((c for c in [*self.chunks, self.foreign] if c.id == chunk_id), None)
+
+    async def read_chunks_at_orders(self, document_id, orders, collection_id=None):
+        orders = sorted(set(orders))
+        self.order_reads.append((orders, collection_id))
+        return [c for c in self.chunks if c.document == document_id and c.order in orders
+                and (collection_id is None or (collection_id == COLLECTION and c.order in self.in_collection))]
+
+
+SCOPE = DocumentScope(RESTRICTED_DOC, COLLECTION)
+
+
+##################
+# Document scope #
+##################
+
+async def test_a_public_document_is_its_own_scope_anonymously():
+    scope = await service.document_scope(FakeDocuments(), FakeCollections(), None, str(PUBLIC_DOC))
+
+    assert scope == DocumentScope(PUBLIC_DOC, None)
+
+
+@pytest.mark.parametrize("user", [OWNER, SHARED])
+async def test_a_restricted_document_is_scoped_by_a_readable_collection(user):
+    scope = await service.document_scope(FakeDocuments(), FakeCollections(), user, RESTRICTED_DOC, str(COLLECTION))
+
+    assert scope == DocumentScope(RESTRICTED_DOC, COLLECTION)
+
+
+@pytest.mark.parametrize("user, document_id, collection_id, error", [
+    (None, RESTRICTED_DOC, None, NotFoundError),  # restricted without a collection
+    (OWNER, RESTRICTED_DOC, None, NotFoundError),  # signing in is not enough
+    (None, RESTRICTED_DOC, COLLECTION, AuthenticationRequired),
+    (OTHER, RESTRICTED_DOC, COLLECTION, NotFoundError),  # no access to the collection
+    (OTHER, RESTRICTED_DOC, OTHER_COLLECTION, NotFoundError),  # own collection without the document
+    (OWNER, OUTSIDE_DOC, COLLECTION, NotFoundError),  # a public document outside the collection
+    (None, uuid4(), None, NotFoundError),
+    (None, "not-a-uuid", None, NotFoundError),
+])
+async def test_no_scope_without_access(user, document_id, collection_id, error):
+    with pytest.raises(error):
+        await service.document_scope(FakeDocuments(), FakeCollections(), user, document_id, collection_id)
+
+
+##########
+# Ranges #
+##########
+
+async def test_a_range_of_a_public_document_reads_one_order_more_to_tell_whether_it_continues():
+    documents = FakeDocuments()
+    documents.chunks = chunks_of(PUBLIC_DOC, 10)
+
+    result = await service.read_document_range(documents, DocumentScope(PUBLIC_DOC), 7, 2)
+
+    assert [c.order for c in result.chunks] == [7, 8]
+    assert (result.start_order, result.next_order, result.has_more) == (7, 9, True)
+    assert documents.order_reads == [([7, 8, 9], None)]
+
+
+async def test_a_range_at_the_end_of_a_long_document_reads_only_its_orders():
+    documents = FakeDocuments(count=6000)
+
+    result = await service.read_document_range(documents, SCOPE, 5995, 10)
+
+    assert [c.order for c in result.chunks] == [5995, 5996, 5997, 5998, 5999]
+    assert result.has_more is False
+    assert sorted(len(orders) for orders, _ in documents.order_reads) == [1, 10]
+
+
+async def test_a_collection_range_holds_only_the_collections_chunks_and_may_be_empty():
+    documents = FakeDocuments(in_collection={0, 1, 5})
+
+    first = await service.read_document_range(documents, SCOPE, 0, 3)
+    gap = await service.read_document_range(documents, SCOPE, 2, 3)
+
+    assert ([c.order for c in first.chunks], first.has_more) == ([0, 1], True)
+    assert ([c.order for c in gap.chunks], gap.next_order, gap.has_more) == ([], 5, True)
+    assert ([], COLLECTION) not in documents.order_reads  # every scoped read names the collection
+    assert all(collection == COLLECTION for orders, collection in documents.order_reads if len(orders) > 1)
+
+
+@pytest.mark.parametrize("start, limit", [(-1, 5), (0, 0), (0, service.MAX_RANGE_CHUNKS + 1)])
+async def test_ranges_are_bounded(start, limit):
+    with pytest.raises(InvalidRequestError):
+        await service.read_document_range(FakeDocuments(), SCOPE, start, limit)
+
+
+################
+# Hit contexts #
+################
+
+def orders(passage):
+    return [c.order for c in passage.chunks]
+
+
+async def test_overlapping_and_adjacent_windows_merge_into_one_passage_each_chunk_once():
+    documents = FakeDocuments(count=20)
+    c = documents.chunks
+
+    result = await service.read_hit_contexts(documents, SCOPE, [c[5].id, c[3].id, c[9].id, c[15].id], 1, 1)
+
+    assert [orders(p) for p in result.passages] == [[2, 3, 4, 5, 6], [8, 9, 10], [14, 15, 16]]
+    assert result.passages[0].anchor_chunk_ids == [c[5].id, c[3].id]  # request (priority) order
+    assert (result.omitted_chunk_ids, result.truncated) == ([], False)
+    assert len(documents.order_reads) == 1  # one read for every window
+
+
+@pytest.mark.parametrize("before, after, expected", [(0, 3, [5, 6, 7, 8]), (5, 1, [0, 1, 2, 3, 4, 5, 6]),
+                                                     (0, 0, [5])])
+async def test_context_sides_are_asymmetric_and_stop_at_the_documents_bounds(before, after, expected):
+    documents = FakeDocuments(count=10)
+
+    result = await service.read_hit_contexts(documents, SCOPE, [documents.chunks[5].id], before, after)
+
+    assert [orders(p) for p in result.passages] == [expected]
+
+
+async def test_neighbours_stop_at_a_gap_of_the_collection():
+    documents = FakeDocuments(count=10, in_collection={2, 3, 5, 6, 7})
+
+    result = await service.read_hit_contexts(documents, SCOPE, [documents.chunks[5].id], 3, 1)
+
+    assert [orders(p) for p in result.passages] == [[5, 6]]
+
+
+async def test_requested_chunks_outside_the_scope_are_omitted():
+    documents = FakeDocuments(count=10, in_collection={1, 2, 3})
+    c = documents.chunks
+    unknown = uuid4()
+
+    result = await service.read_hit_contexts(documents, SCOPE, [c[8].id, documents.foreign.id, unknown, c[2].id], 1, 1)
+
+    assert [orders(p) for p in result.passages] == [[1, 2, 3]]
+    assert result.omitted_chunk_ids == [c[8].id, documents.foreign.id, unknown]
+
+
+async def test_the_budget_takes_requested_chunks_first_then_nearest_neighbours():
+    documents = FakeDocuments(count=20, text=lambda order: "x" * 10)
+    c = documents.chunks
+
+    # Room for 5 chunks: both hits, then the nearest neighbours by priority: 4, 6, 11 (13 does not fit).
+    result = await service.read_hit_contexts(documents, SCOPE, [c[5].id, c[12].id], 2, 2, max_chars=50)
+
+    assert [orders(p) for p in result.passages] == [[4, 5, 6], [11, 12]]
+    assert (result.omitted_chunk_ids, result.truncated) == ([], True)
+
+
+async def test_a_requested_chunk_beyond_the_budget_is_omitted():
+    documents = FakeDocuments(count=20, text=lambda order: "x" * 10)
+    c = documents.chunks
+
+    result = await service.read_hit_contexts(documents, SCOPE, [c[5].id, c[12].id], 0, 0, max_chars=15)
+
+    assert [orders(p) for p in result.passages] == [[5]]
+    assert (result.omitted_chunk_ids, result.truncated) == ([c[12].id], True)
+
+
+@pytest.mark.parametrize("arguments", [
+    {"before": service.MAX_CONTEXT_SIDE + 1, "after": 0}, {"before": 0, "after": -1},
+    {"before": 0, "after": 0, "max_chars": -1},
+])
+async def test_contexts_are_bounded(arguments):
+    with pytest.raises(InvalidRequestError):
+        await service.read_hit_contexts(FakeDocuments(), SCOPE, [uuid4()], **arguments)
+
+
+async def test_too_many_chunks_are_refused():
+    with pytest.raises(InvalidRequestError):
+        await service.read_hit_contexts(FakeDocuments(), SCOPE, [uuid4()] * (service.MAX_CONTEXT_HITS + 1), 0, 0)
+
+
+##########
+# Search #
+##########
+
+class Embedder:
+    async def embed_query(self, text):
+        return [0.5, 0.5]
+
+
+class Chunks:
+    def __init__(self, hits):
+        self.hits = hits
+        self.queries = []
+
+    async def search(self, query):
+        self.queries.append(query)
+        return self.hits[:query.limit]
+
+
+def hit(order, text="Roku 1848 při-\njel hejtman."):
+    return SearchResultChunk(id=uuid4(), document=RESTRICTED_DOC, order=order, text=text,
+                             document_object=Document(id=RESTRICTED_DOC))
+
+
+def search_backends(chunks):
+    vectors = SearchVectors([SearchVector("qwen", "Qwen", "", "Qwen3_Embedding_0_6B", Embedder())], default="qwen")
+    return SearchBackends(chunks=chunks, collections=None, vectors=vectors)
+
+
+async def test_a_collection_scope_searches_only_its_chunks_of_the_document():
+    chunks = Chunks([hit(5900), hit(3)])
+
+    result = await search_service.search_document_passages(search_backends(chunks), SCOPE, "hejtman", limit=5)
+
+    [query] = chunks.queries
+    assert (query.document_id, query.collection_id, query.readable_collection_id) == (
+        RESTRICTED_DOC, COLLECTION, COLLECTION)
+    assert (query.mode, query.limit, query.vector, query.target_vector) == (
+        SearchType.hybrid, 6, [0.5, 0.5], "Qwen3_Embedding_0_6B")
+    assert [h.order for h in result.hits] == [5900, 3]
+    assert result.hits[0].text == "Roku 1848 přijel hejtman."  # display text
+    assert (result.bounded, result.vector) == (False, "qwen")
+
+
+async def test_a_public_scope_searches_the_public_document_only():
+    chunks = Chunks([])
+
+    await search_service.search_document_passages(search_backends(chunks), DocumentScope(PUBLIC_DOC), "x",
+                                                  mode=SearchType.text)
+
+    [query] = chunks.queries
+    assert (query.document_id, query.collection_id, query.readable_collection_id) == (PUBLIC_DOC, None, None)
+    assert (query.vector, query.target_vector) == (None, None)
+
+
+async def test_an_order_range_lists_its_orders():
+    chunks = Chunks([])
+
+    await search_service.search_document_passages(search_backends(chunks), SCOPE, "x", order_range=(10, 14))
+
+    [condition] = chunks.queries[0].conditions
+    assert (condition.field, condition.op, condition.value) == ("order", Op.contains_any, [10, 11, 12, 13, 14])
+
+
+async def test_a_full_result_is_bounded_and_duplicates_are_returned_once():
+    first = hit(1)
+    chunks = Chunks([first, first, hit(2), hit(3)])
+
+    result = await search_service.search_document_passages(search_backends(chunks), SCOPE, "x", limit=3)
+
+    assert [h.order for h in result.hits] == [1, 2, 3]
+    assert result.bounded is True  # limit + 1 results, duplicates included
+
+
+@pytest.mark.parametrize("arguments", [
+    {"query": " "}, {"query": "x" * 1001}, {"limit": 0}, {"limit": search_service.MAX_DOCUMENT_SEARCH_RESULTS + 1},
+    {"alpha": 1.5}, {"order_range": (5, 4)}, {"order_range": (-1, 3)},
+    {"order_range": (0, search_service.MAX_DOCUMENT_ORDER_RANGE)},
+])
+async def test_searches_are_bounded(arguments):
+    chunks = Chunks([])
+
+    with pytest.raises(InvalidRequestError):
+        await search_service.search_document_passages(search_backends(chunks), SCOPE,
+                                                      **{"query": "hejtman", **arguments})
+    assert chunks.queries == []

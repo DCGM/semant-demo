@@ -38,7 +38,7 @@ public `https://` origin. A deployment behind the proxy needs only `MCP_ENABLED=
 
 ## Tools
 
-All five are read-only (`readOnlyHint`, `idempotentHint`), with typed input and output
+All seven are read-only (`readOnlyHint`, `idempotentHint`), with typed input and output
 schemas; undeclared arguments (e.g. `user_collection_id`, `collection_id`, `tag_uuids`) are
 rejected, never ignored. Each calls the same service as the corresponding REST endpoint
 (as an anonymous user), so filtering and ranking match the Search and document pages.
@@ -47,8 +47,10 @@ rejected, never ignored. Each calls the same service as the corresponding REST e
 |---|---|---|---|
 | `search_passages` | `query` (required, ≤ 1000 chars), `document_filters`, `chunk_filters`, `mode` (`hybrid` default, `text`, `vector`), `vector`, `alpha` (0–1, 0.5), `limit` (10, ≤ 25) | Ranked passages (display text) with their documents; `ranked_count`, `retrieval_limit`, `bounded`, `total_count`, normalized `criteria` | `search.service.search_passages` (`POST /api/search/passages`) |
 | `search_documents` | optional `query`; the same filters and retrieval options; `limit` (10, ≤ 25); `offset` (filter-only browsing; must be 0 with a query) | Documents with `match` and best passage; `order`, `eligible_count`, `total_count`, `ranked_count`, `bounded`, `next_offset` | `search.service.search_documents` (`POST /api/search/documents`) |
+| `search_document_passages` | `document_id`, `query` (required, ≤ 1000 chars), `mode`, `vector`, `alpha`, `limit` (10, ≤ 25), optional `first_order`/`last_order` (both or neither, inclusive, ≤ 1000 orders) | Ranked passages of that one document (display text), `bounded`, `order_range`, document | `search.service.search_document_passages` (no REST equivalent yet; the document chat's retrieval, #842/#843) |
 | `get_document` | `document_id` | Bibliographic metadata (null when unavailable), `chunk_count`, `page_count` (null without page scans), links | `documents.service.read_document` (`GET /api/document/{id}`) |
 | `get_passage_context` | `document_id`, `chunk_id`, `before`/`after` (2, ≤ 10) | The passage and its neighbours in document order (canonical text), `has_before`/`has_after`, `total_chunks`, document | `documents.service.read_chunk_window` (`…/chunks/{id}/window`) |
+| `get_document_range` | `document_id`, `start_order` (0), `limit` (10, ≤ 25) | Consecutive passages by order (canonical text), `next_order`, `has_more`, document | `documents.service.read_document_range` (no REST equivalent yet) |
 | `get_document_page` | `document_id`, `page` (zero-based page-list index, not the printed label), `limit` (20, ≤ 25) | Passages whose stored page range covers the page (canonical text), `has_more`, `page_label`, `page_scans_available` | `documents.pages.read_page_chunks` (`…/chunks/by_page`) |
 
 Filters are semANT's search criteria ([ARCHITECTURE.md](ARCHITECTURE.md#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy)):
@@ -74,6 +76,9 @@ passage itself in `search_passages`, and per filter on some passage of the docum
   not the number of query matches; `total_count` is that number only when no limit cut the
   ranking. Without a query, `offset`/`next_offset` page through the first 10 000 documents.
 - A passage's text is cut at 6000 characters (`text_truncated`). Requests are at most 64 KiB.
+- `search_document_passages` and `get_document_range` read one document from any point, also near
+  the end of a very long one, without its beginning: orders are looked up, never compared or
+  sorted. An order is a passage's 0-based position in its document (`order` in every passage).
 - `get_document_page` is not a page transcription: stored page ranges are coarse, so passages
   may begin before or continue after the page, and the text is OCR output. A page index past the
   document's page list is refused; a document without page scans has `page_scans_available:
@@ -120,7 +125,7 @@ Locally, on the seeded development application (fake providers, page scans):
 
 ```bash
 MCP_ENABLED=true make dev-backend                 # terminal 1
-.venv/bin/python scripts/mcp_smoke.py              # terminal 2: all five tools, official MCP client
+.venv/bin/python scripts/mcp_smoke.py              # terminal 2: all seven tools, official MCP client
 npx @modelcontextprotocol/inspector                # optional UI: Streamable HTTP, http://127.0.0.1:8000/mcp
 ```
 

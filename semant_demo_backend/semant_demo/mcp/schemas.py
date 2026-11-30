@@ -180,3 +180,34 @@ class PageText(BaseModel):
     passages: list[Passage]
     has_more: bool
     """More passages cover this page than were returned."""
+
+
+class DocumentPassageHit(BaseModel):
+    rank: int
+    """1-based position in the ranking within the document."""
+    passage: Passage
+
+
+class DocumentPassageSearchResult(BaseModel):
+    """The best passages of one document for a text query, in rank order (display text)."""
+    document: DocumentRef
+    query: str
+    mode: SearchType
+    vector: str | None
+    """The search vector used (null for ``text`` mode)."""
+    order_range: tuple[int, int] | None
+    """The searched chunk orders (first, last; inclusive); null: the whole document."""
+    hits: list[DocumentPassageHit]
+    bounded: bool
+    """True: more passages of the document match than were returned."""
+
+
+class DocumentRangeText(BaseModel):
+    """Consecutive passages of a document by order (canonical stored text)."""
+    document: DocumentRef
+    start_order: int
+    next_order: int
+    """Where the next range starts: ``start_order`` plus the requested limit."""
+    passages: list[Passage]
+    has_more: bool
+    """Whether the document continues at ``next_order``."""
