@@ -45,6 +45,7 @@ class FakeDocuments:
         self.foreign = chunks_of(OUTSIDE_DOC, 1)[0]
         self.in_collection = set(range(count) if in_collection is None else in_collection)
         self.order_reads: list[tuple[list[int], object]] = []
+        self.id_reads: list[list] = []
 
     async def is_public(self, document_id):
         return document_id in (PUBLIC_DOC, OUTSIDE_DOC)
@@ -52,8 +53,9 @@ class FakeDocuments:
     async def read(self, document_id):
         return Document(id=document_id, title="Kronika")
 
-    async def read_chunk(self, chunk_id):
-        return next((c for c in [*self.chunks, self.foreign] if c.id == chunk_id), None)
+    async def read_chunk_orders(self, document_id, chunk_ids):
+        self.id_reads.append(list(chunk_ids))
+        return {c.id: c.order for c in [*self.chunks, self.foreign] if c.id in chunk_ids and c.document == document_id}
 
     async def read_chunks_at_orders(self, document_id, orders, collection_id=None):
         orders = sorted(set(orders))
@@ -134,7 +136,8 @@ async def test_a_collection_range_holds_only_the_collections_chunks_and_may_be_e
     assert all(collection == COLLECTION for orders, collection in documents.order_reads if len(orders) > 1)
 
 
-@pytest.mark.parametrize("start, limit", [(-1, 5), (0, 0), (0, service.MAX_RANGE_CHUNKS + 1)])
+@pytest.mark.parametrize("start, limit", [(-1, 5), (0, 0), (0, service.MAX_RANGE_CHUNKS + 1),
+                                          (service.MAX_ORDER + 1, 5), (2 ** 63, 5)])
 async def test_ranges_are_bounded(start, limit):
     with pytest.raises(InvalidRequestError):
         await service.read_document_range(FakeDocuments(), SCOPE, start, limit)
@@ -157,7 +160,7 @@ async def test_overlapping_and_adjacent_windows_merge_into_one_passage_each_chun
     assert [orders(p) for p in result.passages] == [[2, 3, 4, 5, 6], [8, 9, 10], [14, 15, 16]]
     assert result.passages[0].anchor_chunk_ids == [c[5].id, c[3].id]  # request (priority) order
     assert (result.omitted_chunk_ids, result.truncated) == ([], False)
-    assert len(documents.order_reads) == 1  # one read for every window
+    assert (len(documents.id_reads), len(documents.order_reads)) == (1, 1)  # one read each, for every window
 
 
 @pytest.mark.parametrize("before, after, expected", [(0, 3, [5, 6, 7, 8]), (5, 1, [0, 1, 2, 3, 4, 5, 6]),
@@ -208,6 +211,16 @@ async def test_a_requested_chunk_beyond_the_budget_is_omitted():
 
     assert [orders(p) for p in result.passages] == [[5]]
     assert (result.omitted_chunk_ids, result.truncated) == ([c[12].id], True)
+
+
+async def test_ids_that_are_not_uuids_are_ignored():
+    documents = FakeDocuments(count=10)
+
+    result = await service.read_hit_contexts(documents, SCOPE, ["doc3", documents.chunks[4].id, "", 7], 0, 0)
+
+    assert [orders(p) for p in result.passages] == [[4]]
+    assert result.omitted_chunk_ids == []
+    assert documents.id_reads == [[documents.chunks[4].id]]
 
 
 @pytest.mark.parametrize("arguments", [
@@ -302,6 +315,7 @@ async def test_a_full_result_is_bounded_and_duplicates_are_returned_once():
     {"query": " "}, {"query": "x" * 1001}, {"limit": 0}, {"limit": search_service.MAX_DOCUMENT_SEARCH_RESULTS + 1},
     {"alpha": 1.5}, {"order_range": (5, 4)}, {"order_range": (-1, 3)},
     {"order_range": (0, search_service.MAX_DOCUMENT_ORDER_RANGE)},
+    {"order_range": (service.MAX_ORDER, service.MAX_ORDER + 1)}, {"order_range": (2 ** 63, 2 ** 63)},
 ])
 async def test_searches_are_bounded(arguments):
     chunks = Chunks([])

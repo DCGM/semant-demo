@@ -282,10 +282,10 @@ async def search_document_passages(backends: SearchBackends, scope: DocumentScop
     conditions: tuple[FieldCondition, ...] = ()
     if order_range is not None:
         first, last = order_range
-        if not 0 <= first <= last or last - first + 1 > MAX_DOCUMENT_ORDER_RANGE:
+        if not 0 <= first <= last <= document_service.MAX_ORDER or last - first + 1 > MAX_DOCUMENT_ORDER_RANGE:
             raise InvalidRequestError(
-                f"The order range must start at 0 or later, end at or after its start and span at most "
-                f"{MAX_DOCUMENT_ORDER_RANGE} orders")
+                f"The order range must start at 0 or later, end at or after its start, at most at "
+                f"{document_service.MAX_ORDER}, and span at most {MAX_DOCUMENT_ORDER_RANGE} orders")
         conditions = (FieldCondition("order", Op.contains_any, list(range(first, last + 1))),)
     resolved = backends.vectors.resolve(vector)  # an unknown vector is refused, also for text search
     chunk_query = ChunkQuery(

@@ -437,10 +437,11 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
     async def search_document_passages(document_id: DocumentId, query: Query, mode: Mode = SearchType.hybrid,
                                        vector: VectorArg = None, alpha: Alpha = 0.5, limit: Limit = 10,
                                        first_order: Annotated[int | None, Field(
-                                           ge=0, description="Search only passages from this order on "
+                                           ge=0, le=document_service.MAX_ORDER,
+                                           description="Search only passages from this order on "
                                                              "(with last_order).")] = None,
                                        last_order: Annotated[int | None, Field(
-                                           ge=0, description=(
+                                           ge=0, le=document_service.MAX_ORDER, description=(
                                                "Search only passages up to this order (inclusive, with first_order; "
                                                f"at most {search_service.MAX_DOCUMENT_ORDER_RANGE} orders)."))] = None,
                                        ) -> DocumentPassageSearchResult:
@@ -455,7 +456,7 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
             scope = await document_service.document_scope(c.documents, collections, None, document_id)
             order_range = (first_order, last_order) if first_order is not None else None
             document, found = await asyncio.gather(
-                document_service.read_document(c.documents, collections, None, scope.document_id),
+                _scope_document(c, scope),
                 search_service.search_document_passages(c.backends, scope, query, mode=mode, limit=limit,
                                                         alpha=alpha, vector=vector, order_range=order_range))
             return DocumentPassageSearchResult(
@@ -467,7 +468,7 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
         return await calls.run("search_document_passages", work, limit=limit, search=True)
 
     async def get_document_range(document_id: DocumentId,
-                                 start_order: Annotated[int, Field(ge=0, description=(
+                                 start_order: Annotated[int, Field(ge=0, le=document_service.MAX_ORDER, description=(
                                      "Order of the first passage (0 is the document's start; a passage's "
                                      "order is in search and context results)."))] = 0,
                                  limit: Annotated[int, Field(ge=1, le=MAX_RESULTS, description=(
@@ -479,7 +480,7 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
             collections = c.backends.collections
             scope = await document_service.document_scope(c.documents, collections, None, document_id)
             document, chunks = await asyncio.gather(
-                document_service.read_document(c.documents, collections, None, scope.document_id),
+                _scope_document(c, scope),
                 document_service.read_document_range(c.documents, scope, start_order, limit))
             return DocumentRangeText(
                 document=document_ref(document, base), start_order=chunks.start_order,
@@ -501,6 +502,14 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True, allowed_hosts=allowed_hosts(config),
             allowed_origins=allowed_origins(config)))
+
+
+async def _scope_document(c: Corpus, scope: document_service.DocumentScope) -> Document:
+    """The document of a checked scope (``document_scope`` already applied the access rule)."""
+    document = await c.documents.read(scope.document_id)
+    if document is None:
+        raise NotFoundError(f"Document with id {scope.document_id} not found")
+    return document
 
 
 def _forbid_extra_arguments(tool: Tool) -> Tool:
