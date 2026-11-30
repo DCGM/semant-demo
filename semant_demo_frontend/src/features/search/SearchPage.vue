@@ -444,7 +444,7 @@
         summaries
         :suggested-questions="SEARCH_CHAT_QUESTIONS"
         :coverage-text="(coverage) => `Based on the first ${coverage.usedChunks} of ${coverage.totalChunks} results.`"
-        @ask="searchChat.ask"
+        @ask="(question: string) => searchChat.ask(question)"
         @stop="searchChat.stop"
         @cite="showChatSource"
         @new-conversation="searchChat.reset"

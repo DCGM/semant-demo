@@ -5,15 +5,15 @@ text is read here from the checked document scope, as are the annotation's span 
 (``annotations.service.read_span_with_tag``, which checks that the span is the collection's). A
 focus that is no longer there (the annotation deleted, its chunk taken out of the collection) is
 refused, so an answer is never about something else than the user selected. A selection running
-on into later chunks is read as far as they follow each other in the scope and fit
-``max_chars``; beyond that it is ``cut``.
+on into later chunks is read as far as they follow each other in the scope, within the bounds
+given (none for a document that may be sent whole); beyond that it is ``cut``.
 
 Logs never carry the selected text.
 """
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID
 
@@ -67,6 +67,19 @@ class Focus:
         marks[last] = (marks[last][0], None if self.cut else self.end)
         return marks
 
+    def within(self, max_chars: int, max_chunks: int) -> Focus:
+        """The focus cut to its first chunks that fit ``max_chars`` (the anchor is always kept) and
+        ``max_chunks``: for a document whose passages are chosen per question, not sent whole."""
+        kept, size = self.chunks[:1], len(self.chunks[0].text)
+        for chunk in self.chunks[1:]:
+            if len(kept) >= max_chunks or size + len(chunk.text) > max_chars:
+                break
+            kept.append(chunk)
+            size += len(chunk.text)
+        if len(kept) == len(self.chunks):
+            return self
+        return replace(self, chunks=kept, end=len(kept[-1].text), cut=True)
+
     def text(self) -> str:
         """The selected text (the chunks' texts joined as the reader joins them)."""
         if len(self.chunks) == 1:
@@ -77,9 +90,11 @@ class Focus:
 
 
 async def resolve_focus(focus: DocumentFocus, retriever: DocumentRetriever, index: documents_service.ScopeIndex,
-                        read_span: SpanReader | None, max_chars: int) -> Focus:
-    """``focus`` read in the retriever's scope. Raises ``NotFoundError`` for an annotation or a chunk
-    that is not there any more, ``InvalidRequestError`` (400) for offsets outside the chunk's text."""
+                        read_span: SpanReader | None, max_chars: int | None = None,
+                        max_chunks: int = documents_service.MAX_CONTEXT_HITS) -> Focus:
+    """``focus`` read in the retriever's scope, at most ``max_chunks`` chunks and (after the anchor)
+    ``max_chars`` (None: no bound). Raises ``NotFoundError`` for an annotation or a chunk that is not
+    there any more, ``InvalidRequestError`` (400) for offsets outside the chunk's text."""
     tag = None
     if isinstance(focus, AnnotationFocus):
         if read_span is None:
@@ -99,7 +114,7 @@ async def resolve_focus(focus: DocumentFocus, retriever: DocumentRetriever, inde
     if start >= text_length(anchor.text):
         raise InvalidRequestError("The selection lies outside the text of its passage.")
 
-    chunks, cut = await _covering(anchor, end, retriever, index, max_chars)
+    chunks, cut = await _covering(anchor, end, retriever, index, max_chars, max_chunks)
     covered = sum(text_length(chunk.text) for chunk in chunks[:-1])
     last = chunks[-1].text
     local_end = len(last) if cut else code_point_offset(last, end - covered)
@@ -108,16 +123,17 @@ async def resolve_focus(focus: DocumentFocus, retriever: DocumentRetriever, inde
 
 
 async def _covering(anchor: DocumentChunk, end: int, retriever: DocumentRetriever,
-                    index: documents_service.ScopeIndex, max_chars: int) -> tuple[list[DocumentChunk], bool]:
+                    index: documents_service.ScopeIndex, max_chars: int | None, max_chunks: int
+                    ) -> tuple[list[DocumentChunk], bool]:
     """The anchor and the scope's chunks after it that the selection covers up to ``end`` (UTF-16,
-    from the anchor's start): consecutive orders only, at most ``MAX_CONTEXT_HITS`` chunks and,
-    after the anchor, ``max_chars`` in all. Whether the selection runs on beyond them."""
+    from the anchor's start): consecutive orders only, at most ``max_chunks`` chunks and ``max_chars``
+    in all (the anchor always kept). Whether the selection runs on beyond them."""
     chunks = [anchor]
     length, size = text_length(anchor.text), len(anchor.text)
     in_scope = set(index.orders)
     order = anchor.order
     while length < end:
-        if order is None or len(chunks) >= documents_service.MAX_CONTEXT_HITS:
+        if order is None or len(chunks) >= max_chunks:
             return chunks, True
         batch = []
         while len(batch) < _FOLLOWING_BATCH and order + len(batch) + 1 in in_scope:
@@ -129,8 +145,8 @@ async def _covering(anchor: DocumentChunk, end: int, retriever: DocumentRetrieve
             by_order.setdefault(chunk.order, chunk)
         for next_order in batch:
             chunk = by_order.get(next_order)
-            if (chunk is None or size + len(chunk.text) > max_chars
-                    or len(chunks) >= documents_service.MAX_CONTEXT_HITS):
+            if (chunk is None or (max_chars is not None and size + len(chunk.text) > max_chars)
+                    or len(chunks) >= max_chunks):
                 return chunks, True
             chunks.append(chunk)
             length, size, order = length + text_length(chunk.text), size + len(chunk.text), next_order

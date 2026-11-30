@@ -156,8 +156,10 @@ const chatFocus = computed((): (Pick<ChatFocus, 'kind' | 'tag'> & { text: string
   const tag = focus.tagId ? tagsStore.tags.find(t => t.id === focus.tagId)?.name ?? null : null
   return { kind: focus.spanId ? 'annotation' : 'selection', tag: focus.spanId ? tag : null, text: focus.text, focus }
 })
-function askDocument (question: string) {
-  const shown = chatFocus.value
+// Suggested questions and summaries are about the whole document; only a typed question is
+// asked about the selection.
+function askDocument (question: string, typed: boolean) {
+  const shown = typed ? chatFocus.value : null
   if (!shown) {
     void documentChat.ask(question)
     return
