@@ -498,7 +498,7 @@
     </RightSidebarPanel>
 
     <!-- Export (#719, #826): stays in view while a file is being written, also when a row is opened. -->
-    <RightSidebarPanel :id="EXPORT_PANEL_ID" label="Export" icon="file_download" :order="3" :busy="exportBusy" v-slot="{ visible }">
+    <RightSidebarPanel :id="EXPORT_PANEL_ID" label="Export" icon="file_download" :order="3" :busy="exportRun.running.value" v-slot="{ visible }">
       <AnnotationExportPanel
         :active="visible && !sidebarSettling"
         :collection-id="collectionId"
@@ -506,7 +506,6 @@
         :selected-ids="selection.ids"
         :total="store.total"
         :ranked="ranked"
-        @busy="exportBusy = $event"
       />
     </RightSidebarPanel>
   </q-page>
@@ -514,7 +513,7 @@
 
 <script setup lang="ts">
 import { plural } from 'src/shared/plural'
-import { computed, defineComponent, h, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineComponent, h, nextTick, onActivated, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from 'quasar'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -551,6 +550,7 @@ import ProvenanceSummary from './ProvenanceSummary.vue'
 import BoundaryEditor from './BoundaryEditor.vue'
 import AnnotationAttributes from './AnnotationAttributes.vue'
 import AnnotationExportPanel from './AnnotationExportPanel.vue'
+import { ANNOTATION_EXPORT, useAnnotationExport } from './useAnnotationExport'
 import { useAttributesStore } from 'src/features/attributes/attributesStore'
 import { assignMayHaveChanged, useAttributeAssignStore } from 'src/features/attributes/attributeAssignStore'
 import AssignAttributeDialog from 'src/features/attributes/AssignAttributeDialog.vue'
@@ -666,7 +666,11 @@ const rangeLabel = computed(() => {
 })
 
 // ── CSV export (#719) ──
-const exportBusy = ref(false)
+/** The export, held here so a file being written survives the panel being hidden (#545, #826). */
+const exportRun = useAnnotationExport()
+provide(ANNOTATION_EXPORT, exportRun)
+watch(collectionId, () => exportRun.reset())
+onBeforeUnmount(() => exportRun.abort())
 
 /** Shows the export panel (opening the sidebar, also the phone overlay). */
 function openExport () {
@@ -809,9 +813,11 @@ async function openContext (row: AnnotationListRow) {
   selection.focus(row)
   const opening = showContext(row)
   await nextTick() // the panel registers when the first row is opened
-  // A file being written keeps the Export panel in view; otherwise the row's context is shown, as the
-  // review shortcuts need it.
-  if (!(exportBusy.value && rightSidebar.activePanelId === EXPORT_PANEL_ID)) rightSidebar.activate(CONTEXT_PANEL_ID)
+  // A file being written keeps the Export panel while it is in view; otherwise (also when the sidebar
+  // is a rail or a closed overlay) the row's context is shown, as the review shortcuts need it.
+  const exportInView = exportRun.running.value && rightSidebar.activePanelId === EXPORT_PANEL_ID &&
+    rightSidebar.open && !rightSidebar.miniState
+  if (!exportInView) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
 

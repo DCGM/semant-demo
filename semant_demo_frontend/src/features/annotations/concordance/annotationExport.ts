@@ -74,7 +74,7 @@ export function exportRequest (options: ExportOptions, filters: ConcordanceFilte
 
 export interface ExportResult {
   scope: AnnotationExportScope
-  /** Rows in the file, one per annotation. */
+  /** Rows (CSV) or records (JSON) in the file, one per annotation. */
   count: number
   /** Selected ids that are no annotation of the collection (any more). */
   missing: number
@@ -89,6 +89,8 @@ export interface ExportResult {
 export interface JsonCompletion {
   complete: boolean
   missingIds: string[]
+  /** Records the file holds (annotations deleted during the export are not among them). */
+  writtenCount: number
   /** Written records per status label (`confirmed`, `proposal`, `rejected`). */
   statusCounts: Record<string, number>
 }
@@ -112,6 +114,7 @@ export async function jsonCompletion (blob: Blob, firstTail = 1_000_000): Promis
         return {
           complete: completion.complete === true,
           missingIds: completion.missing_ids ?? [],
+          writtenCount: Number(completion.written_count ?? NaN),
           statusCounts: completion.status_counts ?? {}
         }
       } catch {
@@ -169,7 +172,8 @@ export async function downloadExport (collectionId: string, request: AnnotationE
   const completion = request.format === ExportFormat.json ? await jsonCompletion(blob) : null
   const result: ExportResult = {
     scope: request.scope,
-    count: Number(raw.headers.get('X-Export-Count') ?? NaN),
+    // JSON: the records the file holds; resolved ids deleted meanwhile were skipped (`deleted`).
+    count: completion ? completion.writtenCount : Number(raw.headers.get('X-Export-Count') ?? NaN),
     missing: Number(raw.headers.get('X-Export-Missing') ?? 0),
     filename: filenameOf(raw.headers.get('Content-Disposition'), `annotations-${request.scope}.${request.format === ExportFormat.json ? 'json' : 'csv'}`),
     deleted: completion?.missingIds.length ?? 0,

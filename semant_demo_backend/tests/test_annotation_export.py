@@ -703,3 +703,12 @@ async def test_a_ranked_filter_exports_exactly_its_top_k_labeled_as_such():
     assert manifest["query"]["ranking"]["coverage"]["with_vector"] == 7
     assert manifest["embedding"]["config_id"] == CONFIG_ID and "base_url" not in manifest["embedding"]
     assert data["completion"]["complete"] is True
+
+
+async def test_the_manifest_records_the_effective_filters_with_their_defaults(store):
+    store.spans.rows = [row(DOC_A, 0, "Lhota")]
+    _, content = await run(store, scope="filters", types=None, format="json", filters=AnnotationFilters(q="lhota"))
+    recorded = load(content)["manifest"]["query"]["filters"]
+    assert recorded["q"] == "lhota"
+    assert recorded["types"] == ["pos", "auto"]  # omitted by the client: the server's default, spelled out
+    assert recorded["text_scope"] == "annotation"
