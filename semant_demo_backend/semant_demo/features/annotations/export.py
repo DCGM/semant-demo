@@ -448,7 +448,10 @@ def _manifest(request: AnnotationExportRequest, collection_id: UUID, context: _C
     if request.scope == AnnotationExportScope.selection:
         query.update(requested_ids=len(dict.fromkeys(request.annotation_ids or [])), not_found=missing)
     elif request.scope == AnnotationExportScope.filters and request.filters is not None:
-        query["filters"] = request.filters.model_dump(mode="json", exclude_defaults=True)
+        # The effective query, every default spelled out (``types`` omitted means the default statuses), so
+        # the recorded scope does not depend on this server version's defaults.
+        types = list(dict.fromkeys(request.filters.types or service.DEFAULT_TYPES))
+        query["filters"] = request.filters.model_copy(update={"types": types}).model_dump(mode="json")
     else:
         query["statuses"] = [STATUS_LABELS[t] for t in request.types or []]
     if ranked:

@@ -19,7 +19,7 @@
         v-model="options.scope"
         :val="AnnotationExportScope.filters"
         :disable="!filtersExportable || running"
-        :label="ranked ? `Top ${total} of the ranked result` : `Current filter matches (${total})`"
+        :label="ranked ? `Top ${exportTotal} of the ranked result` : `Current filter matches (${total})`"
         data-testid="export-scope-filters"
       />
       <q-radio
@@ -138,16 +138,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { QBtn, QCheckbox, QIcon, QOptionGroup, QRadio, QSlideTransition, QSpinner, QToggle } from 'quasar'
 import { AnnotationExportScope, CsvDelimiter, ExportFormat, SpanType, type AnnotationCounts } from 'src/generated/api'
 import { countAnnotations } from 'src/features/annotations/annotationCounts'
 import { plural } from 'src/shared/plural'
 import type { ConcordanceFilters } from './concordanceStore'
-import {
-  defaultExportOptions, downloadExport, exportFailure, exportRequest, resultText, STATUS_NAMES,
-  type ExportOptions, type ExportResult
-} from './annotationExport'
+import { exportRequest, resultText, STATUS_NAMES } from './annotationExport'
+import { ANNOTATION_EXPORT } from './useAnnotationExport'
 
 const props = defineProps<{
   /** The panel is shown: the counts are read then, and the scope starts from the page's state. */
@@ -161,23 +159,23 @@ const props = defineProps<{
   ranked: boolean
 }>()
 
-const emit = defineEmits<{ busy: [value: boolean] }>()
-
 const TYPES = [SpanType.pos, SpanType.auto, SpanType.neg]
 const DELIMITERS = [
   { value: CsvDelimiter.comma, label: 'Comma (,)' },
   { value: CsvDelimiter.semicolon, label: 'Semicolon (;) for Excel with Czech or other European regional settings' }
 ]
 
-const options = ref<ExportOptions>(defaultExportOptions(AnnotationExportScope.collection))
+// The page's export: its options and the file being written survive this panel (useAnnotationExport).
+const provided = inject(ANNOTATION_EXPORT)
+if (!provided) throw new Error('AnnotationExportPanel needs the page to provide its export (ANNOTATION_EXPORT)')
+const run = provided
+const { options, running, error, result } = run
 const counts = ref<AnnotationCounts | null>(null)
-const running = ref(false)
-const error = ref<string | null>(null)
-const result = ref<ExportResult | null>(null)
-let controller: AbortController | null = null
 
 const selectedCount = computed(() => props.selectedIds.size)
-const filtersExportable = computed(() => !props.ranked || props.total > 0)
+/** A ranked page's total can still be the previous query's while the ranked one loads: never above k. */
+const exportTotal = computed(() => props.ranked ? Math.min(props.total, props.filters.k) : props.total)
+const filtersExportable = computed(() => !props.ranked || exportTotal.value > 0)
 const isJson = computed(() => options.value.format === ExportFormat.json)
 /** A ranked top k is only exported as JSON: its manifest says it is not every match; a CSV cannot. */
 const topKOnly = computed(() => props.ranked && options.value.scope === AnnotationExportScope.filters)
@@ -207,7 +205,7 @@ const targetText = computed(() => {
     case AnnotationExportScope.selection:
       return `Exports ${plural(selectedCount.value, 'selected annotation')}.`
     case AnnotationExportScope.filters:
-      return filtersExportable.value ? `Exports ${plural(props.total, props.ranked ? 'top-ranked annotation' : 'matching annotation')}.` : ''
+      return filtersExportable.value ? `Exports ${plural(exportTotal.value, props.ranked ? 'top-ranked annotation' : 'matching annotation')}.` : ''
     default: {
       const c = counts.value
       if (!c) return 'Exports every annotation of the chosen statuses.'
@@ -224,21 +222,19 @@ function usable (scope: AnnotationExportScope): boolean {
   return true
 }
 
-let started = false
 /**
  * Shown (again): the status counts are read again; the scope the user chose is kept while it can still
  * be exported. The first time, and when it cannot (the selection was cleared, the results are empty),
  * it starts on the selection when there is one, else on the filter matches when exportable.
  */
 function opened () {
-  if (!running.value && (!started || !usable(options.value.scope))) {
+  if (!running.value && (!run.started.value || !usable(options.value.scope))) {
     const scope = selectedCount.value
       ? AnnotationExportScope.selection
       : filtersExportable.value ? AnnotationExportScope.filters : AnnotationExportScope.collection
     options.value = { ...options.value, scope }
   }
-  started = true
-  error.value = null
+  run.started.value = true
   const id = props.collectionId
   countAnnotations(id).then(c => { if (props.collectionId === id) counts.value = c }).catch(() => {
     // Counts only label the statuses; the export does not need them.
@@ -246,27 +242,19 @@ function opened () {
 }
 
 watch(() => props.active, isActive => { if (isActive) opened() }, { immediate: true })
-watch(running, value => emit('busy', value))
 
-async function download () {
-  if (!canExport.value) return
-  running.value = true
-  error.value = null
+// The last file's result describes what was chosen then: a change of what would be exported (options,
+// filters, selection) gives the line back to the preview of the next export.
+watch([options, () => props.filters, () => props.selectedIds.size], () => {
+  if (running.value) return
   result.value = null
-  controller = new AbortController()
-  try {
-    result.value = await downloadExport(props.collectionId,
-      exportRequest(options.value, props.filters, props.selectedIds), controller.signal)
-  } catch (e) {
-    if (controller?.signal.aborted) return
-    error.value = await exportFailure(e)
-  } finally {
-    running.value = false
-    controller = null
-  }
-}
+  error.value = null
+}, { deep: true })
 
-onBeforeUnmount(() => controller?.abort())
+function download () {
+  if (!canExport.value) return
+  void run.start(props.collectionId, exportRequest(options.value, props.filters, props.selectedIds))
+}
 </script>
 
 <style scoped>

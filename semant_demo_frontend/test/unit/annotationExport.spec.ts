@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { Quasar } from 'quasar'
 
 import AnnotationExportPanel from 'src/features/annotations/concordance/AnnotationExportPanel.vue'
+import { ANNOTATION_EXPORT, useAnnotationExport } from 'src/features/annotations/concordance/useAnnotationExport'
 import {
   defaultExportOptions, downloadExport, jsonCompletion, exportFailure, exportRequest, InterruptedDownload, resultText
 } from 'src/features/annotations/concordance/annotationExport'
@@ -62,16 +63,16 @@ describe('export requests', () => {
   })
 
   it('reads the closing completion of a JSON file and rejects a file without it', async () => {
-    const whole = new Blob(['{"manifest":{},"annotations":[{"a":1}],"completion":{"complete":false,"missing_ids":["x","y"]}}'])
-    expect(await jsonCompletion(whole)).toEqual({ complete: false, missingIds: ['x', 'y'], statusCounts: {} })
+    const whole = new Blob(['{"manifest":{},"annotations":[{"a":1}],"completion":{"complete":false,"written_count":1,"missing_ids":["x","y"]}}'])
+    expect(await jsonCompletion(whole)).toEqual({ complete: false, missingIds: ['x', 'y'], writtenCount: 1, statusCounts: {} })
     await expect(jsonCompletion(new Blob(['{"manifest":{},"annotations":[{"a":1}']))).rejects.toBeInstanceOf(InterruptedDownload)
     await expect(jsonCompletion(new Blob(['']))).rejects.toBeInstanceOf(InterruptedDownload)
   })
 
   it('finds a completion longer than the first tail it reads', async () => {
     const ids = Array.from({ length: 50 }, (_, i) => `id-${i}`)
-    const whole = new Blob([`{"manifest":{},"annotations":[],"completion":{"complete":false,"missing_ids":${JSON.stringify(ids)}}}`])
-    expect(await jsonCompletion(whole, 16)).toEqual({ complete: false, missingIds: ids, statusCounts: {} })
+    const whole = new Blob([`{"manifest":{},"annotations":[],"completion":{"complete":false,"written_count":0,"missing_ids":${JSON.stringify(ids)}}}`])
+    expect(await jsonCompletion(whole, 16)).toEqual({ complete: false, missingIds: ids, writtenCount: 0, statusCounts: {} })
     await expect(jsonCompletion(new Blob(['{"manifest":{},"annotations":[{"t":"x"}]}']), 4)).rejects.toBeInstanceOf(InterruptedDownload)
   })
 
@@ -106,6 +107,15 @@ describe('downloading an export', () => {
     const [blob, name] = save.mock.calls[0] as [Blob, string]
     expect(name).toBe('annotations-selection-2026-11-16.csv')
     expect(await blob.text()).toContain('a\r\nb\r\n')
+  })
+
+  it('counts the records a JSON file holds, not the resolved ids', async () => {
+    const body = '{"manifest":{},"annotations":[],"completion":{"complete":false,"expected_count":10,"written_count":8,' +
+      '"missing_ids":["a","b"],"status_counts":{"confirmed":8,"proposal":0,"rejected":0}}}'
+    globalThis.fetch = vi.fn(async () => new Response(body, { headers: { 'Content-Type': 'application/json', 'X-Export-Count': '10', 'X-Export-Missing': '0', 'Content-Disposition': 'attachment; filename="x.json"' } })) as typeof fetch
+    const result = await downloadExport('col-1', { scope: AnnotationExportScope.collection, types: [SpanType.pos], format: ExportFormat.json }, undefined, vi.fn())
+    expect(result).toMatchObject({ count: 8, deleted: 2, filename: 'x.json' })
+    expect(resultText(result)).toContain('Saved x.json: 8 annotations')
   })
 
   it('saves nothing when the file is interrupted and says so', async () => {
@@ -160,7 +170,7 @@ describe('AnnotationExportDialog', () => {
     ranked: false
   }
   const open = async (change: Partial<typeof props> = {}) => {
-    const wrapper = mount(AnnotationExportPanel, { props: { ...props, ...change }, global: { plugins: [[Quasar, {}]] }, attachTo: document.body })
+    const wrapper = mount(AnnotationExportPanel, { props: { ...props, ...change }, global: { plugins: [[Quasar, {}]], provide: { [ANNOTATION_EXPORT as symbol]: useAnnotationExport() } }, attachTo: document.body })
     await wrapper.setProps({ active: true })
     await flushPromises()
     return wrapper
@@ -246,6 +256,38 @@ describe('AnnotationExportDialog', () => {
     byTestId('export-scope-collection')?.click()
     await flushPromises()
     expect(byTestId('export-format')?.querySelectorAll<HTMLElement>('[role="radio"]')[0]?.getAttribute('aria-disabled')).not.toBe('true')
+    wrapper.unmount()
+  })
+
+  it('gives the result line back to the preview when what would be exported changes', async () => {
+    const wrapper = await open()
+    byTestId('export-download')?.click()
+    await flushPromises()
+    expect(byTestId('export-result')).not.toBeNull()
+    byTestId('export-provenance')?.click()
+    await flushPromises()
+    expect(byTestId('export-result')).toBeNull()
+    expect(byTestId('export-target')?.textContent).toContain('Exports 42 matching annotations.')
+    wrapper.unmount()
+  })
+
+  it('keeps writing the file when the panel is removed (the page is hidden), and the run says when it ends', async () => {
+    const run = useAnnotationExport()
+    const wrapper = mount(AnnotationExportPanel, { props: { ...props, active: true }, global: { plugins: [[Quasar, {}]], provide: { [ANNOTATION_EXPORT as symbol]: run } }, attachTo: document.body })
+    await flushPromises()
+    byTestId('export-download')?.click()
+    expect(run.running.value).toBe(true)
+    wrapper.unmount()
+    await flushPromises()
+    expect(run.running.value).toBe(false)
+    expect(run.result.value?.filename).toBe('annotations-collection.csv')
+    expect(clicks).toHaveBeenCalledWith('annotations-collection.csv')
+  })
+
+  it('never names more top-ranked annotations than k while the ranked page loads', async () => {
+    const wrapper = await open({ ranked: true, total: 3000, filters: filters({ mode: RetrievalMode.semantic, text: 'x', k: 100 }) })
+    expect(byTestId('export-scope-filters')?.textContent).toContain('Top 100 of the ranked result')
+    expect(byTestId('export-target')?.textContent).toContain('Exports 100 top-ranked annotations.')
     wrapper.unmount()
   })
 })
