@@ -21,7 +21,10 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from uuid import UUID
 
+import httpx
+
 from semant_demo.adapters.weaviate.documents import DocumentRepository
+from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.chat.schemas import ChatTurn, ContextChatRequest
 from semant_demo.features.documents import service as documents_service
 from semant_demo.features.documents.schemas import DocumentChunk, HitContexts
@@ -81,8 +84,14 @@ class ScopedRetriever:
     scope: DocumentScope
 
     async def search(self, query: str, limit: int) -> list[UUID]:
-        found = await search_service.search_document_passages(self.backends, self.scope, query,
-                                                              mode=SearchType.hybrid, limit=limit)
+        """Hybrid search, which embeds the query: an embedding service that cannot be reached or
+        fails is ``ServiceUnavailableError`` with a message the chat shows."""
+        try:
+            found = await search_service.search_document_passages(self.backends, self.scope, query,
+                                                                  mode=SearchType.hybrid, limit=limit)
+        except httpx.HTTPError as e:
+            logger.warning("Document chat search failed: %s", type(e).__name__)
+            raise ServiceUnavailableError(SEARCH_UNAVAILABLE) from e
         return [hit.id for hit in found.hits]
 
     async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
@@ -96,6 +105,8 @@ class ScopedRetriever:
 ##################
 # The plan       #
 ##################
+
+SEARCH_UNAVAILABLE = "The search within the document is not available right now. Please try again later."
 
 PLAN_MAX_TOKENS = 300
 PLAN_HISTORY_EXCHANGES = 2
@@ -210,7 +221,9 @@ def position_orders(orders: Sequence[int], position: Position, count: int) -> li
 
 def _within(chunks: list[DocumentChunk], position: Position, max_chars: int) -> list[DocumentChunk]:
     """The chunks of a position range that fit ``max_chars``, kept from the position's anchor: the
-    first ones for the beginning, the last ones for the end, the central ones for the middle."""
+    first ones for the beginning, the last ones for the end, the central ones for the middle.
+    When not even the anchor chunk fits, it is kept cut to ``max_chars``, so the position is
+    never answered from nothing."""
     if position == "end":
         return list(reversed(_within(list(reversed(chunks)), "beginning", max_chars)))
     if position == "middle":
@@ -225,6 +238,9 @@ def _within(chunks: list[DocumentChunk], position: Position, max_chars: int) -> 
             break
         kept.add(i)
         used += size
+    if not kept and order:
+        anchor = chunks[order[0]]
+        return [anchor.model_copy(update={"text": anchor.text[:max_chars]})]
     return [chunks[i] for i in sorted(kept)]
 
 
@@ -240,11 +256,19 @@ async def gather_evidence(plan: Plan, retriever: DocumentRetriever, orders: Sequ
         chunks = await retriever.chunks(position_orders(orders, plan.position, settings.range_chunks))
         return Evidence(_within(chunks, plan.position, max_chars), plan.position)
     ranked = await asyncio.gather(*(retriever.search(query, settings.search_limit) for query in plan.queries))
-    ids: list[UUID] = []
-    for rank in range(max((len(hits) for hits in ranked), default=0)):
-        ids.extend(hits[rank] for hits in ranked if rank < len(hits))
-    ids.extend(remembered[:settings.remembered_citations])
-    ids = list(dict.fromkeys(ids))[:documents_service.MAX_CONTEXT_HITS]
+    hits: list[UUID] = []
+    for rank in range(max((len(found) for found in ranked), default=0)):
+        hits.extend(found[rank] for found in ranked if rank < len(found))
+    # The remembered chunks keep their room: a missing one replaces the last hit that is not one.
+    limit = documents_service.MAX_CONTEXT_HITS
+    kept = list(dict.fromkeys(remembered[:settings.remembered_citations]))
+    ids = list(dict.fromkeys(hits))[:limit]
+    for chunk_id in kept:
+        if chunk_id in ids:
+            continue
+        if len(ids) >= limit:
+            ids.remove(next(i for i in reversed(ids) if i not in kept))
+        ids.append(chunk_id)
     if not ids:
         return Evidence([], "search", plan.queries)
     found = await retriever.contexts(ids, settings.hit_neighbours, settings.hit_neighbours, max_chars)

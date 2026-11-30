@@ -5,7 +5,9 @@ citation numbering per request, the history budget and stream errors."""
 import json
 from uuid import uuid4
 
+import httpx
 import pytest
+from pydantic import ValidationError
 
 from semant_demo.adapters.llm.models import FeatureLimits, FeaturePolicy, ModelCatalog, ModelTier
 from semant_demo.adapters.llm.usage import LlmNotConfigured, LlmOperationLimitExceeded, LlmInputTooLarge
@@ -63,15 +65,19 @@ class Embedder:
 
 
 class FakeSearch:
-    """Returns the chunks at ``hits[query]`` (orders), best first; records the queries."""
+    """Returns the chunks at ``hits[query]`` (orders), best first; records the queries. ``error`` is
+    raised instead, as by an embedding service that cannot be reached."""
 
-    def __init__(self, documents: FakeDocuments, hits: dict[str, list[int]] | None = None):
-        self.documents, self.hits = documents, hits or {}
+    def __init__(self, documents: FakeDocuments, hits: dict[str, list[int]] | None = None,
+                 error: Exception | None = None):
+        self.documents, self.hits, self.error = documents, hits or {}, error
         self.queries = []
 
     async def search(self, query):
         assert (query.collection_id, query.document_id) == (COLLECTION, DOCUMENT)
         self.queries.append(query.text)
+        if self.error is not None:
+            raise self.error
         by_order = {c.order: c for c in self.documents.chunks}
         return [SearchResultChunk(**by_order[o].model_dump(exclude={"in_user_collection"}),
                                   document_object=Document(id=DOCUMENT))
@@ -125,9 +131,10 @@ def ask(question="Kdo psal kroniku?", history=()):
 
 
 async def run(llm, chunks, user=OWNER, request=None, document=DOCUMENT, settings=DocumentChatSettings(),
-              hits=None, operation=None):
+              hits=None, operation=None, search_error=None):
     documents = FakeDocuments(chunks)
-    chat = await service.prepare_document_chat(documents, FakeCollections(), backends(FakeSearch(documents, hits)),
+    search = FakeSearch(documents, hits, search_error)
+    chat = await service.prepare_document_chat(documents, FakeCollections(), backends(search),
                                                llm, user, COLLECTION, document, request or ask(), settings)
     events = [event async for event in chat.events(llm, operation or FakeOperation())]
     return chat, events
@@ -181,6 +188,20 @@ async def test_denied_requests_read_no_chunks_and_call_no_model(user, document, 
 async def test_a_document_without_chunks_in_the_collection_is_not_found():
     with pytest.raises(NotFoundError):
         await run(FakeLlm(), [chunk(0, in_user_collection=False)])
+
+
+async def test_chunks_without_an_order_are_counted_as_left_out():
+    llm = FakeLlm()
+
+    chat, events = await run(llm, [chunk(0), chunk(1), chunk(2, text="Bez pořadí").model_copy(update={"order": None})])
+
+    assert [c.order for c in chat.whole] == [0, 1] and "Bez pořadí" not in prompt(llm)
+    assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == ("part", 2, 3)
+
+
+def test_a_blank_question_is_refused():
+    with pytest.raises(ValidationError):
+        ContextChatRequest(question=" \n\t ")
 
 
 async def test_citations_the_server_cannot_map_are_not_sources():
@@ -264,6 +285,27 @@ async def test_a_position_in_a_collection_with_gaps_uses_the_scope_s_own_chunks(
     await run(llm, chunks, settings=DocumentChatSettings(whole_document_chunks=3, range_chunks=2))
 
     assert "[doc1] Odstavec 16\n[…]\n[doc2] Odstavec 18" in prompt(llm)
+
+
+async def test_an_unreachable_search_ends_with_a_clear_error_and_no_answer_call(caplog):
+    llm = FakeLlm()
+
+    _, events = await run(llm, [chunk(i) for i in range(10)], settings=LONG, hits={"hejtman": [1]},
+                          search_error=httpx.ConnectError("embedding service down"))
+
+    assert [e.event for e in events] == ["error"]
+    assert (events[0].code, events[0].message) == ("failed", document_evidence.SEARCH_UNAVAILABLE)
+    assert llm.calls == [] and "hejtman" not in caplog.text
+
+
+async def test_a_position_whose_anchor_chunk_alone_is_over_the_budget_keeps_it_cut():
+    chunks = [chunk(i) for i in range(9)] + [chunk(9, text="konec " * 2000)]  # over the 1000-token budget
+    llm = FakeLlm(plan=json.dumps({"action": "range", "position": "end"}))
+
+    _, events = await run(llm, chunks, settings=DocumentChatSettings(whole_document_chunks=3, evidence_tokens=1000))
+
+    assert (events[-1].used_chunks, events[-1].retrieval) == (1, "end")
+    assert "[doc1] konec konec" in prompt(llm)
 
 
 async def test_a_search_without_hits_sends_no_passages_and_cites_nothing():
@@ -441,6 +483,26 @@ async def test_the_hits_of_several_queries_are_taken_rank_by_rank_then_the_remem
                                             DocumentChatSettings(), [remembered, a1], 10000)
 
     assert retriever.context_calls == [[a1, b1, a2, a3, b2, remembered]]
+
+
+async def test_the_remembered_chunks_keep_their_room_when_three_queries_fill_the_hits():
+    ranked = {query: [uuid4() for _ in range(10)] for query in ("a", "b", "c")}
+    remembered = [uuid4(), uuid4()]
+    retriever = FakeRetriever(ranked)
+
+    await document_evidence.gather_evidence(Plan("search", ("a", "b", "c")), retriever, list(range(100)),
+                                            DocumentChatSettings(), remembered, 10000)
+
+    [ids] = retriever.context_calls
+    assert len(ids) == 25 and ids[-2:] == remembered
+    assert ids[:3] == [ranked["a"][0], ranked["b"][0], ranked["c"][0]]
+
+
+def test_the_fixed_part_is_measured_with_the_header_that_is_sent():
+    framing = service.DocumentFraming("Kronika", method="search", scope_total=900)
+
+    assert framing.question("", 3, 3, "Otázka?").startswith('Passages of the document "Kronika" (3 of its 900')
+    assert framing.question("", 0, 0, "Otázka?").startswith("No passage of the document")
 
 
 def test_a_position_range_keeps_the_chunks_nearest_its_anchor_within_the_budget():
