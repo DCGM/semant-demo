@@ -266,15 +266,17 @@ async def read_document_range(documents: DocumentRepository, scope: DocumentScop
 
 @dataclass(frozen=True)
 class ScopeIndex:
-    """The scope's chunk orders, ascending, each once, and how many of its chunks have no order
-    (``unordered``): those cannot be read by order (ADR 0009 gives every chunk one), so a reader
-    of the scope must count them as left out."""
+    """The scope's chunk orders, ascending, each once; the ids of all its chunks (``chunk_ids``);
+    and how many have no order (``unordered``): those cannot be read by order (ADR 0009 gives
+    every chunk one), so a reader of the scope must count them as left out. ``total`` counts
+    chunks, so several chunks with one order (a damaged import) all count."""
     orders: list[int]
+    chunk_ids: frozenset[UUID] = frozenset()
     unordered: int = 0
 
     @property
     def total(self) -> int:
-        return len(self.orders) + self.unordered
+        return len(self.chunk_ids)
 
 
 async def read_scope_index(documents: DocumentRepository, scope: DocumentScope) -> ScopeIndex:
@@ -283,6 +285,7 @@ async def read_scope_index(documents: DocumentRepository, scope: DocumentScope) 
     request) for a scope of ``MAX_QUERY_RESULTS`` chunks or more."""
     pairs = await documents.read_scope_orders(scope.document_id, scope.collection_id)
     return ScopeIndex(orders=sorted({order for _, order in pairs if order is not None}),
+                      chunk_ids=frozenset(chunk_id for chunk_id, _ in pairs),
                       unordered=sum(1 for _, order in pairs if order is None))
 
 

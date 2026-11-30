@@ -4,12 +4,13 @@ const POSITION: Record<string, string> = { beginning: 'beginning', middle: 'midd
 
 /**
  * The note under a document chat answer that was not based on every passage of the document in
- * the collection: its first passages (`part`), or the passages chosen for the question
+ * the collection: a part of them (`part`: its first ones that fit, or those that could be read),
+ * or the passages chosen for the question
  * (`retrieved`, #843) by a search or at a position of the document.
  */
 export function documentCoverageText (coverage: ChatCoverage): string {
   const { usedChunks: used, totalChunks: total, retrieval } = coverage
-  if (coverage.coverage === 'part') return `Based on the first ${used} of the ${total} passages in the collection.`
+  if (coverage.coverage === 'part') return `Based on ${used} of the ${total} passages in the collection.`
   const passages = used === 1 ? 'passage' : 'passages'
   if (used === 0) return `No passage of the ${total} in the collection was found for this question.`
   if (retrieval && retrieval in POSITION) {

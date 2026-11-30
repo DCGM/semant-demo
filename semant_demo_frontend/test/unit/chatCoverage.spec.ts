@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { documentCoverageText } from 'src/features/chat/chatCoverage'
 
 describe('documentCoverageText', () => {
-  it('names the first passages of a document cut to fit', () => {
+  it('names the part of a document used', () => {
     expect(documentCoverageText({ coverage: 'part', usedChunks: 40, totalChunks: 55 }))
-      .toBe('Based on the first 40 of the 55 passages in the collection.')
+      .toBe('Based on 40 of the 55 passages in the collection.')
   })
 
   it('names the passages chosen for the question (#843)', () => {
