@@ -386,10 +386,9 @@ class DocumentChat:
         ``focus_neighbours`` on each side come first in the evidence budget, and the plan may find
         them enough (``none``); a focus that fills the budget needs no plan."""
         total = self.index.total
-        kind = self.focus.kind if self.focus is not None else None
         if self.whole is not None:
             framing = DocumentFraming(self.title, breaks=_breaks(self.whole), scope_total=total, focus=self.focus)
-            prepared = fit_request(framing, self.whole, self.request, self.max_input_tokens, self.history_chars)
+            prepared, kind = self._fit(framing, self.whole)
             # Chunks without an order were not read: the answer is based on a part (``coverage: part``).
             return replace(prepared, total_chunks=total, focus=kind)
         budget = self.settings.evidence_tokens * CHARS_PER_TOKEN
@@ -410,10 +409,24 @@ class DocumentChat:
                 chunks, method = _merged(around, evidence.chunks), evidence.method
         framing = DocumentFraming(self.title, breaks=_breaks(chunks), method=method, scope_total=total,
                                   focus=self.focus)
-        prepared = fit_request(framing, chunks, self.request, self.max_input_tokens, self.history_chars)
+        prepared, kind = self._fit(framing, chunks)
         logger.info("Document chat evidence: %s%s, %d of %d chunks", method, f" with {kind}" if kind else "",
                     len(prepared.chunks), total)
         return replace(prepared, total_chunks=total, method=method, focus=kind)
+
+    def _fit(self, framing: DocumentFraming, chunks: Sequence[DocumentChunk]
+             ) -> tuple[PreparedChat, Literal["selection", "annotation"] | None]:
+        """``fit_request`` and the kind of focus the model was given. When the input limit cut the
+        focus's chunks (the evidence budget set close to the limit), the selection is not described
+        either, so the model is never told about text it does not see."""
+        prepared = fit_request(framing, chunks, self.request, self.max_input_tokens, self.history_chars)
+        if framing.focus is None:
+            return prepared, None
+        if set(framing.focus.chunk_ids) <= {chunk.id for chunk in prepared.chunks}:
+            return prepared, framing.focus.kind
+        logger.info("Document chat focus left out: its passages did not fit the input limit")
+        return fit_request(replace(framing, focus=None), chunks, self.request, self.max_input_tokens,
+                           self.history_chars), None
 
     async def _around_focus(self, max_chars: int) -> list[DocumentChunk]:
         """The focus's chunks with ``focus_neighbours`` on each side, within ``max_chars``. The focus

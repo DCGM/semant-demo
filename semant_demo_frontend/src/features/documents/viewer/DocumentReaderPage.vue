@@ -239,7 +239,7 @@ import useTagSpans from 'src/features/annotations/useTagSpans'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
 import { collectionRights } from 'src/features/user_collections/permissions'
 import { clearReaderCitation, requestedCitation } from 'src/features/documents/readerCitation'
-import { setReaderFocus } from 'src/features/documents/readerFocus'
+import { setReaderFocus, type ReaderFocus } from 'src/features/documents/readerFocus'
 import useChunks from '../useChunks'
 import ChunkMembershipGutter from './ChunkMembershipGutter.vue'
 import ChunkSelectionBar from './ChunkSelectionBar.vue'
@@ -968,26 +968,29 @@ const selectedSpanText = computed(() => {
 })
 
 // The document chat may ask about the selection or the open annotation (#843, `readerFocus.ts`).
-// Only one starting in a chunk of the collection: the chat reads only those, so a selection in a
+// The selection is anchored at the chunk its text starts in (a drag from the very end of a chunk
+// starts at its length), as span requests are. Only one starting in a chunk of the collection is
+// offered (re-checked when membership changes): the chat reads only those, so a selection in a
 // preview chunk would make every question fail. An annotation whose boundaries were moved but not
 // saved is offered as the selection shown, not the stored span.
-watch([() => annotations.selection.value, selectedSpanText, () => annotations.positionChanged.value],
-  ([sel, text, moved]) => {
-    const offered = sel && sel.end > sel.start && chunkWindow.findChunk(sel.chunkId)?.inCollection === true
-    const spanId = offered && !moved ? sel.editingSpanId ?? null : null
-    setReaderFocus(offered
-      ? {
-          documentId: props.documentId,
-          collectionId: props.collectionId,
-          chunkId: sel.chunkId,
-          start: sel.start,
-          end: sel.end,
-          spanId,
-          tagId: spanId ? sel.tagId ?? null : null,
-          text
-        }
-      : null)
-  }, { immediate: true })
+const offeredFocus = computed((): ReaderFocus | null => {
+  const sel = annotations.selection.value
+  if (!sel || sel.end <= sel.start) return null
+  const anchored = annotations.normalizeSelectionToStartChunk(sel)
+  if (!anchored || chunkWindow.findChunk(anchored.chunkId)?.inCollection !== true) return null
+  const spanId = annotations.positionChanged.value ? null : sel.editingSpanId ?? null
+  return {
+    documentId: props.documentId,
+    collectionId: props.collectionId,
+    chunkId: anchored.chunkId,
+    start: anchored.start,
+    end: anchored.end,
+    spanId,
+    tagId: spanId ? sel.tagId ?? null : null,
+    text: selectedSpanText.value
+  }
+})
+watch(offeredFocus, setReaderFocus, { immediate: true })
 
 // ── Suggest tags via AI for the highlighted selection ──
 const onRunAiOnSelection = async (tagIds: string[]) => {
@@ -1126,6 +1129,9 @@ const onClickOutside = (e: MouseEvent) => {
 // selection first, then ends a tag focus, unless it was typed in a field (the tag search).
 const onEscape = (e: KeyboardEvent) => {
   if (e.key !== 'Escape' || overlayOpen()) return
+  // Escape in the right sidebar (e.g. typing a chat question about the selection) keeps the
+  // selection the sidebar's tools may be using (#843).
+  if (annotations.hasSelection.value && (e.target as HTMLElement | null)?.closest?.('.q-drawer--right')) return
   if (focusTaggedSelection.value && annotations.selection.value === focusTaggedSelection.value && cancelPendingClick()) {
     // A double-clicked word not tagged yet: it is dropped, the focus stays.
     annotations.clearSelection()

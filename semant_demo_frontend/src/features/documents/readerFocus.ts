@@ -29,3 +29,9 @@ export const readerFocus = readonly(current)
 export function setReaderFocus (focus: ReaderFocus | null): void {
   current.value = focus
 }
+
+/** What a focus is about, independent of its preview text: the same key, the same selection. */
+export function focusKey (focus: ReaderFocus | null): string {
+  if (!focus) return ''
+  return `${focus.documentId}:${focus.collectionId}:${focus.chunkId}:${focus.start}:${focus.end}:${focus.spanId ?? ''}`
+}

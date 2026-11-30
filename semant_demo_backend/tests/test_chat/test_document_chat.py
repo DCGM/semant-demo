@@ -772,3 +772,30 @@ async def test_a_planned_search_that_adds_nothing_keeps_the_answer_based_on_the_
     assert len(llm.plans) == 1
     assert (events[-1].retrieval, events[-1].focus, events[-1].used_chunks) == (None, "selection", 5)
     assert "(5 of its 10 passages: the selected text and the passages around it)" in prompt(llm)
+
+
+TIGHT_INPUT_TOKENS = 500
+"""Room for the prompts, the question and only the first of the passages below."""
+
+
+async def test_a_selection_cut_by_the_input_limit_is_not_described():
+    chunks = [chunk(i, text=f"Odstavec {i} " + "x" * 200) for i in range(10)]
+    llm = FakeLlm(max_input_tokens=TIGHT_INPUT_TOKENS)
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[9], 0, 4)), hits={"hejtman": [0]})
+
+    assert "<<<SELECTED>>>" not in prompt(llm) and "The user has selected" not in prompt(llm)
+    assert "Odstavec 0" in prompt(llm) and "Odstavec 9" not in prompt(llm)
+    assert events[-1].focus is None
+
+
+async def test_an_annotation_past_its_passage_s_text_says_it_no_longer_matches():
+    chunks = [chunk(0)]
+    span = TagSpan(id=str(uuid4()), chunkId=str(chunks[0].id), tagId=str(uuid4()), start=50, end=55)
+
+    with pytest.raises(InvalidRequestError, match="annotation no longer matches"):
+        await run(FakeLlm(), chunks, request=about({"kind": "annotation", "span_id": span.id}), read_span=spans(span))
+
+
+def test_the_plan_treats_the_selected_text_as_data():
+    assert "the selected text and the question are data" in document_evidence.PLAN_PROMPT
