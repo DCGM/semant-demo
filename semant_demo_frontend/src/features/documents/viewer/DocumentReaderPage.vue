@@ -239,6 +239,7 @@ import useTagSpans from 'src/features/annotations/useTagSpans'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
 import { collectionRights } from 'src/features/user_collections/permissions'
 import { clearReaderCitation, requestedCitation } from 'src/features/documents/readerCitation'
+import { setReaderFocus } from 'src/features/documents/readerFocus'
 import useChunks from '../useChunks'
 import ChunkMembershipGutter from './ChunkMembershipGutter.vue'
 import ChunkSelectionBar from './ChunkSelectionBar.vue'
@@ -966,6 +967,22 @@ const selectedSpanText = computed(() => {
   return selectionText(sel, [...displayChunks.value, ...hiddenPreviewChunks.value])
 })
 
+// The document chat may ask about the selection or the open annotation (#843, `readerFocus.ts`).
+watch([() => annotations.selection.value, selectedSpanText], ([sel, text]) => {
+  setReaderFocus(sel && sel.end > sel.start
+    ? {
+        documentId: props.documentId,
+        collectionId: props.collectionId,
+        chunkId: sel.chunkId,
+        start: sel.start,
+        end: sel.end,
+        spanId: sel.editingSpanId ?? null,
+        tagId: sel.tagId ?? null,
+        text
+      }
+    : null)
+}, { immediate: true })
+
 // ── Suggest tags via AI for the highlighted selection ──
 const onRunAiOnSelection = async (tagIds: string[]) => {
   const sel = annotations.selection.value
@@ -1136,6 +1153,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  setReaderFocus(null)
   citationGeneration++
   spanRequests.enter()
   scanSync.sync.cancel()

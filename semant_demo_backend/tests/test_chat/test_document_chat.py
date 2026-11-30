@@ -12,10 +12,11 @@ from pydantic import ValidationError
 
 from semant_demo.adapters.llm.models import FeatureLimits, FeaturePolicy, ModelCatalog, ModelTier
 from semant_demo.adapters.llm.usage import LlmNotConfigured, LlmOperationLimitExceeded, LlmInputTooLarge
-from semant_demo.core.errors import NotFoundError
+from semant_demo.core.errors import InvalidRequestError, NotFoundError
 from semant_demo.features.chat import document_evidence, service
 from semant_demo.features.chat.document_evidence import DocumentChatSettings, Plan
-from semant_demo.features.chat.schemas import ChatTurn, ContextChatRequest
+from semant_demo.features.annotations.schemas import Tag, TagSpan
+from semant_demo.features.chat.schemas import ChatTurn, ContextChatRequest, DocumentChatRequest
 from semant_demo.features.documents.schemas import Document, DocumentChunk, DocumentViewChunk, HitContexts, \
     ContextPassage
 from semant_demo.features.documents.service import ScopeIndex
@@ -133,11 +134,12 @@ def ask(question="Kdo psal kroniku?", history=()):
 
 
 async def run(llm, chunks, user=OWNER, request=None, document=DOCUMENT, settings=DocumentChatSettings(),
-              hits=None, operation=None, search_error=None):
+              hits=None, operation=None, search_error=None, read_span=None):
     documents = FakeDocuments(chunks)
     search = FakeSearch(documents, hits, search_error)
     chat = await service.prepare_document_chat(documents, FakeCollections(), backends(search),
-                                               llm, user, COLLECTION, document, request or ask(), settings)
+                                               llm, user, COLLECTION, document, request or ask(), settings,
+                                               read_span)
     events = [event async for event in chat.events(llm, operation or FakeOperation())]
     return chat, events
 
@@ -564,3 +566,174 @@ def test_a_position_range_keeps_the_chunks_nearest_its_anchor_within_the_budget(
 
     assert (kept("beginning"), kept("middle"), kept("end")) == ([0, 1, 2], [2, 3, 4], [4, 5, 6])
     assert document_evidence.position_orders([0, 2, 4, 6, 8], "middle", 2) == [2, 4]
+
+
+#########################
+# Selection, annotation #
+#########################
+
+def about(focus, question="Co to znamená?", history=()):
+    return DocumentChatRequest(question=question, history=list(history), focus=focus)
+
+
+def selection(chunk_, start, end):
+    return {"kind": "selection", "chunk_id": chunk_.id, "start": start, "end": end}
+
+
+def spans(span: TagSpan | None, tag: Tag | None = None):
+    """A ``read_span`` that knows only ``span``, as the collection's annotation service does."""
+    calls = []
+
+    async def read_span(span_id):
+        calls.append(span_id)
+        if span is None or str(span_id) != span.id:
+            raise NotFoundError("Span not found")
+        return span, tag
+
+    read_span.calls = calls
+    return read_span
+
+
+async def test_a_short_document_marks_the_selection_and_says_what_it_is():
+    chunks = [chunk(i) for i in range(3)]
+    llm = FakeLlm()
+
+    _, events = await run(llm, chunks, request=about(selection(chunks[1], 3, 8)))
+
+    assert "[doc2] Ods<<<SELECTED>>>tavec<<<END_SELECTED>>> 1\n" in prompt(llm)
+    assert "The user has selected text in the document, marked <<<SELECTED>>>" in prompt(llm)
+    assert prompt(llm).index("The user has selected") < prompt(llm).index("Question: Co to znamená?")
+    assert (events[-1].coverage, events[-1].focus, events[-1].retrieval) == ("all", "selection", None)
+    assert llm.plans == []
+
+
+async def test_a_selection_running_into_the_next_chunk_is_marked_in_both():
+    chunks = [chunk(i) for i in range(3)]  # "Odstavec 0" is 10 UTF-16 units long
+    llm = FakeLlm()
+
+    await run(llm, chunks, request=about(selection(chunks[0], 5, 15)))
+
+    assert "[doc1] Odsta<<<SELECTED>>>vec 0\n[doc2] Odsta<<<END_SELECTED>>>vec 1\n" in prompt(llm)
+
+
+async def test_selection_offsets_are_utf16_units_as_the_reader_measures_them():
+    chunks = [chunk(0, text="𝔄 Kronika")]  # the first character is two UTF-16 units
+    llm = FakeLlm()
+
+    await run(llm, chunks, request=about(selection(chunks[0], 3, 10)))
+
+    assert "[doc1] 𝔄 <<<SELECTED>>>Kronika<<<END_SELECTED>>>\n" in prompt(llm)
+
+
+async def test_a_long_document_reads_the_selection_with_two_neighbours_and_no_search_when_the_plan_says_none():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm(plan=json.dumps({"action": "none"}))
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[5], 0, 4)))
+
+    assert 'The user has selected text in the document: "Odst"' in llm.plans[0][-1]["content"]
+    assert '{"action": "none"}' in llm.plans[0][0]["content"]
+    assert [line.split()[1] for line in prompt(llm).splitlines() if line.startswith("[doc")] == \
+        ["Odstavec", "Odstavec", "<<<SELECTED>>>Odst<<<END_SELECTED>>>avec", "Odstavec", "Odstavec"]
+    assert "(5 of its 10 passages: the selected text and the passages around it)" in prompt(llm)
+    end = events[-1]
+    assert (end.coverage, end.used_chunks, end.retrieval, end.focus) == ("retrieved", 5, None, "selection")
+
+
+async def test_a_long_document_adds_the_planned_search_to_the_selection_in_document_order():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm()
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[8], 0, 4)), hits={"hejtman": [1]})
+
+    cited = [line.removeprefix(line.split()[0] + " ") for line in prompt(llm).splitlines() if line.startswith("[doc")]
+    # The hit with 1/1 neighbours, then the selection with 2/2 (the document ends after 9), in document order.
+    assert cited == ["Odstavec 0", "Odstavec 1", "Odstavec 2", "Odstavec 6", "Odstavec 7",
+                     "<<<SELECTED>>>Odst<<<END_SELECTED>>>avec 8", "Odstavec 9"]
+    assert "the selected text and the passages around it, and passages found for the question" in prompt(llm)
+    assert (events[-1].retrieval, events[-1].focus) == ("search", "selection")
+
+
+async def test_a_selection_that_fills_the_budget_needs_no_planning_call():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm()
+    settings = DocumentChatSettings(whole_document_chunks=3, evidence_tokens=5)  # 20 characters: two chunks
+
+    chat, events = await run(llm, chunks, settings=settings, request=about(selection(chunks[2], 0, 40)))
+
+    assert llm.plans == []
+    assert [c.order for c in chat.focus.chunks] == [2, 3] and chat.focus.cut
+    assert "(the selection continues beyond the passages given)" in prompt(llm)
+    assert "[doc1] <<<SELECTED>>>Odstavec 2\n[doc2] Odstavec 3\n" in prompt(llm)  # no end mark
+    assert (events[-1].used_chunks, events[-1].focus) == (2, "selection")
+
+
+async def test_a_selection_stops_at_a_chunk_outside_the_collection():
+    chunks = [chunk(0), chunk(1, in_user_collection=False, text="Cizí odstavec"), chunk(2)]
+    llm = FakeLlm()
+
+    chat, _ = await run(llm, chunks, request=about(selection(chunks[0], 0, 25)))
+
+    assert [c.order for c in chat.focus.chunks] == [0] and chat.focus.cut
+    assert "Cizí odstavec" not in prompt(llm)
+    assert "[doc1] <<<SELECTED>>>Odstavec 0\n" in prompt(llm)
+
+
+async def test_an_open_annotation_is_marked_with_its_tag_and_definition():
+    chunks = [chunk(i) for i in range(3)]
+    span = TagSpan(id=str(uuid4()), chunkId=str(chunks[2].id), tagId=str(uuid4()), start=9, end=10)
+    tag = Tag(id=uuid4(), name="Číslo", shorthand="Č", color="#000", pictogram="", definition="Číslovka v textu.",
+              examples=[])
+    llm = FakeLlm()
+    read_span = spans(span, tag)
+
+    _, events = await run(llm, chunks, request=about({"kind": "annotation", "span_id": span.id}), read_span=read_span)
+
+    assert "[doc3] Odstavec <<<SELECTED>>>2<<<END_SELECTED>>>\n" in prompt(llm)
+    assert 'an annotation with the tag "Číslo". Tag definition: "Číslovka v textu."' in prompt(llm)
+    assert events[-1].focus == "annotation"
+    assert [str(s) for s in read_span.calls] == [span.id]
+
+
+@pytest.mark.parametrize("focus, message", [
+    ({"kind": "annotation", "span_id": uuid4()}, "annotation no longer exists"),
+    ("outside", "no longer in this collection"),
+    ("other-document", "no longer in this collection"),
+])
+async def test_a_focus_that_is_no_longer_there_is_refused_before_any_model_call(focus, message):
+    chunks = [chunk(0), chunk(1, in_user_collection=False)]
+    if focus == "outside":
+        focus = selection(chunks[1], 0, 3)
+    elif focus == "other-document":
+        focus = selection(chunk(0, document=uuid4()), 0, 3)
+    llm = FakeLlm()
+
+    with pytest.raises(NotFoundError, match=message):
+        await run(llm, chunks, request=about(focus), read_span=spans(None))
+
+    assert llm.calls == [] and llm.plans == []
+
+
+async def test_an_annotation_whose_chunk_left_the_collection_is_refused():
+    chunks = [chunk(0), chunk(1, in_user_collection=False)]
+    span = TagSpan(id=str(uuid4()), chunkId=str(chunks[1].id), tagId=str(uuid4()), start=0, end=3)
+
+    with pytest.raises(NotFoundError, match="annotation no longer exists"):
+        await run(FakeLlm(), chunks, request=about({"kind": "annotation", "span_id": span.id}), read_span=spans(span))
+
+
+async def test_a_selection_starting_past_its_chunk_s_text_is_refused():
+    chunks = [chunk(0)]
+
+    with pytest.raises(InvalidRequestError):
+        await run(FakeLlm(), chunks, request=about(selection(chunks[0], 10, 12)))
+
+
+def test_an_empty_selection_is_refused():
+    with pytest.raises(ValidationError):
+        about({"kind": "selection", "chunk_id": str(uuid4()), "start": 4, "end": 4})
+
+
+def test_none_is_a_usable_plan_only_with_a_selection():
+    assert document_evidence.parse_plan('{"action": "none"}', "Otázka", 3, focus=True) == Plan("none")
+    assert document_evidence.parse_plan('{"action": "none"}', "Otázka", 3).fallback

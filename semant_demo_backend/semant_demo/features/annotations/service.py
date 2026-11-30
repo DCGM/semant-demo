@@ -283,6 +283,17 @@ async def list_spans_by_chunks(store: AnnotationStore, user: Principal | None, c
     return {str(c): by_id.get(str(access.parse_id(c, "Chunk")), []) for c in chunk_ids}
 
 
+async def read_span_with_tag(store: AnnotationStore, user: Principal | None, collection_id: Id, span_id: Id
+                             ) -> tuple[TagSpan, Tag | None]:
+    """One span of the collection and its tag (None when the tag is gone); "not found" unless the
+    span is the collection's."""
+    grant = await access.require_collection_read(store.collections, user, collection_id)
+    [span] = (await access.require_spans_in_collection(store.spans, [span_id],
+                                                       await use_tenant(store, grant))).values()
+    tag = await store.tags.read(UUID(span.tagId)) if span.tagId else None
+    return span, tag
+
+
 async def _check_range(source: ChunkSource, chunk_id: UUID, start: int, end: int) -> AnnotationChunk:
     """The offsets must describe text of the chunk's document (``offsets.py``); returns the
     chunk. Reads the anchor and the chunks the span covers (``source.py``)."""
