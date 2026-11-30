@@ -96,7 +96,7 @@
         :aria-disabled="streaming || disabled"
         :disable="streaming || disabled"
         data-testid="chat-suggested-question"
-        @click="emit('ask', question)"
+        @click="emit('ask', question, false)"
       >
         {{ question }}
       </q-chip>
@@ -208,7 +208,8 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  ask: [question: string]
+  /** `typed`: written by the user, not a suggested question; only that one is about the `focus`. */
+  ask: [question: string, typed: boolean]
   stop: []
   cite: [source: ChatSource]
   'new-conversation': []
@@ -234,7 +235,7 @@ const listRef = ref<HTMLElement | null>(null)
 function send () {
   const question = draft.value.trim()
   if (!question || props.streaming || props.disabled) return
-  emit('ask', question)
+  emit('ask', question, true)
   draft.value = ''
 }
 

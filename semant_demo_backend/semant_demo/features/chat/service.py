@@ -403,7 +403,10 @@ class DocumentChat:
             last_answer = next((turn for turn in reversed(self.request.history) if turn.role == "assistant"), None)
             evidence = await gather_evidence(plan, self.retriever, self.index, self.settings,
                                              last_answer.chunk_ids if last_answer else [], remaining)
-            if evidence.method != "focus":
+            # A plan that added nothing to the focus (a search in the little room left) does not
+            # change how the passages were chosen.
+            known = {chunk.id for chunk in around}
+            if evidence.method != "focus" and (not around or any(c.id not in known for c in evidence.chunks)):
                 chunks, method = _merged(around, evidence.chunks), evidence.method
         framing = DocumentFraming(self.title, breaks=_breaks(chunks), method=method, scope_total=total,
                                   focus=self.focus)
@@ -469,18 +472,25 @@ async def prepare_document_chat(documents: DocumentRepository, collections: User
                             "cannot be read." if index.unordered else "The document has no passages in this collection.")
     retriever = ScopedRetriever(documents, backends, scope)
     requested = request.focus if isinstance(request, DocumentChatRequest) else None
+    may_be_whole = index.total <= settings.whole_document_chunks
+    budget = settings.evidence_tokens * CHARS_PER_TOKEN
     focus = None
     if requested is not None:
-        focus = await resolve_focus(requested, retriever, index, read_span, settings.evidence_tokens * CHARS_PER_TOKEN)
+        # A document sent whole marks the whole selection; otherwise it is bounded like the evidence.
+        focus = await resolve_focus(requested, retriever, index, read_span,
+                                    max_chars=None if may_be_whole else budget,
+                                    max_chunks=index.total if may_be_whole else documents_service.MAX_CONTEXT_HITS)
     document = await documents.read(scope.document_id)
     title, language = (document.title, document.language) if document else (None, None)
     limits = llm.catalog.policy(FEATURE).limits
     whole = None
-    if index.total <= settings.whole_document_chunks:
+    if may_be_whole:
         chunks = await documents_service.read_scope_chunks(documents, scope, orders)
         if _fits_whole(DocumentFraming(title, breaks=_breaks(chunks), scope_total=index.total, focus=focus), chunks,
                        request, limits.max_input_tokens, settings.history_tokens * CHARS_PER_TOKEN):
             whole = chunks
+    if whole is None and focus is not None:
+        focus = focus.within(budget, documents_service.MAX_CONTEXT_HITS)
     return DocumentChat(request=request, title=title, language=language,
                         index=index, whole=whole, retriever=retriever,
                         settings=settings, max_input_tokens=limits.max_input_tokens, focus=focus)

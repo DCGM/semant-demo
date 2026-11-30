@@ -737,3 +737,38 @@ def test_an_empty_selection_is_refused():
 def test_none_is_a_usable_plan_only_with_a_selection():
     assert document_evidence.parse_plan('{"action": "none"}', "Otázka", 3, focus=True) == Plan("none")
     assert document_evidence.parse_plan('{"action": "none"}', "Otázka", 3).fallback
+
+
+async def test_a_short_document_sent_whole_marks_a_selection_longer_than_the_evidence_bounds():
+    chunks = [chunk(i) for i in range(40)]  # each "Odstavec N" is 10 or 11 characters
+    llm = FakeLlm()
+    settings = DocumentChatSettings(evidence_tokens=10)  # 40 characters: far less than the selection
+
+    chat, events = await run(llm, chunks, settings=settings, request=about(selection(chunks[0], 0, 300)))
+
+    assert chat.whole is not None and len(chat.focus.chunks) > 25 and not chat.focus.cut
+    assert prompt(llm).count("<<<END_SELECTED>>>") == 2  # the note's and the mark's
+    assert "continues beyond" not in prompt(llm)
+    assert events[-1].coverage == "all"
+
+
+async def test_a_short_document_not_sent_whole_bounds_its_selection_like_the_evidence():
+    chunks = [chunk(i) for i in range(40)]
+    llm = FakeLlm(plan=json.dumps({"action": "none"}), max_input_tokens=100)  # too small to send it whole
+    settings = DocumentChatSettings(evidence_tokens=10, history_tokens=0)
+
+    chat, _ = await run(llm, chunks, settings=settings, request=about(selection(chunks[0], 0, 300)))
+
+    assert chat.whole is None
+    assert [c.order for c in chat.focus.chunks] == [0, 1, 2, 3] and chat.focus.cut  # 4 × 10 characters
+
+
+async def test_a_planned_search_that_adds_nothing_keeps_the_answer_based_on_the_selection():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm()
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[5], 0, 4)), hits={"hejtman": [5]})
+
+    assert len(llm.plans) == 1
+    assert (events[-1].retrieval, events[-1].focus, events[-1].used_chunks) == (None, "selection", 5)
+    assert "(5 of its 10 passages: the selected text and the passages around it)" in prompt(llm)

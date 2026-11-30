@@ -968,20 +968,26 @@ const selectedSpanText = computed(() => {
 })
 
 // The document chat may ask about the selection or the open annotation (#843, `readerFocus.ts`).
-watch([() => annotations.selection.value, selectedSpanText], ([sel, text]) => {
-  setReaderFocus(sel && sel.end > sel.start
-    ? {
-        documentId: props.documentId,
-        collectionId: props.collectionId,
-        chunkId: sel.chunkId,
-        start: sel.start,
-        end: sel.end,
-        spanId: sel.editingSpanId ?? null,
-        tagId: sel.tagId ?? null,
-        text
-      }
-    : null)
-}, { immediate: true })
+// Only one starting in a chunk of the collection: the chat reads only those, so a selection in a
+// preview chunk would make every question fail. An annotation whose boundaries were moved but not
+// saved is offered as the selection shown, not the stored span.
+watch([() => annotations.selection.value, selectedSpanText, () => annotations.positionChanged.value],
+  ([sel, text, moved]) => {
+    const offered = sel && sel.end > sel.start && chunkWindow.findChunk(sel.chunkId)?.inCollection === true
+    const spanId = offered && !moved ? sel.editingSpanId ?? null : null
+    setReaderFocus(offered
+      ? {
+          documentId: props.documentId,
+          collectionId: props.collectionId,
+          chunkId: sel.chunkId,
+          start: sel.start,
+          end: sel.end,
+          spanId,
+          tagId: spanId ? sel.tagId ?? null : null,
+          text
+        }
+      : null)
+  }, { immediate: true })
 
 // ── Suggest tags via AI for the highlighted selection ──
 const onRunAiOnSelection = async (tagIds: string[]) => {
