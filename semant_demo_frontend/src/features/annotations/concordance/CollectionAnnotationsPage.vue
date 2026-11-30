@@ -500,7 +500,7 @@
         :tag-name="focusedTag?.name ?? null"
         :tag-color="focusedTag?.color ?? null"
         :span-text="selection.focused?.text ?? null"
-        :empty-text="selection.focusedGone ? 'This annotation was deleted. Open another one to ask AI about it.' : undefined"
+        :empty-text="selection.focusedGone ? 'This annotation is no longer on this page: it was deleted, or an edit took it out of these filters or moved it to another page. Its conversation comes back if it returns.' : undefined"
       />
     </RightSidebarPanel>
 
@@ -742,7 +742,9 @@ const focusedTag = computed(() => tags.value.find(t => t.id === selection.focuse
 
 // The AI panel's conversation (#679) is about the open annotation only. Opening another one stops a
 // running answer; its conversation (what arrived so far) is kept for this page, one per annotation,
-// and continues when the annotation is opened again. A deleted annotation's is dropped; leaving
+// and continues when the annotation is opened again. An annotation no longer on the page
+// (`focusedGone`: deleted, or an edit took it out of the filters or to another page) cannot be
+// discussed, but its conversation is kept and continues if it comes back (`readFocused`); leaving
 // the page stops the answer and forgets them all.
 const discussion = useSpanDiscussion()
 const conversations = useSpanConversations()
@@ -750,9 +752,10 @@ watch(() => [collectionId.value, selection.focused?.id ?? null, selection.focuse
   const [oldCid, oldId, oldGone] = old ?? [null, null, false]
   if (cid === oldCid && id === oldId && gone === oldGone) return
   discussion.cancel() // a running answer is kept as stopped
-  if (oldCid && oldId) conversations.keep(oldCid, oldId, oldGone ? [] : discussion.messages.value)
-  if (cid && id && gone) conversations.keep(cid, id, [])
-  discussion.reset(cid && id && !gone ? { collectionId: cid, spanId: id } : null, cid && id && !gone ? conversations.get(cid, id) : [])
+  // While gone, no conversation was shown: the one kept for it stays as it was.
+  if (oldCid && oldId && !oldGone) conversations.keep(oldCid, oldId, discussion.messages.value)
+  const open = cid && id && !gone ? { collectionId: cid, spanId: id } : null
+  discussion.reset(open, open ? conversations.get(open.collectionId, open.spanId) : [])
 }, { immediate: true })
 onBeforeUnmount(() => discussion.cancel())
 

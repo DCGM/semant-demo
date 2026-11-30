@@ -220,7 +220,7 @@ describe('the AI panel of the annotations sidebar', () => {
     wrapper.unmount()
   })
 
-  it('explains a quota refusal and that a deleted annotation cannot be discussed', async () => {
+  it('explains a quota refusal', async () => {
     const { wrapper, sidebar, selection } = await mountPage()
     selection.focus(row('a1', 'Karel Čapek'))
     await flushPromises()
@@ -231,10 +231,32 @@ describe('the AI panel of the annotations sidebar', () => {
     await ask('Why?')
     expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain("Today's AI allowance has no room for this request")
     errors.mockRestore()
+    wrapper.unmount()
+  })
 
+  it('keeps the conversation of an annotation that left the page and continues it when it is back', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    await ask('About a1')
+    reply(0, 'Partial')
+    await flushPromises()
+
+    // An edit took it out of the filters (or it was deleted): the answer stops, nothing to ask about.
     selection.focusedGone = true
     await flushPromises()
-    expect(panel()?.querySelector('[data-testid="span-discussion-empty"]')?.textContent).toContain('This annotation was deleted')
+    expect(chats[0].signal?.aborted).toBe(true)
+    expect(panel()?.querySelector('[data-testid="span-discussion-empty"]')?.textContent)
+      .toContain('it was deleted, or an edit took it out of these filters or moved it to another page')
+
+    // Read again (readFocused) or opened again: its conversation continues.
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    const answers = Array.from(panel()!.querySelectorAll('[data-testid="span-discussion-answer"] .msg-content')).map(e => e.textContent?.trim())
+    expect(answers).toEqual(['Partial'])
+    expect(panel()?.querySelectorAll('[data-testid="span-discussion-stopped"]')).toHaveLength(1)
     wrapper.unmount()
   })
 })
