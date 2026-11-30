@@ -29,7 +29,7 @@
           <q-item-section class="avatar" avatar>
             <!-- The busy spinner sits on the icon's corner, whichever item is active. -->
             <span class="rail-icon">
-              <q-icon :name="panel.icon" />
+              <q-icon :name="panel.icon" size="24px" />
               <q-spinner v-if="panel.busy" class="rail-busy" color="primary" size="12px" />
             </span>
           </q-item-section>
