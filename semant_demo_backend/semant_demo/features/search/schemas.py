@@ -189,6 +189,17 @@ class PassageSearchRequest(BaseModel):
         return self
 
 
+class DocumentPassageSearch(BaseModel):
+    """The best passages of one document scope for a text query (``service.search_document_passages``,
+    #842), best first, each once, with display text. ``bounded``: more passages of the scope
+    match than were returned (vector and hybrid search rank every passage of the scope, so they
+    are bounded unless it has fewer than ``limit``)."""
+    hits: list[SearchResultChunk]
+    bounded: bool
+    vector: str | None
+    """The search vector used; None for text search."""
+
+
 class PassageSearchResponse(BaseModel):
     """The ranking of one passage search, its first page and what the ranking covers.
 

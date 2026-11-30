@@ -4,8 +4,8 @@
 
 URL defaults to http://127.0.0.1:8000/mcp (the seeded local application started with
 ``MCP_ENABLED=true make dev-backend``); QUERY to ``Novák``. Lists the tools, searches passages and
-documents, then opens the first hit's document, context and first page with the other three
-tools. Prints a short summary of each answer; exits non-zero on any tool error. Read-only.
+documents, then opens the first hit's document, context, first page and a range around it, and
+searches within its document, with the other tools. Prints a short summary of each answer; exits non-zero on any tool error. Read-only.
 """
 import asyncio
 import sys
@@ -13,7 +13,8 @@ import sys
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-EXPECTED = {"search_passages", "search_documents", "get_document", "get_passage_context", "get_document_page"}
+EXPECTED = {"search_passages", "search_documents", "search_document_passages", "get_document", "get_passage_context",
+            "get_document_range", "get_document_page"}
 
 
 async def main(url: str, query: str) -> None:
@@ -50,6 +51,14 @@ async def main(url: str, query: str) -> None:
             page = await call("get_document_page", document_id=hit["document_id"], page=hit["from_page"])
             print(f"get_document_page {page['page']}: {len(page['passages'])} passages, has_more={page['has_more']}, "
                   f"label {page['page_label']!r}, scans {page['page_scans_available']}")
+            within = await call("search_document_passages", document_id=hit["document_id"], query=query, limit=3)
+            print(f"search_document_passages: {len(within['hits'])} hits (bounded={within['bounded']}), orders "
+                  f"{[h['passage']['order'] for h in within['hits']]}")
+            # A passage without an order (possible in older data) has no range to read from.
+            span = await call("get_document_range", document_id=hit["document_id"], start_order=hit["order"] or 0,
+                              limit=3)
+            print(f"get_document_range from {span['start_order']}: {len(span['passages'])} passages, "
+                  f"next_order {span['next_order']}, has_more={span['has_more']}")
 
 
 if __name__ == "__main__":

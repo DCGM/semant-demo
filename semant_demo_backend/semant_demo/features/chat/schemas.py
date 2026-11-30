@@ -7,7 +7,7 @@ text, then ``sources`` and ``end``, or an ``error`` that ends the stream. A stre
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from semant_demo.features.documents.criteria import SearchCriteria
 
@@ -36,6 +36,14 @@ class ChatTurn(BaseModel):
 class ContextChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
     history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
+
+    @field_validator("question")
+    @classmethod
+    def _not_blank(cls, question: str) -> str:
+        """A question of only whitespace is refused (422), as the chat panel never sends one."""
+        if not question.strip():
+            raise ValueError("The question must not be blank.")
+        return question
 
 
 class SearchChatRequest(ContextChatRequest):
@@ -72,12 +80,16 @@ class ChatSourcesEvent(BaseModel):
 
 
 class ChatEndEvent(BaseModel):
-    """``coverage`` is ``part`` when only ``used_chunks`` of the scope's ``total_chunks``
-    chunks fitted the input limit (the first ones, in document order)."""
+    """``coverage`` is ``all`` when every chunk of the scope was given to the model, ``part``
+    when only ``used_chunks`` of the scope's ``total_chunks`` fitted the input limit (the first
+    ones, in scope order), and ``retrieved`` when a document chat chose ``used_chunks`` of the
+    document's ``total_chunks`` for the question (#843): by a search, or at a position of the
+    document (``retrieval``)."""
     event: Literal["end"] = "end"
-    coverage: Literal["all", "part"]
+    coverage: Literal["all", "part", "retrieved"]
     used_chunks: int
     total_chunks: int
+    retrieval: Literal["search", "beginning", "middle", "end"] | None = None
 
 
 ChatErrorCode = Literal["too_large", "refused", "failed"]

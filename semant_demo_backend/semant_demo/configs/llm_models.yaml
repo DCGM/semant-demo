@@ -88,16 +88,17 @@ features:
       max_calls: 1
       reserve_usd: 0.01
   context_chat:
-    # Sidebar chat about a page's scope (ADR 0012); document chat (#248) sends the
-    # document's chunks in the collection whole, Search chat (#245) the chosen results,
-    # or in both the first ones when they do not fit.
+    # Sidebar chat about a page's scope (ADR 0012); Search chat (#245) sends the chosen
+    # results (the first ones when they do not fit), document chat (#248) a short document
+    # whole and, from a longer one, the passages one planning call chooses (#843).
     default: small
     allowed: [small]
     limits:
       max_output_tokens: 1536
       max_input_tokens: 48000
-      # One answer per question; the tool rounds of collection chat come later (at most 5).
-      max_calls: 1
+      # The answer, plus document chat's planning call for a long document (#843); the tool
+      # rounds of collection chat come later (at most 5).
+      max_calls: 2
       # About one call of the full input and output at the small tier's list prices.
       reserve_usd: 0.01
   question:

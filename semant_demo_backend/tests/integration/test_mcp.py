@@ -16,6 +16,10 @@ from asgi_lifespan import LifespanManager
 
 from semant_demo.bootstrap import load_search_vectors
 from semant_demo.config import Config
+from semant_demo.features.documents.service import DocumentScope
+from semant_demo.features.search import service as search_service
+from semant_demo.features.search.schemas import SearchType
+from semant_demo.features.search.service import SearchBackends
 from semant_demo.main import create_app
 from tests.app_support import make_test_config
 from tests.fake_providers import create_fake_provider_app
@@ -177,6 +181,39 @@ async def test_passage_context_in_document_order(call, corpus):
     assert {p["document_id"] for p in middle["passages"]} == {chronicle}
 
 
+@pytest.mark.parametrize("mode", ["text", "hybrid", "vector"])
+async def test_search_within_a_document_matches_the_service(call, mcp_app, embedding_calls, corpus, mode):
+    """The tool adapts ``search_document_passages`` on the public scope: the same passages in the
+    same order, only of the requested document."""
+    chronicle = corpus.documents["chronicle"]["id"]
+    resources = mcp_app.state.resources
+    backends = SearchBackends(chunks=resources.weaviate.search, collections=resources.weaviate.user_collections,
+                              vectors=resources.search_vectors)
+    query = corpus.chunks["chronicle_3"]["text"] if mode == "vector" else "Novák Požár"
+
+    answer = structured(await call("search_document_passages", {"document_id": chronicle, "query": query,
+                                                                "mode": mode, "limit": 5}))
+    expected = await search_service.search_document_passages(
+        backends, DocumentScope(UUID(chronicle)), query, mode=SearchType(mode), limit=5)
+
+    assert [h["passage"]["chunk_id"] for h in answer["hits"]] == [str(h.id) for h in expected.hits]
+    assert answer["hits"] and {h["passage"]["document_id"] for h in answer["hits"]} == {chronicle}
+    assert answer["document"]["document_id"] == chronicle and answer["bounded"] is expected.bounded
+
+
+async def test_a_document_range_follows_document_order(call, corpus):
+    chronicle = corpus.documents["chronicle"]["id"]
+    ids = [corpus.chunks[k]["id"] for k in ("chronicle_1", "chronicle_2", "chronicle_3")]
+
+    first = structured(await call("get_document_range", {"document_id": chronicle, "limit": 2}))
+    rest = structured(await call("get_document_range", {"document_id": chronicle, "start_order": first["next_order"]}))
+
+    assert ([p["chunk_id"] for p in first["passages"]], first["next_order"], first["has_more"]) == (ids[:2], 2, True)
+    assert ([p["chunk_id"] for p in rest["passages"]], rest["has_more"]) == (ids[2:], False)
+    assert {p["text_form"] for p in first["passages"]} == {"canonical"}
+    assert "not_found" in error_text(await call("get_document_range", {"document_id": str(uuid4())}))
+
+
 async def test_search_hits_are_display_text_and_context_is_canonical(call, seeded_store, collection_names, corpus):
     chunk_id = corpus.chunks["chronicle_1"]["id"]
     stored = "Roku 1848 přijel do Lhoty hejt-\nman Jan Novák a ubytoval\nse v hostinci."
@@ -253,6 +290,8 @@ async def test_calls_change_nothing(call, seeded_store, collection_names, corpus
         ("get_document", {"document_id": chronicle}),
         ("get_passage_context", {"document_id": chronicle, "chunk_id": corpus.chunks["chronicle_2"]["id"]}),
         ("get_document_page", {"document_id": chronicle, "page": 1}),
+        ("search_document_passages", {"document_id": chronicle, "query": "Novák"}),
+        ("get_document_range", {"document_id": chronicle}),
     ]:
         structured(await call(tool, arguments))
 
