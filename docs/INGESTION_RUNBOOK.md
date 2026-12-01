@@ -44,6 +44,10 @@ An arrow means that a step uses the result of the previous one (the order of
   Never reuse a checkpoint name for a different import (#641).
 - **Record as you go.** Keep every report, checkpoint and manifest, and fill in the
   [run record](#run-record) step by step.
+- **Plan the time.** The full scans take most of a run, however few documents are imported. In
+  the pilot on a copy of production (8.3 M chunks, #907), they took about 3.5 h:
+  the `haveVector` audit, `chunk_year` three times, the embedder's first check and
+  `chunk_summaries` twice. The steps limited to the import took seconds to minutes each.
 
 ```bash
 # From the repository root, in the same shell throughout:
@@ -63,7 +67,7 @@ written).
 | --- | --- | --- |
 | The target | the endpoint each command prints; the aliases and collections of `Chunks` and `Documents` | the store you are authorized to write |
 | Classification status declared | `python -m semant_demo.maintenance.classification_provenance_schema` | exit 0 ([status](DATA_MAINTENANCE.md#chunk-classification-status-classification_provenance_schema-590); production: #832) |
-| Stored vectors listed | verify the `haveVector` declaration and target named vector in the collection schema; review the last successful audit of this store and vector | expected schema and a successful audit ([`haveVector`](DATA_MAINTENANCE.md#stored-named-vectors-on-chunks-chunk_have_vector-805)) |
+| Stored vectors listed | the collection schema (`GET /v1/schema/Chunks`): `haveVector` and the target named vector in `vectorConfig`; the last successful audit of this store and vector | `haveVector` declared as `text[]`, the vector present, and a successful audit ([`haveVector`](DATA_MAINTENANCE.md#stored-named-vectors-on-chunks-chunk_have_vector-805)) |
 | Summary properties declared | `python -m semant_demo.maintenance.chunk_summary_schema` | exit 0 ([summaries](DATA_MAINTENANCE.md#document-chunk-value-summaries-chunk_summary_schema-chunk_summaries-529)) |
 | Model configurations | `data_tools/embedder/config.qwen.yaml`, a `chunk_titles` catalog (`configs/chunk_titles_vllm.yaml` or `_ollama.yaml`), `data_tools/meta_data_enrichment/config.yaml` | each config's endpoint and `collection` name the target; the models are the authorized ones |
 | Backup | a `backup-filesystem` backup id, or an offline copy | taken now, before the import (rules: #602) |
@@ -77,7 +81,11 @@ python -m semant_demo.maintenance.chunk_have_vector --check "$RUN_DIR/have_vecto
 ```
 
 This is a full-corpus scan of stored vectors, not a routine prerequisite for each incremental
-import. Record the audit used in the run record.
+import. Record the audit used in the run record. Read its counts, not only the exit code. An
+audit can exit 1 even when its pass found every chunk `consistent`, because its
+`search_counts` did not match the pass. On the copy of production, the `contains_none` count
+stayed above the number of chunks in the collection, while a fetch with the same filter returned
+nothing (#907).
 
 ## 2. Import (`chunk_ingest`)
 
@@ -94,8 +102,12 @@ python -m semant_demo.maintenance.chunk_ingest --check "$RUN_DIR/ingest-after.js
   already stored is never written again: a fully stored document is `replayed`, and one whose
   stored chunks differ from the input is rejected (`conflict`). But every input document is read
   from the store, and a write lists `replayed` documents in `CHECKPOINT.documents.txt` too, so
-  steps 3–9 would treat them as part of this import. Record the input's source and version in
-  the [run record](#run-record).
+  steps 3–9 would treat them as part of this import. A list of what the store holds is no proof:
+  in the pilot, 6 of the 100 documents taken from such a difference were already stored
+  (#907). The check counts `replayed` documents but does not name them. If they stay in the
+  input, step 5 also titles their untitled chunks, and step 9 counts those chunks as
+  incomplete until then. Record the input's source and version in the
+  [run record](#run-record).
 - **Check:** read the counts (`new`, `append`, `replayed`, `rejected`) and
   `$RUN_DIR/ingest-check.json.manifest.jsonl`. Exit 1 means rejected or invalid documents: fix the
   input, or accept that they stay out, before writing.
@@ -111,7 +123,8 @@ python -m semant_demo.maintenance.chunk_ingest --check "$RUN_DIR/ingest-after.js
 
 ```bash
 python -m semant_demo.maintenance.metadata_sync --report "$RUN_DIR/metadata.json" --document-ids "$CHECKPOINT.documents.txt" \
-    --infer-library-from-pages --inferred "$RUN_DIR/inferred.json"                 # read-only
+    --infer-library-from-pages --prefer-library-with-metadata --library-priority nkp,mzk \
+    --inferred "$RUN_DIR/inferred.json"                                              # read-only
 python -m semant_demo.maintenance.metadata_sync --apply "$RUN_DIR/metadata.json" --confirm-endpoint HOST:PORT
 ```
 
@@ -120,6 +133,10 @@ python -m semant_demo.maintenance.metadata_sync --apply "$RUN_DIR/metadata.json"
   given; an unresolved document stays not public.
 - Choose the library source by the evidence: `--infer-library-from-pages`, a verified
   `--library-map`, or `--infer-library-from-mirror` for documents without page evidence.
+- A document's pages can reach several libraries. Production chose among them with
+  `--prefer-library-with-metadata` and the priority `nkp,mzk` (#259). Without these two options,
+  9 of the pilot's 100 documents stayed unresolved; with them, all were resolved.
+- `--apply` also sets `documentPublic` on the chunks of the documents it writes (#793).
 - A second `--apply` with a new report after a successful one exits 1 (nothing eligible).
 
 ## 4. Year and visibility on chunks
@@ -134,8 +151,11 @@ python -m semant_demo.maintenance.chunk_document_public --write "$RUN_DIR/public
 python -m semant_demo.maintenance.chunk_year --check "$RUN_DIR/year_after.json"  # expect exit 0
 ```
 
-Both after step 3. Until `chunk_document_public` runs, the new chunks are not public and not
-searchable. The final `chunk_year --check` must exit 0.
+Both after step 3. Step 3 has already made the chunks of public documents public;
+`chunk_document_public` verifies every listed document and writes only what differs. In the
+pilot it verified 100 documents and wrote nothing. Until both steps have run, a chunk may lack
+its year or visibility. The final `chunk_year --check` must exit 0. On 8.3 M chunks, each
+`chunk_year` pass took about 27 min.
 
 ## 5. Chunk titles (`chunk_titles`)
 
@@ -150,10 +170,25 @@ python -m semant_demo.maintenance.chunk_titles --write --confirm-endpoint HOST:P
 ```
 
 - After step 3 (it uses the document titles). Without `--documents-from` it selects every
-  untitled chunk in the store, also outside the import.
-- Exit 1 with only `deferred_restricted_document` is expected: the chunks of documents that
-  are not public are deferred unless `--include-restricted-documents` is given (only for a model
-  that may receive their text). Any other reason: run `--write` again.
+  untitled chunk in the store, also outside the import. With it, the chunks of `replayed`
+  documents (step 2) are selected too if they have no title.
+- Both modes need the catalog tier's provider settings, the check included: for the vLLM catalog
+  this means `OPENAI_API_KEY` (the catalog's header says which value).
+- A vLLM server needs the model's recommended sampling. `Qwen/Qwen3.5-9B` ships no generation
+  config, so vLLM falls back to neutral defaults. With them, 1.7 % of the pilot's titles
+  contained fragments in another script; with the model card's non-thinking settings there were
+  none (#907). Start the server with these settings, e.g.
+  `--override-generation-config '{"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}'`,
+  and check that its log says the default sampling parameters were overridden.
+- Exit 1 with only these reasons is expected:
+  - `deferred_restricted_document`: the chunks of documents that are not public are deferred
+    unless `--include-restricted-documents` is given (only for a model that may receive their
+    text);
+  - `deferred_no_document_title`: the chunks of documents without a title (step 3 found none)
+    wait until the document has a title, or are titled without one using
+    `--allow-missing-document-title`.
+
+  Any other reason: run `--write` again.
 
 ## 6. Vectors (`data_tools/embedder`)
 
@@ -173,6 +208,8 @@ It selects the chunks whose `haveVector` lacks the vector's name, whichever impo
 Until it runs, the new chunks are missing from vector and hybrid search.
 Chunks with empty text get no vector: every run skips them and reports them as empty inputs,
 and the check does not count them, so it exits 0. Step 9 reports them in `vectors`.
+While more than `max_excluded` chunks are to embed, the check reads the whole collection. On
+8.3 M chunks that took 20 min; the check after the write took seconds.
 
 ## 7. Classification (`data_tools/meta_data_enrichment`)
 
@@ -202,7 +239,10 @@ python -m semant_demo.maintenance.chunk_summaries --write "$RUN_DIR/summaries.js
 python -m semant_demo.maintenance.chunk_summaries --dry-run "$RUN_DIR/summaries_after.json"  # expect exit 0
 ```
 
-The final write, after step 7: it summarizes the chunks' classifications. A full-corpus pass.
+The final write, after step 7: it summarizes the chunks' classifications. A full-corpus pass
+that writes every document, not only the imported ones: each gets a new
+`chunk_summaries_computed_at` and update time, even with unchanged values. In the pilot it wrote
+59,102 documents for 94 new ones, and each command took 40–47 min on 8.3 M chunks.
 
 ## 9. Final check (`import_status`)
 
@@ -227,7 +267,9 @@ Give the options that match how steps 5 and 7 ran; the command cannot tell:
   and the reasons. Run that stage's step again, then the steps after it (e.g. new titles change
   nothing downstream, a new classification needs step 8 again), then this report with a new
   file name. Chunks with empty text stay incomplete in `vectors` (step 6): record their ids
-  instead of running the embedder again.
+  instead of running the embedder again. The same holds for `titles`: chunks of documents that
+  step 5 deferred, and untitled chunks of `replayed` documents that step 5 did not cover,
+  stay `untitled`. Record them.
 - **Exit 1, index misses** (`index.missed_ids`): `no_stored_vector` means Weaviate did not
   return the named vector (or the chunk itself) despite the name being listed in `haveVector`.
   This is an unexpected inconsistency: investigate before proceeding. The normal embedder
@@ -245,8 +287,12 @@ Read a few new documents through the API the way users do, anonymously, without 
 titles or summaries (which would call a model). `API` is the semant-demo backend the web app
 calls: the deployment's `BACKEND_URL` (requests go to `BACKEND_URL/api/...`,
 [DEPLOYMENT.md](DEPLOYMENT.md#frontend-environment); `http://localhost:8000` locally). `DOC` a new
-public document of the list, `HIDDEN` an unresolved or restricted one, `YEAR` and `LANG` the
-year and chunk language of `DOC`, `PHRASE` a few words from one of its chunks.
+public document of the list, `HIDDEN` an unresolved or restricted one (or one outside the
+import if the list has none), `YEAR` and `LANG` the year and chunk language of `DOC`, `PHRASE` a
+distinctive passage of one of its chunks: a rare name or a whole sentence. With millions of
+chunks, a few common words often bring other chunks to the top 10, for imported and older chunks
+alike (#907). Vector and hybrid search embed the query with the deployment's query model, so a
+backend with fake AI providers cannot check them.
 
 ```bash
 curl -s "$API/api/document/$DOC"                                        # 200, with its title, year, public
@@ -284,7 +330,7 @@ Post it on the issue of the import (not in these docs), with the reports attache
 | 5 chunk_titles | write | | titled, deferred, failed | |
 | 6 embedder | check / run / check | | embedded, empty inputs | |
 | 7 classifier | check / run / check | | classified, left UNPROCESSED | |
-| 8 chunk_summaries | write / dry-run | | documents updated | |
+| 8 chunk_summaries | write / dry-run | | never computed, changed, written, failed | |
 | 9 import_status | report | | incomplete per stage, gaps, index sampled / missed | |
 | 10 API sample | | | documents checked | |
 
