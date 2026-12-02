@@ -17,4 +17,18 @@ describe('documentCoverageText', () => {
     expect(text(12, 'end')).toBe('Based on 12 passages from the end of the document (of 900 in the collection).')
     expect(text(0, 'end')).toBe('No passage of the 900 in the collection was found for this question.')
   })
+
+  it('names the selection or annotation the answer was given (#843)', () => {
+    const text = (focus: 'selection' | 'annotation', retrieval: 'search' | 'end' | null) =>
+      documentCoverageText({ coverage: 'retrieved', usedChunks: 5, totalChunks: 900, retrieval, focus })
+
+    expect(text('selection', null)).toBe('Based on the selection and the passages around it: 5 passages of the 900 in the collection.')
+    expect(text('annotation', 'search'))
+      .toBe('Based on the annotation and passages found for this question: 5 passages of the 900 in the collection.')
+    expect(text('selection', 'end'))
+      .toBe('Based on the selection and passages from the end of the document: 5 passages of the 900 in the collection.')
+    // Passages chosen around a selection that then did not fit the model's input.
+    expect(documentCoverageText({ coverage: 'retrieved', usedChunks: 5, totalChunks: 900, retrieval: null, focus: null }))
+      .toBe('Based on 5 passages around the selection, of the 900 in the collection.')
+  })
 })

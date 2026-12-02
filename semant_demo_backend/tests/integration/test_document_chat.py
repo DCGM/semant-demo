@@ -19,7 +19,10 @@ from semant_demo.bootstrap import load_search_vectors
 from semant_demo.config import Config
 from semant_demo.features.chat import service
 from semant_demo.features.chat.document_evidence import DocumentChatSettings
-from semant_demo.features.chat.schemas import ContextChatRequest
+from semant_demo.core.errors import NotFoundError
+from semant_demo.features.annotations import service as annotations_service
+from semant_demo.features.annotations.service import AnnotationStore
+from semant_demo.features.chat.schemas import ContextChatRequest, DocumentChatRequest
 from semant_demo.features.documents import service as documents_service
 from semant_demo.features.search.service import SearchBackends
 from tests.fake_providers import create_fake_provider_app
@@ -122,3 +125,29 @@ async def test_the_scope_index_holds_only_the_collections_chunk_orders(documents
                                                        ids.col[collection])
 
         assert (await documents_service.read_scope_index(documents, scope)).orders == expected
+
+
+async def test_an_open_annotation_is_read_with_its_tag_from_the_collection(
+        documents, collections, tags, spans, backends, fake_llm, corpus, ids):
+    store = AnnotationStore(collections=collections, tags=tags, spans=spans, documents=documents)
+
+    async def read_span(span_id):
+        return await annotations_service.read_span_with_tag(store, owner(corpus), ids.col["chronicles"], span_id)
+
+    def ask(span_id):
+        return service.prepare_document_chat(
+            documents, collections, backends, fake_llm, owner(corpus), ids.col["chronicles"], ids.doc["chronicle"],
+            DocumentChatRequest(question="Kdo to je?", focus={"kind": "annotation", "span_id": span_id}),
+            read_span=read_span)
+
+    chat = await ask(ids.span["novak_manual"])
+    prepared = await chat.prepare(fake_llm)
+
+    question = prepared.messages[-1]["content"]
+    assert "<<<SELECTED>>>Jan Novák<<<END_SELECTED>>>" in question
+    assert 'an annotation with the tag "' + corpus.tags["person"]["name"] + '"' in question
+    assert prepared.end_event().focus == "annotation"
+    # A span of another collection is not this collection's: refused, never read.
+    other = next(s["id"] for s in corpus.spans.values() if corpus.tags[s["tag"]]["collection"] != "chronicles")
+    with pytest.raises(NotFoundError, match="annotation no longer exists"):
+        await ask(other)

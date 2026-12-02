@@ -599,11 +599,11 @@ example().catch(console.error);
 
 ## chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost
 
-> chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(collectionId, documentId, contextChatRequest)
+> chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(collectionId, documentId, documentChatRequest)
 
 Chat About Document
 
-Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (&#x60;&#x60;history&#x60;&#x60;) and never source text.
+Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (&#x60;&#x60;history&#x60;&#x60;) and never source text. &#x60;&#x60;focus&#x60;&#x60;: the user\&#39;s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\&#39;s text 400.
 
 ### Example
 
@@ -627,8 +627,8 @@ async function example() {
     collectionId: collectionId_example,
     // string
     documentId: documentId_example,
-    // ContextChatRequest
-    contextChatRequest: ...,
+    // DocumentChatRequest
+    documentChatRequest: ...,
   } satisfies ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest;
 
   try {
@@ -650,7 +650,7 @@ example().catch(console.error);
 |------------- | ------------- | ------------- | -------------|
 | **collectionId** | `string` |  | [Defaults to `undefined`] |
 | **documentId** | `string` |  | [Defaults to `undefined`] |
-| **contextChatRequest** | [ContextChatRequest](ContextChatRequest.md) |  | |
+| **documentChatRequest** | [DocumentChatRequest](DocumentChatRequest.md) |  | |
 
 ### Return type
 

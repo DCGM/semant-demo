@@ -239,6 +239,7 @@ import useTagSpans from 'src/features/annotations/useTagSpans'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
 import { collectionRights } from 'src/features/user_collections/permissions'
 import { clearReaderCitation, requestedCitation } from 'src/features/documents/readerCitation'
+import { forgetDismissedFocus, setReaderFocus, type ReaderFocus } from 'src/features/documents/readerFocus'
 import useChunks from '../useChunks'
 import ChunkMembershipGutter from './ChunkMembershipGutter.vue'
 import ChunkSelectionBar from './ChunkSelectionBar.vue'
@@ -966,6 +967,33 @@ const selectedSpanText = computed(() => {
   return selectionText(sel, [...displayChunks.value, ...hiddenPreviewChunks.value])
 })
 
+// The document chat may ask about the selection or the open annotation (#843, `readerFocus.ts`).
+// The selection is anchored at the chunk its text starts in (a drag from the very end of a chunk
+// starts at its length), as span requests are. Only one starting in a chunk of the collection is
+// offered (re-checked when membership changes): the chat reads only those, so a selection in a
+// preview chunk would make every question fail. An annotation whose boundaries were moved but not
+// saved is offered as the selection shown, not the stored span.
+const offeredFocus = computed((): ReaderFocus | null => {
+  const sel = annotations.selection.value
+  if (!sel || sel.end <= sel.start) return null
+  const anchored = annotations.normalizeSelectionToStartChunk(sel)
+  if (!anchored || chunkWindow.findChunk(anchored.chunkId)?.inCollection !== true) return null
+  const spanId = annotations.positionChanged.value ? null : sel.editingSpanId ?? null
+  return {
+    documentId: props.documentId,
+    collectionId: props.collectionId,
+    chunkId: anchored.chunkId,
+    start: anchored.start,
+    end: anchored.end,
+    spanId,
+    tagId: spanId ? sel.tagId ?? null : null,
+    text: selectedSpanText.value
+  }
+})
+watch(offeredFocus, setReaderFocus, { immediate: true })
+// A selection left out of the chat (×) is offered again once it has ended and is made again.
+watch(() => annotations.selection.value === null, (ended) => { if (ended) forgetDismissedFocus() })
+
 // ── Suggest tags via AI for the highlighted selection ──
 const onRunAiOnSelection = async (tagIds: string[]) => {
   const sel = annotations.selection.value
@@ -1103,6 +1131,9 @@ const onClickOutside = (e: MouseEvent) => {
 // selection first, then ends a tag focus, unless it was typed in a field (the tag search).
 const onEscape = (e: KeyboardEvent) => {
   if (e.key !== 'Escape' || overlayOpen()) return
+  // Escape in the document chat (typing a question about the selection) keeps the selection
+  // the chat asks about (#843); elsewhere in the sidebar it closes the selection as before.
+  if (annotations.hasSelection.value && (e.target as HTMLElement | null)?.closest?.('.scoped-chat-panel')) return
   if (focusTaggedSelection.value && annotations.selection.value === focusTaggedSelection.value && cancelPendingClick()) {
     // A double-clicked word not tagged yet: it is dropped, the focus stays.
     annotations.clearSelection()
@@ -1136,6 +1167,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  setReaderFocus(null)
+  forgetDismissedFocus()
   citationGeneration++
   spanRequests.enter()
   scanSync.sync.cancel()
