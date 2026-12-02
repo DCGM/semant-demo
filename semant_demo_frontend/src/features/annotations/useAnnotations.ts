@@ -625,6 +625,7 @@ export function useAnnotations(chunksRef: () => CollectionChunk[], hiddenChunksR
     refreshChunkSpans,
 
     // Selection
+    normalizeSelectionToStartChunk,
     setSelection,
     setCrossChunkSelection,
     editSpan,

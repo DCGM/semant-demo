@@ -159,6 +159,37 @@ class AdjacentChunks(BaseModel):
     has_more: bool
 
 
+class DocumentRange(BaseModel):
+    """The chunks of a document scope (``service.DocumentScope``) with ``start_order <= order <
+    next_order``, in document order (canonical stored text). In a collection scope that holds
+    only some of the document's chunks the range may hold fewer chunks than requested, also
+    none; the document continues while ``has_more``, from ``next_order``."""
+    start_order: int
+    next_order: int
+    chunks: list[DocumentChunk]
+    has_more: bool
+    """The document has a chunk at ``next_order``. In a collection scope that chunk may be outside
+    the scope, and the scope may have no chunk further on."""
+
+
+class ContextPassage(BaseModel):
+    """Consecutive chunks of a document scope (orders without a gap), in document order, around
+    one or more requested chunks (``anchor_chunk_ids``, in request order)."""
+    chunks: list[DocumentChunk]
+    anchor_chunk_ids: list[UUID]
+
+
+class HitContexts(BaseModel):
+    """Requested chunks of a document scope with their neighbouring chunks (``service.read_hit_contexts``):
+    overlapping and adjacent windows merged into passages, in document order, each chunk once.
+    ``omitted_chunk_ids`` are requested chunks not in the result: outside the scope, unknown,
+    or beyond the text budget (then ``truncated``)."""
+    passages: list[ContextPassage]
+    omitted_chunk_ids: list[UUID]
+    truncated: bool
+    """The text budget left out a requested chunk or a neighbour of one."""
+
+
 class DocumentPage(BaseModel):
     """One page of a document's page list. ``order`` is its index in the list, the page
     number used by the chunks' ``from_page``/``to_page``. Each URL is present only when that

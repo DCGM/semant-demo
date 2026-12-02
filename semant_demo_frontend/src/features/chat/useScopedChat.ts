@@ -1,7 +1,9 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { aiErrorMessage, createContextGuard, isAbortError, postNdjson, reportAiOperation } from 'src/shared/api'
 import { tokenizeCitations, type TextToken } from 'src/shared/citationTokens'
-import { ContextChatRequestToJSON, SearchChatRequestToJSON, type ChatTurn, type SearchCriteria } from 'src/generated/api'
+import {
+  DocumentChatRequestToJSON, SearchChatRequestToJSON, type ChatTurn, type DocumentChatRequestFocus, type SearchCriteria
+} from 'src/generated/api'
 import { forgetConversation, loadConversation, saveConversation } from './chatStorage'
 
 /**
@@ -59,10 +61,32 @@ export interface ChatSource {
   label: number
 }
 
+export type ChatRetrieval = 'search' | 'beginning' | 'middle' | 'end'
+export type ChatFocusKind = 'selection' | 'annotation'
+
+/**
+ * What a document chat question is about besides the document (#843): the reader's text
+ * selection or open annotation. `request` goes to the server (a position or a span id, never
+ * text); the question keeps `kind` and the annotation's `tag` name to show it.
+ */
+export interface ChatFocus {
+  request: DocumentChatRequestFocus
+  kind: ChatFocusKind
+  tag: string | null
+}
+
+/**
+ * What an answer was based on: the whole scope (`all`), its first `usedChunks` (`part`), or
+ * `usedChunks` passages a document chat chose for the question (`retrieved`, #843) by a search
+ * or at a position of the document (`retrieval`). `focus`: the answer was given the user's
+ * selection or annotation; retrieved without `retrieval`, it read only that and its surroundings.
+ */
 export interface ChatCoverage {
-  coverage: 'all' | 'part'
+  coverage: 'all' | 'part' | 'retrieved'
   usedChunks: number
   totalChunks: number
+  retrieval?: ChatRetrieval | null
+  focus?: ChatFocusKind | null
 }
 
 export type ChatMessageStatus = 'streaming' | 'done' | 'stopped' | 'interrupted' | 'error'
@@ -75,6 +99,8 @@ export interface ChatMessage {
   status: ChatMessageStatus
   error?: string
   coverage?: ChatCoverage
+  /** User: the selection or annotation the question was asked about (no text). */
+  focus?: Pick<ChatFocus, 'kind' | 'tag'>
 }
 
 /**
@@ -114,7 +140,14 @@ interface WireSource {
 type ChatEvent =
   | { event: 'delta', text: string }
   | { event: 'sources', sources: WireSource[] }
-  | { event: 'end', coverage: 'all' | 'part', used_chunks: number, total_chunks: number }
+  | {
+    event: 'end'
+    coverage: ChatCoverage['coverage']
+    used_chunks: number
+    total_chunks: number
+    retrieval?: ChatRetrieval | null
+    focus?: ChatFocusKind | null
+  }
   | { event: 'error', code: string, message: string }
 
 /** Earlier turns a request carries (`MAX_HISTORY_TURNS` of the backend). */
@@ -128,7 +161,9 @@ const FAILED = 'The assistant could not answer.'
 const INTERRUPTED = 'The answer was interrupted.'
 
 /** The route and body of a question about `scope` (generated request models, so a schema change breaks the type check here). */
-function chatRequest (scope: ChatScope, question: string, history: ChatTurn[]): { path: string, body: unknown } {
+function chatRequest (
+  scope: ChatScope, question: string, history: ChatTurn[], focus: ChatFocus | null
+): { path: string, body: unknown } {
   if (scope.kind === 'search') {
     return {
       path: '/search/chat',
@@ -143,7 +178,7 @@ function chatRequest (scope: ChatScope, question: string, history: ChatTurn[]): 
   }
   return {
     path: `/user_collections/${encodeURIComponent(scope.collectionId)}/documents/${encodeURIComponent(scope.documentId)}/chat`,
-    body: ContextChatRequestToJSON({ question, history })
+    body: DocumentChatRequestToJSON({ question, history, ...(focus ? { focus: focus.request } : {}) })
   }
 }
 
@@ -303,14 +338,22 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
    * one place for the scope-change reset, the abort, the guard against late events and the
    * error message, shared by questions and summaries.
    */
-  async function runTurn (text: string, answer: (turn: Turn<S>) => Promise<void>): Promise<void> {
+  async function runTurn (
+    text: string, answer: (turn: Turn<S>) => Promise<void>, focus: ChatFocus | null = null
+  ): Promise<void> {
     const prompt = text.trim()
     const current = scope()
     if (!prompt || !current || streaming.value) return
     if (scopeChanged.value) clear()
 
     const history = historyTurns(messages.value)
-    messages.value.push({ role: 'user', text: prompt, sources: [], status: 'done' })
+    messages.value.push({
+      role: 'user',
+      text: prompt,
+      sources: [],
+      status: 'done',
+      ...(focus ? { focus: { kind: focus.kind, tag: focus.tag } } : {})
+    })
     messages.value.push({ role: 'assistant', text: '', sources: [], status: 'streaming' })
     // The reactive proxy, so the stream's changes render.
     const reply = messages.value[messages.value.length - 1]
@@ -354,9 +397,10 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
     return sources.map(source => ({ ...source, label: label(source.chunkId) }))
   }
 
-  async function ask (text: string): Promise<void> {
+  /** Asks `text`; `focus` (document chat) is the reader's selection the question is about. */
+  async function ask (text: string, focus: ChatFocus | null = null): Promise<void> {
     await runTurn(text, async ({ prompt: question, scope: current, history, reply, isCurrent, signal }) => {
-      const request = chatRequest(current, question, history)
+      const request = chatRequest(current, question, history, current.kind === 'document' ? focus : null)
       await postNdjson(request.path, request.body, {
         signal,
         onValue: (value) => {
@@ -374,7 +418,13 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
               toPage: source.to_page
             })))
           } else if (event.event === 'end') {
-            reply.coverage = { coverage: event.coverage, usedChunks: event.used_chunks, totalChunks: event.total_chunks }
+            reply.coverage = {
+              coverage: event.coverage,
+              usedChunks: event.used_chunks,
+              totalChunks: event.total_chunks,
+              ...(event.retrieval ? { retrieval: event.retrieval } : {}),
+              ...(event.focus ? { focus: event.focus } : {})
+            }
             reply.status = 'done'
           } else if (event.event === 'error') {
             reply.error = event.message || FAILED
@@ -383,7 +433,7 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
         },
         onInvalid: (line, e) => console.warn('useScopedChat: malformed NDJSON line', line, e)
       })
-    })
+    }, scope()?.kind === 'document' ? focus : null)
   }
 
   /**

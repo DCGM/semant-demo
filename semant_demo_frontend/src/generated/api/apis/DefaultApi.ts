@@ -44,7 +44,6 @@ import type {
   CollectionPassagesRequest,
   CollectionPerson,
   CollectionStats,
-  ContextChatRequest,
   CorpusDistributions,
   CorpusDistributionsRequest,
   CorpusOverview,
@@ -57,6 +56,7 @@ import type {
   DistanceUnit,
   Document,
   DocumentBrowse,
+  DocumentChatRequest,
   DocumentChunkWindow,
   DocumentDetail,
   DocumentPages,
@@ -181,8 +181,6 @@ import {
     CollectionPersonToJSON,
     CollectionStatsFromJSON,
     CollectionStatsToJSON,
-    ContextChatRequestFromJSON,
-    ContextChatRequestToJSON,
     CorpusDistributionsFromJSON,
     CorpusDistributionsToJSON,
     CorpusDistributionsRequestFromJSON,
@@ -207,6 +205,8 @@ import {
     DocumentToJSON,
     DocumentBrowseFromJSON,
     DocumentBrowseToJSON,
+    DocumentChatRequestFromJSON,
+    DocumentChatRequestToJSON,
     DocumentChunkWindowFromJSON,
     DocumentChunkWindowToJSON,
     DocumentDetailFromJSON,
@@ -384,7 +384,7 @@ export interface BulkUpdateTagSpansApiTagSpansBulkUpdatePostRequest {
 export interface ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest {
     collectionId: string;
     documentId: string;
-    contextChatRequest: ContextChatRequest;
+    documentChatRequest: DocumentChatRequest;
 }
 
 export interface ChatAboutSearchResultsApiSearchChatPostRequest {
@@ -1029,18 +1029,18 @@ export interface DefaultApiInterface {
      * Creates request options for chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost without sending the request
      * @param {string} collectionId 
      * @param {string} documentId 
-     * @param {ContextChatRequest} contextChatRequest 
+     * @param {DocumentChatRequest} documentChatRequest 
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
      */
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text. ``focus``: the user\'s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\'s text 400.
      * @summary Chat About Document
      * @param {string} collectionId 
      * @param {string} documentId 
-     * @param {ContextChatRequest} contextChatRequest 
+     * @param {DocumentChatRequest} documentChatRequest 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
@@ -1048,7 +1048,7 @@ export interface DefaultApiInterface {
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text. ``focus``: the user\'s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\'s text 400.
      * Chat About Document
      */
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
@@ -3887,10 +3887,10 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             );
         }
 
-        if (requestParameters['contextChatRequest'] == null) {
+        if (requestParameters['documentChatRequest'] == null) {
             throw new runtime.RequiredError(
-                'contextChatRequest',
-                'Required parameter "contextChatRequest" was null or undefined when calling chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost().'
+                'documentChatRequest',
+                'Required parameter "documentChatRequest" was null or undefined when calling chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost().'
             );
         }
 
@@ -3915,12 +3915,12 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
-            body: ContextChatRequestToJSON(requestParameters['contextChatRequest']),
+            body: DocumentChatRequestToJSON(requestParameters['documentChatRequest']),
         };
     }
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text. ``focus``: the user\'s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\'s text 400.
      * Chat About Document
      */
     async chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -3931,7 +3931,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text. ``focus``: the user\'s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\'s text 400.
      * Chat About Document
      */
     async chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {

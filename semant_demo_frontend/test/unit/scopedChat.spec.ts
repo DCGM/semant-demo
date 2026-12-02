@@ -106,6 +106,48 @@ describe('useScopedChat', () => {
     return { chat, documentId, scope }
   }
 
+  it('keeps how a long document\'s passages were chosen (#843)', async () => {
+    const { chat } = mountChat()
+
+    const asked = chat.ask('How does it end?')
+    await flush()
+    streams[0].push({ event: 'delta', text: 'With a feast [doc1].' })
+    streams[0].push({ event: 'sources', sources: [wireSource(1, 'c9')] })
+    streams[0].push({ event: 'end', coverage: 'retrieved', used_chunks: 4, total_chunks: 900, retrieval: 'end' })
+    streams[0].close()
+    await asked
+
+    expect(chat.messages.value[1].coverage).toEqual({ coverage: 'retrieved', usedChunks: 4, totalChunks: 900, retrieval: 'end' })
+  })
+
+  it('sends the selection a question is about and shows it with the question (#843)', async () => {
+    const { chat } = mountChat()
+
+    const asked = chat.ask('What does this mean?', {
+      kind: 'selection', tag: null, request: { kind: 'selection', chunkId: 'k1', start: 3, end: 9 }
+    })
+    await flush()
+    streams[0].push({ event: 'delta', text: 'A toast.' })
+    streams[0].push({ event: 'sources', sources: [] })
+    streams[0].push({ event: 'end', coverage: 'all', used_chunks: 3, total_chunks: 3, focus: 'selection' })
+    streams[0].close()
+    await asked
+
+    expect(requests[0].body).toEqual({
+      question: 'What does this mean?',
+      history: [],
+      focus: { kind: 'selection', chunk_id: 'k1', start: 3, end: 9 }
+    })
+    expect(chat.messages.value[0].focus).toEqual({ kind: 'selection', tag: null })
+    expect(chat.messages.value[1].coverage).toEqual({ coverage: 'all', usedChunks: 3, totalChunks: 3, focus: 'selection' })
+
+    const next = chat.ask('And the rest?')
+    await flush()
+    streams[1].close()
+    await next
+    expect(requests[1].body).not.toHaveProperty('focus')
+  })
+
   it('streams an answer with its sources, coverage and conversation-wide labels', async () => {
     const { chat } = mountChat()
 

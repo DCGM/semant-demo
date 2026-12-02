@@ -1,6 +1,7 @@
 
-# ContextChatRequest
+# DocumentChatRequest
 
+A question about a document (#248). ``focus``: what the user selected in the reader, which the question may be about (\"what does this mean?\"); omitted when nothing is selected.
 
 ## Properties
 
@@ -8,17 +9,19 @@ Name | Type
 ------------ | -------------
 `question` | string
 `history` | [Array&lt;ChatTurn&gt;](ChatTurn.md)
+`focus` | [DocumentChatRequestFocus](DocumentChatRequestFocus.md)
 
 ## Example
 
 ```typescript
-import type { ContextChatRequest } from ''
+import type { DocumentChatRequest } from ''
 
 // TODO: Update the object below with actual values
 const example = {
   "question": null,
   "history": null,
-} satisfies ContextChatRequest
+  "focus": null,
+} satisfies DocumentChatRequest
 
 console.log(example)
 
@@ -27,7 +30,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as ContextChatRequest
+const exampleParsed = JSON.parse(exampleJSON) as DocumentChatRequest
 console.log(exampleParsed)
 ```
 

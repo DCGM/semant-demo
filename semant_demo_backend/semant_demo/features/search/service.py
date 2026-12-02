@@ -42,13 +42,14 @@ from semant_demo.features.quota.service import QuotaExhausted
 from semant_demo.features.user_collections import access
 from semant_demo.features.user_collections.access import Principal
 from semant_demo.features.documents import service as document_service
+from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.documents.criteria import (
-    ChunkFilters, ChunkVocabulary, Condition, DocumentFilters, SearchCriteria, chunk_conditions, document_conditions,
+    MAX_TEXT_QUERY_LENGTH, ChunkFilters, ChunkVocabulary, Condition, DocumentFilters, SearchCriteria, chunk_conditions, document_conditions,
     validate_chunk_filters)
 from semant_demo.features.search.filters import (
     InvalidSearchFilterError, chunk_vocabulary, parse_and_validate_search_filters)
 from semant_demo.features.search.schemas import (
-    ChunkQuery, DocumentHit, DocumentReadRequest, DocumentReadResponse, DocumentRetrieval, DocumentSearchRequest,
+    ChunkQuery, DocumentHit, DocumentPassageSearch, DocumentReadRequest, DocumentReadResponse, DocumentRetrieval, DocumentSearchRequest,
     DocumentSearchResponse, FieldCondition, RankedDocument, Op, PassageReadRequest, PassageReadResponse, PassageSearchRequest, PassageSearchResponse,
     SearchFiltersResponse, SearchRequest,
     SearchResponse, SearchResultChunk, SearchType,
@@ -254,6 +255,53 @@ async def passage_document_values(backends: SearchBackends, user: Principal | No
     values = await backends.chunks.document_values(ids, query, properties)
     return criteria.model_copy(update={"document_filters": normalized.document_filters,
                                        "chunk_filters": normalized.chunk_filters}), values
+
+
+MAX_DOCUMENT_SEARCH_RESULTS = 50
+"""Most passages one ``search_document_passages`` returns."""
+MAX_DOCUMENT_ORDER_RANGE = 1000
+"""Most orders an order range of ``search_document_passages`` spans: the orders are listed in the
+query (``>=``/``<=`` on ``order`` would be evaluated over the whole corpus, #376)."""
+
+
+async def search_document_passages(backends: SearchBackends, scope: DocumentScope, query: str, *,
+                                   mode: SearchType = SearchType.hybrid, limit: int = 10, alpha: float = 0.5,
+                                   vector: str | None = None, order_range: tuple[int, int] | None = None,
+                                   ) -> DocumentPassageSearch:
+    """The ``limit`` passages of one document scope (``document_service.document_scope``: a public
+    document, or the document's chunks in a readable collection) that best match ``query``, best
+    first, with display text (#842). ``order_range`` (first, last; inclusive) keeps only those
+    chunk orders. The scope and its access rule are applied inside the retrieval query, before
+    ranking. No LLM call; vector and hybrid search embed the query."""
+    if not query.strip() or len(query) > MAX_TEXT_QUERY_LENGTH:
+        raise InvalidRequestError(f"query must be 1 to {MAX_TEXT_QUERY_LENGTH} characters")
+    if not 1 <= limit <= MAX_DOCUMENT_SEARCH_RESULTS:
+        raise InvalidRequestError(f"limit must be between 1 and {MAX_DOCUMENT_SEARCH_RESULTS}")
+    if not 0 <= alpha <= 1:
+        raise InvalidRequestError("alpha must be between 0 and 1")
+    conditions: tuple[FieldCondition, ...] = ()
+    if order_range is not None:
+        first, last = order_range
+        if not 0 <= first <= last <= document_service.MAX_ORDER or last - first + 1 > MAX_DOCUMENT_ORDER_RANGE:
+            raise InvalidRequestError(
+                f"The order range must start at 0 or later, end at or after its start, at most at "
+                f"{document_service.MAX_ORDER}, and span at most {MAX_DOCUMENT_ORDER_RANGE} orders")
+        conditions = (FieldCondition("order", Op.contains_any, list(range(first, last + 1))),)
+    resolved = backends.vectors.resolve(vector)  # an unknown vector is refused, also for text search
+    chunk_query = ChunkQuery(
+        text=query, mode=mode, limit=limit + 1, alpha=alpha, collection_id=scope.collection_id,
+        document_id=scope.document_id, conditions=conditions, readable_collection_id=scope.collection_id,
+        vector=await _embed_text(resolved, mode, query),
+        target_vector=None if mode == SearchType.text else resolved.target_vector)
+    ranked = await backends.chunks.search(chunk_query)
+    hits: dict[UUID, SearchResultChunk] = {}
+    for hit in ranked:  # each once, best rank kept
+        hits.setdefault(hit.id, hit)
+    for hit in hits.values():
+        hit.text = display_text(hit.text)
+    # Duplicates count towards ``limit + 1``, so a cut is never missed (as ``candidates``).
+    return DocumentPassageSearch(hits=list(hits.values())[:limit], bounded=len(ranked) > limit,
+                                 vector=None if mode == SearchType.text else resolved.id)
 
 
 @dataclass(frozen=True)

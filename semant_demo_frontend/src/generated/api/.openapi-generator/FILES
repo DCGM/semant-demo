@@ -11,6 +11,7 @@ docs/AnnotationExportScope.md
 docs/AnnotationFacets.md
 docs/AnnotationFacetsRequest.md
 docs/AnnotationFilters.md
+docs/AnnotationFocus.md
 docs/AnnotationIds.md
 docs/AnnotationIdsRequest.md
 docs/AnnotationListRow.md
@@ -52,7 +53,6 @@ docs/CollectionPassages.md
 docs/CollectionPassagesRequest.md
 docs/CollectionPerson.md
 docs/CollectionStats.md
-docs/ContextChatRequest.md
 docs/CorpusDistributions.md
 docs/CorpusDistributionsRequest.md
 docs/CorpusOverview.md
@@ -68,6 +68,8 @@ docs/DiscussSpanRequest.md
 docs/DistanceUnit.md
 docs/Document.md
 docs/DocumentBrowse.md
+docs/DocumentChatRequest.md
+docs/DocumentChatRequestFocus.md
 docs/DocumentChunk.md
 docs/DocumentChunkWindow.md
 docs/DocumentDetail.md
@@ -86,6 +88,7 @@ docs/DocumentSummaryResponse.md
 docs/DocumentViewChunk.md
 docs/ErrorModel.md
 docs/ExplainRequest.md
+docs/ExportFormat.md
 docs/Facet.md
 docs/FacetPopulation.md
 docs/FacetValue.md
@@ -160,6 +163,7 @@ docs/SearchResultChunk.md
 docs/SearchType.md
 docs/SearchVectorInfo.md
 docs/SearchVectorsResponse.md
+docs/SelectionFocus.md
 docs/ShareCollectionRequest.md
 docs/SpanChatMessage.md
 docs/SpanType.md
@@ -203,6 +207,7 @@ models/AnnotationExportScope.ts
 models/AnnotationFacets.ts
 models/AnnotationFacetsRequest.ts
 models/AnnotationFilters.ts
+models/AnnotationFocus.ts
 models/AnnotationIds.ts
 models/AnnotationIdsRequest.ts
 models/AnnotationListRow.ts
@@ -243,7 +248,6 @@ models/CollectionPassages.ts
 models/CollectionPassagesRequest.ts
 models/CollectionPerson.ts
 models/CollectionStats.ts
-models/ContextChatRequest.ts
 models/CorpusDistributions.ts
 models/CorpusDistributionsRequest.ts
 models/CorpusOverview.ts
@@ -258,6 +262,8 @@ models/DiscussSpanRequest.ts
 models/DistanceUnit.ts
 models/Document.ts
 models/DocumentBrowse.ts
+models/DocumentChatRequest.ts
+models/DocumentChatRequestFocus.ts
 models/DocumentChunk.ts
 models/DocumentChunkWindow.ts
 models/DocumentDetail.ts
@@ -276,6 +282,7 @@ models/DocumentSummaryResponse.ts
 models/DocumentViewChunk.ts
 models/ErrorModel.ts
 models/ExplainRequest.ts
+models/ExportFormat.ts
 models/Facet.ts
 models/FacetPopulation.ts
 models/FacetValue.ts
@@ -350,6 +357,7 @@ models/SearchResultChunk.ts
 models/SearchType.ts
 models/SearchVectorInfo.ts
 models/SearchVectorsResponse.ts
+models/SelectionFocus.ts
 models/ShareCollectionRequest.ts
 models/SpanChatMessage.ts
 models/SpanType.ts
