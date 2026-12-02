@@ -16,7 +16,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from uuid import UUID
@@ -79,7 +79,8 @@ class DocumentRetriever(Protocol):
         ...
 
     async def chunk(self, chunk_id: UUID) -> DocumentChunk | None:
-        """The scope's chunk ``chunk_id``, or None when it is not one."""
+        """The scope's chunk ``chunk_id``, or None when it is not one. A chunk without an order is
+        read as the document's: the caller checks it against ``ScopeIndex.chunk_ids``."""
         ...
 
 
@@ -110,9 +111,14 @@ class ScopedRetriever:
         return await documents_service.read_scope_chunks(self.documents, self.scope, orders)
 
     async def chunk(self, chunk_id: UUID) -> DocumentChunk | None:
-        order = (await self.documents.read_chunk_orders(self.scope.document_id, [chunk_id])).get(chunk_id)
-        if order is None:
+        orders = await self.documents.read_chunk_orders(self.scope.document_id, [chunk_id])
+        if chunk_id not in orders:
             return None
+        order = orders[chunk_id]
+        if order is None:
+            # Not readable by order (a damaged import): read by id; the caller checked it is the
+            # scope's (``ScopeIndex.chunk_ids``), as the collection is not checked here.
+            return await self.documents.read_chunk(chunk_id)
         return next((chunk for chunk in await self.chunks([order]) if chunk.id == chunk_id), None)
 
 
@@ -250,13 +256,14 @@ def position_orders(orders: Sequence[int], position: Position, count: int) -> li
     return list(orders[start:start + count])
 
 
-def _within(chunks: list[DocumentChunk], position: Position, max_chars: int) -> list[DocumentChunk]:
+def _within(chunks: list[DocumentChunk], position: Position, max_chars: int, cut_anchor: bool = True
+            ) -> list[DocumentChunk]:
     """The chunks of a position range that fit ``max_chars``, kept from the position's anchor: the
     first ones for the beginning, the last ones for the end, the central ones for the middle.
     When not even the anchor chunk fits, it is kept cut to ``max_chars``, so the position is
-    never answered from nothing."""
+    never answered from nothing; with ``cut_anchor`` False (other evidence is given) nothing is."""
     if position == "end":
-        return list(reversed(_within(list(reversed(chunks)), "beginning", max_chars)))
+        return list(reversed(_within(list(reversed(chunks)), "beginning", max_chars, cut_anchor)))
     if position == "middle":
         order = sorted(range(len(chunks)), key=lambda i: abs(i - (len(chunks) - 1) / 2))
     else:
@@ -269,26 +276,29 @@ def _within(chunks: list[DocumentChunk], position: Position, max_chars: int) -> 
             break
         kept.add(i)
         used += size
-    if not kept and order:
+    if not kept and order and cut_anchor:
         anchor = chunks[order[0]]
         return [anchor.model_copy(update={"text": anchor.text[:max_chars]})]
     return [chunks[i] for i in sorted(kept)]
 
 
 async def gather_evidence(plan: Plan, retriever: DocumentRetriever, index: documents_service.ScopeIndex,
-                          settings: DocumentChatSettings, remembered: Sequence[UUID], max_chars: int) -> Evidence:
-    """The passages for ``plan`` within ``max_chars``.
+                          settings: DocumentChatSettings, remembered: Sequence[UUID], max_chars: int,
+                          known: Collection[UUID] = frozenset()) -> Evidence:
+    """The passages for ``plan`` within ``max_chars``, besides the chunks the model gets anyway
+    (``known``: the user's selection and its surroundings).
 
     A search runs its queries at once (one failing cancels the others), takes their hits rank by
     rank (the best of each query first) and reads them with ``hit_neighbours`` on each side
     (``read_hit_contexts``: in-scope chunks only, the budget filled by priority). The chunks the
     last answer cited (``remembered``) that are still in the scope come first, so a follow-up
-    keeps its evidence. A range reads the scope's chunks at the position."""
+    keeps its evidence. Hits among ``known`` are not read again, so they cost no room. A range reads
+    the scope's chunks at the position; beside ``known`` it adds nothing rather than a cut chunk."""
     if plan.action == "none":
         return Evidence([], "focus")
     if plan.action == "range" and plan.position is not None:
         chunks = await retriever.chunks(position_orders(index.orders, plan.position, settings.range_chunks))
-        return Evidence(_within(chunks, plan.position, max_chars), plan.position)
+        return Evidence(_within(chunks, plan.position, max_chars, cut_anchor=not known), plan.position)
     try:
         async with asyncio.TaskGroup() as group:
             tasks = [group.create_task(retriever.search(query, settings.search_limit)) for query in plan.queries]
@@ -299,7 +309,7 @@ async def gather_evidence(plan: Plan, retriever: DocumentRetriever, index: docum
     ids = list(dict.fromkeys(kept))
     for rank in range(max((len(found) for found in ranked), default=0)):
         ids.extend(found[rank] for found in ranked if rank < len(found))
-    ids = list(dict.fromkeys(ids))[:documents_service.MAX_CONTEXT_HITS]
+    ids = [chunk_id for chunk_id in dict.fromkeys(ids) if chunk_id not in known][:documents_service.MAX_CONTEXT_HITS]
     if not ids:
         return Evidence([], "search", plan.queries)
     found = await retriever.contexts(ids, settings.hit_neighbours, settings.hit_neighbours, max_chars)
