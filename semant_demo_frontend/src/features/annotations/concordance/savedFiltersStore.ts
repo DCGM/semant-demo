@@ -1,18 +1,21 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
-import type { SavedSelection } from 'src/generated/api'
+import { SavedSelectionKind, type SavedSelection } from 'src/generated/api'
 import { apiErrorMessage, captureSession, createContextGuard, createScope, useApi } from 'src/shared/api'
+import { useAnnotationSelectionStore } from '../annotationSelectionStore'
 import { defaultFilters, useConcordanceStore } from './concordanceStore'
 import { filtersOf, liveQueryOf, sameQuery } from './savedFilters'
 
 const byName = (a: SavedSelection, b: SavedSelection) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 
 /**
- * The saved live filters of the open collection's annotation workspace (#824). They live on the
- * server, belong to the collection and are shared with its members; the current, unsaved filters
- * stay in the workspace (`concordanceStore`) for this session only. `activeId` is the live filter
- * the workspace was last opened from or saved as; `modified` says whether the filters changed
- * since. Opening a live filter evaluates its query again, so it lists the annotations as they are now.
+ * The saved selections of the open collection's annotation workspace: live filters (#824) and
+ * fixed selections (#825). They live on the server, belong to the collection and are shared with
+ * its members; the current, unsaved filters and selection stay in the workspace (`concordanceStore`,
+ * `annotationSelectionStore`) for this session only. `activeId` is the saved selection the workspace
+ * was last opened from or saved as; `modified` says whether a live filter's filters changed since.
+ * Opening a live filter evaluates its query again; opening a fixed selection lists exactly its
+ * annotations as they are now (`concordanceStore.openFixed`), and changing a filter leaves it.
  *
  * Writes throw an `Error` with the backend's message and change nothing locally when refused.
  * Another collection or a sign-out drops the list and late answers.
@@ -22,6 +25,7 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
   const scope = createScope()
   const listRequests = createContextGuard()
   const concordance = useConcordanceStore()
+  const selection = useAnnotationSelectionStore()
 
   const collectionId = ref<string | null>(null)
   const items = shallowRef<SavedSelection[]>([])
@@ -29,7 +33,11 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
   const error = ref<string | null>(null)
   const activeId = ref<string | null>(null)
 
-  const active = computed(() => items.value.find(s => s.id === activeId.value) ?? null)
+  /** A fixed selection is active only while the workspace lists it (a filter change leaves it). */
+  const active = computed(() => {
+    const item = items.value.find(s => s.id === activeId.value) ?? null
+    return item?.kind === SavedSelectionKind.fixed && concordance.fixed !== item.id ? null : item
+  })
   const current = computed(() => liveQueryOf(concordance.filters, concordance.shownAttributeIds))
   /** The workspace no longer shows the active live filter as saved. */
   /** Find similar is never saved (its source is one annotation), so it always counts as a change. */
@@ -59,7 +67,11 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
       const list = await api.listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet({ collectionId: id })
       if (!applies()) return
       items.value = [...list].sort(byName)
-      if (activeId.value && !list.some(s => s.id === activeId.value)) activeId.value = null
+      if (activeId.value && !list.some(s => s.id === activeId.value)) {
+        // Deleted by someone else: a fixed selection it lists can no longer be read.
+        if (concordance.fixed === activeId.value) void close()
+        activeId.value = null
+      }
     } catch (e) {
       if (applies()) error.value = await apiErrorMessage(e, 'Failed to load the saved filters.')
     } finally {
@@ -79,6 +91,19 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
     } catch (e) {
       throw new Error(await apiErrorMessage(e, failure))
     }
+  }
+
+  /** Saves the workspace selection as a new fixed selection (#825): its annotations at the versions
+   * they were selected at. The workspace stays as it is. */
+  async function saveSelection (name: string) {
+    const members = [...selection.ids].map(id => ({
+      id, editVersion: selection.versionOf(id), attributeVersion: selection.attributeVersionOf(id)
+    }))
+    if (!members.length) return
+    const created = await write(collectionId => api.createSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPost({
+      collectionId, postSavedSelection: { name, members }
+    }), 'The selection could not be saved.')
+    if (created) keep(created)
   }
 
   /** Saves the current filters as a new live filter, which becomes the active one. */
@@ -114,15 +139,25 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
     }).then(() => true), 'The saved filter could not be deleted.')
     if (!done) return
     items.value = items.value.filter(s => s.id !== id)
-    if (activeId.value === id) activeId.value = null
+    if (activeId.value === id) {
+      // A deleted fixed selection can no longer be listed: back to the default filters.
+      if (concordance.fixed === id) await close()
+      activeId.value = null
+    }
   }
 
-  /** Shows the live filter in the workspace: its query evaluated now, its order and columns. */
-  async function open (selection: SavedSelection) {
-    if (!selection.query) return
-    activeId.value = selection.id
-    concordance.shownAttributeIds = [...(selection.query.shownAttributeIds ?? [])]
-    await concordance.setFilters(filtersOf(selection.query))
+  /** Shows the saved selection in the workspace: a live filter's query evaluated now with its order
+   * and columns, or exactly a fixed selection's annotations as they are now. */
+  async function open (item: SavedSelection) {
+    if (item.unreadable) return
+    activeId.value = item.id
+    if (item.kind === SavedSelectionKind.fixed) {
+      await concordance.openFixed(item.id)
+      return
+    }
+    if (!item.query) return
+    concordance.shownAttributeIds = [...(item.query.shownAttributeIds ?? [])]
+    await concordance.setFilters(filtersOf(item.query))
   }
 
   /** Shows the open saved filter as saved again, dropping the changes made since. */
@@ -131,9 +166,10 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
     if (selection) await open(selection)
   }
 
-  /** Closes the open saved filter: the workspace returns to the default filters and columns. */
+  /** Closes the open saved selection: the workspace returns to the default filters and columns. */
   async function close () {
     activeId.value = null
+    concordance.leaveFixed()
     concordance.shownAttributeIds = []
     await concordance.setFilters(defaultFilters())
   }
@@ -148,5 +184,5 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
     activeId.value = null
   }
 
-  return { collectionId, items, loading, error, activeId, active, modified, savable, load, saveAs, update, rename, remove, open, discard, close, clear }
+  return { collectionId, items, loading, error, activeId, active, modified, savable, load, saveAs, saveSelection, update, rename, remove, open, discard, close, clear }
 })

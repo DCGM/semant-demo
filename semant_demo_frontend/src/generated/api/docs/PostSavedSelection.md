@@ -1,6 +1,7 @@
 
 # PostSavedSelection
 
+A live filter (``query``) or a fixed selection (``members``): exactly one of them.
 
 ## Properties
 
@@ -8,6 +9,7 @@ Name | Type
 ------------ | -------------
 `name` | string
 `query` | [LiveQuery](LiveQuery.md)
+`members` | [Array&lt;FixedMember&gt;](FixedMember.md)
 
 ## Example
 
@@ -18,6 +20,7 @@ import type { PostSavedSelection } from ''
 const example = {
   "name": null,
   "query": null,
+  "members": null,
 } satisfies PostSavedSelection
 
 console.log(example)
