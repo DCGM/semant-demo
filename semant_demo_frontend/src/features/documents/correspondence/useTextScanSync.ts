@@ -216,12 +216,18 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
    * Maps the complete cited range independently of user interactions. Keeping every pageId
    * lets the same outlines appear again after scan page navigation, even when a chunk crosses
    * page boundaries. Internal mapping precision still determines line and sub-line coverage.
+   * The outline is always drawn; the scan goes to it (and its notice is shown) only with
+   * `focus` and while no interaction began after it: a newer click wins (#891).
    */
-  async function showCitationOnScan (range: ChunkRange): Promise<void> {
+  async function showCitationOnScan (range: ChunkRange, { focus = true } = {}): Promise<void> {
     clearCitationScan()
     if (!available.value) return
-    citationOwnsNotice = true
-    notice.value = ''
+    const since = interactions
+    const leads = () => focus && interactions === since
+    if (leads()) {
+      citationOwnsNotice = true
+      notice.value = ''
+    }
     const controller = new AbortController()
     citationRead = controller
     const signal = controller.signal
@@ -243,6 +249,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
       }
       if (signal.aborted) return
       citationScanHighlights.value = lines
+      if (!leads()) return
       if (!lines.length) {
         notice.value = NOTICES.noScanPlace
         return
@@ -251,7 +258,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
       const first = lines[0]
       ownPage = first.pageId
       try {
-        if (!signal.aborted) await o.focusScan({
+        await o.focusScan({
           pageId: first.pageId,
           lineIds: lines.filter(line => line.pageId === first.pageId).map(line => line.lineId),
           start: first.start,
@@ -263,7 +270,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     } catch (e) {
       if (!signal.aborted && !isAbortError(e)) {
         citationScanHighlights.value = []
-        notice.value = NOTICES.layoutFailed
+        if (leads()) notice.value = NOTICES.layoutFailed
       }
     }
   }
