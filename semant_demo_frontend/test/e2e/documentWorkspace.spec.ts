@@ -41,6 +41,15 @@ async function holdResponses (page: Page, url: RegExp): Promise<() => void> {
   return release
 }
 
+/** A chunk window holding the linked chunk alone, as in a longer document: another link to the same document reads its own. */
+async function linkedChunkAlone (page: Page, chunkId: string) {
+  await page.route(new RegExp(`/chunks/${chunkId}/window(\\?|$)`), async (route) => {
+    const response = await route.fetch()
+    const body = await response.json() as { chunks: Array<{ id: string }> }
+    await route.fulfill({ response, json: { ...body, chunks: body.chunks.filter(c => c.id === chunkId), has_before: false, has_after: false } })
+  })
+}
+
 /**
  * Waits until an element stops moving: the same box in ten animation frames in a row. After a
  * (re)load the drawers may still be sliding in and narrowing the workspace, and a drag started
@@ -239,9 +248,9 @@ test.describe('the public document view', () => {
     await useViewport(page, 'wide')
     // chronicle_2 runs from page 1 onto page 2: its outline is drawn on page 2 too, where the click goes.
     const release = await holdResponses(page, layoutOf(PAGE_1))
-    const layoutRequest = page.waitForRequest(layoutOf(PAGE_1))
     await open(page, chronicle.id, `?chunk=${fixture.chunk('chronicle_2').id}`)
-    await layoutRequest
+    // The citation has started (the class is set with the check for a newer click) and its lines are held.
+    await expect(chunk(page, 'chronicle_2')).toHaveClass(/is-cited-chunk/)
     await clickText(page, 'chronicle_3', 3)
     await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
     await expect(highlights(page)).toHaveAttribute('data-highlight-line-id', 'r002-l001')
@@ -250,6 +259,66 @@ test.describe('the public document view', () => {
     await panesSettled(page)
     await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
     await expect(chunk(page, 'chronicle_2')).toHaveClass(/is-cited-chunk/)
+  })
+
+  test('a scan page change while a link still opens wins: the link draws its outline and moves nothing (#891)', async ({ page }) => {
+    await useViewport(page, 'wide')
+    // chronicle_2 starts on page 1 and runs onto page 2, where the reader goes while its text loads.
+    const cited = fixture.chunk('chronicle_2')
+    const release = await holdResponses(page, new RegExp(`/chunks/${cited.id}/window(\\?|$)`))
+    await open(page, chronicle.id, `?chunk=${cited.id}`)
+    await expect(position(page)).toHaveText('1 / 7')
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(position(page)).toHaveText('2 / 7')
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(position(page)).toHaveText('3 / 7')
+    release()
+    await expect(chunk(page, 'chronicle_2')).toHaveClass(/is-cited-chunk/)
+    await expect(citationOutlines(page)).not.toHaveCount(0)
+    await panesSettled(page)
+    await expect(position(page)).toHaveText('3 / 7')
+  })
+
+  test('a scan page change while a link still opens is followed by the text once the link has opened (#891)', async ({ page }) => {
+    await useViewport(page, 'wide')
+    const cited = fixture.chunk('chronicle_2')
+    const release = await holdResponses(page, new RegExp(`/chunks/${cited.id}/window(\\?|$)`))
+    await open(page, chronicle.id, `?chunk=${cited.id}`)
+    await expect(position(page)).toHaveText('1 / 7')
+    for (const shown of ['2 / 7', '3 / 7', '4 / 7']) {
+      await page.getByRole('button', { name: 'Next page' }).click()
+      await expect(position(page)).toHaveText(shown)
+    }
+    await expect(notice(page)).toHaveCount(0)
+    release()
+    // The blank page followed, as one the reader moves to after the link opened.
+    await expect(notice(page)).toHaveText('No document text is known on this page.')
+    await expect(chunk(page, 'chronicle_2')).toHaveClass(/is-cited-chunk/)
+    await expect(position(page)).toHaveText('4 / 7')
+  })
+
+  test('another link replaces the passage marked by the previous one, also when the reader acts on the scan meanwhile (#891)', async ({ page }) => {
+    await useViewport(page, 'wide')
+    const first = fixture.chunk('chronicle_1')
+    const second = fixture.chunk('chronicle_3')
+    await linkedChunkAlone(page, first.id)
+    const release = await holdResponses(page, new RegExp(`/chunks/${second.id}/window(\\?|$)`))
+    await open(page, chronicle.id, `?chunk=${first.id}&start=0&end=5`)
+    await expect(position(page)).toHaveText('2 / 7')
+    await expect(chunk(page, 'chronicle_1').locator('.is-active-passage')).not.toHaveCount(0)
+
+    const secondWindow = page.waitForRequest(new RegExp(`/chunks/${second.id}/window`))
+    await page.evaluate((hash) => { location.hash = hash }, `#/documents/${chronicle.id}?chunk=${second.id}`)
+    await secondWindow
+    // The page title is a scan line outside the text: no passage is focused for it.
+    await clickLine(page, 'r001-l001')
+    await expect(notice(page)).toBeVisible()
+    await expect(page.locator('.is-active-passage')).toHaveCount(0)
+    release()
+    await expect(chunk(page, 'chronicle_3')).toHaveClass(/is-cited-chunk/)
+    await panesSettled(page)
+    await expect(page.locator('.is-active-passage')).toHaveCount(0)
+    await expect(position(page)).toHaveText('2 / 7')
   })
 
   test('a deep-linked passage opens its page and exact words; a scan line selects its exact text', async ({ page }) => {
@@ -788,6 +857,104 @@ test.describe('the collection document view', () => {
     await expect(citationOutlines(page)).not.toHaveCount(0)
     await panesSettled(page)
     await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
+  })
+
+  /** The collection's chunks of the document narrowed to `keys`, as in a longer document whose other chunks are read on demand. */
+  async function collectionChunksOnly (page: Page, keys: string[]) {
+    const ids = new Set(keys.map(key => fixture.chunk(key).id))
+    await page.route(new RegExp(`/api/user_collections/${chronicles.id}/documents/${chronicle.id}/chunks(\\?|$)`), async (route) => {
+      const response = await route.fetch()
+      const body = await response.json() as Array<{ id: string }>
+      await route.fulfill({ response, json: body.filter(c => ids.has(c.id)) })
+    })
+  }
+  const RANGE = new RegExp(`/api/user_collections/${chronicles.id}/documents/${chronicle.id}/chunks/range`)
+
+  test('a text click while a linked chunk\'s text loads wins: neither pane moves to the link (#891)', async ({ page }) => {
+    await useViewport(page, 'wide')
+    await ensureLoggedIn(page, 'owner')
+    await collectionChunksOnly(page, ['chronicle_2'])
+    const release = await holdResponses(page, RANGE)
+    const rangeRequest = page.waitForRequest(RANGE)
+    const linked = fixture.chunk('chronicle_1')
+    await page.goto(collectionUrl(`?chunk=${linked.id}&order=${linked.order}`))
+    await rangeRequest
+    // The end of chronicle_2 lies on page 2; the link goes to page 1.
+    await clickText(page, 'chronicle_2', fixture.chunk('chronicle_2').text.length - 3)
+    await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
+    release()
+    await expect(chunkText(page, 'chronicle_1')).toBeVisible()
+    await panesSettled(page)
+    await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
+  })
+
+  test('a scan page change while a linked chunk\'s text loads wins: the text follows that page, not the link (#891)', async ({ page }) => {
+    await useViewport(page, 'wide')
+    await ensureLoggedIn(page, 'owner')
+    await collectionChunksOnly(page, ['chronicle_2'])
+    const release = await holdResponses(page, RANGE)
+    const rangeRequest = page.waitForRequest(RANGE)
+    const linked = fixture.chunk('chronicle_1')
+    await page.goto(collectionUrl(`?chunk=${linked.id}&order=${linked.order}`))
+    await rangeRequest
+    await expect(position(page)).toHaveText('1 / 7')
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(position(page)).toHaveText('2 / 7')
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(position(page)).toHaveText('3 / 7')
+    release()
+    await expect(chunkText(page, 'chronicle_1')).toBeVisible()
+    await expect(chunk(page, 'chronicle_3').locator('.is-current-page')).not.toHaveCount(0)
+    await panesSettled(page)
+    await expect(position(page)).toHaveText('3 / 7')
+  })
+
+  test('a text click while the text of a link opens (its annotations still read) wins over the link (#891)', async ({ page }) => {
+    await useViewport(page, 'wide')
+    await ensureLoggedIn(page, 'owner')
+    // The linked chunk is in the first text read; the link waits for the annotations.
+    const spans = /\/api\/tag_spans\/batch/
+    const release = await holdResponses(page, spans)
+    const spansRequest = page.waitForRequest(spans)
+    const linked = fixture.chunk('chronicle_1')
+    await page.goto(collectionUrl(`?chunk=${linked.id}&order=${linked.order}`))
+    await spansRequest
+    // The end of chronicle_2 lies on page 2; the link goes to page 1.
+    await clickText(page, 'chronicle_2', fixture.chunk('chronicle_2').text.length - 3)
+    await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
+    release()
+    await expect(chunkText(page, 'chronicle_1').locator('.text-segment.is-tagged').first()).toBeVisible()
+    await panesSettled(page)
+    await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_2)
+  })
+
+  test('a scan page change while a chat citation\'s text loads wins: the outline is drawn, the scan stays (#891)', async ({ page }) => {
+    await useViewport(page, 'wide')
+    await ensureLoggedIn(page, 'owner')
+    // The text holds chronicle_1 alone; the answer cites chronicle_2, which runs from page 1 onto page 2.
+    await collectionChunksOnly(page, ['chronicle_1'])
+    await page.goto(collectionUrl())
+    await expect(chunkText(page, 'chronicle_1')).toBeVisible()
+    await expect(position(page)).toHaveText('1 / 7')
+    await sidebarPanelButton(page, 'AI Chat').click()
+    await page.getByLabel('Ask about this document').fill('O čem je dokument?')
+    await page.getByRole('button', { name: 'Send the question' }).click()
+    const answer = page.getByTestId('chat-answer')
+    await expect(answer).toHaveText('Fake summary of 2 passage(s); last [S1].')
+    const release = await holdResponses(page, RANGE)
+    const rangeRequest = page.waitForRequest(RANGE)
+    await answer.getByRole('link', { name: '[S1]' }).click()
+    await rangeRequest
+
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(position(page)).toHaveText('2 / 7')
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(position(page)).toHaveText('3 / 7')
+    release()
+    await expect(chunkText(page, 'chronicle_2')).toHaveClass(/is-cited-chunk/)
+    await expect(citationOutlines(page)).not.toHaveCount(0)
+    await panesSettled(page)
+    await expect(position(page)).toHaveText('3 / 7')
   })
 
   test('the reader\'s page change replaces the linked annotation in the URL; a reload opens that page', async ({ page }) => {
