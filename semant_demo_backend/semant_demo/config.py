@@ -76,6 +76,18 @@ class Config:
             if not 1 <= getattr(self, name) <= MAX_PASSAGES_LIMIT:
                 raise ValueError(f"{name} must be from 1 to {MAX_PASSAGES_LIMIT}.")
 
+        # Document chat (#843, features/chat/document_evidence.py): a document with at most this
+        # many chunks in the collection is sent whole (when it fits); otherwise passages chosen
+        # for the question, up to the evidence budget. The history has its own budget.
+        self.DOCUMENT_CHAT_WHOLE_MAX_CHUNKS = int(env.get("DOCUMENT_CHAT_WHOLE_MAX_CHUNKS", 100))
+        self.DOCUMENT_CHAT_EVIDENCE_TOKENS = int(env.get("DOCUMENT_CHAT_EVIDENCE_TOKENS", 10000))
+        self.DOCUMENT_CHAT_HISTORY_TOKENS = int(env.get("DOCUMENT_CHAT_HISTORY_TOKENS", 8000))
+        for name, low, high in (("DOCUMENT_CHAT_WHOLE_MAX_CHUNKS", 0, 200),
+                                ("DOCUMENT_CHAT_EVIDENCE_TOKENS", 1000, 40000),
+                                ("DOCUMENT_CHAT_HISTORY_TOKENS", 0, 40000)):
+            if not low <= getattr(self, name) <= high:
+                raise ValueError(f"{name} must be from {low} to {high}.")
+
         # Public read-only MCP endpoint at /mcp (#635, docs/MCP.md); off unless enabled.
         self.MCP_ENABLED = env.get("MCP_ENABLED", str(False)).lower() in TRUE_VALUES
         # Host and Origin header values the endpoint accepts besides the loopback ones and

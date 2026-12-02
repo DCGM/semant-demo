@@ -1036,7 +1036,7 @@ export interface DefaultApiInterface {
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text.
      * @summary Chat About Document
      * @param {string} collectionId 
      * @param {string} documentId 
@@ -1048,7 +1048,7 @@ export interface DefaultApiInterface {
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text.
      * Chat About Document
      */
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
@@ -3920,7 +3920,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text.
      * Chat About Document
      */
     async chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -3931,7 +3931,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text.
      * Chat About Document
      */
     async chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {

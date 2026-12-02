@@ -41,12 +41,13 @@
             <q-spinner-dots size="1.2em" color="primary" />
           </div>
           <div
-            v-if="message.coverage?.coverage === 'part'"
-            class="text-caption text-warning q-mt-xs"
+            v-if="message.coverage && message.coverage.coverage !== 'all'"
+            class="text-caption q-mt-xs"
+            :class="message.coverage.coverage === 'part' ? 'text-warning' : 'text-grey-7'"
             role="status"
             data-testid="chat-coverage"
           >
-            <q-icon name="warning" size="16px" class="q-mr-xs" />
+            <q-icon :name="message.coverage.coverage === 'part' ? 'warning' : 'manage_search'" size="16px" class="q-mr-xs" />
             {{ coverageText(message.coverage) }}
           </div>
           <div v-if="message.status === 'stopped'" class="text-caption text-grey-7 q-mt-xs">Stopped.</div>
@@ -141,6 +142,7 @@ import CitedSummaryText from 'src/shared/ui/CitedSummaryText.vue'
 import type { SummaryLength } from 'src/generated/api'
 import { SUMMARY_LENGTHS, summaryPrompt } from 'src/shared/summaryLength'
 import { chatTokens, MAX_QUESTION_CHARS, type ChatCoverage, type ChatMessage, type ChatSource } from './useScopedChat'
+import { documentCoverageText } from './chatCoverage'
 
 // Props-in/events-out only (docs/RIGHT_SIDEBAR.md section 3): the page owns
 // useScopedChat() and its scope and passes the conversation here.
@@ -160,7 +162,7 @@ const props = withDefaults(defineProps<{
   scopeChangedText?: string
   emptyText?: string
   inputLabel?: string
-  /** The note under an answer based on only a part of the scope. */
+  /** The note under an answer based on only a part of the scope (`part` or `retrieved`). */
   coverageText?: CoverageText
   /** Offer *Summarize briefly / in detail*: a summary of the scope as the next answer. */
   summaries?: boolean
@@ -174,8 +176,7 @@ const props = withDefaults(defineProps<{
   scopeChangedText: '',
   emptyText: 'Ask a question about this document. Answers cite its passages as S1, S2…; click one to show it in the text.',
   inputLabel: 'Ask about this document',
-  coverageText: (coverage: ChatCoverage) =>
-    `Based on the first ${coverage.usedChunks} of the ${coverage.totalChunks} passages in the collection.`
+  coverageText: documentCoverageText
 })
 
 const emit = defineEmits<{

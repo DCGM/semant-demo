@@ -3,9 +3,10 @@
 ``POST /api/user_collections/{collection_id}/documents/{document_id}/chat`` streams an
 answer about a document of the collection, ``POST /api/search/chat`` one about search
 results, as NDJSON (``schemas.ChatEvent``). Access is
-checked and the input fitted before the stream starts, then the answer is admitted as
-one AI operation against the caller's daily allowance: a denial is 401/404, an input that
-cannot fit 413 and a refusal 429, all before the stream. The operation is settled when the
+checked (and, for Search chat, the input fitted) before the stream starts, then the answer is
+admitted as one AI operation against the caller's daily allowance: a denial is 401/404, a
+Search chat input that cannot fit 413 and a refusal 429, all before the stream. A long
+document's passages are chosen inside the operation, while streaming (#843). The operation is settled when the
 stream ends, also when the client disconnects during it or before it starts (#563).
 """
 from collections.abc import AsyncGenerator
@@ -19,20 +20,28 @@ from semant_demo.adapters.llm.usage import LlmInputTooLarge
 from semant_demo.adapters.weaviate.criteria import UnavailableFilter
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
+from semant_demo.config import Config
 from semant_demo.features.chat import service
+from semant_demo.features.chat.document_evidence import DocumentChatSettings
 from semant_demo.features.chat.schemas import ChatEvent, ContextChatRequest, SearchChatRequest
 from semant_demo.features.quota.principal import get_allowance_budget
 from semant_demo.features.quota.schemas import QUOTA_EXHAUSTED_RESPONSES
 from semant_demo.features.quota.service import AllowanceBudget
 from semant_demo.features.search.schemas import SearchFiltersResponse
 from semant_demo.features.search.service import SearchBackends
-from semant_demo.routes.dependencies import get_documents, get_llm, get_search_backends, get_search_filters, \
-    get_user_collections
+from semant_demo.routes.dependencies import get_config, get_documents, get_llm, get_search_backends, \
+    get_search_filters, get_user_collections
 from semant_demo.routes.streaming import OperationStreamingResponse
 from semant_demo.users.auth import current_active_optional_user, current_active_user
 from semant_demo.users.models import User
 
 exp_router = APIRouter()
+
+
+def document_chat_settings(config: Config) -> DocumentChatSettings:
+    return DocumentChatSettings(whole_document_chunks=config.DOCUMENT_CHAT_WHOLE_MAX_CHUNKS,
+                                evidence_tokens=config.DOCUMENT_CHAT_EVIDENCE_TOKENS,
+                                history_tokens=config.DOCUMENT_CHAT_HISTORY_TOKENS)
 
 _NDJSON_MEDIA_TYPE = "application/x-ndjson"
 
@@ -46,24 +55,24 @@ async def _ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[byt
 @exp_router.post(
     "/api/user_collections/{collection_id}/documents/{document_id}/chat",
     response_class=StreamingResponse,
-    responses={**QUOTA_EXHAUSTED_RESPONSES, 413: {"description": "The question and the document's first passage "
-                                                                 "do not fit the input limit."}},
+    responses={**QUOTA_EXHAUSTED_RESPONSES},
 )
 async def chat_about_document(collection_id: str, document_id: str, body: ContextChatRequest,
                               documents: DocumentRepository = Depends(get_documents),
                               collections: UserCollectionRepository = Depends(get_user_collections),
+                              backends: SearchBackends = Depends(get_search_backends),
+                              config: Config = Depends(get_config),
                               llm: LlmGateway = Depends(get_llm),
                               current_user: User = Depends(current_active_user),
                               budget: AllowanceBudget = Depends(get_allowance_budget)):
     """
     Streams an answer to ``question`` about the document, from its chunks in the collection
-    only (#248). The client sends the earlier turns (``history``) and never source text.
+    only (#248). A short document is sent whole; from a longer one, the passages a planning
+    call chooses for the question (#843). The client sends the earlier turns (``history``)
+    and never source text.
     """
-    try:
-        chat = await service.prepare_document_chat(documents, collections, llm, current_user, collection_id,
-                                                   document_id, body)
-    except LlmInputTooLarge as e:
-        raise HTTPException(status_code=413, detail=str(e))
+    chat = await service.prepare_document_chat(documents, collections, backends, llm, current_user, collection_id,
+                                               document_id, body, document_chat_settings(config))
     operation = llm.operation(service.FEATURE, budget)
     await operation.admit()
     return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)
