@@ -30,6 +30,23 @@ export function setReaderFocus (focus: ReaderFocus | null): void {
   current.value = focus
 }
 
+// The focus the user left out of the chat (×), by `focusKey`, until the reader's selection ends:
+// a selection made again afterwards, even of the same text, is offered again. Not cleared when
+// the focus only goes null for a moment (its chunk leaving the loaded window while scrolling).
+const dismissed = shallowRef('')
+
+/** The key of the focus left out of the chat, or '' when none is. */
+export const dismissedFocusKey = readonly(dismissed)
+
+export function dismissReaderFocus (): void {
+  dismissed.value = focusKey(current.value)
+}
+
+/** The reader's selection ended (cleared, or the reader left): nothing stays left out. */
+export function forgetDismissedFocus (): void {
+  dismissed.value = ''
+}
+
 /** What a focus is about, independent of its preview text: the same key, the same selection. */
 export function focusKey (focus: ReaderFocus | null): string {
   if (!focus) return ''

@@ -185,12 +185,14 @@ class DocumentFraming:
     text (a gap between selected passages, or a chunk outside the collection), marked ``[…]``.
     ``method``/``scope_total``: how the chunks were chosen from the scope's ``scope_total``
     chunks, when not the whole scope (#843). ``focus``: the user's selection, marked in its
-    chunks and described before the question."""
+    chunks and described before the question; ``focus_left_out``: the passages were chosen around
+    a selection that then did not fit the input limit, so it is neither marked nor described."""
     title: str | None
     breaks: frozenset[UUID] = frozenset()
     method: Method = "whole"
     scope_total: int = 0
     focus: Focus | None = None
+    focus_left_out: bool = False
     system_prompt: str = DOCUMENT_PROMPT
 
     @property
@@ -213,7 +215,10 @@ class DocumentFraming:
         note = f"{focus_note(self.focus)}\n\n" if self.focus is not None else ""
         if self.method != "whole":
             how = _METHOD_NOTE[self.method]
-            if self.focus is not None and self.method != "focus":
+            if self.focus is None and self.focus_left_out:
+                around = "passages around text the user selected (the selection itself did not fit)"
+                how = around if self.method == "focus" else f"{around}, and {how}"
+            elif self.focus is not None and self.method != "focus":
                 how = f"the selected text and the passages around it, and {how}"
             part = f" ({used} of its {self.scope_total} passages: {how})"
         elif used < total:
@@ -400,11 +405,11 @@ class DocumentChat:
             plan = await plan_retrieval(llm, FEATURE, self.title, self.language, total, self.request, self.settings,
                                         focus=self._plan_focus())
             last_answer = next((turn for turn in reversed(self.request.history) if turn.role == "assistant"), None)
+            known = {chunk.id for chunk in around}
             evidence = await gather_evidence(plan, self.retriever, self.index, self.settings,
-                                             last_answer.chunk_ids if last_answer else [], remaining)
+                                             last_answer.chunk_ids if last_answer else [], remaining, known)
             # A plan that added nothing to the focus (a search in the little room left) does not
             # change how the passages were chosen.
-            known = {chunk.id for chunk in around}
             if evidence.method != "focus" and (not around or any(c.id not in known for c in evidence.chunks)):
                 chunks, method = _merged(around, evidence.chunks), evidence.method
         framing = DocumentFraming(self.title, breaks=_breaks(chunks), method=method, scope_total=total,
@@ -425,7 +430,7 @@ class DocumentChat:
         if set(framing.focus.chunk_ids) <= {chunk.id for chunk in prepared.chunks}:
             return prepared, framing.focus.kind
         logger.info("Document chat focus left out: its passages did not fit the input limit")
-        return fit_request(replace(framing, focus=None), chunks, self.request, self.max_input_tokens,
+        return fit_request(replace(framing, focus=None, focus_left_out=True), chunks, self.request, self.max_input_tokens,
                            self.history_chars), None
 
     async def _around_focus(self, max_chars: int) -> list[DocumentChunk]:

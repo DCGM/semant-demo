@@ -239,7 +239,7 @@ import useTagSpans from 'src/features/annotations/useTagSpans'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
 import { collectionRights } from 'src/features/user_collections/permissions'
 import { clearReaderCitation, requestedCitation } from 'src/features/documents/readerCitation'
-import { setReaderFocus, type ReaderFocus } from 'src/features/documents/readerFocus'
+import { forgetDismissedFocus, setReaderFocus, type ReaderFocus } from 'src/features/documents/readerFocus'
 import useChunks from '../useChunks'
 import ChunkMembershipGutter from './ChunkMembershipGutter.vue'
 import ChunkSelectionBar from './ChunkSelectionBar.vue'
@@ -991,6 +991,8 @@ const offeredFocus = computed((): ReaderFocus | null => {
   }
 })
 watch(offeredFocus, setReaderFocus, { immediate: true })
+// A selection left out of the chat (×) is offered again once it has ended and is made again.
+watch(() => annotations.selection.value === null, (ended) => { if (ended) forgetDismissedFocus() })
 
 // ── Suggest tags via AI for the highlighted selection ──
 const onRunAiOnSelection = async (tagIds: string[]) => {
@@ -1129,9 +1131,9 @@ const onClickOutside = (e: MouseEvent) => {
 // selection first, then ends a tag focus, unless it was typed in a field (the tag search).
 const onEscape = (e: KeyboardEvent) => {
   if (e.key !== 'Escape' || overlayOpen()) return
-  // Escape in the right sidebar (e.g. typing a chat question about the selection) keeps the
-  // selection the sidebar's tools may be using (#843).
-  if (annotations.hasSelection.value && (e.target as HTMLElement | null)?.closest?.('.q-drawer--right')) return
+  // Escape in the document chat (typing a question about the selection) keeps the selection
+  // the chat asks about (#843); elsewhere in the sidebar it closes the selection as before.
+  if (annotations.hasSelection.value && (e.target as HTMLElement | null)?.closest?.('.scoped-chat-panel')) return
   if (focusTaggedSelection.value && annotations.selection.value === focusTaggedSelection.value && cancelPendingClick()) {
     // A double-clicked word not tagged yet: it is dropped, the focus stays.
     annotations.clearSelection()
@@ -1166,6 +1168,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   setReaderFocus(null)
+  forgetDismissedFocus()
   citationGeneration++
   spanRequests.enter()
   scanSync.sync.cancel()

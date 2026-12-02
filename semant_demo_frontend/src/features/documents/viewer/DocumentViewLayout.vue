@@ -101,7 +101,9 @@ import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
 import useScopedChat, {
   citedSources, type ChatAnswer, type ChatFocus, type ChatSource, type DocumentChatScope
 } from 'src/features/chat/useScopedChat'
-import { focusKey, readerFocus, type ReaderFocus } from 'src/features/documents/readerFocus'
+import {
+  dismissReaderFocus, dismissedFocusKey, focusKey, readerFocus, type ReaderFocus
+} from 'src/features/documents/readerFocus'
 import { documentChatKey } from 'src/features/chat/chatStorage'
 import { useUserStore } from 'src/features/auth/userStore'
 import { useApi } from 'src/shared/api'
@@ -147,15 +149,14 @@ function clearChat () {
   clearReaderCitation()
 }
 // The reader's selection or open annotation is asked about with the next question (#843),
-// unless the user left it out (×); the next selection is offered again. Compared by position, as
-// the reader publishes the same selection again when its preview text changes.
-const dismissedFocus = ref('')
+// unless the user left it out (×) until the selection ends (`readerFocus.ts`). Compared by
+// position, as the reader publishes the same selection again when its preview text changes.
 function dismissFocus () {
-  dismissedFocus.value = focusKey(readerFocus.value)
+  dismissReaderFocus()
 }
 const chatFocus = computed((): (Pick<ChatFocus, 'kind' | 'tag'> & { text: string, focus: ReaderFocus }) | null => {
   const focus = readerFocus.value
-  if (!focus || focusKey(focus) === dismissedFocus.value) return null
+  if (!focus || focusKey(focus) === dismissedFocusKey.value) return null
   if (focus.documentId !== props.documentId || focus.collectionId !== props.collectionId) return null
   const tag = focus.tagId ? tagsStore.tags.find(t => t.id === focus.tagId)?.name ?? null : null
   return { kind: focus.spanId ? 'annotation' : 'selection', tag: focus.spanId ? tag : null, text: focus.text, focus }

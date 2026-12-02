@@ -61,6 +61,9 @@ class FakeDocuments:
     async def read_chunk_orders(self, document_id, chunk_ids):
         return {c.id: c.order for c in self.chunks if c.id in chunk_ids and document_id == DOCUMENT}
 
+    async def read_chunk(self, chunk_id):
+        return next((c for c in self.chunks if c.id == chunk_id), None)
+
 
 class Embedder:
     async def embed_query(self, text):
@@ -787,6 +790,55 @@ async def test_a_selection_cut_by_the_input_limit_is_not_described():
     assert "<<<SELECTED>>>" not in prompt(llm) and "The user has selected" not in prompt(llm)
     assert "Odstavec 0" in prompt(llm) and "Odstavec 9" not in prompt(llm)
     assert events[-1].focus is None
+    assert "passages around text the user selected (the selection itself did not fit), and passages found" \
+        in prompt(llm)
+    assert "the selected text and the passages around it" not in prompt(llm)
+
+
+async def test_passages_chosen_only_around_a_selection_left_out_say_so():
+    chunks = [chunk(i, text=f"Odstavec {i} " + "x" * 200) for i in range(10)]
+    llm = FakeLlm(max_input_tokens=TIGHT_INPUT_TOKENS, plan=json.dumps({"action": "none"}))
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[5], 0, 4)))
+
+    assert "<<<SELECTED>>>" not in prompt(llm)
+    assert "passages: passages around text the user selected (the selection itself did not fit))" in prompt(llm)
+    assert (events[-1].retrieval, events[-1].focus) == (None, None)
+
+
+async def test_search_hits_on_the_selection_s_passages_cost_no_room():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm()
+    # 84 characters: the selection with its neighbours (50) leaves room for one more hit with its own (30).
+    settings = DocumentChatSettings(whole_document_chunks=3, evidence_tokens=21)
+
+    _, events = await run(llm, chunks, settings=settings, request=about(selection(chunks[5], 0, 4)),
+                          hits={"hejtman": [5, 1]})
+
+    assert "Odstavec 1" in prompt(llm)
+    assert (events[-1].retrieval, events[-1].used_chunks) == ("search", 8)
+
+
+async def test_a_range_beside_a_selection_adds_no_cut_passage():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm(plan=json.dumps({"action": "range", "position": "beginning"}))
+    settings = DocumentChatSettings(whole_document_chunks=3, evidence_tokens=14)  # 56: the selection's 50 and 6
+
+    _, events = await run(llm, chunks, settings=settings, request=about(selection(chunks[5], 0, 4)))
+
+    assert "Odstav\n" not in prompt(llm) and "Odstavec 0" not in prompt(llm)
+    assert (events[-1].retrieval, events[-1].used_chunks) == (None, 5)
+
+
+async def test_a_selection_in_a_passage_without_an_order_is_read_alone():
+    chunks = [chunk(i) for i in range(9)] + [chunk(9, text="Bez pořadí").model_copy(update={"order": None})]
+    llm = FakeLlm(plan=json.dumps({"action": "none"}))
+
+    chat, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[9], 0, 3)))
+
+    assert [c.text for c in chat.focus.chunks] == ["Bez pořadí"]
+    assert "<<<SELECTED>>>Bez<<<END_SELECTED>>> pořadí" in prompt(llm)
+    assert events[-1].focus == "selection"
 
 
 async def test_an_annotation_past_its_passage_s_text_says_it_no_longer_matches():
