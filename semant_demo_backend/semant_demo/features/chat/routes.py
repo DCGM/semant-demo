@@ -23,14 +23,16 @@ from semant_demo.adapters.weaviate.user_collections import UserCollectionReposit
 from semant_demo.config import Config
 from semant_demo.features.chat import service
 from semant_demo.features.chat.document_evidence import DocumentChatSettings
-from semant_demo.features.chat.schemas import ChatEvent, ContextChatRequest, SearchChatRequest
+from semant_demo.features.annotations import service as annotations_service
+from semant_demo.features.annotations.service import AnnotationStore
+from semant_demo.features.chat.schemas import ChatEvent, DocumentChatRequest, SearchChatRequest
 from semant_demo.features.quota.principal import get_allowance_budget
 from semant_demo.features.quota.schemas import QUOTA_EXHAUSTED_RESPONSES
 from semant_demo.features.quota.service import AllowanceBudget
 from semant_demo.features.search.schemas import SearchFiltersResponse
 from semant_demo.features.search.service import SearchBackends
-from semant_demo.routes.dependencies import get_config, get_documents, get_llm, get_search_backends, \
-    get_search_filters, get_user_collections
+from semant_demo.routes.dependencies import get_annotation_store, get_config, get_documents, get_llm, \
+    get_search_backends, get_search_filters, get_user_collections
 from semant_demo.routes.streaming import OperationStreamingResponse
 from semant_demo.users.auth import current_active_optional_user, current_active_user
 from semant_demo.users.models import User
@@ -57,9 +59,10 @@ async def _ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[byt
     response_class=StreamingResponse,
     responses={**QUOTA_EXHAUSTED_RESPONSES},
 )
-async def chat_about_document(collection_id: str, document_id: str, body: ContextChatRequest,
+async def chat_about_document(collection_id: str, document_id: str, body: DocumentChatRequest,
                               documents: DocumentRepository = Depends(get_documents),
                               collections: UserCollectionRepository = Depends(get_user_collections),
+                              annotations: AnnotationStore = Depends(get_annotation_store),
                               backends: SearchBackends = Depends(get_search_backends),
                               config: Config = Depends(get_config),
                               llm: LlmGateway = Depends(get_llm),
@@ -69,10 +72,16 @@ async def chat_about_document(collection_id: str, document_id: str, body: Contex
     Streams an answer to ``question`` about the document, from its chunks in the collection
     only (#248). A short document is sent whole; from a longer one, the passages a planning
     call chooses for the question (#843). The client sends the earlier turns (``history``)
-    and never source text.
+    and never source text. ``focus``: the user's selection or open annotation in the reader,
+    which the answer is given with its surroundings; one that is no longer there is 404, and
+    offsets outside its passage's text 400.
     """
+
+    async def read_span(span_id):
+        return await annotations_service.read_span_with_tag(annotations, current_user, collection_id, span_id)
+
     chat = await service.prepare_document_chat(documents, collections, backends, llm, current_user, collection_id,
-                                               document_id, body, document_chat_settings(config))
+                                               document_id, body, document_chat_settings(config), read_span)
     operation = llm.operation(service.FEATURE, budget)
     await operation.admit()
     return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)

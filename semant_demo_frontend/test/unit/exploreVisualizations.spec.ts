@@ -18,6 +18,15 @@ import { muteConsole } from './console'
 vi.mock('src/shared/visualization/loadEmbed', () => ({ loadEmbed: vi.fn() }))
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+/**
+ * Waits (up to a second) until the condition holds, not for a fixed number of ticks: a request
+ * sent once a component has mounted was not always sent within those under load (#833).
+ */
+async function until (condition: () => boolean) {
+  const deadline = Date.now() + 1000
+  while (!condition() && Date.now() < deadline) await flushPromises()
+  expect(condition()).toBe(true)
+}
 
 const requests: { path: string, body: Record<string, unknown>, signal?: AbortSignal | null, answer: (body: unknown, status?: number) => void }[] = []
 const originalFetch = globalThis.fetch
@@ -402,11 +411,10 @@ describe('ExploreVisualizations', () => {
     const wrapper = view({ distributions: ofCollection(6, { filters: unfiltered }), collectionLabel: label, userCollectionId: 'c1' })
     await flushPromises()
     await wrapper.get('[data-testid="heatmap-show"]').trigger('click')
-    await flushPromises()
-    await flush()
-    const heatmap = requests.filter(r => r.path === '/api/analytics/corpus/library-years')
-    expect(heatmap).toHaveLength(1)
-    expect(heatmap[0].body).toMatchObject({ user_collection_id: 'c1' })
+    const heatmap = () => requests.filter(r => r.path === '/api/analytics/corpus/library-years')
+    await until(() => heatmap().length > 0)
+    expect(heatmap()).toHaveLength(1)
+    expect(heatmap()[0].body).toMatchObject({ user_collection_id: 'c1' })
   })
 })
 
@@ -428,14 +436,15 @@ describe('LibraryHeatmap with a collection (#768)', () => {
 
   it('drops the rows of another collection while its own are counted, and keeps them dimmed for other filters', async () => {
     const wrapper = mountHeatmap('c1')
-    await flush()
+    await until(() => requests.length > 0)
+    expect(requests).toHaveLength(1)
     requests[0].answer(heatmapBody('c1', 'mzk'))
     await flushPromises()
     await flush()
     expect(wrapper.find('[data-testid="heatmap-note"]').exists()).toBe(true)
 
     await wrapper.setProps({ filters: { yearMin: 1900 } }) // same collection: still shown, dimmed
-    await flush()
+    await until(() => requests.length > 1)
     expect(requests).toHaveLength(2)
     expect(wrapper.find('.library-heatmap--stale [data-testid="heatmap-note"]').exists()).toBe(true)
     requests[1].answer(heatmapBody('c1', 'mzk'))
@@ -443,7 +452,7 @@ describe('LibraryHeatmap with a collection (#768)', () => {
 
     for (const [index, id] of [[2, 'c2'], [3, null]] as const) {
       await wrapper.setProps({ userCollectionId: id })
-      await flush()
+      await until(() => requests.length > index)
       expect(requests).toHaveLength(index + 1)
       expect(requests[index].signal?.aborted).toBe(false)
       // Pending: no row, note or table of the previous scope.
