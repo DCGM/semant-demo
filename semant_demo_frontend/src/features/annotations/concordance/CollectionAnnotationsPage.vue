@@ -137,8 +137,26 @@
       <PagerButtons v-if="store.total > PAGE_SIZE && !statisticsView" />
     </div>
 
+    <CrosstabView
+      v-if="statisticsView && crosstabDimensions"
+      class="q-mt-md"
+      :filters="store.filters"
+      :crosstab="crosstab"
+      :error="crosstabError"
+      :stale="crosstabLoading"
+      :ranked="ranked"
+      :rows="crosstabDimensions[0]"
+      :columns="crosstabDimensions[1]"
+      :tags="tags"
+      :documents="store.documents"
+      :attributes="attributesStore.attributes"
+      @drill="drillFromStatistics"
+      @dimensions="showCrosstab"
+      @close="showDimension(null)"
+      @retry="loadCrosstab"
+    />
     <AnnotationStatisticsPanel
-      v-if="statisticsView"
+      v-else-if="statisticsView"
       class="q-mt-md"
       :filters="store.filters"
       :statistics="statistics"
@@ -150,6 +168,7 @@
       :dimension="statisticsDimension"
       @drill="drillFromStatistics"
       @dimension="showDimension"
+      @crosstab="showCrosstab(DEFAULT_ROWS, DEFAULT_COLUMNS)"
       @retry="loadStatistics"
     />
     <template v-else>
@@ -537,6 +556,9 @@ import AnnotationStatisticsPanel from '../statistics/AnnotationStatisticsPanel.v
 import AnnotationStatisticsSidebar from '../statistics/AnnotationStatisticsSidebar.vue'
 import { DIMENSIONS, STATUS_LABELS, STATUS_ORDER, countedAttributeIds, formatCount, summaryOf, type Dimension } from '../statistics/statistics'
 import { useAnnotationStatistics } from '../statistics/useAnnotationStatistics'
+import CrosstabView from '../statistics/CrosstabView.vue'
+import { DEFAULT_COLUMNS, DEFAULT_ROWS, isCrosstabDimension, type CrosstabDimension } from '../statistics/crosstab'
+import { useAnnotationCrosstab } from '../statistics/useAnnotationCrosstab'
 import type { ConcordanceFilters } from './concordanceStore'
 import SimilarSourceBar from './SimilarSourceBar.vue'
 import SavedFiltersMenu from './SavedFiltersMenu.vue'
@@ -614,12 +636,25 @@ function countsChanged () {
   void store.loadFacets()
   statisticsRefresh.value++
   if (statisticsView.value) void loadStatistics()
+  if (statisticsView.value && crosstabDimensions.value) void loadCrosstab()
 }
 function showView (view: 'list' | 'statistics') {
   void router.push({ query: view === 'statistics' ? { view } : {} })
 }
 function showDimension (dimension: Dimension | null) {
   void router.push({ query: dimension ? { view: 'statistics', dimension } : { view: 'statistics' } })
+}
+// The cross-tabulation (#820): `?view=statistics&rows=<dimension>&columns=<dimension>`.
+const crosstabDimensions = computed<[CrosstabDimension, CrosstabDimension] | null>(() => {
+  const { rows, columns } = route.query
+  const attributes = attributesStore.attributes
+  return isCrosstabDimension(rows, attributes) && isCrosstabDimension(columns, attributes) && rows !== columns ? [rows, columns] : null
+})
+const { crosstab, loading: crosstabLoading, error: crosstabError, load: loadCrosstab } = useAnnotationCrosstab(
+  computed(() => (statisticsView.value && crosstabDimensions.value && collectionId.value) || null), computed(() => store.filters),
+  computed(() => crosstabDimensions.value?.[0] ?? null), computed(() => crosstabDimensions.value?.[1] ?? null))
+function showCrosstab (rows: CrosstabDimension, columns: CrosstabDimension) {
+  void router.push({ query: { view: 'statistics', rows, columns } })
 }
 /** On a narrow screen the sidebar covers the page: an action of its statistics (#680) closes it, so
  * its result (the narrowed list, the full view) is seen. Beside the page it stays open. */

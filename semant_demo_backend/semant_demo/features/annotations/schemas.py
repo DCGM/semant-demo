@@ -668,16 +668,7 @@ class AnnotationFacetsRequest(AnnotationFilters):
     @field_validator("facets")
     @classmethod
     def _known(cls, facets: list[str]) -> list[str]:
-        for facet in facets:
-            name, _, attribute = facet.partition(":")
-            if name == "attribute":
-                try:
-                    UUID(attribute)
-                except ValueError:
-                    raise ValueError(f"Malformed attribute facet {facet!r}: use attribute:<attribute id>") from None
-            elif facet not in FACET_NAMES:
-                raise ValueError(f"Unknown facet {facet!r}")
-        return list(dict.fromkeys(facets))
+        return list(dict.fromkeys(_known_facet(f) for f in facets))
 
 
 class FacetPopulation(str, Enum):
@@ -731,6 +722,71 @@ class AnnotationFacets(BaseModel):
     self_exclusion: bool
     k: int | None = None
     facets: list[Facet]
+
+
+MAX_CROSSTAB_VALUES = 50
+"""Values of each axis of a cross-tabulation shown (most annotations first, #820); the rest are
+reported as ``truncated``. Bounds the cells (51 x 51 with Missing) and the counts made: one count of
+the other axis per value of the tag, status or attribute axis."""
+
+
+def _known_facet(facet: str) -> str:
+    name, _, attribute = facet.partition(":")
+    if name == "attribute":
+        try:
+            UUID(attribute)
+        except ValueError:
+            raise ValueError(f"Malformed attribute facet {facet!r}: use attribute:<attribute id>") from None
+    elif facet not in FACET_NAMES:
+        raise ValueError(f"Unknown facet {facet!r}")
+    return facet
+
+
+class AnnotationCrosstabRequest(AnnotationFilters):
+    """A two-dimensional cross-tabulation of a lexical annotation query (#820): the annotations of
+    the query counted by a value of ``rows`` and of ``columns`` at once (facet names as for
+    ``AnnotationFacetsRequest``). With an attribute among them, the population is the confirmed
+    annotations of the query whose tag the attribute applies to, as its accepted values count (#819)."""
+    rows: str
+    columns: str
+
+    @field_validator("rows", "columns")
+    @classmethod
+    def _known(cls, facet: str) -> str:
+        return _known_facet(facet)
+
+    @model_validator(mode="after")
+    def _two(self) -> "AnnotationCrosstabRequest":
+        if self.rows == self.columns:
+            raise ValueError("Rows and columns must be different dimensions")
+        return self
+
+
+class CrosstabAxis(BaseModel):
+    facet: str
+    values: list[FacetValue]
+    """The values shown (at most ``MAX_CROSSTAB_VALUES``, most annotations first; an attribute's in its
+    definition order), each with the annotations of the population holding it (the margin). An annotation
+    with several values of a multi-valued attribute counts under each, so they may add up to more than
+    ``total``."""
+    missing: int
+    """Annotations of the population without a value (the Missing line)."""
+    truncated: int = 0
+    """Values with annotations not shown (fewer annotations than those shown)."""
+
+
+class AnnotationCrosstab(BaseModel):
+    """Counts of a cross-tabulation (#820). ``cells[i][j]``: annotations of the population with row
+    value ``i`` and column value ``j``; the last row and column are the Missing lines (no value of the
+    axis). None: not counted (the Missing row of a tag or status axis with values not shown)."""
+    rows: CrosstabAxis
+    columns: CrosstabAxis
+    total: int
+    """Annotations of the population."""
+    confirmed_applicable: list[UUID] = []
+    """The attributes among the axes: the population is the query's confirmed annotations of tags they
+    apply to (empty: the query's own annotations)."""
+    cells: list[list[int | None]]
 
 
 class ReviewAction(str, Enum):

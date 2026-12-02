@@ -49,9 +49,18 @@
         </template>
       </div>
 
+      <div v-else-if="!topK" class="annotation-statistics__actions">
+        <q-btn
+          outline dense no-caps color="primary" icon="grid_on" label="Cross-tabulate two dimensions"
+          data-testid="statistics-crosstab-open" @click="emit('crosstab')"
+        >
+          <q-tooltip>Count the annotations by two dimensions at once, for example tag by publication year</q-tooltip>
+        </q-btn>
+      </div>
+
       <!-- Columns filled top to bottom in a fixed order: each distribution as tall as its rows, never
            stretched by a neighbour, and no column of empty space beside one. -->
-      <div v-else class="annotation-statistics__grid">
+      <div v-if="total !== 0 && !dimension" class="annotation-statistics__grid">
         <DistributionCard
           v-for="d in DIMENSIONS"
           :key="d"
@@ -98,7 +107,7 @@
  * distribution in full (`dimension` events open and close it).
  */
 import { computed, ref, watch } from 'vue'
-import { QBtn, QBtnToggle, QSpace } from 'quasar'
+import { QBtn, QBtnToggle, QSpace, QTooltip } from 'quasar'
 import type { AnnotatedDocument, AnnotationFacets, Attribute, Tag } from 'src/generated/api'
 import type { ConcordanceFilters } from '../concordance/concordanceStore'
 import AttributeDistributionCard from './AttributeDistributionCard.vue'
@@ -123,7 +132,9 @@ const props = defineProps<{
   /** The distribution shown in full; null for all of them. */
   dimension: Dimension | null
 }>()
-const emit = defineEmits<{ drill: [change: Partial<ConcordanceFilters>], dimension: [dimension: Dimension | null], retry: [] }>()
+const emit = defineEmits<{
+  drill: [change: Partial<ConcordanceFilters>], dimension: [dimension: Dimension | null], crosstab: [], retry: []
+}>()
 
 const statistics = computed(() => props.statistics)
 const topK = computed(() => isTopK(props.statistics))
@@ -181,6 +192,10 @@ const truncatedBy = computed(() => {
 
 .annotation-statistics__grid > * {
   break-inside: avoid;
+  margin-bottom: 12px;
+}
+
+.annotation-statistics__actions {
   margin-bottom: 12px;
 }
 

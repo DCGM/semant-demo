@@ -43,6 +43,14 @@ describe('the statistics view of the annotations page', () => {
         const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
         return json(body.self_exclusion === false ? statistics : { population: 'filtered', self_exclusion: true, facets: [] })
       }
+      if (path.endsWith('/annotations/crosstab')) {
+        return json({
+          rows: { facet: 'tag', values: [{ value: 't1', count: 3 }, { value: 't2', count: 1 }], missing: 0 },
+          columns: { facet: 'year', values: [{ value: '1912', count: 4 }], missing: 0 },
+          total: 4,
+          cells: [[3, 0], [1, 0], [0, 0]]
+        })
+      }
       if (path.endsWith('/annotations/review')) return json({ succeeded: ['a1'], failed: [], versions: { a1: 2 }, previous: {} })
       if (path.endsWith('/annotations/ids')) return json({ ids: [], versions: {} })
       if (path.endsWith('/annotations/documents')) return json([{ id: 'd1', title: 'Listy', available: true, count: 4 }])
@@ -100,6 +108,26 @@ describe('the statistics view of the annotations page', () => {
     expect(router.currentRoute.value.query).toEqual({})
     expect(store.filters).toMatchObject({ tagIds: ['t2'], text: 'Karel', documentFilters: { yearMin: 1900 } })
     expect(wrapper.find('[data-testid="annotation-statistics"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('opens the cross-tabulation (#820) and lists exactly a cell: both values, other filters kept', async () => {
+    const store = useConcordanceStore()
+    const { wrapper, router } = await mountPage('?view=statistics')
+    await store.setFilters({ text: 'Karel' })
+    await flushPromises()
+    await wrapper.get('[data-testid="statistics-crosstab-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', rows: 'tag', columns: 'year' })
+    const read = requests.filter(r => r.path.endsWith('/annotations/crosstab'))
+    expect(read).toHaveLength(1)
+    expect(read[0]!.body).toMatchObject({ rows: 'tag', columns: 'year', q: 'Karel' })
+    expect(wrapper.get('[data-testid="crosstab-total"]').text()).toBe('4')
+
+    await wrapper.get('[data-testid="crosstab-cell-t1-1912"] button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(store.filters).toMatchObject({ tagIds: ['t1'], text: 'Karel', documentFilters: { yearMin: 1912, yearMax: 1912 } })
     wrapper.unmount()
   })
 
