@@ -252,12 +252,16 @@ no per-line text ranges, no matching service.
   viewer as in #543. A focus request's own page change is not followed back. A newer
   interaction, or scrolling the text, cancels a pending one, so a late layout or page read
   never moves a pane afterwards.
-  A click made while the document is still loading counts as the newer one: in the collection
-  reader a linked page (`?page=`), followed once the text is loaded, gives way to it (#790); in
-  both views a click made before the scan's pages are known is shown once they are, and a
-  linked passage (`?chunk=`) still opening then moves neither pane (#790, #891). A citation
-  (chat, summary, a chunk-only link) draws its outline whatever happens meanwhile, but moves the
-  scan only if no interaction began while its lines were read (#891).
+  What the reader does while the document is still opening wins too. In the collection reader
+  a linked page (`?page=`), followed once the text is loaded, gives way to a click (#790); in
+  both views a click made before the scan's pages are known is shown once they are (#790,
+  #891). A link (`?chunk=`, in the collection reader also `?annotation=`) or a citation (chat,
+  summary, a chunk-only link) still loading its text moves neither pane after a click or
+  selection in the text, or a line click or page change in the scan, made meanwhile: the text
+  follows such a page change once the link has opened, as one made afterwards. A citation still
+  draws its outline, and one whose lines are still being read moves the scan only if no
+  interaction began meanwhile (#891). Scrolling the text does not count here: a link still
+  opening scrolls to its passage afterwards.
 - **Bounded text** (`useDocumentText`): the chunks around a deep-linked chunk (`/window`), of an
   opened page (`/by_page`), extended with `/adjacent` on request; never all earlier pages or the
   whole document.

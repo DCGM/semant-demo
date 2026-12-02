@@ -36,8 +36,8 @@
       @navigate="onNavigate"
       @page-change="onScanPage"
       @loaded="onLoaded"
-      @line-select="sync.showLineInText"
-      @line-focus="sync.showLineInText"
+      @line-select="onLine"
+      @line-focus="onLine"
     >
       <section
         class="public-document__text"
@@ -104,6 +104,7 @@ import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useDocumentsRepository } from 'src/features/documents/useDocumentsRepository'
 import DocumentMetadataPanel from '../DocumentMetadataPanel.vue'
 import { createLayoutCache } from '../scan/pageAssets'
+import type { ScanTarget } from '../scan/DocumentImagePane.vue'
 import { selectionRange } from '../correspondence/layoutMap'
 import { useDocumentText } from '../correspondence/useDocumentText'
 import { useTextScanSync } from '../correspondence/useTextScanSync'
@@ -162,13 +163,19 @@ let targetGeneration = 0
 let ownTarget: string | null = null
 let manifestReady: () => void = () => undefined
 let manifest: Promise<void> = Promise.resolve()
-/** Text clicks and selections so far, also those still waiting for the manifest (#891). */
-let textInteractions = 0
+/**
+ * The reader's text clicks and selections (also those still waiting for the manifest) and scan
+ * page changes so far (#891); a page change is counted here because one made while a link
+ * opens is not followed, so it begins no interaction of `sync`.
+ */
+let readerInteractions = 0
+/** The reader's last action while the link opened was a scan page change: its text is shown once the link has opened. */
+let followPageOnceOpen = false
 /**
  * Changes whenever the reader does something in either pane, also before the scan's pages are
  * known: a link or citation still opening then leaves both panes to what the reader did (#891).
  */
-const interactionMark = () => textInteractions + sync.interactionCount()
+const interactionMark = () => readerInteractions + sync.interactionCount()
 
 const workspace = useWorkspaceMode(parseMode(route.query.view))
 /** The collection the document was opened through (`?collection=`, #279): a restricted or
@@ -214,7 +221,10 @@ watch(workspace.shown, async (mode, before) => {
   textPane.value?.revealRange(at)
 })
 
+/** The reader moved to another page in the scan: its buttons, page number or PageUp/PageDown. */
 function onNavigate (page: DocumentPage) {
+  ++readerInteractions
+  followPageOnceOpen = !following
   const query = withScanPage(route.query, page.pageId, PASSAGE)
   ownTarget = targetKey(query, TARGETS)
   void router.replace({ query })
@@ -234,9 +244,16 @@ function onScanPage (page: DocumentPage, index: number) {
 
 /** A text click or selection on the scan; one made before the scan's pages are known waits for them (#891). */
 function showInteractionOnScan (range: ChunkRange, options?: { markLine: boolean }) {
-  ++textInteractions
+  ++readerInteractions
+  followPageOnceOpen = false
   linkedRange.value = null
   void manifest.then(() => sync.showTextOnScan(range, options))
+}
+
+/** A scan line clicked or stepped to: its text is shown. */
+function onLine (target: ScanTarget) {
+  followPageOnceOpen = false
+  void sync.showLineInText(target)
 }
 
 function onTextClick (point: TextPoint | null) {
@@ -267,6 +284,7 @@ function onKeydown (e: KeyboardEvent) {
 async function open (documentId: string) {
   ++citationGeneration
   following = false
+  followPageOnceOpen = false
   linkedRange.value = null
   citedChunkId.value = null
   sync.clearCitationScan()
@@ -291,6 +309,8 @@ async function open (documentId: string) {
 
 /** A chunk-only link cites the complete passage; an explicit range keeps normal point/range focus. */
 async function showPassage (documentId: string, chunkId: string, generation: number) {
+  // A new link replaces what the previous one marked, also when the reader acts while it opens.
+  linkedRange.value = null
   citedChunkId.value = null
   sync.clearCitationScan()
   const mark = interactionMark()
@@ -304,8 +324,14 @@ async function showPassage (documentId: string, chunkId: string, generation: num
   const end = Math.min(length, Math.max(start, queryNumber('end') ?? start))
   const wholeChunk = route.query.start == null && route.query.end == null
   citedChunkId.value = wholeChunk ? chunkId : null
-  // The reader clicked or selected while the link opened: the click wins, a cited chunk keeps its outline.
+  // The reader clicked, selected or changed the scan page while the link opened: that wins, a
+  // cited chunk keeps its outline.
   if (mark !== interactionMark()) {
+    // A page change, not followed while the link opened, is followed now, as one made afterwards.
+    const shown = workspacePane.value?.currentPage()
+    const index = shown ? pages.value.findIndex(p => p.pageId === shown.pageId) : -1
+    if (followPageOnceOpen && shown && index >= 0) void sync.onScanPage(shown, index)
+    followPageOnceOpen = false
     if (wholeChunk) await sync.showCitationOnScan({ chunkId, start: 0, end: length }, { focus: false })
     return
   }
