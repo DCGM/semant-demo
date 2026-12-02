@@ -40,6 +40,18 @@ product decisions justify another rule.
 - Make available recovery paths clear, such as **Undo** or **Retire instead**, where
   supported. Avoid offering recovery that the backend cannot provide.
 
+## Selection action bars
+
+- Show bulk actions in the shared `SelectionActionBar` when at least one item is selected.
+  Keep selection state, permission checks, confirmation dialogs and action handlers in
+  the owning feature; do not make the presentation component responsible for them.
+- Show the selection count and a keyboard-accessible, labelled clear action. Place
+  feature-specific actions in the bar; explain disabled actions when necessary.
+- Use Quasar theme colors and surfaces rather than hard-coded dark colors. On narrow
+  screens keep the count and clear action visible, allow actions to scroll horizontally,
+  and keep the bar above navigation drawers but below modal dialogs.
+- Check selected, loading and permission-restricted states on desktop and phone.
+
 ## Navigation and accessibility
 
 - Preserve useful context (selection, filters, position) when moving between related views
