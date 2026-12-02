@@ -35,6 +35,19 @@ export function humanizeName (name: string): string {
 }
 
 /**
+ * Effective nominal filter for each target, keeping the last valid definition as the
+ * backend's `chunk_vocabulary` does. Map order follows the first valid occurrence.
+ */
+export function effectiveNominalFilters (filters: readonly SearchFilter[]): Map<string, SearchFilter> {
+  const byTarget = new Map<string, SearchFilter>()
+  for (const filter of filters) {
+    if (filter.type !== 'nominal' || !filter.values?.length) continue
+    byTarget.set(filter.targetProperty, filter)
+  }
+  return byTarget
+}
+
+/**
  * Color of a classification category: by the position of its search filter, so every
  * configured category has its own color on every result; unknown categories by a hash.
  */
@@ -56,8 +69,9 @@ export function classificationBadges (
   filters: readonly SearchFilter[]
 ): ClassificationBadge[] {
   if (!metadata) return []
+  const byTarget = effectiveNominalFilters(filters)
   return Object.entries(metadata).flatMap(([key, values]) => {
-    const filter = filters.find(f => f.targetProperty === key)
+    const filter = byTarget.get(key)
     const category = filter?.name || humanizeName(key)
     const color = categoryColor(key, filters)
     return (values ?? []).map(value => ({
