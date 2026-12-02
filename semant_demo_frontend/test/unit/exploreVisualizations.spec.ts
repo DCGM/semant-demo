@@ -21,8 +21,14 @@ vi.mock('src/shared/visualization/loadEmbed', () => ({ loadEmbed: vi.fn() }))
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 const requests: { path: string, body: Record<string, unknown>, signal?: AbortSignal | null, answer: (body: unknown, status?: number) => void }[] = []
 const originalFetch = globalThis.fetch
-/** Waits until `count` requests were sent (#833, #917): the assertions after it check exactly which. */
-const sent = (count: number) => until(() => requests.length >= count)
+/**
+ * Waits until `count` requests were sent (#833, #917) and checks that exactly that many were: a
+ * duplicate sent meanwhile, also one after an earlier check that nothing was sent, fails here.
+ */
+async function sent (count: number) {
+  await until(() => requests.length >= count)
+  expect(requests).toHaveLength(count)
+}
 
 beforeEach(() => {
   vi.mocked(loadEmbed).mockResolvedValue(async (element) => {
@@ -113,7 +119,6 @@ describe('useExploreCharts', () => {
     // An explicit Search counts again.
     charts.show(filtered(), null, { force: true })
     await sent(2)
-    expect(requests).toHaveLength(2)
     scope.stop()
   })
 
@@ -147,7 +152,6 @@ describe('useExploreCharts', () => {
     expect([charts.error.value !== null, charts.distributions.value]).toEqual([true, null])
     charts.show(filtered(), null) // the same filters, but the last count failed
     await sent(4)
-    expect(requests).toHaveLength(4)
     scope.stop()
   })
 })
@@ -171,7 +175,6 @@ describe('useExploreCharts with a collection (#768)', () => {
     // The same filters in another collection.
     charts.show(filtered(), 'c2')
     await sent(2)
-    expect(requests).toHaveLength(2)
     expect(requests[1].body).toMatchObject({ user_collection_id: 'c2' })
     // Signed out meanwhile: the collection is gone, the corpus is counted; c2's late answer is dropped.
     charts.show(filtered(), null)
@@ -202,7 +205,6 @@ describe('useExploreCharts with a collection (#768)', () => {
     charts.markStale('c1')
     charts.show(normalizeCriteria({}), 'c1')
     await sent(2)
-    expect(requests).toHaveLength(2)
 
     requests[1].answer({ detail: 'Weaviate unavailable' }, 503)
     await until(() => charts.error.value)
@@ -438,14 +440,12 @@ describe('LibraryHeatmap with a collection (#768)', () => {
     const wrapper = mountHeatmap('c1')
     const note = () => wrapper.find('[data-testid="heatmap-note"]').exists()
     await sent(1)
-    expect(requests).toHaveLength(1)
     requests[0].answer(heatmapBody('c1', 'mzk'))
     await until(note)
     expect(note()).toBe(true)
 
     await wrapper.setProps({ filters: { yearMin: 1900 } }) // same collection: still shown, dimmed
     await sent(2)
-    expect(requests).toHaveLength(2)
     expect(wrapper.find('.library-heatmap--stale [data-testid="heatmap-note"]').exists()).toBe(true)
     requests[1].answer(heatmapBody('c1', 'mzk'))
     await until(() => !wrapper.find('.library-heatmap--stale').exists())
@@ -454,7 +454,6 @@ describe('LibraryHeatmap with a collection (#768)', () => {
     for (const [index, id] of [[2, 'c2'], [3, null]] as const) {
       await wrapper.setProps({ userCollectionId: id })
       await sent(index + 1)
-      expect(requests).toHaveLength(index + 1)
       expect(requests[index].signal?.aborted).toBe(false)
       // Pending: no row, note or table of the previous scope.
       expect(wrapper.find('[data-testid="heatmap-note"]').exists()).toBe(false)
