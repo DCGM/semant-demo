@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { ResponseError, type TextUploadAvailability, type TextUploadResponse } from 'src/generated/api'
 import TextUploadDialog from 'src/features/documents/upload/TextUploadDialog.vue'
 import { CSV_TEMPLATE, checkFiles, filesNotSaved, readSelection, summary } from 'src/features/documents/upload/textUpload'
+import { until } from './until'
 
 // Upload of private text documents into a collection (#785): the client spares obviously
 // invalid requests, shows every file's result with a link to each added document, offers to
@@ -95,9 +96,12 @@ describe('TextUploadDialog', () => {
     await flushPromises()
   }
   const button = (wrapper: VueWrapper, label: RegExp) => wrapper.findAllComponents(QBtn).find(b => label.test(String(b.props('label'))))
+  /** Clicks the button and waits until the step it starts has ended (the button stops
+   * loading): reading the files and the server's answer can take several ticks (#917). */
   const click = async (wrapper: VueWrapper, label: RegExp) => {
     await button(wrapper, label)!.trigger('click')
-    await flushPromises()
+    await until(() => !button(wrapper, label)!.props('loading'))
+    expect(button(wrapper, label)!.props('loading')).toBe(false)
   }
   const results = () => Array.from(document.querySelectorAll('[data-testid="upload-result"]')).map(e => e.textContent?.replace(/\s+/g, ' ').trim())
 
