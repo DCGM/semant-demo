@@ -215,10 +215,11 @@ class SearchCriteria(BaseModel):
     document_filters: DocumentFilters = Field(default_factory=DocumentFilters)
     chunk_filters: ChunkFilters = Field(default_factory=ChunkFilters)
 
-    @field_validator("text_query")
+    @field_validator("text_query", mode="before")
     @classmethod
-    def _text_query(cls, text: str | None) -> str | None:
-        return unicodedata.normalize("NFC", text).strip() or None if text is not None else None
+    def _text_query(cls, text: object) -> object:
+        # Before the length limit: composing can lengthen a text (composition exclusions).
+        return unicodedata.normalize("NFC", text).strip() or None if isinstance(text, str) else text
 
 
 ##############

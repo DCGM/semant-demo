@@ -4,7 +4,12 @@
  */
 
 /** A word as Weaviate's `word` tokenization splits text: a run of letters and digits. */
-export const WORD = /[\p{L}\p{N}]+/gu
+const WORD = /[\p{L}\p{N}]+/gu
+
+/** The words of `text`, each with its `index`. */
+export function wordMatches (text: string) {
+  return text.matchAll(WORD)
+}
 
 /** A piece of a text, marked or not; the pieces joined are the text unchanged. */
 export interface MarkedPart {

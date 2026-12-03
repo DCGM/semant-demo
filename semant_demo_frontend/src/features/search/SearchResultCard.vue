@@ -166,10 +166,23 @@ function measure () {
     const el = textEl.value
     if (el && preview.value) {
       clipped.value = el.scrollHeight > el.clientHeight + 1
-      const bottom = el.getBoundingClientRect().bottom
-      hiddenMatches.value = Array.from(el.querySelectorAll('mark')).filter(m => m.getBoundingClientRect().top >= bottom - 1).length
+      hiddenMatches.value = Array.from(el.querySelectorAll('mark')).filter(m => hiddenInPreview(el, m)).length
     }
   })
+}
+
+/**
+ * Whether some of `mark` is not shown by the preview `box`: on a line below its last one, or at
+ * the end of its last line, which the clamp's ellipsis replaces (counted when it reaches the
+ * last line's final 1.5 em, so a mark it may cover is never left unreported).
+ */
+function hiddenInPreview (box: HTMLElement, mark: Element): boolean {
+  const { bottom, right } = box.getBoundingClientRect()
+  const style = getComputedStyle(box)
+  const fontSize = parseFloat(style.fontSize) || 16
+  const lineHeight = parseFloat(style.lineHeight) || fontSize * 1.5
+  return Array.from(mark.getClientRects()).some(line =>
+    line.top >= bottom - 1 || (line.bottom > bottom - lineHeight + 1 && line.right > right - 1.5 * fontSize))
 }
 
 let observer: ResizeObserver | null = null
@@ -180,7 +193,8 @@ onMounted(() => {
     observer.observe(root.value?.$el as HTMLElement)
   }
 })
-watch([() => props.chunk.text, () => props.queryTerms], measure)
+// Terms by value: Load more gives the same terms anew, which must not measure every card again.
+watch([() => props.chunk.text, () => props.queryTerms?.join(' '), expanded], measure)
 onBeforeUnmount(() => observer?.disconnect())
 </script>
 

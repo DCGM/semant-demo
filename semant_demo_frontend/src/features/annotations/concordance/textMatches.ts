@@ -7,7 +7,7 @@
  * whole words instead, as BM25 matches them (`features/search/queryMatches.ts`, #925).
  */
 
-import { WORD, markedParts, type MarkedPart, type TextRange } from 'src/shared/textMarks'
+import { markedParts, wordMatches, type MarkedPart, type TextRange } from 'src/shared/textMarks'
 
 export interface TextPart extends MarkedPart {
   /** Part of a neighbor annotation that made the row match the proximity filter (#333): its tag's
@@ -56,7 +56,7 @@ export function markNeighbors (parts: TextPart[], ranges: NeighborRange[]): Text
 
 /** The query's words as the server searches them (composed, at most 10). */
 export function queryWords (query: string): string[] {
-  return (query.normalize('NFC').match(WORD) ?? []).slice(0, 10)
+  return Array.from(wordMatches(query.normalize('NFC')), m => m[0]).slice(0, 10)
 }
 
 /**
@@ -67,7 +67,7 @@ export function markMatches (text: string, words: string[]): TextPart[] {
   if (!text || !words.length) return text ? [{ text, match: false }] : []
   const needles = words.map(w => w.toLocaleLowerCase())
   const ranges: TextRange[] = []
-  for (const found of text.matchAll(WORD)) {
+  for (const found of wordMatches(text)) {
     const word = found[0]
     const lower = word.toLocaleLowerCase()
     // Lowercasing may change the length (rare letters): such a word is left unmarked.

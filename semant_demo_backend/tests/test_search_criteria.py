@@ -12,8 +12,8 @@ from weaviate.classes.query import Filter
 from semant_demo.adapters.weaviate.criteria import UnavailableFilter, parts, where, word_supersets
 from semant_demo.core.errors import InvalidRequestError
 from semant_demo.features.documents.criteria import (
-    AnyOf, CategoryIn, ChunkFilters, ChunkVocabulary, ContainsWords, DocumentFilters, InvalidChunkFilterError,
-    NumberRange, SearchCriteria, chunk_conditions, document_chunk_conditions, document_conditions,
+    MAX_TEXT_QUERY_LENGTH, AnyOf, CategoryIn, ChunkFilters, ChunkVocabulary, ContainsWords, DocumentFilters,
+    InvalidChunkFilterError, NumberRange, SearchCriteria, chunk_conditions, document_chunk_conditions, document_conditions,
     document_level_conditions, validate_chunk_filters)
 from semant_demo.features.search.filters import TASK_CLASSES, chunk_vocabulary, generate_default_filters
 from semant_demo.features.search.schemas import SearchRequest
@@ -68,6 +68,14 @@ def test_text_queries_are_searched_composed():
     decomposed = unicodedata.normalize("NFD", " Beneš ")
     assert SearchCriteria(text_query=decomposed).text_query == "Beneš"
     assert SearchRequest(query=decomposed).query == " Beneš "  # composed, not stripped (as before)
+    # The length limit holds for the text searched, after composing (which can lengthen it) and stripping.
+    expands = "\u0958"  # a composition exclusion: two code points composed
+    assert len(unicodedata.normalize("NFC", expands)) == 2
+    with pytest.raises(ValidationError):
+        SearchCriteria(text_query=expands * MAX_TEXT_QUERY_LENGTH)
+    assert SearchCriteria(text_query=" " * 5 + "x" * MAX_TEXT_QUERY_LENGTH).text_query == "x" * MAX_TEXT_QUERY_LENGTH
+    with pytest.raises(ValidationError):
+        SearchCriteria(text_query=123)
 
 
 def test_search_criteria_have_an_optional_text_query_and_both_filter_kinds():

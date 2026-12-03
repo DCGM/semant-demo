@@ -10,7 +10,7 @@
  * so ranges are UTF-16 offsets of exactly that text (a word in decomposed text stays unmarked,
  * as BM25 does not match it either).
  */
-import { WORD, type TextRange } from 'src/shared/textMarks'
+import { wordMatches, type TextRange } from 'src/shared/textMarks'
 
 /**
  * The `en` stopword preset of the `Chunks` collection (Weaviate's default, `weaviate_utils/README.md`),
@@ -34,7 +34,7 @@ export const BM25_STOPWORDS: ReadonlySet<string> = new Set([
 export function searchTerms (query: string | null | undefined): string[] | null {
   if (!query?.trim()) return null
   const terms = new Set<string>()
-  for (const [word] of query.normalize('NFC').matchAll(WORD)) {
+  for (const [word] of wordMatches(query.normalize('NFC'))) {
     const lower = word.toLowerCase()
     if (lower.length === word.length && !BM25_STOPWORDS.has(lower)) terms.add(lower)
   }
@@ -46,7 +46,7 @@ export function termRanges (text: string, terms: readonly string[]): TextRange[]
   if (!text || !terms.length) return []
   const wanted = new Set(terms)
   const ranges: TextRange[] = []
-  for (const found of text.matchAll(WORD)) {
+  for (const found of wordMatches(text)) {
     const word = found[0]
     const lower = word.toLowerCase()
     // Lowercasing may change the length (rare letters): such a word is left unmarked.
