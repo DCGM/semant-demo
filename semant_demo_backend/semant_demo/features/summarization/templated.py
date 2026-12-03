@@ -99,11 +99,18 @@ class TemplateGenerationMixin:
 class SummaryInput:
     """A summary as the contextual chat streams it (#651): the gateway ``feature`` (its tier,
     limits and allowance reserve), the rendered ``messages`` and the model options of the
-    summarizer's configuration. The passages are labelled ``[docN]`` in the order they were given."""
+    summarizer's configuration (``context_size``: Ollama only). The passages are labelled
+    ``[docN]`` in the order they were given."""
     feature: str
     messages: list[dict[str, str]]
     temperature: float | None = None
     max_tokens: int | None = None
+    context_size: int | None = None
+
+    @classmethod
+    def of(cls, feature: str, messages: list[dict[str, str]], options: "ModelOptions") -> "SummaryInput":
+        return cls(feature, messages, temperature=options.temperature, max_tokens=options.max_completion_tokens,
+                   context_size=options.context_size)
 
 
 class TemplatedSearchResultsSummarizer(TemplateGenerationMixin, SearchResultsSummarizer):
@@ -252,11 +259,10 @@ Uživatel zadal do vyhledávače historických dokumentů dotaz:
                               length: Optional[SummaryLength] = None) -> SummaryInput:
         """The results summary of ``results`` (``[docN]`` is ``results[N - 1]``) as the Search chat
         streams it (#651): the configured prompts and length level, the ``search_summary`` tier."""
-        options = self.gen_results_summary_model_options
-        return SummaryInput("search_summary",
-                            self._messages(self.gen_results_summary_system_prompt, self.gen_results_summary_prompt,
-                                           self._results_summary_values(query, results, length)),
-                            temperature=options.temperature, max_tokens=options.max_completion_tokens)
+        return SummaryInput.of("search_summary",
+                               self._messages(self.gen_results_summary_system_prompt, self.gen_results_summary_prompt,
+                                              self._results_summary_values(query, results, length)),
+                               self.gen_results_summary_model_options)
 
     async def gen_query_summary_for_text_chunk(self, query: str, text: DocumentChunk, prompt: Optional[str] = None, brevity: Optional[int] = None,
                                                on_error: Optional[Callable[[str], None]] = None) -> str:

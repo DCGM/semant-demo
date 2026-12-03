@@ -162,6 +162,16 @@ async def test_long_documents_are_summarized_from_their_first_chunks_and_say_so(
     assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == ("part", 3, 5)
 
 
+async def test_the_chunk_limit_counts_chunks_also_when_several_share_an_order():
+    # A damaged import may store several chunks at one order.
+    chunks = [chunk(0), chunk(0, text="Druhý na pozici 0"), chunk(1), chunk(2)]
+
+    prepared, events = await run(FakeLlm(), FakeDocuments(chunks), chunk_limit=2)
+
+    assert len(prepared.chunks) == 2
+    assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == ("part", 2, 4)
+
+
 async def test_chunks_are_summarized_in_document_order_even_when_stored_unordered():
     llm = FakeLlm()
 
@@ -186,14 +196,15 @@ async def test_the_conversation_is_not_given_to_the_summary():
 async def test_the_configured_model_options_are_used():
     llm = FakeLlm()
     s = summarizer()
-    s.gen_summary_model_options.temperature, s.gen_summary_model_options.max_completion_tokens = 0.2, 700
+    options = s.gen_summary_model_options
+    options.temperature, options.max_completion_tokens, options.context_size = 0.2, 700, 16384
 
     prepared = await service.prepare_document_summary(FakeDocuments([chunk(0)]), FakeCollections(), OWNER,
                                                       COLLECTION, DOCUMENT, summarize(), s)
     _ = [event async for event in prepared.events(llm, FakeOperation())]
 
     [(_, _, options)] = llm.calls
-    assert options == {"temperature": 0.2, "max_tokens": 700}
+    assert options == {"temperature": 0.2, "max_tokens": 700, "context_size": 16384}
 
 
 async def test_a_provider_failure_is_an_error_event_without_the_provider_message(caplog):

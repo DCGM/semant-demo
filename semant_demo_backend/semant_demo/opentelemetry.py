@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import socket
 import traceback
 from dataclasses import dataclass
@@ -51,6 +52,10 @@ SYSTEM_METRICS = {
 }
 
 
+_CHAT_ROUTE = re.compile(r"/api/search/chat|/api/user_collections/[^/]+(/documents/[^/]+)?/chat")
+"""The contextual chat routes (ADR 0012): Search, collection and document chat."""
+
+
 def feature_for_request(path: str, method: str) -> str | None:
     """Return the dashboard feature name for a user-initiated action.
 
@@ -67,6 +72,9 @@ def feature_for_request(path: str, method: str) -> str | None:
         return "search"
     if path == "/api/question":
         return "summarize"
+    if _CHAT_ROUTE.fullmatch(path):
+        # The contextual chats, their questions and their summaries alike (#651).
+        return "chat"
     if path.startswith("/api/ai/"):
         return "ai_assistance"
     if path in {"/api/tags", "/api/tag_spans", "/api/tag_spans/batch", "/api/tag_spans/bulk_update"}:

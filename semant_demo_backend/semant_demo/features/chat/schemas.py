@@ -53,7 +53,7 @@ class ContextChatRequest(BaseModel):
     @model_validator(mode="after")
     def _question_or_summary(self) -> "ContextChatRequest":
         if (self.question is None) == (self.summarize is None):
-            raise ValueError("Send either a question or summarize, not both.")
+            raise ValueError("Send exactly one of question or summarize.")
         return self
 
 
