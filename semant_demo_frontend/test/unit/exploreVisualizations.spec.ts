@@ -7,7 +7,7 @@ import { normalizeCriteria } from 'src/features/explore/criteria'
 import { chartFilters, chartsAvailability, useExploreCharts } from 'src/features/explore/useExploreCharts'
 import ExploreVisualizations from 'src/features/explore/ExploreVisualizations.vue'
 import LibraryHeatmap from 'src/features/analytics/LibraryHeatmap.vue'
-import type { CorpusDistributions } from 'src/generated/api'
+import { DefaultApi, type CorpusDistributions } from 'src/generated/api'
 import { loadEmbed } from 'src/shared/visualization/loadEmbed'
 import { muteConsole } from './console'
 import { until } from './until'
@@ -18,19 +18,29 @@ import { until } from './until'
 
 vi.mock('src/shared/visualization/loadEmbed', () => ({ loadEmbed: vi.fn() }))
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 const requests: { path: string, body: Record<string, unknown>, signal?: AbortSignal | null, answer: (body: unknown, status?: number) => void }[] = []
 const originalFetch = globalThis.fetch
+// The composables call the generated client's method at once, before anything is awaited, but
+// the request reaches `fetch` only a few ticks later: counting the calls catches a duplicate the
+// moment it is started (#917 review).
+let started: () => number = () => 0
 /**
- * Waits until `count` requests were sent (#833, #917) and checks that exactly that many were: a
- * duplicate sent meanwhile, also one after an earlier check that nothing was sent, fails here.
+ * Waits until `count` requests were sent (#833, #917) and checks that exactly that many were
+ * started: a duplicate started meanwhile, also one after an earlier check that nothing was
+ * started, fails here.
  */
 async function sent (count: number) {
   await until(() => requests.length >= count)
   expect(requests).toHaveLength(count)
+  expect(started()).toBe(count)
 }
 
 beforeEach(() => {
+  const methods = [
+    vi.spyOn(DefaultApi.prototype, 'corpusDistributionsApiAnalyticsCorpusDistributionsPost'),
+    vi.spyOn(DefaultApi.prototype, 'corpusLibraryYearsApiAnalyticsCorpusLibraryYearsPost')
+  ]
+  started = () => methods.reduce((sum, method) => sum + method.mock.calls.length, 0)
   vi.mocked(loadEmbed).mockResolvedValue(async (element) => {
     (element as HTMLElement).innerHTML = '<svg></svg>'
     const view = { addSignalListener: () => view }
@@ -112,8 +122,7 @@ describe('useExploreCharts', () => {
     requests[0].answer(distributionsBody(7))
     await until(() => charts.distributions.value)
     charts.show(filtered(), null)
-    await flush()
-    expect(requests).toHaveLength(1)
+    expect(started()).toBe(1)
     expect(charts.distributions.value?.totalDocuments).toBe(7)
 
     // An explicit Search counts again.
@@ -169,8 +178,7 @@ describe('useExploreCharts with a collection (#768)', () => {
     await until(() => charts.distributions.value)
     expect(charts.distributions.value?.totalDocuments).toBe(3)
     charts.show(filtered(), 'c1')
-    await flush()
-    expect(requests).toHaveLength(1)
+    expect(started()).toBe(1)
 
     // The same filters in another collection.
     charts.show(filtered(), 'c2')
@@ -200,8 +208,7 @@ describe('useExploreCharts with a collection (#768)', () => {
 
     charts.markStale('c2') // another collection: these counts are still current
     charts.show(normalizeCriteria({}), 'c1')
-    await flush()
-    expect(requests).toHaveLength(1)
+    expect(started()).toBe(1)
     charts.markStale('c1')
     charts.show(normalizeCriteria({}), 'c1')
     await sent(2)

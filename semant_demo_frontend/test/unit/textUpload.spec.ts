@@ -96,12 +96,20 @@ describe('TextUploadDialog', () => {
     await flushPromises()
   }
   const button = (wrapper: VueWrapper, label: RegExp) => wrapper.findAllComponents(QBtn).find(b => label.test(String(b.props('label'))))
-  /** Clicks the button and waits until the step it starts has ended (the button stops
-   * loading): reading the files and the server's answer can take several ticks (#917). */
+  const uploadError = () => document.querySelector('[data-testid="upload-error"]')
+  /** Clicks Upload and waits for the upload's outcome: the files were sent and their answer
+   * shown, or the dialog names, in a new error, what it could not read or send. Reading the
+   * files and the server's answer can take several ticks (#917). A click that started no
+   * upload fails here, not on a missing result, also while an earlier error is still shown
+   * (#919 review). */
   const click = async (wrapper: VueWrapper, label: RegExp) => {
+    const calls = uploaded.mock.calls.length
+    const earlierError = uploadError()
     await button(wrapper, label)!.trigger('click')
-    await until(() => !button(wrapper, label)!.props('loading'))
-    expect(button(wrapper, label)!.props('loading')).toBe(false)
+    const newError = () => uploadError() !== null && uploadError() !== earlierError
+    const state = () => ({ loading: button(wrapper, label)!.props('loading'), sentOrRefused: uploaded.mock.calls.length > calls || newError() })
+    await until(() => !state().loading && state().sentOrRefused)
+    expect(state()).toEqual({ loading: false, sentOrRefused: true })
   }
   const results = () => Array.from(document.querySelectorAll('[data-testid="upload-result"]')).map(e => e.textContent?.replace(/\s+/g, ' ').trim())
 
