@@ -423,6 +423,7 @@ describe('ExploreVisualizations', () => {
     const heatmap = () => requests.filter(r => r.path === '/api/analytics/corpus/library-years')
     await until(() => heatmap().length)
     expect(heatmap()).toHaveLength(1)
+    expect(started()).toBe(1)
     expect(heatmap()[0].body).toMatchObject({ user_collection_id: 'c1' })
   })
 })

@@ -10,8 +10,10 @@ import { flushPromises } from '@vue/test-utils'
  * `timeout` ms (1 s) have passed: a runner that stalls for the whole second still polls as often
  * as a fixed tick count would (#919 review).
  *
- * It returns as soon as the condition holds. What the same step still does after it (a second
- * request, an abort) is not waited for: a check of that waits for it itself.
+ * It returns as soon as the condition holds, without polling if it already does. A poll lets a
+ * timer tick pass, so after one, what the step chains on at once (promises, a request started
+ * right after) has run; what it does later, behind a timer, is not waited for: a check of that
+ * waits for it itself, or counts the call that starts it.
  *
  * It only waits and never fails: the assertion after it reports what was found instead (for
  * example "expected [] to have a length of 1"), so each call is followed by one. The budget is
