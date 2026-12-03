@@ -1,11 +1,10 @@
-"""Document summary service (features/summarization/service.py::summarize_document, #249)
-with fake Weaviate repositories and a fake LLM gateway.
-
-Authorization and data access are delegated entirely to
-``features.documents.service.read_chunks_in_collection``: the fakes here mirror
-``tests/test_document_service.py``'s ``FakeCollections``/``FakeDocuments`` so the same
-access rules (owner/shared/other, document-in-collection) are exercised for the summary.
+"""The document summary (#249), streamed by the document chat route (#651:
+``features/chat/service.py::prepare_document_summary``), with fake Weaviate repositories and a
+fake LLM gateway: the access rules of the document chat (owner/shared/other,
+document-in-collection), only the document's chunks in the collection, the first
+``chunk_limit`` of them, and a failure as an error event.
 """
+import logging
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -14,11 +13,13 @@ import pytest
 from semant_demo.adapters.llm.usage import LlmNotConfigured
 from semant_demo.config import SCRIPT_PATH
 from semant_demo.core.errors import NotFoundError
+from semant_demo.features.chat import service
+from semant_demo.features.chat.schemas import ChatTurn, DocumentChatRequest
 from semant_demo.features.documents.schemas import Document, DocumentDetail, DocumentViewChunk
-from semant_demo.features.summarization import service
 from semant_demo.features.summarization.document import load_document_summarizer
+from semant_demo.features.summarization.schemas import SummaryLength
 from semant_demo.features.user_collections.access import AuthenticationRequired
-from tests.fakes import FakeLlm
+from tests.fakes import FakeLlm, FakeOperation
 
 OWNER, SHARED, OTHER = (SimpleNamespace(id=uuid4(), is_superuser=False) for _ in range(3))
 COLLECTION, DOCUMENT, OUTSIDE_DOCUMENT = uuid4(), uuid4(), uuid4()
@@ -40,8 +41,8 @@ class FakeCollections:
 
 
 class FakeDocuments:
-    """``read_chunks`` for the summary (``read_chunks_in_collection``); ``read``, ``read_scope_orders``
-    and ``read_chunks_at_orders`` for the document chat route (#843), which reads by scope."""
+    """``read``, ``read_scope_orders`` and ``read_chunks_at_orders`` for the document chat route
+    (#843, #651), which reads by scope; ``read_chunks`` for the document view."""
 
     def __init__(self, chunks: list[DocumentViewChunk], title: str = "Kronika obce Lhota"):
         self._chunks = chunks
@@ -70,132 +71,161 @@ class FakeDocuments:
                       key=lambda c: c.order)
 
 
-def summarizer(llm, **overrides):
-    s = load_document_summarizer(str(SCRIPT_PATH / "configs" / "document_summarizer.yaml"), llm)
+def summarizer(**overrides):
+    s = load_document_summarizer(str(SCRIPT_PATH / "configs" / "document_summarizer.yaml"))
     for key, value in overrides.items():
         setattr(s, key, value)
     return s
 
 
+def summarize(length=SummaryLength.short, **fields) -> DocumentChatRequest:
+    return DocumentChatRequest(summarize=length, **fields)
+
+
+async def run(llm, documents, user=OWNER, document=DOCUMENT, request=None, **overrides):
+    """The prepared summary and its events."""
+    prepared = await service.prepare_document_summary(documents, FakeCollections(), user, COLLECTION, document,
+                                                      request or summarize(), summarizer(**overrides))
+    return prepared, [event async for event in prepared.events(llm, FakeOperation())]
+
+
+def prompt(llm) -> str:
+    [(_, messages, _)] = llm.calls
+    return messages[1]["content"]
+
+
 async def test_owner_and_shared_user_get_a_summary_citing_only_this_document():
     chunks = [chunk(0), chunk(1)]
     documents = FakeDocuments(chunks)
-    llm = FakeLlm(" Shrnutí [doc1][doc2]. ")
 
     for user in (OWNER, SHARED):
-        response = await service.summarize_document(documents, FakeCollections(), summarizer(llm), user, DOCUMENT,
-                                                     COLLECTION)
+        llm = FakeLlm("Shrnutí [doc1][doc2].")
+        prepared, events = await run(llm, documents, user=user)
 
-        assert response.document_id == DOCUMENT
-        assert response.summary == "Shrnutí [doc1][doc2]."
-        assert [c.chunk_id for c in response.citations] == [c.id for c in chunks]
-        assert [(c.order, c.from_page, c.to_page) for c in response.citations] == \
-               [(c.order, c.from_page, c.to_page) for c in chunks]
-        assert (response.total_chunks, response.summarized_chunks, response.truncated) == (2, 2, False)
-    # The prompt labelled chunks [docN] in document order, same convention the search summarizer uses.
-    [(feature, messages, _), *_] = llm.calls
-    assert feature == "document_summary"
-    assert "[doc1] Odstavec 0" in messages[1]["content"] and "[doc2] Odstavec 1" in messages[1]["content"]
+        assert prepared.feature == "document_summary"
+        assert "".join(e.text for e in events if e.event == "delta") == "Shrnutí [doc1][doc2]."
+        assert [(s.citation, s.chunk_id, s.document_id, s.order, s.from_page, s.to_page) for s in events[-2].sources] \
+            == [(n, c.id, DOCUMENT, c.order, c.from_page, c.to_page) for n, c in enumerate(chunks, start=1)]
+        assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == ("all", 2, 2)
+        # The prompt labels chunks [docN] in document order, the summarizer's configured prompt.
+        [(feature, messages, _)] = llm.calls
+        assert feature == "document_summary"
+        assert "Kronika obce Lhota" in messages[1]["content"]
+        assert "[doc1] Odstavec 0" in messages[1]["content"] and "[doc2] Odstavec 1" in messages[1]["content"]
 
 
 @pytest.mark.parametrize("user, error", [(None, AuthenticationRequired), (OTHER, NotFoundError)])
 async def test_denied_requests_never_read_chunks_or_call_the_provider(user, error):
     documents = FakeDocuments([chunk(0)])
-    llm = FakeLlm()
 
     with pytest.raises(error):
-        await service.summarize_document(documents, FakeCollections(), summarizer(llm), user, DOCUMENT, COLLECTION)
+        await run(FakeLlm(), documents, user=user)
 
     assert documents.reads == []
-    assert llm.calls == []
 
 
 async def test_document_outside_the_collection_is_not_summarized():
     documents = FakeDocuments([chunk(0)])
-    llm = FakeLlm()
 
     with pytest.raises(NotFoundError):
-        await service.summarize_document(documents, FakeCollections(), summarizer(llm), OWNER, OUTSIDE_DOCUMENT,
-                                         COLLECTION)
+        await run(FakeLlm(), documents, document=OUTSIDE_DOCUMENT)
 
     assert documents.reads == []
-    assert llm.calls == []
 
 
 async def test_only_the_chunks_in_the_collection_are_summarized_and_counted():
     # ADR 0006, the same scope as document chat: a collection may hold only a part of a document.
     inside, outside, last = chunk(0), chunk(1, in_user_collection=False, text="Cizí odstavec"), chunk(2)
-    llm = FakeLlm(lambda messages: messages[1]["content"])
+    llm = FakeLlm()
 
-    response = await service.summarize_document(FakeDocuments([inside, outside, last]), FakeCollections(),
-                                                 summarizer(llm), OWNER, DOCUMENT, COLLECTION)
+    prepared, events = await run(llm, FakeDocuments([inside, outside, last]))
 
-    assert [c.chunk_id for c in response.citations] == [inside.id, last.id]
-    assert "Cizí odstavec" not in response.summary and "[doc2] Odstavec 2" in response.summary
-    assert (response.total_chunks, response.summarized_chunks, response.truncated) == (2, 2, False)
+    assert [c.id for c in prepared.chunks] == [inside.id, last.id]
+    assert "Cizí odstavec" not in prompt(llm) and "[doc2] Odstavec 2" in prompt(llm)
+    assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == ("all", 2, 2)
 
 
 async def test_a_document_without_chunks_in_the_collection_is_not_found():
+    with pytest.raises(NotFoundError):
+        await run(FakeLlm(), FakeDocuments([chunk(0, in_user_collection=False)]))
+
+
+async def test_long_documents_are_summarized_from_their_first_chunks_and_say_so():
+    chunks = [chunk(i) for i in range(5)]
     llm = FakeLlm()
 
-    with pytest.raises(NotFoundError):
-        await service.summarize_document(FakeDocuments([chunk(0, in_user_collection=False)]), FakeCollections(),
-                                         summarizer(llm), OWNER, DOCUMENT, COLLECTION)
-    assert llm.calls == []
+    prepared, events = await run(llm, FakeDocuments(chunks), chunk_limit=3)
+
+    assert [c.id for c in prepared.chunks] == [c.id for c in chunks[:3]]
+    assert "[doc3] Odstavec 2" in prompt(llm)
+    assert "Odstavec 3" not in prompt(llm) and "Odstavec 4" not in prompt(llm)
+    assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == ("part", 3, 5)
 
 
-async def test_long_documents_are_truncated_to_the_configured_chunk_limit():
-    chunks = [chunk(i) for i in range(5)]
-    documents = FakeDocuments(chunks)
-    llm = FakeLlm(lambda messages: messages[1]["content"])  # echo the prompt back to inspect it
+async def test_chunks_are_summarized_in_document_order_even_when_stored_unordered():
+    llm = FakeLlm()
 
-    response = await service.summarize_document(documents, FakeCollections(), summarizer(llm, chunk_limit=3), OWNER,
-                                                 DOCUMENT, COLLECTION)
+    prepared, _ = await run(llm, FakeDocuments([chunk(2), chunk(0), chunk(1)]))
 
-    assert [c.chunk_id for c in response.citations] == [c.id for c in chunks[:3]]
-    assert "[doc3] Odstavec 2" in response.summary
-    assert "Odstavec 3" not in response.summary and "Odstavec 4" not in response.summary
-    assert (response.total_chunks, response.summarized_chunks, response.truncated) == (5, 3, True)
+    assert [c.order for c in prepared.chunks] == [0, 1, 2]
+    assert prompt(llm).index("Odstavec 0") < prompt(llm).index("Odstavec 1") < prompt(llm).index("Odstavec 2")
 
 
-async def test_chunks_are_summarized_in_document_order_even_when_returned_unordered():
-    shuffled = [chunk(2), chunk(0), chunk(1)]
-    documents = FakeDocuments(shuffled)
-    llm = FakeLlm(lambda messages: messages[1]["content"])
+async def test_the_conversation_is_not_given_to_the_summary():
+    llm = FakeLlm()
+    history = [ChatTurn(role="user", text="Kdo psal kroniku?"),
+               ChatTurn(role="assistant", text="Jan Novák [doc1].", chunk_ids=[uuid4()])]
 
-    response = await service.summarize_document(documents, FakeCollections(), summarizer(llm), OWNER, DOCUMENT,
-                                                 COLLECTION)
+    await run(llm, FakeDocuments([chunk(0)]), request=summarize(history=history))
 
-    assert [c.order for c in response.citations] == [0, 1, 2]
-    assert response.summary.index("Odstavec 0") < response.summary.index("Odstavec 1") < \
-        response.summary.index("Odstavec 2")
+    [(_, messages, _)] = llm.calls
+    assert [m["role"] for m in messages] == ["system", "user"]
+    assert "Novák" not in messages[1]["content"]
 
 
-async def test_provider_failure_is_reported_as_failed_not_as_a_fallback_summary(caplog):
-    # #358 review: a document summary has nothing else to fall back on, unlike the
-    # search-results summarizer, so a failed generation must not look like a successful
-    # response whose summary happens to be the configured fallback text ("N/A").
+async def test_the_configured_model_options_are_used():
+    llm = FakeLlm()
+    s = summarizer()
+    s.gen_summary_model_options.temperature, s.gen_summary_model_options.max_completion_tokens = 0.2, 700
+
+    prepared = await service.prepare_document_summary(FakeDocuments([chunk(0)]), FakeCollections(), OWNER,
+                                                      COLLECTION, DOCUMENT, summarize(), s)
+    _ = [event async for event in prepared.events(llm, FakeOperation())]
+
+    [(_, _, options)] = llm.calls
+    assert options == {"temperature": 0.2, "max_tokens": 700}
+
+
+async def test_a_provider_failure_is_an_error_event_without_the_provider_message(caplog):
+    # A document summary has nothing to fall back on: a failure is an error, never the
+    # configured fallback text ("N/A") shown as a summary (#358 review).
     secret_text = "TOP SECRET CHRONICLE TEXT sk-SECRET-MARKER"
-    documents = FakeDocuments([chunk(0, text=secret_text)])
 
     def failing(messages):
         raise RuntimeError(f"provider refused prompt={messages[-1]['content']}")
 
-    with pytest.raises(service.DocumentSummaryFailed) as failure:
-        await service.summarize_document(documents, FakeCollections(), summarizer(FakeLlm(failing)), OWNER,
-                                         DOCUMENT, COLLECTION)
+    with caplog.at_level(logging.INFO):
+        _, events = await run(FakeLlm(failing), FakeDocuments([chunk(0, text=secret_text)]))
 
-    assert str(failure.value) == service.DOCUMENT_SUMMARY_FAILED_MESSAGE
-    assert "Document summary generation failed: RuntimeError" in caplog.text
+    assert [e.event for e in events] == ["error"]
+    assert (events[0].code, events[0].message) == ("failed", service.SUMMARY_FAILED_MESSAGE)
+    assert "Context chat stream failed: RuntimeError" in caplog.text
     assert secret_text not in caplog.text and "provider refused" not in caplog.text
 
 
-async def test_unconfigured_provider_names_the_missing_setting():
+async def test_an_unconfigured_provider_names_the_missing_setting():
     def failing(messages):
         raise LlmNotConfigured("OPENAI_API_KEY is not configured on the server")
 
-    documents = FakeDocuments([chunk(0)])
+    _, events = await run(FakeLlm(failing), FakeDocuments([chunk(0)]))
 
-    with pytest.raises(service.DocumentSummaryFailed, match="^OPENAI_API_KEY is not configured on the server$"):
-        await service.summarize_document(documents, FakeCollections(), summarizer(FakeLlm(failing)), OWNER,
-                                         DOCUMENT, COLLECTION)
+    assert events[-1].message == "OPENAI_API_KEY is not configured on the server"
+
+
+def test_a_summary_takes_no_question_and_no_focus():
+    with pytest.raises(ValueError):
+        DocumentChatRequest(question="Kdo?", summarize=SummaryLength.short)
+    with pytest.raises(ValueError):
+        DocumentChatRequest()
+    with pytest.raises(ValueError):
+        summarize(focus={"kind": "annotation", "span_id": str(uuid4())})

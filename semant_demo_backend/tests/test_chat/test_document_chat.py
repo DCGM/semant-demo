@@ -122,7 +122,7 @@ class FakeLlm:
             raise self.plan
         return self.plan
 
-    async def stream(self, feature, messages):
+    async def stream(self, feature, messages, **options):
         assert feature == service.FEATURE
         self.log.append("answer")
         self.calls.append(list(messages))

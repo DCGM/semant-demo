@@ -2,7 +2,8 @@
 
 ``POST /api/user_collections/{collection_id}/documents/{document_id}/chat`` streams an
 answer about a document of the collection, ``POST /api/search/chat`` one about search
-results, as NDJSON (``schemas.ChatEvent``). Access is
+results, as NDJSON (``schemas.ChatEvent``); with ``summarize`` instead of a question, the page's
+summary of the same scope (#651), as one operation of the summary's own feature. Access is
 checked (and, for Search chat, the input fitted) before the stream starts, then the answer is
 admitted as one AI operation against the caller's daily allowance: a denial is 401/404, a
 Search chat input that cannot fit 413 and a refusal 429, all before the stream. A long
@@ -31,8 +32,10 @@ from semant_demo.features.quota.schemas import QUOTA_EXHAUSTED_RESPONSES
 from semant_demo.features.quota.service import AllowanceBudget
 from semant_demo.features.search.schemas import SearchFiltersResponse
 from semant_demo.features.search.service import SearchBackends
-from semant_demo.routes.dependencies import get_annotation_store, get_config, get_documents, get_llm, \
-    get_search_backends, get_search_filters, get_user_collections
+from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
+from semant_demo.features.summarization.templated import TemplatedSearchResultsSummarizer
+from semant_demo.routes.dependencies import get_annotation_store, get_config, get_document_summarizer, get_documents, \
+    get_llm, get_search_backends, get_search_filters, get_summarizer, get_user_collections
 from semant_demo.routes.streaming import OperationStreamingResponse
 from semant_demo.users.auth import current_active_optional_user, current_active_user
 from semant_demo.users.models import User
@@ -66,6 +69,7 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
                               backends: SearchBackends = Depends(get_search_backends),
                               config: Config = Depends(get_config),
                               llm: LlmGateway = Depends(get_llm),
+                              summarizer: TemplatedDocumentSummarizer = Depends(get_document_summarizer),
                               current_user: User = Depends(current_active_user),
                               budget: AllowanceBudget = Depends(get_allowance_budget)):
     """
@@ -74,15 +78,22 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
     call chooses for the question (#843). The client sends the earlier turns (``history``)
     and never source text. ``focus``: the user's selection or open annotation in the reader,
     which the answer is given with its surroundings; one that is no longer there is 404, and
-    offsets outside its passage's text 400.
+    offsets outside its passage's text 400. ``summarize``: the document summary instead (#249,
+    #651), of the first ``chunk_limit`` chunks in the collection.
     """
 
     async def read_span(span_id):
         return await annotations_service.read_span_with_tag(annotations, current_user, collection_id, span_id)
 
-    chat = await service.prepare_document_chat(documents, collections, backends, llm, current_user, collection_id,
-                                               document_id, body, document_chat_settings(config), read_span)
-    operation = llm.operation(service.FEATURE, budget)
+    chat: service.PreparedChat | service.DocumentChat
+    if body.summarize is not None:
+        chat = await service.prepare_document_summary(documents, collections, current_user, collection_id,
+                                                      document_id, body, summarizer)
+    else:
+        chat = await service.prepare_document_chat(documents, collections, backends, llm, current_user,
+                                                   collection_id, document_id, body, document_chat_settings(config),
+                                                   read_span)
+    operation = llm.operation(chat.feature, budget)
     await operation.admit()
     return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)
 
@@ -101,6 +112,7 @@ async def chat_about_search_results(body: SearchChatRequest,
                                     backends: SearchBackends = Depends(get_search_backends),
                                     available_filters: SearchFiltersResponse = Depends(get_search_filters),
                                     llm: LlmGateway = Depends(get_llm),
+                                    summarizer: TemplatedSearchResultsSummarizer = Depends(get_summarizer),
                                     current_user: User | None = Depends(current_active_optional_user),
                                     budget: AllowanceBudget = Depends(get_allowance_budget)):
     """
@@ -108,13 +120,17 @@ async def chat_about_search_results(body: SearchChatRequest,
     they are read again under the search's ``criteria`` and collection, and those the search
     could not have returned are left out. Signed-out users may ask about public results
     under the daily AI allowance. The client sends the earlier turns and never source text.
+    ``summarize``: the results summary of the same results instead (#651).
     """
     try:
-        chat = await service.prepare_search_chat(backends, llm, current_user, body, available_filters)
+        if body.summarize is not None:
+            chat = await service.prepare_search_summary(backends, current_user, body, available_filters, summarizer)
+        else:
+            chat = await service.prepare_search_chat(backends, llm, current_user, body, available_filters)
     except UnavailableFilter as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except LlmInputTooLarge as e:
         raise HTTPException(status_code=413, detail=str(e))
-    operation = llm.operation(service.FEATURE, budget)
+    operation = llm.operation(chat.feature, budget)
     await operation.admit()
     return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)

@@ -2,8 +2,10 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { aiErrorMessage, createContextGuard, isAbortError, postNdjson, reportAiOperation } from 'src/shared/api'
 import { tokenizeCitations, type TextToken } from 'src/shared/citationTokens'
 import {
-  DocumentChatRequestToJSON, SearchChatRequestToJSON, type ChatTurn, type DocumentChatRequestFocus, type SearchCriteria
+  DocumentChatRequestToJSON, SearchChatRequestToJSON, type ChatTurn, type DocumentChatRequestFocus, type SearchCriteria,
+  type SummaryLength
 } from 'src/generated/api'
+import { summaryPrompt } from 'src/shared/summaryLength'
 import { forgetConversation, loadConversation, saveConversation } from './chatStorage'
 
 /**
@@ -26,6 +28,8 @@ import { forgetConversation, loadConversation, saveConversation } from './chatSt
  * `features/chat/schemas.py`). Its `[docN]` citations are numbered per request; the
  * `sources` event maps them to chunks, which get conversation-wide labels S1, S2... The
  * earlier turns go back to the server with their cited chunk ids, never source text.
+ * A summary (*Summarize briefly / in detail*) is the same route's answer to `summarize`
+ * instead of a question (#651): the server summarizes the scope and streams it like an answer.
  */
 
 export interface DocumentChatScope {
@@ -103,18 +107,6 @@ export interface ChatMessage {
   focus?: Pick<ChatFocus, 'kind' | 'tag'>
 }
 
-/**
- * An answer that was not streamed (a summary): its text, the chunks its `[docN]` cite and
- * its coverage, or `error` when it failed (the answer then shows only the error and is not
- * sent back as history).
- */
-export interface ChatAnswer {
-  text: string
-  sources: Omit<ChatSource, 'label'>[]
-  coverage?: ChatCoverage
-  error?: string
-}
-
 interface Turn<S extends ChatScope> {
   /** The question as shown and sent (trimmed). */
   prompt: string
@@ -160,16 +152,16 @@ const CITATION = /\[doc([1-9][0-9]*)]/g
 const FAILED = 'The assistant could not answer.'
 const INTERRUPTED = 'The answer was interrupted.'
 
-/** The route and body of a question about `scope` (generated request models, so a schema change breaks the type check here). */
-function chatRequest (
-  scope: ChatScope, question: string, history: ChatTurn[], focus: ChatFocus | null
-): { path: string, body: unknown } {
+/** What a request asks: a question with the earlier turns, or a summary of the scope (no history). */
+type ChatAsk = { question: string, history: ChatTurn[] } | { summarize: SummaryLength }
+
+/** The route and body of a request about `scope` (generated request models, so a schema change breaks the type check here). */
+function chatRequest (scope: ChatScope, ask: ChatAsk, focus: ChatFocus | null): { path: string, body: unknown } {
   if (scope.kind === 'search') {
     return {
       path: '/search/chat',
       body: SearchChatRequestToJSON({
-        question,
-        history,
+        ...ask,
         chunkIds: [...scope.chunkIds],
         criteria: scope.criteria,
         userCollectionId: scope.userCollectionId
@@ -178,7 +170,7 @@ function chatRequest (
   }
   return {
     path: `/user_collections/${encodeURIComponent(scope.collectionId)}/documents/${encodeURIComponent(scope.documentId)}/chat`,
-    body: DocumentChatRequestToJSON({ question, history, ...(focus ? { focus: focus.request } : {}) })
+    body: DocumentChatRequestToJSON({ ...ask, ...(focus ? { focus: focus.request } : {}) })
   }
 }
 
@@ -201,24 +193,6 @@ export function chatTokens (message: ChatMessage): ChatToken[] {
     const source = byCitation.get(number)
     return source ? { source } : null
   }).filter(token => token.type === 'citation' || !/^\[doc[1-9][0-9]*]$/.test(token.value)) as ChatToken[]
-}
-
-/**
- * The sources of a summary's `[docN]` citations, `candidates[N - 1]` being `[docN]`, in the
- * order of their first citation; numbers without a candidate are left out (as the server's
- * `cited_sources` does for a streamed answer).
- */
-export function citedSources (text: string, candidates: readonly Omit<ChatSource, 'citation' | 'label'>[]): Omit<ChatSource, 'label'>[] {
-  const sources: Omit<ChatSource, 'label'>[] = []
-  const seen = new Set<number>()
-  for (const match of text.matchAll(CITATION)) {
-    const number = Number(match[1])
-    const candidate = candidates[number - 1]
-    if (seen.has(number) || !candidate) continue
-    seen.add(number)
-    sources.push({ ...candidate, citation: number })
-  }
-  return sources
 }
 
 /**
@@ -336,7 +310,7 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
   /**
    * Adds a question and its answer to the conversation and runs `answer` to fill the reply:
    * one place for the scope-change reset, the abort, the guard against late events and the
-   * error message, shared by questions and summaries.
+   * error message.
    */
   async function runTurn (
     text: string, answer: (turn: Turn<S>) => Promise<void>, focus: ChatFocus | null = null
@@ -372,8 +346,7 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
     } catch (e: unknown) {
       if (isCurrent() && !isAbortError(e)) {
         console.error('Chat request failed', e)
-        // 401/404, 413 and a refusal for the daily AI allowance (429) come before the stream;
-        // a failed summary is a 502 with a safe message.
+        // 401/404, 413 and a refusal for the daily AI allowance (429) come before the stream.
         const message = await aiErrorMessage(e, FAILED)
         if (isCurrent()) {
           reply.error = message
@@ -393,69 +366,62 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
     }
   }
 
-  function labelled (sources: readonly Omit<ChatSource, 'label'>[]): ChatSource[] {
-    return sources.map(source => ({ ...source, label: label(source.chunkId) }))
+  /**
+   * Streams the answer to `ask` (a question, or a summary of the scope) into the turn's reply;
+   * `focus` (document chat) is the reader's selection the question is about.
+   */
+  async function stream (ask: ChatAsk, focus: ChatFocus | null, turn: Turn<S>): Promise<void> {
+    const { scope: current, reply, isCurrent, signal } = turn
+    const request = chatRequest(current, ask, current.kind === 'document' ? focus : null)
+    await postNdjson(request.path, request.body, {
+      signal,
+      onValue: (value) => {
+        if (!isCurrent() || reply.status !== 'streaming') return
+        const event = value as ChatEvent
+        if (event.event === 'delta') {
+          reply.text += event.text
+        } else if (event.event === 'sources') {
+          reply.sources = event.sources.map(source => ({
+            citation: source.citation,
+            chunkId: source.chunk_id,
+            documentId: source.document_id,
+            order: source.order,
+            fromPage: source.from_page,
+            toPage: source.to_page,
+            label: label(source.chunk_id)
+          }))
+        } else if (event.event === 'end') {
+          reply.coverage = {
+            coverage: event.coverage,
+            usedChunks: event.used_chunks,
+            totalChunks: event.total_chunks,
+            ...(event.retrieval ? { retrieval: event.retrieval } : {}),
+            ...(event.focus ? { focus: event.focus } : {})
+          }
+          reply.status = 'done'
+        } else if (event.event === 'error') {
+          reply.error = event.message || FAILED
+          reply.status = 'error'
+        }
+      },
+      onInvalid: (line, e) => console.warn('useScopedChat: malformed NDJSON line', line, e)
+    })
   }
 
   /** Asks `text`; `focus` (document chat) is the reader's selection the question is about. */
   async function ask (text: string, focus: ChatFocus | null = null): Promise<void> {
-    await runTurn(text, async ({ prompt: question, scope: current, history, reply, isCurrent, signal }) => {
-      const request = chatRequest(current, question, history, current.kind === 'document' ? focus : null)
-      await postNdjson(request.path, request.body, {
-        signal,
-        onValue: (value) => {
-          if (!isCurrent() || reply.status !== 'streaming') return
-          const event = value as ChatEvent
-          if (event.event === 'delta') {
-            reply.text += event.text
-          } else if (event.event === 'sources') {
-            reply.sources = labelled(event.sources.map(source => ({
-              citation: source.citation,
-              chunkId: source.chunk_id,
-              documentId: source.document_id,
-              order: source.order,
-              fromPage: source.from_page,
-              toPage: source.to_page
-            })))
-          } else if (event.event === 'end') {
-            reply.coverage = {
-              coverage: event.coverage,
-              usedChunks: event.used_chunks,
-              totalChunks: event.total_chunks,
-              ...(event.retrieval ? { retrieval: event.retrieval } : {}),
-              ...(event.focus ? { focus: event.focus } : {})
-            }
-            reply.status = 'done'
-          } else if (event.event === 'error') {
-            reply.error = event.message || FAILED
-            reply.status = 'error'
-          }
-        },
-        onInvalid: (line, e) => console.warn('useScopedChat: malformed NDJSON line', line, e)
-      })
-    }, scope()?.kind === 'document' ? focus : null)
+    const shown = scope()?.kind === 'document' ? focus : null
+    await runTurn(text, turn => stream({ question: turn.prompt, history: turn.history }, shown, turn), shown)
   }
 
   /**
-   * A summary of the current scope as the conversation's next answer (the summary is the
-   * chat's answer to `prompt`, e.g. "Summarize briefly"). The page's summary route makes it;
-   * its `[docN]` citations become sources like a streamed answer's, so a follow-up question
-   * sends them back as the turn's chunk ids.
+   * A summary of the current scope as the conversation's next answer, to the message
+   * "Summarize briefly / in detail": the server summarizes the scope (not the conversation)
+   * and streams it like an answer, so a follow-up question sends its citations back as the
+   * turn's chunk ids.
    */
-  async function summarize (prompt: string, run: (scope: S, signal: AbortSignal) => Promise<ChatAnswer>): Promise<void> {
-    await runTurn(prompt, async ({ scope: current, reply, isCurrent, signal }) => {
-      const answer = await run(current, signal)
-      if (!isCurrent() || reply.status !== 'streaming') return
-      if (answer.error) {
-        reply.error = answer.error
-        reply.status = 'error'
-        return
-      }
-      reply.text = answer.text
-      reply.sources = labelled(answer.sources)
-      reply.coverage = answer.coverage
-      reply.status = 'done'
-    })
+  async function summarize (length: SummaryLength): Promise<void> {
+    await runTurn(summaryPrompt(length), turn => stream({ summarize: length }, null, turn))
   }
 
   // The storage key is watched too: the user may become known after the chat starts

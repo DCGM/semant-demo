@@ -20,6 +20,13 @@ import {
     ChatTurnToJSON,
     ChatTurnToJSONTyped,
 } from './ChatTurn';
+import type { SummaryLength } from './SummaryLength';
+import {
+    SummaryLengthFromJSON,
+    SummaryLengthFromJSONTyped,
+    SummaryLengthToJSON,
+    SummaryLengthToJSONTyped,
+} from './SummaryLength';
 import type { DocumentChatRequestFocus } from './DocumentChatRequestFocus';
 import {
     DocumentChatRequestFocusFromJSON,
@@ -29,8 +36,9 @@ import {
 } from './DocumentChatRequestFocus';
 
 /**
- * A question about a document (#248). ``focus``: what the user selected in the reader, which
- * the question may be about ("what does this mean?"); omitted when nothing is selected.
+ * A question about a document (#248), or its summary. ``focus``: what the user selected in
+ * the reader, which the question may be about ("what does this mean?"); omitted when nothing is
+ * selected, and never sent with ``summarize`` (a summary is of the document).
  * @export
  * @interface DocumentChatRequest
  */
@@ -40,7 +48,13 @@ export interface DocumentChatRequest {
      * @type {string}
      * @memberof DocumentChatRequest
      */
-    question: string;
+    question?: string | null;
+    /**
+     * 
+     * @type {SummaryLength}
+     * @memberof DocumentChatRequest
+     */
+    summarize?: SummaryLength | null;
     /**
      * 
      * @type {Array<ChatTurn>}
@@ -55,11 +69,12 @@ export interface DocumentChatRequest {
     focus?: DocumentChatRequestFocus | null;
 }
 
+
+
 /**
  * Check if a given object implements the DocumentChatRequest interface.
  */
 export function instanceOfDocumentChatRequest(value: object): value is DocumentChatRequest {
-    if (!('question' in value) || value['question'] === undefined) return false;
     return true;
 }
 
@@ -73,7 +88,8 @@ export function DocumentChatRequestFromJSONTyped(json: any, ignoreDiscriminator:
     }
     return {
         
-        'question': json['question'],
+        'question': json['question'] == null ? undefined : json['question'],
+        'summarize': json['summarize'] == null ? undefined : SummaryLengthFromJSON(json['summarize']),
         'history': json['history'] == null ? undefined : ((json['history'] as Array<any>).map(ChatTurnFromJSON)),
         'focus': json['focus'] == null ? undefined : DocumentChatRequestFocusFromJSON(json['focus']),
     };
@@ -91,6 +107,7 @@ export function DocumentChatRequestToJSONTyped(value?: DocumentChatRequest | nul
     return {
         
         'question': value['question'],
+        'summarize': SummaryLengthToJSON(value['summarize']),
         'history': value['history'] == null ? undefined : ((value['history'] as Array<any>).map(ChatTurnToJSON)),
         'focus': DocumentChatRequestFocusToJSON(value['focus']),
     };

@@ -122,7 +122,7 @@ Every HTTP request produces one structured log at `INFO` level (`HTTP request co
 
 - `request.id`: incoming `X-Request-ID` or a newly generated ID;
 - `http.request.method`;
-- `http.route`: the matched route **template**, e.g. `/api/summarize/{summary_type}`, or `<unmatched>` when no route matched. The raw path, query parameters and request bodies are deliberately omitted, because path parameters and queries can carry user text. The question of `POST /api/question` travels in the request body, so proxies and uvicorn's access log do not see it either;
+- `http.route`: the matched route **template**, e.g. `/api/user_collections/{collection_id}/documents/{document_id}/chat`, or `<unmatched>` when no route matched. The raw path, query parameters and request bodies are deliberately omitted, because path parameters and queries can carry user text. The question of `POST /api/question` travels in the request body, so proxies and uvicorn's access log do not see it either;
 - `http.response.status_code`;
 - `http.server.request.duration_ms`.
 

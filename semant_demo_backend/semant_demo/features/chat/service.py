@@ -15,6 +15,12 @@ planning call chooses search queries or a position, and only those passages are 
 user's selection or open annotation (``document_focus``) is marked in the passages and described
 before the question; a long document's answer reads it and the passages around it first.
 
+Summaries (#651): a request with ``summarize`` instead of a question gets the page's summary of
+the same scope, streamed as an answer: the summarizer's configured prompts and its own model tier
+(``search_summary``: the chosen results; ``document_summary``: the document's first
+``chunk_limit`` chunks in the collection, ``coverage: part`` when there are more). The history
+is not given to it; its citations are mapped like an answer's.
+
 One numbering per request: the chunks given to the model are ``[doc1]``, ``[doc2]``... in
 that order. Citations in the history are rewritten to these numbers, and those of
 chunks no longer given to the model are removed, so an old number never points to another
@@ -50,6 +56,8 @@ from semant_demo.features.documents import service as documents_service
 from semant_demo.features.documents.schemas import DocumentChunk
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import SearchFiltersResponse, SearchResultChunk
+from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
+from semant_demo.features.summarization.templated import SummaryInput, TemplatedSearchResultsSummarizer
 from semant_demo.features.user_collections.access import Principal
 
 logger = logging.getLogger(__name__)
@@ -60,6 +68,7 @@ CITATION = re.compile(r"\[doc([1-9][0-9]*)]")
 INPUT_MARGIN_CHARS = 200
 """Left free below the input limit, which the gateway estimates from the same characters."""
 FAILED_MESSAGE = "The assistant could not answer."
+SUMMARY_FAILED_MESSAGE = "The summary could not be made."
 
 DOCUMENT_PROMPT = "\n".join([
     "You are an assistant answering questions about one historical document.",
@@ -96,7 +105,8 @@ class StreamingLlm(Protocol):
 
     def operation(self, feature: str, budget=None) -> OperationScope: ...
 
-    def stream(self, feature: str, messages: Sequence[dict[str, str]]) -> AsyncGenerator[str, None]: ...
+    def stream(self, feature: str, messages: Sequence[dict[str, str]], *, temperature: float | None = None,
+               max_tokens: int | None = None) -> AsyncGenerator[str, None]: ...
 
     async def complete(self, feature: str, messages: Sequence[dict[str, str]], *, max_tokens: int | None = None
                        ) -> str: ...
@@ -254,12 +264,17 @@ class PreparedChat:
     """An authorized chat request that fits the input limit; ``chunks[N - 1]`` is ``[docN]``.
     ``method``: how a document chat chose the chunks (None for Search chat); ``total_chunks``
     is then the scope's size, not the number of candidates. ``focus``: the kind of the user's
-    selection the answer was given."""
+    selection the answer was given. ``feature``, ``temperature``, ``max_tokens`` and
+    ``failed_message``: how the answer is generated, and what a failure says (a summary's differ)."""
     messages: list[dict[str, str]]
     chunks: list[DocumentChunk]
     total_chunks: int
     method: Method | None = None
     focus: Literal["selection", "annotation"] | None = None
+    feature: str = FEATURE
+    temperature: float | None = None
+    max_tokens: int | None = None
+    failed_message: str = FAILED_MESSAGE
 
     def end_event(self) -> ChatEndEvent:
         used, total = len(self.chunks), self.total_chunks
@@ -291,7 +306,8 @@ async def answer_events(llm: StreamingLlm, operation: OperationScope,
     try:
         async with operation:
             chat = await prepare()
-            async with aclosing(llm.stream(FEATURE, chat.messages)) as deltas:
+            async with aclosing(llm.stream(chat.feature, chat.messages, temperature=chat.temperature,
+                                           max_tokens=chat.max_tokens)) as deltas:
                 async for delta in deltas:
                     answer.append(delta)
                     yield ChatDeltaEvent(text=delta)
@@ -308,8 +324,8 @@ async def answer_events(llm: StreamingLlm, operation: OperationScope,
         # Content-free: a provider error may quote the request. A server refusal (e.g. a
         # provider without credentials) has a safe message.
         logger.error("Context chat stream failed: %s", type(e).__name__)
-        error = ChatErrorEvent(code="failed",
-                               message=str(e) if isinstance(e, LlmRequestRefused) else FAILED_MESSAGE)
+        fallback = chat.failed_message if chat is not None else FAILED_MESSAGE
+        error = ChatErrorEvent(code="failed", message=str(e) if isinstance(e, LlmRequestRefused) else fallback)
     if chat is not None and (answer or error is None):
         yield ChatSourcesEvent(sources=cited_sources("".join(answer), chat.chunks))
     if error is not None:
@@ -378,6 +394,7 @@ class DocumentChat:
     settings: DocumentChatSettings
     max_input_tokens: int
     focus: Focus | None = None
+    feature: str = FEATURE
 
     @property
     def history_chars(self) -> int:
@@ -482,12 +499,8 @@ async def prepare_document_chat(documents: DocumentRepository, collections: User
     holds none of the document's chunks (none with an order), ``ScopeTooLong`` (400) for a scope
     too long to index. The request's ``focus`` is read in the scope (``read_span`` reads an
     annotation's span and tag); one no longer there is ``NotFoundError`` (``resolve_focus``)."""
-    scope = await documents_service.document_scope(documents, collections, user, document_id, collection_id)
-    index = await documents_service.read_scope_index(documents, scope)
+    scope, index = await _read_scope(documents, collections, user, collection_id, document_id)
     orders = index.orders
-    if not orders:
-        raise NotFoundError("The document's passages in this collection have no position in the document and "
-                            "cannot be read." if index.unordered else "The document has no passages in this collection.")
     retriever = ScopedRetriever(documents, backends, scope)
     requested = request.focus if isinstance(request, DocumentChatRequest) else None
     may_be_whole = index.total <= settings.whole_document_chunks
@@ -514,6 +527,40 @@ async def prepare_document_chat(documents: DocumentRepository, collections: User
                         settings=settings, max_input_tokens=limits.max_input_tokens, focus=focus)
 
 
+async def _read_scope(documents: DocumentRepository, collections: UserCollectionRepository, user: Principal | None,
+                      collection_id: str | UUID, document_id: str | UUID
+                      ) -> tuple[documents_service.DocumentScope, documents_service.ScopeIndex]:
+    """The checked scope of ``document_id`` in ``collection_id`` and its index; ``NotFoundError``
+    when the collection holds none of the document's chunks (none with an order)."""
+    scope = await documents_service.document_scope(documents, collections, user, document_id, collection_id)
+    index = await documents_service.read_scope_index(documents, scope)
+    if not index.orders:
+        raise NotFoundError("The document's passages in this collection have no position in the document and "
+                            "cannot be read." if index.unordered else "The document has no passages in this collection.")
+    return scope, index
+
+
+def _summary(summary: SummaryInput, chunks: list[DocumentChunk], total_chunks: int) -> PreparedChat:
+    return PreparedChat(messages=summary.messages, chunks=chunks, total_chunks=total_chunks, feature=summary.feature,
+                        temperature=summary.temperature, max_tokens=summary.max_tokens,
+                        failed_message=SUMMARY_FAILED_MESSAGE)
+
+
+async def prepare_document_summary(documents: DocumentRepository, collections: UserCollectionRepository,
+                                   user: Principal | None, collection_id: str | UUID, document_id: str | UUID,
+                                   request: ContextChatRequest, summarizer: TemplatedDocumentSummarizer
+                                   ) -> PreparedChat:
+    """A summary of ``document_id`` in ``collection_id`` (#249, #651), checked as a question is
+    (``prepare_document_chat``): the scope's first ``chunk_limit`` chunks in document order, so
+    a longer scope is summarized in part (``coverage: part``); the history is not used."""
+    scope, index = await _read_scope(documents, collections, user, collection_id, document_id)
+    limit = min(summarizer.chunk_limit, documents_service.MAX_SCOPE_READ)
+    chunks = await documents_service.read_scope_chunks(documents, scope, index.orders[:limit])
+    document = await documents.read(scope.document_id)
+    summary = summarizer.summary_input(chunks, document.title if document else None, request.summarize)
+    return _summary(summary, chunks, index.total)
+
+
 def _fits_whole(framing: DocumentFraming, chunks: Sequence[DocumentChunk], request: ContextChatRequest,
                 max_input_tokens: int, history_chars: int) -> bool:
     """Whether every chunk fits the input limit with ``history_chars`` kept free for the history."""
@@ -532,9 +579,27 @@ async def prepare_search_chat(backends: search_service.SearchBackends, llm: Stre
     again), and ids it could not have returned are left out, never replaced by others.
     Raises ``NotFoundError`` when none is left, ``LlmInputTooLarge`` (413) when even the
     first does not fit, and the search's own errors (collection access, invalid filters)."""
+    hits = await _read_search_results(backends, user, request, filter_definitions)
+    limits = llm.catalog.policy(FEATURE).limits
+    return fit_request(SearchFraming(request.criteria.text_query or ""), hits, request, limits.max_input_tokens)
+
+
+async def prepare_search_summary(backends: search_service.SearchBackends, user: Principal | None,
+                                 request: SearchChatRequest, filter_definitions: SearchFiltersResponse | None,
+                                 summarizer: TemplatedSearchResultsSummarizer) -> PreparedChat:
+    """A summary of the search results ``request.chunk_ids`` (#245, #651), read again as for a
+    question (``prepare_search_chat``), in result order; the history is not used. An input
+    above the ``search_summary`` limit is refused when the call is made (an ``error`` event)."""
+    hits = await _read_search_results(backends, user, request, filter_definitions)
+    summary = summarizer.results_summary_input(request.criteria.text_query or "", hits, request.summarize)
+    return _summary(summary, list(hits), len(hits))
+
+
+async def _read_search_results(backends: search_service.SearchBackends, user: Principal | None,
+                               request: SearchChatRequest, filter_definitions: SearchFiltersResponse | None
+                               ) -> list[SearchResultChunk]:
     hits: list[SearchResultChunk] = await search_service.read_search_hits(
         backends, user, request.chunk_ids, request.criteria, request.user_collection_id, filter_definitions)
     if not hits:
         raise NotFoundError("None of these search results can be read any more.")
-    limits = llm.catalog.policy(FEATURE).limits
-    return fit_request(SearchFraming(request.criteria.text_query or ""), hits, request, limits.max_input_tokens)
+    return hits

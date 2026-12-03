@@ -83,8 +83,6 @@ docs/DocumentRetrieval.md
 docs/DocumentSearchRequest.md
 docs/DocumentSearchResponse.md
 docs/DocumentStats.md
-docs/DocumentSummaryCitation.md
-docs/DocumentSummaryResponse.md
 docs/DocumentViewChunk.md
 docs/ErrorModel.md
 docs/ExplainRequest.md
@@ -277,8 +275,6 @@ models/DocumentRetrieval.ts
 models/DocumentSearchRequest.ts
 models/DocumentSearchResponse.ts
 models/DocumentStats.ts
-models/DocumentSummaryCitation.ts
-models/DocumentSummaryResponse.ts
 models/DocumentViewChunk.ts
 models/ErrorModel.ts
 models/ExplainRequest.ts
