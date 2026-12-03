@@ -35,8 +35,9 @@ export function humanizeName (name: string): string {
 }
 
 /**
- * Effective nominal filter for each target, keeping the last valid definition as the
- * backend's `chunk_vocabulary` does. Map order follows the first valid occurrence.
+ * The last non-empty nominal filter for each target, keeping first-occurrence order.
+ * This matches the backend's `chunk_vocabulary` for chunk classifications only;
+ * passage language instead combines values from all nominal definitions.
  */
 export function effectiveNominalFilters (filters: readonly SearchFilter[]): Map<string, SearchFilter> {
   const byTarget = new Map<string, SearchFilter>()
@@ -71,7 +72,8 @@ export function classificationBadges (
   if (!metadata) return []
   const byTarget = effectiveNominalFilters(filters)
   return Object.entries(metadata).flatMap(([key, values]) => {
-    const filter = byTarget.get(key)
+    // Preserve the configured category name when only an empty/non-nominal filter exists.
+    const filter = byTarget.get(key) ?? filters.find(f => f.targetProperty === key)
     const category = filter?.name || humanizeName(key)
     const color = categoryColor(key, filters)
     return (values ?? []).map(value => ({
