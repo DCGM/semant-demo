@@ -6,17 +6,19 @@ import { flushPromises } from '@vue/test-utils'
 // in (#637, #833, #917; CONTRIBUTING.md §4).
 
 /**
- * Waits until `condition()` is truthy, at most `timeout` ms (1 s), then lets one more timer tick
- * pass, so that what the same step still does (a second request, an abort) has happened before
- * the exact checks that follow.
+ * Waits until `condition()` is truthy. It polls at least `polls` times (50), and goes on until
+ * `timeout` ms (1 s) have passed: a runner that stalls for the whole second still polls as often
+ * as a fixed tick count would (#919 review).
+ *
+ * It returns as soon as the condition holds. What the same step still does after it (a second
+ * request, an abort) is not waited for: a check of that waits for it itself.
  *
  * It only waits and never fails: the assertion after it reports what was found instead (for
  * example "expected [] to have a length of 1"), so each call is followed by one. The budget is
  * measured with `performance.now()`, which a test faking only `Date` does not stop; it needs real
  * timers otherwise.
  */
-export async function until (condition: () => unknown, { timeout = 1000 } = {}): Promise<void> {
+export async function until (condition: () => unknown, { polls = 50, timeout = 1000 } = {}): Promise<void> {
   const deadline = performance.now() + timeout
-  while (!condition() && performance.now() < deadline) await flushPromises()
-  await new Promise(resolve => setTimeout(resolve, 0))
+  for (let i = 0; !condition() && (i < polls || performance.now() < deadline); i++) await flushPromises()
 }
