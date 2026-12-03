@@ -547,6 +547,8 @@ largest `SEARCH_PASSAGES_LIMIT`) 0.56–0.66 s, also with a year range and chunk
 
 #### RAG System
 
+The Chat assistant's pipelines; how they compare with the sidebar chats: [CHAT.md](CHAT.md).
+
 RAG implementations are loaded dynamically from YAML config files via a factory pattern
 (`features/rag/registry.py`; the classes are in `features/rag/pipelines/` and register
 themselves when the factory imports them). The routes call `features/rag/service.py`, which
@@ -654,6 +656,9 @@ Prompts are in Czech by default (application targets Czech heritage texts). Prom
 **Document summary (#249)** — `TemplatedDocumentSummarizer` (`features/summarization/document.py`) is a separate class, not a subclass of the search-results summarizer: it has no query, so it does not fit that ABC's `gen_*(query, ...)` contract. It only renders the summary's input (`summary_input`: the configured prompts, length level and model options, the `document_summary` tier); the document chat route makes the summary (#651, below). Only the document's chunks in the collection are summarized (ADR 0006, the same scope as document chat; none → 404), the first `chunk_limit` (default 40) in document order, each labelled `[docN]` the same way the search summarizer labels results. Prompts, model options and `chunk_limit` are configurable via `configs/document_summarizer.yaml`.
 
 #### Contextual chat (`features/chat/`, [ADR 0012](adr/0012-contextual-chat.md))
+
+An overview of every AI chat (scopes, strategies, the common request flow, code map and plans) is
+[CHAT.md](CHAT.md); this section has the details of each route.
 
 **Document-scoped retrieval (#842)** — shared, permission-aware reads of one document for the document chat (#843) and the public MCP tools. `features.documents.service.document_scope` checks access once and returns a `DocumentScope`: a public document (all its chunks), or a document in a collection the caller can read, of which only the chunks linked to that collection count (ADR 0006; never the whole document, #279). On a scope: `search.service.search_document_passages` (text/vector/hybrid within the document, optional order range of at most 1000 orders, `bounded`), `documents.service.read_document_range` (consecutive orders from any point; in a collection scope a range may hold fewer chunks than asked, `has_more` tells whether the document continues) and `documents.service.read_hit_contexts` (requested chunks with asymmetric neighbours, merged into passages of consecutive orders, each chunk once, stopping at the scope's gaps, under an optional character budget: requested chunks first, then neighbours by distance). Orders are always listed (`order` `contains_any`), never compared or sorted, so the end of a very long document costs no more than its start (#376). The document chat (#843) calls them directly, through `ScopedRetriever` in `features/chat/document_evidence.py`; the MCP tools `search_document_passages` and `get_document_range` adapt them for public documents ([MCP.md](MCP.md)).
 

@@ -8,6 +8,8 @@ Date: 2026-11-02. Parent: #104. Refines ADR 0003 (request-scoped AI) and ADR 000
 chat scope) without changing the confirmed Q3 decision; implemented by #245 (Search),
 #247 (collection) and #248 (document).
 
+How the chats work today, together with the other AI chats: [CHAT.md](../CHAT.md).
+
 ## Context
 
 Three pages get a Chat tool in the shared right sidebar: Search (#245), a user collection

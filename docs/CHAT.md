@@ -1,0 +1,186 @@
+# AI chats
+
+semANT has several AI chats. They differ in what they may read (their *scope*) and in how they
+choose the passages a model answers from (their *strategy*), but most share one request flow.
+This page describes them together: what exists, how a request runs, where the code is and what
+is planned. Decisions and their reasons are in [ADR 0012](adr/0012-contextual-chat.md)
+(contextual chat) and [ADR 0006](adr/0006-context-and-text.md) (context and source text); the
+details of each route are in [ARCHITECTURE.md](ARCHITECTURE.md#contextual-chat-featureschat-adr-0012),
+the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
+
+## The chats
+
+| Chat | Where | Route | Scope | Passages chosen by | Model feature |
+|---|---|---|---|---|---|
+| **Search chat** (#245) | *AI Chat* panel on Search | `POST /api/search/chat` | the first 20 selected results, or of the loaded ones | fixed: the scope's results, the first that fit | `context_chat` |
+| **Search summary** (#651) | *Summarize briefly / in detail* in the same panel | the same route, `summarize` | as the Search chat | fixed: the summarizer's prompt | `search_summary` |
+| **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
+| **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
+| **Span discussion** | *Discuss with AI* in an annotation's popover | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
+| **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag`, `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
+| **Collection chat** (#247) | collection pages | planned | the collection | planned: model tools limited to the collection | — |
+
+Not chats, but related:
+
+- **MCP** ([MCP.md](MCP.md)): an outside AI client searches and reads the public corpus through
+  tools; semANT makes no model call. The document chat uses the same document-scoped services
+  (#842), called directly.
+- **`POST /api/question`**: an older one-shot answer from search results sent by the client. The
+  frontend no longer calls it.
+
+## How a contextual chat request runs
+
+The Search chat, the document chat and their summaries (`features/chat/`) follow the same steps.
+The span discussion follows the same rules with its own code; the Chat assistant differs (see
+[Strategies](#strategies)).
+
+1. **Check access and read the scope**, before anything is streamed. A denied request is 401 or
+   404 (ADR 0007: a collection the user cannot read is "not found") and reads nothing else. A
+   scope that no longer holds anything is 404, invalid filters 422.
+2. **Admit one AI operation** against the caller's daily allowance (ADR 0003, `features/quota`).
+   A refusal is 429, still before the stream.
+3. **Choose the passages**, inside the operation, so a planning call is counted with the answer.
+4. **Build the model input:** a system prompt, the earlier conversation and the last message
+   with the passages, each labelled `[doc1]`, `[doc2]`… in this request's order, and a note on
+   how they were chosen. Everything is fitted to the feature's input limit.
+5. **Stream the answer** as NDJSON events (below). The citations are mapped back to chunks on the
+   server.
+6. **Settle the operation** with the cost of the calls made, also when the client leaves (#563).
+
+Rules every chat follows:
+
+- **The server reads every source.** The client sends ids, positions and the earlier
+  conversation, never source text (ADR 0006). An id outside the scope is left out, never replaced.
+  The Chat assistant still takes source text from the client for follow-ups and explanations
+  (#554).
+- **The scope never widens silently.** A changed scope (a new search, another selection or
+  document) stops a running answer and starts a new conversation; the panel says what the next
+  question is about (ADR 0012 decision 1).
+- **Nothing is stored on the server.** The client keeps the conversation and sends it with each
+  question.
+- **Logs carry no content:** no question, history, document text, queries or answer; only counts,
+  kinds and exception classes.
+
+## Building blocks
+
+| Part | What it does | Code |
+|---|---|---|
+| Scope | access check and the chunks a chat may read | `features/documents/service.py` (`document_scope`, `read_scope_index`, `read_scope_chunks`); `features/search/service.py` (`read_search_hits`) |
+| Retriever | search, neighbours and reads by position, only inside one checked document scope | `DocumentRetriever`, `ScopedRetriever` in `features/chat/document_evidence.py` |
+| Planning | one model call that turns a question into searches or a position | `PLAN_PROMPT`, `plan_retrieval`, `gather_evidence` in `document_evidence.py` |
+| Selection or annotation | the reader's selection or open annotation, read again in the scope | `features/chat/document_focus.py` |
+| Framing and fitting | how passages are put before the model; fitting passages and history to the limit | `DocumentFraming`, `SearchFraming`, `fit_request` in `features/chat/service.py` |
+| Answer stream | events, citation mapping, errors, the operation | `answer_events`, `cited_sources`, `rewrite_citations` in `service.py`; events in `features/chat/schemas.py` |
+| Summaries | the summarizers' prompts as a chat answer | `results_summary_input`, `summary_input` in `features/summarization/` |
+| Routes | the two chat routes | `features/chat/routes.py` |
+| Models and limits | tiers per feature, input and output limits, call caps, allowance reserves | `configs/llm_models.yaml`, `adapters/llm/gateway.py` |
+| Frontend | the conversation, stream handling, scope changes, browser storage | `features/chat/useScopedChat.ts`, `ScopedChatPanel.vue`, `chatStorage.ts`, `chatCoverage.ts`; `features/documents/readerFocus.ts` |
+
+## Scopes
+
+| Scope | What may be read | Checked by | Used by |
+|---|---|---|---|
+| Search results | the ids the page chose, read again under the search's criteria and collection | `read_search_hits` (collection access, filters) | Search chat and summary |
+| Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
+| Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
+| One annotation | the span, its tag and the surrounding text | `span_chat.py` (collection access, span in the collection) | span discussion |
+| Public corpus | public documents, filtered by year, date and language | `search_service.public_retriever` | Chat assistant |
+
+## Strategies
+
+How a chat chooses the passages it answers from.
+
+- **Fixed set.** The scope itself is the evidence. The Search chat sends its results in result
+  order; when they do not all fit, the first ones go and the answer says it is based on a part
+  (`coverage: part`).
+- **Whole document.** A document chat scope of at most `DOCUMENT_CHAT_WHOLE_MAX_CHUNKS` (100)
+  chunks that fits beside the history budget goes whole (`coverage: all`).
+- **Plan once** (#843, the document chat for a longer document). One planning call reads the
+  question, the last two exchanges and the user's selection, and replies with JSON:
+  - `search`: one to three standalone queries; the hits come with one neighbour on each side,
+    and the chunks the last answer cited come first, so a follow-up keeps its evidence;
+  - `range`: read the beginning, middle or end of the document by order;
+  - `none`: the selection and its surroundings are enough (only with a selection).
+
+  An unusable reply searches for the question itself. The passages fill an evidence budget
+  (`DOCUMENT_CHAT_EVIDENCE_TOKENS`) and the answer says how they were chosen
+  (`coverage: retrieved`). At most two model calls per question.
+- **Selection first.** With a selection or open annotation, its chunks and two neighbours on each
+  side are read first; the plan fills the rest of the budget.
+- **Summary.** The summarizer's configured prompt over a fixed set (Search: the chat's results;
+  document: the first `chunk_limit` chunks). The conversation is not given to it.
+- **RAG pipelines** (the Chat assistant, `features/rag/pipelines/`), configured in YAML
+  (`configs/rag/`), each with its own model tier:
+  - **Basic-RAG** (`RagGenerator`): rewrite the question with the history, search once, answer;
+  - **Adaptive-RAG** (`IncrementalAdaptiveRagGenerator`): widens retrieval step by step (more
+    queries, HyDE), grades the passages and the answer, may fall back to web search;
+  - **Agentic-RAG** (`xmartiAgentRag`): a model with tools (query expansion, decomposition,
+    retrieval assessment, evidence synthesis).
+
+  The deployed demo offers the configurations in `configs/rag/demo_configs/`; the user picks one
+  on the page. `/api/rag/explain` explains a selected part of an answer with the configuration
+  that gave it.
+
+  They take a retrieval function from the service and never keep it; they answer whole (not
+  streamed) and return their sources' text. See ARCHITECTURE.md, *RAG System*.
+
+## Events and citations
+
+A contextual chat streams one JSON object per line (`features/chat/schemas.py`):
+
+- `delta`: a piece of the answer's text;
+- `sources`: the cited chunks (`citation`, `chunk_id`, `document_id`, `order`, pages), sent also
+  before an error, so a partial answer keeps its citations;
+- `end`: `coverage` (`all`, `part`, `retrieved`), `used_chunks`, `total_chunks`, and how the
+  passages were chosen (`retrieval`, `focus`);
+- `error`: `too_large`, `refused` or `failed`, with a message safe to show.
+
+A stream without `end` or `error` was interrupted. `[docN]` is numbered per request; the panel
+relabels cited chunks as `S1`, `S2`… for the whole conversation. Earlier answers go back with the
+chunk ids their citations referred to; the server renumbers them for the new request and removes
+citations of chunks it does not give the model.
+
+The span discussion streams its own format (`SpanChatDelta`, ending with `{"done": true}`), and
+the Chat assistant answers with one JSON object.
+
+## Conversations
+
+- **Search chat:** in memory only; a new search or selection starts a new one.
+- **Document chat:** kept in this browser per signed-in user and document of a collection (the
+  20 most recently used, 30 days, removed on sign-out; `chatStorage.ts`).
+- **Span discussion and Chat assistant:** in memory, sent whole with each question; the server
+  uses the last `SPAN_CHAT_HISTORY_LIMIT` or `RAG_HISTORY_LIMIT` messages.
+
+The document chat gives the history its own budget (`DOCUMENT_CHAT_HISTORY_TOKENS`); the Search
+chat gives it the room left after the passages. Both send the newest exchanges first.
+
+## Limits and settings
+
+| Setting | Default | Where |
+|---|---|---|
+| Results per Search chat question | 20 | `MAX_SEARCH_CHAT_RESULTS`, `features/chat/schemas.py` |
+| Whole document up to | 100 chunks | `DOCUMENT_CHAT_WHOLE_MAX_CHUNKS` |
+| Passages per document chat answer | 10,000 tokens | `DOCUMENT_CHAT_EVIDENCE_TOKENS` |
+| History per document chat question | 8,000 tokens | `DOCUMENT_CHAT_HISTORY_TOKENS` |
+| Input, output and calls per feature | e.g. `context_chat`: 48,000 in, 1,536 out, 2 calls | `configs/llm_models.yaml` |
+| Chunks per document summary | 40 | `chunk_limit`, `configs/document_summarizer.yaml` |
+| Span discussion | context window, history, temperature | `SPAN_CHAT_*` ([DEPLOYMENT.md](DEPLOYMENT.md)) |
+
+## Planned
+
+[#846](https://github.com/DCGM/semant-demo/issues/846) makes choosing the passages a shared,
+swappable *strategy* behind one contract, for the contextual chats and the Chat assistant. The
+server fixes the scope; a strategy decides how to answer inside it and can never widen it. The
+direction agreed so far (2026-12-03):
+
+1. A scope type and a retriever limited to it (public corpus with the applied Search filters, a
+   collection, a document, a fixed selection), checked on the server.
+2. A strategy contract, with *plan once* generalized as the first strategy. A strategy produces
+   the answer itself but emits the common events above. The Search chat without a selection then
+   searches the whole applied search instead of reading the first 20 loaded results; with a
+   selection it stays fixed to it. A chat over Search filters reads only passages that match
+   them, also in Documents mode.
+3. The Chat assistant's pipelines behind the same contract, its page kept working meanwhile.
+
+Related: the collection chat (#247), the annotation workspace chat (#679), the Chat assistant's
+sources read on the server (#554), authenticated MCP (#845), summaries research (#357).
