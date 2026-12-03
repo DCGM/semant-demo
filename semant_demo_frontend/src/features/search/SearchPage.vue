@@ -337,6 +337,7 @@
               :hit="item"
               :number="index + 1"
               :collection-id="documents.results.value?.query.userCollectionId ?? null"
+              :query-terms="documentTerms"
             />
           </div>
           <div class="column items-center q-mt-xl q-gutter-y-sm">
@@ -397,6 +398,7 @@
               :selected="selectedResults.includes(chunk.id)"
               :highlighted="highlightedDocNumber === index + 1"
               :context-shown="contextResultNumber === index + 1"
+              :query-terms="passageTerms"
               @update:selected="setSelected(chunk.id, $event)"
               @view-context="viewContext(chunk, index + 1)"
             />
@@ -502,6 +504,7 @@ import { summaryPrompt } from 'src/shared/summaryLength'
 import { plural } from 'src/shared/plural'
 import SearchResultCard from './SearchResultCard.vue'
 import DocumentResultCard from './DocumentResultCard.vue'
+import { searchTerms } from './queryMatches'
 import { escapeClearsSelection } from './resultLayout'
 import { asSearchResponse } from './searchResults'
 import {
@@ -614,6 +617,9 @@ const documents = useDocumentSearch()
 const loading = computed(() => passages.loading.value || documents.loading.value)
 const results = computed(() => passages.results.value?.items ?? [])
 const documentItems = computed(() => documents.results.value?.items ?? [])
+// The query the shown results were found by (not the search field's draft), marked in them (#925).
+const passageTerms = computed(() => searchTerms(passages.results.value?.query.criteria.textQuery))
+const documentTerms = computed(() => searchTerms(documents.results.value?.query.criteria.textQuery))
 const activeError = computed(() => (mode.value === 'documents' ? documents.error.value : passages.error.value))
 const timeSpent = computed(() => passages.results.value?.timeSpent ?? 0)
 const coverage = computed(() => {

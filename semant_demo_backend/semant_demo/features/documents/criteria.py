@@ -31,6 +31,7 @@ collection they query (``adapters/weaviate/criteria.py``). This module imports n
 feature, so Search, Documents and Analytics can all use it.
 """
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -208,14 +209,16 @@ class SearchCriteria(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text_query: str | None = Field(None, max_length=MAX_TEXT_QUERY_LENGTH)
-    """Free text; blank means none. Not the document-title filter."""
+    """Free text; blank means none. Not the document-title filter. Composed (NFC, #925): Weaviate
+    compares words as stored, and the corpus text is composed, so a decomposed query (e.g.
+    pasted) still finds it, as in the annotation concordance."""
     document_filters: DocumentFilters = Field(default_factory=DocumentFilters)
     chunk_filters: ChunkFilters = Field(default_factory=ChunkFilters)
 
     @field_validator("text_query")
     @classmethod
     def _text_query(cls, text: str | None) -> str | None:
-        return text.strip() or None if text is not None else None
+        return unicodedata.normalize("NFC", text).strip() or None if text is not None else None
 
 
 ##############

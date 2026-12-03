@@ -3,6 +3,8 @@ shared filters, their predicates, and the Weaviate filters they become
 (adapters/weaviate/criteria.py). The store's matching is checked in
 tests/integration/test_search_criteria.py; the DocumentFilters rules in test_corpus_analytics.py.
 """
+import unicodedata
+
 import pytest
 from pydantic import ValidationError
 from weaviate.classes.query import Filter
@@ -14,6 +16,7 @@ from semant_demo.features.documents.criteria import (
     NumberRange, SearchCriteria, chunk_conditions, document_chunk_conditions, document_conditions,
     document_level_conditions, validate_chunk_filters)
 from semant_demo.features.search.filters import TASK_CLASSES, chunk_vocabulary, generate_default_filters
+from semant_demo.features.search.schemas import SearchRequest
 
 VOCABULARY = ChunkVocabulary(languages=("ces", "deu"), classifications={
     "complexity": ("very_easy", "easy", "moderate"), "style": ("formal", "informal")})
@@ -58,6 +61,13 @@ def test_chunk_filters_from_query_parameters_group_values_by_classification():
 def test_chunk_filters_from_query_need_a_classification_and_a_value(item):
     with pytest.raises(ValueError, match="<classification>:<value>"):
         ChunkFilters.from_query([], [item])
+
+
+def test_text_queries_are_searched_composed():
+    # #925: the stored text is composed (NFC) and Weaviate compares words as stored.
+    decomposed = unicodedata.normalize("NFD", " Beneš ")
+    assert SearchCriteria(text_query=decomposed).text_query == "Beneš"
+    assert SearchRequest(query=decomposed).query == " Beneš "  # composed, not stripped (as before)
 
 
 def test_search_criteria_have_an_optional_text_query_and_both_filter_kinds():

@@ -3,13 +3,14 @@
 The dataclasses at the end name application fields and options only; the adapter decides
 how they map to stored properties, references and query calls.
 """
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from semant_demo.features.documents.criteria import ChunkFilters, Condition, DocumentFilters, SearchCriteria
@@ -118,6 +119,12 @@ class SearchRequest(SummaryRequestBase):
     # Configured search vector (GET /api/search/vectors) of vector and hybrid search;
     # None selects the default. Text search uses no vector.
     vector: str | None = None
+
+    @field_validator("query")
+    @classmethod
+    def _composed_query(cls, query: str) -> str:
+        """Composed (NFC), as ``SearchCriteria.text_query`` (#925); not stripped, as before."""
+        return unicodedata.normalize("NFC", query)
 
     @model_validator(mode="before")
     @classmethod

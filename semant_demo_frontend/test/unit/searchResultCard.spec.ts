@@ -131,6 +131,52 @@ describe('SearchResultCard', () => {
     expect(text.classes()).toContain('search-result__text--preview')
   })
 
+  it('marks the words of the text query in the passage, which stays unchanged (#925)', async () => {
+    const wrapper = mountCard({ queryTerms: ['lhota'] })
+    await flushPromises()
+    const text = wrapper.get('.search-result__text')
+
+    // "lhota" is also a word of the passage's URL: Weaviate's word tokenization splits it there.
+    expect(text.findAll('mark').map(m => m.text())).toEqual(['Lhota', 'lhota'])
+    expect(text.element.textContent).toBe(longText)
+    expect(wrapper.find('[data-testid="no-word-match"]').exists()).toBe(false)
+  })
+
+  it('says when the passage text has none of the query words, and nothing without a query', async () => {
+    const found = mountCard({ queryTerms: ['lhoty'] })
+    expect(found.findAll('mark')).toHaveLength(0)
+    expect(found.get('[data-testid="no-word-match"]').text()).toBe("The search words don't occur in this passage's text.")
+    expect(mountCard({ queryTerms: [] }).find('[data-testid="no-word-match"]').exists()).toBe(true) // stopwords alone
+
+    const browsing = mountCard()
+    expect(browsing.findAll('mark')).toHaveLength(0)
+    expect(browsing.find('[data-testid="no-word-match"]').exists()).toBe(false)
+  })
+
+  it('says how many marked words a narrow card hides below its preview', async () => {
+    layout(CONSTRAINED_RESULT_WIDTH - 200)
+    // The preview box ends at 120 px: the first mark is in it, the second below.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const first = this.tagName === 'MARK' && this.parentElement?.querySelector('mark') === this
+      const top = this.tagName === 'MARK' ? (first ? 10 : 500) : 0
+      return { top, bottom: this.classList.contains('search-result__text') ? 120 : top + 20 } as DOMRect
+    })
+    const wrapper = mountCard({ queryTerms: ['lhota'] })
+    await flushPromises()
+    const hint = () => wrapper.find('[data-testid="hidden-matches"]')
+
+    expect(hint().text()).toBe('1 more word match ·')
+    await wrapper.get('.search-result__toggle').trigger('click')
+    expect(hint().exists()).toBe(false) // all of them shown
+    await wrapper.get('.search-result__toggle').trigger('click')
+    expect(hint().text()).toBe('1 more word match ·')
+
+    await wrapper.setProps({ queryTerms: ['roku'] }) // only on the first line
+    await flushPromises()
+    expect(hint().exists()).toBe(false)
+    expect(wrapper.get('.search-result__toggle').text()).toBe('Show full text')
+  })
+
   it('offers no toggle when a narrow card fits the whole passage', async () => {
     layout(CONSTRAINED_RESULT_WIDTH - 200)
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(100)

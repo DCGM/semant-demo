@@ -52,23 +52,27 @@
     <q-separator inset />
 
     <q-card-section class="search-result__body">
-      <!-- The complete passage is always in the DOM; a narrow card only clips it to a preview. -->
+      <div v-if="noWordMatch" class="search-result__no-match text-caption text-grey-8" data-testid="no-word-match">{{ NO_WORD_MATCH }}</div>
+      <!-- The complete passage is always in the DOM; a narrow card only clips it to a preview.
+           The query's words are marked in it (#925). -->
       <div
         :id="textId"
         ref="textEl"
         class="search-result__text text-body1"
         :class="{ 'search-result__text--preview': preview }"
-      >{{ chunk.text }}</div>
-      <button
-        v-if="constrained && (expanded || clipped)"
-        type="button"
-        class="search-result__toggle text-primary"
-        :aria-expanded="expanded"
-        :aria-controls="textId"
-        @click="expanded = !expanded"
-      >
-        {{ expanded ? 'Show less' : 'Show full text' }}
-      </button>
+      ><MarkedText :parts="textParts" /></div>
+      <div v-if="constrained && (expanded || clipped)" class="search-result__more">
+        <span v-if="preview && hiddenMatches" class="text-caption text-grey-8" data-testid="hidden-matches">{{ plural(hiddenMatches, 'more word match', 'more word matches') }} ·</span>
+        <button
+          type="button"
+          class="search-result__toggle text-primary"
+          :aria-expanded="expanded"
+          :aria-controls="textId"
+          @click="expanded = !expanded"
+        >
+          {{ expanded ? 'Show less' : 'Show full text' }}
+        </button>
+      </div>
 
       <div class="q-mt-md" v-if="chunk.nerP?.length || chunk.nerG?.length || chunk.nerI?.length || chunk.nerM?.length || chunk.nerO?.length">
         <div class="text-subtitle2 text-grey-7 q-mb-xs">Named Entities</div>
@@ -103,6 +107,10 @@ import OriginalSourceLink from 'src/features/documents/OriginalSourceLink.vue'
 import DocumentRightsBadge from 'src/features/documents/DocumentRightsBadge.vue'
 import { originalSourceUrl } from 'src/features/documents/originalSource'
 import { isConstrainedResultWidth } from './resultLayout'
+import MarkedText from './MarkedText.vue'
+import { NO_WORD_MATCH, termRanges } from './queryMatches'
+import { markedParts } from 'src/shared/textMarks'
+import { plural } from 'src/shared/plural'
 
 const props = withDefaults(defineProps<{
   chunk: SearchResultChunk
@@ -113,7 +121,10 @@ const props = withDefaults(defineProps<{
   highlighted?: boolean
   /** The result is the one shown in the document context view. */
   contextShown?: boolean
-}>(), { selected: false, highlighted: false, contextShown: false })
+  /** Terms of the text query the result was found by (`searchTerms`), marked in the passage;
+   * null without a text query. */
+  queryTerms?: readonly string[] | null
+}>(), { selected: false, highlighted: false, contextShown: false, queryTerms: null })
 
 const emit = defineEmits<{
   'update:selected': [value: boolean]
@@ -132,6 +143,10 @@ const title = computed(() => props.chunk.queryTitle || props.chunk.title || 'N/A
 const sourceUrl = computed(() => originalSourceUrl(props.chunk.documentObject, props.chunk.startPageId))
 const textId = computed(() => `result-text-${props.chunk.id}`)
 
+const matches = computed(() => (props.queryTerms ? termRanges(props.chunk.text, props.queryTerms) : []))
+const textParts = computed(() => markedParts(props.chunk.text, matches.value))
+const noWordMatch = computed(() => props.queryTerms != null && !matches.value.length)
+
 // A narrow card (narrow window, or both sidebars open) previews the passage; wide cards
 // always show all of it. Measured on the card itself, not the viewport.
 const root = ref<InstanceType<typeof QCard> | null>(null)
@@ -140,6 +155,8 @@ const constrained = ref(false)
 const expanded = ref(false) // per result, never part of the search state
 const clipped = ref(false)
 const preview = computed(() => constrained.value && !expanded.value)
+/** Marked words below the preview's last line: said next to Show full text, never hidden silently. */
+const hiddenMatches = ref(0)
 
 function measure () {
   const card = root.value?.$el as HTMLElement | undefined
@@ -147,7 +164,11 @@ function measure () {
   // The toggle is offered only when the preview really hides text.
   void nextTick(() => {
     const el = textEl.value
-    if (el && preview.value) clipped.value = el.scrollHeight > el.clientHeight + 1
+    if (el && preview.value) {
+      clipped.value = el.scrollHeight > el.clientHeight + 1
+      const bottom = el.getBoundingClientRect().bottom
+      hiddenMatches.value = Array.from(el.querySelectorAll('mark')).filter(m => m.getBoundingClientRect().top >= bottom - 1).length
+    }
   })
 }
 
@@ -159,7 +180,7 @@ onMounted(() => {
     observer.observe(root.value?.$el as HTMLElement)
   }
 })
-watch(() => props.chunk.text, measure)
+watch([() => props.chunk.text, () => props.queryTerms], measure)
 onBeforeUnmount(() => observer?.disconnect())
 </script>
 
@@ -228,8 +249,19 @@ onBeforeUnmount(() => observer?.disconnect())
   overflow: hidden;
 }
 
-.search-result__toggle {
+.search-result__no-match {
+  margin-bottom: 4px;
+}
+
+.search-result__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
   margin-top: 4px;
+}
+
+.search-result__toggle {
   padding: 2px 0;
   border: 0;
   background: none;

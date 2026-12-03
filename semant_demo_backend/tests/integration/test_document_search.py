@@ -10,6 +10,7 @@ every chunk is "ces". Classifications: chronicle_1 (narration, moderate, formal)
 and "newspapers" (chronicle, gazette). The tests write the chunk texts they rank (``update``);
 "Lhota" is a word of the chronicle's title only.
 """
+import unicodedata
 from uuid import UUID
 
 import pytest
@@ -87,6 +88,11 @@ async def test_one_metadata_first_list_of_distinct_documents_ranked_by_their_bes
         "total_count": 3, "eligible_count": 3, "bounded": False, "order": "metadata_then_text", "read_count": 3}
     assert {k: body["retrieval"][k] for k in ("metadata_bounded", "chunk_bounded", "ranked_chunks", "type")} == {
         "metadata_bounded": False, "chunk_bounded": False, "ranked_chunks": 4, "type": "text"}
+
+
+async def test_a_decomposed_query_matches_composed_metadata(search, ids):
+    # #925: the query is composed (NFC) before it is searched, as the stored titles are.
+    assert ranked(await search(unicodedata.normalize("NFD", GAZETTE)), ids)[0][:2] == ("gazette", "metadata")
 
 
 async def test_metadata_matches_need_every_word_of_the_query_in_one_bibliographic_field(search, ids):

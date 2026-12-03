@@ -24,13 +24,15 @@
       <div v-if="hit.match" class="document-result__match text-caption" data-testid="document-result-match">
         <q-icon :name="hit.match === 'metadata' ? 'menu_book' : 'format_quote'" class="q-mr-xs" />{{ matchLabel }}
       </div>
+      <div v-if="noWordMatch" class="text-caption text-grey-8" data-testid="no-word-match">{{ NO_WORD_MATCH }}</div>
+      <!-- The query's words are marked (#925); a long passage shows a window with the first one. -->
       <router-link
         v-if="hit.chunk"
         :to="documentLink(document.id, { chunkId: hit.chunk.id, from: 'search', collectionId })"
         class="document-result__evidence text-body2"
         :aria-label="`Open document ${number} at its best-matching passage`"
         data-testid="document-result-evidence"
-      >{{ excerpt }}</router-link>
+      >{{ excerpt.start > 0 ? '…' : '' }}<MarkedText :parts="excerptParts" />{{ excerpt.end < passage.length ? '…' : '' }}</router-link>
       <div class="document-result__links text-caption">
         <OriginalSourceLink :document="document" />
       </div>
@@ -45,6 +47,9 @@ import type { DocumentHit } from 'src/generated/api'
 import OriginalSourceLink from 'src/features/documents/OriginalSourceLink.vue'
 import DocumentRightsBadge from 'src/features/documents/DocumentRightsBadge.vue'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
+import { markedParts } from 'src/shared/textMarks'
+import MarkedText from './MarkedText.vue'
+import { NO_WORD_MATCH, excerptWindow, termRanges } from './queryMatches'
 
 const props = defineProps<{
   hit: DocumentHit
@@ -52,6 +57,9 @@ const props = defineProps<{
   number: number
   /** The collection the results were read through (#279); links keep it. */
   collectionId?: string | null
+  /** Terms of the text query the result was found by (`searchTerms`), marked in its passage;
+   * null without a text query. */
+  queryTerms?: readonly string[] | null
 }>()
 
 /** Characters of the best-matching passage shown; the reader shows all of it. */
@@ -68,10 +76,14 @@ const matchLabel = computed(() => {
   }
   return 'Best-matching passage:'
 })
-const excerpt = computed(() => {
-  const text = props.hit.chunk?.text.trim() ?? ''
-  return text.length > EXCERPT_LENGTH ? `${text.slice(0, EXCERPT_LENGTH).trimEnd()}…` : text
-})
+// Ranges refer to the trimmed passage, the text the excerpt is a window of.
+const passage = computed(() => props.hit.chunk?.text.trim() ?? '')
+const matches = computed(() => (props.queryTerms ? termRanges(passage.value, props.queryTerms) : []))
+const excerpt = computed(() => excerptWindow(passage.value, EXCERPT_LENGTH, matches.value[0]))
+const excerptParts = computed(() => markedParts(passage.value, matches.value, excerpt.value.start, excerpt.value.end))
+// A metadata match is explained by its label; its passage needs no caption.
+const noWordMatch = computed(() =>
+  props.queryTerms != null && !!props.hit.chunk && props.hit.match !== 'metadata' && !matches.value.length)
 </script>
 
 <style scoped>
