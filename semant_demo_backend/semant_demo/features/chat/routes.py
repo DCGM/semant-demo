@@ -35,7 +35,7 @@ from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
 from semant_demo.features.summarization.templated import TemplatedSearchResultsSummarizer
 from semant_demo.routes.dependencies import get_annotation_store, get_config, get_document_summarizer_loader, \
-    get_documents, get_llm, get_search_backends, get_search_filters, get_summarizer, get_user_collections
+    get_documents, get_llm, get_search_backends, get_search_filters, get_summarizer_loader, get_user_collections
 from semant_demo.routes.streaming import OperationStreamingResponse
 from semant_demo.users.auth import current_active_optional_user, current_active_user
 from semant_demo.users.models import User
@@ -89,7 +89,7 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
     chat: service.PreparedChat | service.DocumentChat
     if body.summarize is not None:
         chat = await service.prepare_document_summary(documents, collections, current_user, collection_id,
-                                                      document_id, body, load_summarizer())
+                                                      document_id, body, load_summarizer)
     else:
         chat = await service.prepare_document_chat(documents, collections, backends, llm, current_user,
                                                    collection_id, document_id, body, document_chat_settings(config),
@@ -113,7 +113,8 @@ async def chat_about_search_results(body: SearchChatRequest,
                                     backends: SearchBackends = Depends(get_search_backends),
                                     available_filters: SearchFiltersResponse = Depends(get_search_filters),
                                     llm: LlmGateway = Depends(get_llm),
-                                    summarizer: TemplatedSearchResultsSummarizer = Depends(get_summarizer),
+                                    load_summarizer: Callable[[], TemplatedSearchResultsSummarizer] = Depends(
+                                        get_summarizer_loader),
                                     current_user: User | None = Depends(current_active_optional_user),
                                     budget: AllowanceBudget = Depends(get_allowance_budget)):
     """
@@ -125,7 +126,8 @@ async def chat_about_search_results(body: SearchChatRequest,
     """
     try:
         if body.summarize is not None:
-            chat = await service.prepare_search_summary(backends, current_user, body, available_filters, summarizer)
+            chat = await service.prepare_search_summary(backends, current_user, body, available_filters,
+                                                        load_summarizer)
         else:
             chat = await service.prepare_search_chat(backends, llm, current_user, body, available_filters)
     except UnavailableFilter as e:

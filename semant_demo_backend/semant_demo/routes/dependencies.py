@@ -137,9 +137,14 @@ def get_llm(connection: HTTPConnection) -> LlmGateway:
 async def get_summarizer(connection: HTTPConnection) -> TemplatedSearchResultsSummarizer:
     return get_resources(connection).get_summarizer()
 
+def get_summarizer_loader(connection: HTTPConnection) -> Callable[[], TemplatedSearchResultsSummarizer]:
+    """Loads the search summarizer when called: in Search chat only a summary request needs it
+    (#651), after its access checks, so its configuration cannot fail a question or a denial."""
+    return get_resources(connection).get_summarizer
+
 def get_document_summarizer_loader(connection: HTTPConnection) -> Callable[[], TemplatedDocumentSummarizer]:
-    """Loads the document summarizer when called: only a summary request needs it (#651), so its
-    configuration cannot fail a document chat question."""
+    """Loads the document summarizer when called: only a summary request needs it (#651), after its
+    access checks, so its configuration cannot fail a document chat question or a denial."""
     return get_resources(connection).get_document_summarizer
 
 def get_rag_registry(connection: HTTPConnection) -> RagRegistry:

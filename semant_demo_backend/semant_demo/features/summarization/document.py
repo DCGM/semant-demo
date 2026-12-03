@@ -35,8 +35,9 @@ class TemplatedDocumentSummarizer(TemplateGenerationMixin, ConfigurableMixin, Cr
         user_default=40,
         desc="Maximum number of chunks summarized for one document: longer documents are "
              "summarized from their first chunk_limit chunks in the collection, in document order. "
-             "At most 200 (the most chunks the document chat reads at once); a larger value "
-             "is used as 200."
+             "At most 200 (the most chunks the document chat reads at once; a larger value "
+             "is used as 200), and the chunks must also fit the document_summary feature's "
+             "max_input_tokens, as the summary is not cut to fit: about 40 at the default limit."
     )
 
     gen_summary_model_options: ModelOptions = ConfigurableFactory(

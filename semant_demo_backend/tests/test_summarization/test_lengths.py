@@ -14,7 +14,7 @@ from semant_demo.features.summarization.schemas import SummaryLength
 from semant_demo.features.summarization.templated import SummaryLengths, TemplatedSearchResultsSummarizer, \
     load_summarizer
 from semant_demo.main import create_app
-from semant_demo.routes.dependencies import get_llm, get_search_backends, get_summarizer
+from semant_demo.routes.dependencies import get_llm, get_search_backends, get_summarizer_loader
 from semant_demo.utils.template import Template
 from tests.app_support import make_test_config, offline_weaviate
 from tests.auth_support import auth_headers, register
@@ -178,7 +178,7 @@ def search_summary_body(**fields) -> tuple[dict, FakeChunks]:
 async def test_the_search_chat_route_passes_the_length_level(app, length, expected):
     llm = FakeLlm()
     body, chunks = search_summary_body(summarize=length)
-    app.app.dependency_overrides[get_summarizer] = lambda: search_summarizer(llm)
+    app.app.dependency_overrides[get_summarizer_loader] = lambda: lambda: search_summarizer(llm)
     app.app.dependency_overrides[get_search_backends] = lambda: search_backends(chunks)
     app.app.dependency_overrides[get_llm] = lambda: llm
 

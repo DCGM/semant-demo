@@ -85,7 +85,7 @@ def summarize(length=SummaryLength.short, **fields) -> DocumentChatRequest:
 async def run(llm, documents, user=OWNER, document=DOCUMENT, request=None, **overrides):
     """The prepared summary and its events."""
     prepared = await service.prepare_document_summary(documents, FakeCollections(), user, COLLECTION, document,
-                                                      request or summarize(), summarizer(**overrides))
+                                                      request or summarize(), lambda: summarizer(**overrides))
     return prepared, [event async for event in prepared.events(llm, FakeOperation())]
 
 
@@ -122,6 +122,17 @@ async def test_denied_requests_never_read_chunks_or_call_the_provider(user, erro
         await run(FakeLlm(), documents, user=user)
 
     assert documents.reads == []
+
+
+@pytest.mark.parametrize("user, error", [(None, AuthenticationRequired), (OTHER, NotFoundError)])
+async def test_a_denied_request_is_denied_before_the_summarizer_is_loaded(user, error):
+    # ADR 0007: a broken summarizer configuration must not turn a denial into a server error.
+    def broken():
+        raise RuntimeError("document_summarizer.yaml is broken")
+
+    with pytest.raises(error):
+        await service.prepare_document_summary(FakeDocuments([chunk(0)]), FakeCollections(), user, COLLECTION,
+                                               DOCUMENT, summarize(), broken)
 
 
 async def test_document_outside_the_collection_is_not_summarized():
@@ -200,7 +211,7 @@ async def test_the_configured_model_options_are_used():
     options.temperature, options.max_completion_tokens, options.context_size = 0.2, 700, 16384
 
     prepared = await service.prepare_document_summary(FakeDocuments([chunk(0)]), FakeCollections(), OWNER,
-                                                      COLLECTION, DOCUMENT, summarize(), s)
+                                                      COLLECTION, DOCUMENT, summarize(), lambda: s)
     _ = [event async for event in prepared.events(llm, FakeOperation())]
 
     [(_, _, options)] = llm.calls

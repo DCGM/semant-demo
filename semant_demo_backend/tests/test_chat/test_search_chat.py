@@ -185,7 +185,7 @@ def summarize(ids, length=SummaryLength.detailed, history=(), criteria=None, col
 
 
 async def run_summary(llm, chunks, request, user=None):
-    prepared = await service.prepare_search_summary(backends(chunks), user, request, DEFINITIONS, summarizer())
+    prepared = await service.prepare_search_summary(backends(chunks), user, request, DEFINITIONS, summarizer)
     return prepared, [event async for event in prepared.events(llm, FakeOperation())]
 
 
