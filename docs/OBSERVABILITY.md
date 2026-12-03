@@ -223,7 +223,7 @@ If traces or metrics are accepted on port 4318 but do not appear in Grafana, ver
 
 The backend also exports the `semant_demo.feature.requests` counter for completed, user-initiated actions. It has only these low-cardinality attributes:
 
-- `feature`: `rag`, `search`, `summarize`, `ai_assistance`, or `tagging`;
+- `feature`: `rag`, `search`, `summarize` (`POST /api/question`), `chat` (the contextual chats of Search, a collection and a document: their questions and, since #651, the AI Chat summaries), `ai_assistance`, or `tagging`;
 - `authentication`: `bearer_token` when the request supplied a Bearer token, otherwise `anonymous`;
 - `outcome`: `success`, `client_error` (4xx), or `server_error` (5xx).
 

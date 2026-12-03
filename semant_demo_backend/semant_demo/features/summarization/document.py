@@ -33,9 +33,10 @@ class TemplatedDocumentSummarizer(TemplateGenerationMixin, ConfigurableMixin, Cr
 
     chunk_limit: int = ConfigurableValue(
         user_default=40,
-        desc="Maximum number of chunks summarized for one document. The caller truncates "
-             "longer documents to their first chunk_limit chunks, in document order, before "
-             "calling the summarizer."
+        desc="Maximum number of chunks summarized for one document: longer documents are "
+             "summarized from their first chunk_limit chunks in the collection, in document order. "
+             "At most 200 (the most chunks the document chat reads at once); a larger value "
+             "is used as 200."
     )
 
     gen_summary_model_options: ModelOptions = ConfigurableFactory(
@@ -98,12 +99,11 @@ Odpověz pouze souhrnem, bez dalších komentářů nebo úvodních frází.
         :param length: length level of the summary; None for the configured default
         """
         level, words = self.gen_summary_lengths.resolve(length)
-        options = self.gen_summary_model_options
-        return SummaryInput("document_summary",
-                            self._messages(self.gen_summary_system_prompt, self.gen_summary_prompt,
-                                           {"chunks": chunks, "document_title": document_title,
-                                            "length": level.value, "brevity": words}),
-                            temperature=options.temperature, max_tokens=options.max_completion_tokens)
+        return SummaryInput.of("document_summary",
+                               self._messages(self.gen_summary_system_prompt, self.gen_summary_prompt,
+                                              {"chunks": chunks, "document_title": document_title,
+                                               "length": level.value, "brevity": words}),
+                               self.gen_summary_model_options)
 
 
 def load_document_summarizer(path: str) -> TemplatedDocumentSummarizer:

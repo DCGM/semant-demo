@@ -134,7 +134,9 @@ the backend. Already in place:
 
 - **Request:** `question`, `history`, for Search `chunk_ids` (bounded by the search
   result limit), and for a document optionally `focus` (`{"kind": "selection", "chunk_id",
-  "start", "end"}` or `{"kind": "annotation", "span_id"}`, #843). History is the earlier turns (bounded like `RAG_HISTORY_LIMIT`): each has
+  "start", "end"}` or `{"kind": "annotation", "span_id"}`, #843). Instead of `question`, a
+  request may send `summarize` (`short` | `detailed`, #651): exactly one of the two; a summary
+  takes no `focus` and is not given the history. History is the earlier turns (bounded like `RAG_HISTORY_LIMIT`): each has
   its role and text, and an assistant turn also has the chunk IDs its citations referred to,
   in citation order.
 - **Sources are loaded on the server.** It loads every source by ID and rechecks access on

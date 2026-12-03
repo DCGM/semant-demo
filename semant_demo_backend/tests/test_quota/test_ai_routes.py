@@ -26,8 +26,8 @@ from semant_demo.features.quota.service import QuotaPrincipal
 from semant_demo.features.search.service import SUMMARY_QUOTA_WARNING
 from semant_demo.main import create_app
 from semant_demo.opentelemetry import UnhandledRequestError
-from semant_demo.routes.dependencies import get_annotation_store, get_documents, get_search_backends, \
-    get_topicer, get_user_collections
+from semant_demo.routes.dependencies import get_annotation_store, get_document_summarizer_loader, get_documents, \
+    get_search_backends, get_topicer, get_user_collections
 from tests.app_support import make_test_config, offline_weaviate
 from tests.auth_support import auth_headers, register
 from tests.corpus import load_corpus
@@ -295,6 +295,12 @@ async def test_document_chat_streams_an_answer_admitted_after_authorization_and_
     collections, chunks = summary_stores(account.id)
     ai.app.dependency_overrides[get_user_collections] = lambda: collections
     ai.app.dependency_overrides[get_documents] = lambda: chunks
+
+    def broken_summarizer():
+        raise RuntimeError("document_summarizer.yaml is broken")
+
+    # A question never loads the document summarizer (#651): a broken summary config cannot fail it.
+    ai.app.dependency_overrides[get_document_summarizer_loader] = lambda: broken_summarizer
     base = f"/api/user_collections/{documents.COLLECTION}/documents"
     path, body = f"{base}/{documents.DOCUMENT}/chat", {"question": "Kdo psal kroniku?", "history": []}
 

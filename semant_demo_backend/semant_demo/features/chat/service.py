@@ -106,7 +106,7 @@ class StreamingLlm(Protocol):
     def operation(self, feature: str, budget=None) -> OperationScope: ...
 
     def stream(self, feature: str, messages: Sequence[dict[str, str]], *, temperature: float | None = None,
-               max_tokens: int | None = None) -> AsyncGenerator[str, None]: ...
+               max_tokens: int | None = None, context_size: int | None = None) -> AsyncGenerator[str, None]: ...
 
     async def complete(self, feature: str, messages: Sequence[dict[str, str]], *, max_tokens: int | None = None
                        ) -> str: ...
@@ -264,8 +264,8 @@ class PreparedChat:
     """An authorized chat request that fits the input limit; ``chunks[N - 1]`` is ``[docN]``.
     ``method``: how a document chat chose the chunks (None for Search chat); ``total_chunks``
     is then the scope's size, not the number of candidates. ``focus``: the kind of the user's
-    selection the answer was given. ``feature``, ``temperature``, ``max_tokens`` and
-    ``failed_message``: how the answer is generated, and what a failure says (a summary's differ)."""
+    selection the answer was given. ``feature``, ``temperature``, ``max_tokens``, ``context_size``
+    and ``failed_message``: how the answer is generated, and what a failure says (a summary's differ)."""
     messages: list[dict[str, str]]
     chunks: list[DocumentChunk]
     total_chunks: int
@@ -274,6 +274,7 @@ class PreparedChat:
     feature: str = FEATURE
     temperature: float | None = None
     max_tokens: int | None = None
+    context_size: int | None = None
     failed_message: str = FAILED_MESSAGE
 
     def end_event(self) -> ChatEndEvent:
@@ -307,7 +308,7 @@ async def answer_events(llm: StreamingLlm, operation: OperationScope,
         async with operation:
             chat = await prepare()
             async with aclosing(llm.stream(chat.feature, chat.messages, temperature=chat.temperature,
-                                           max_tokens=chat.max_tokens)) as deltas:
+                                           max_tokens=chat.max_tokens, context_size=chat.context_size)) as deltas:
                 async for delta in deltas:
                     answer.append(delta)
                     yield ChatDeltaEvent(text=delta)
@@ -543,7 +544,7 @@ async def _read_scope(documents: DocumentRepository, collections: UserCollection
 def _summary(summary: SummaryInput, chunks: list[DocumentChunk], total_chunks: int) -> PreparedChat:
     return PreparedChat(messages=summary.messages, chunks=chunks, total_chunks=total_chunks, feature=summary.feature,
                         temperature=summary.temperature, max_tokens=summary.max_tokens,
-                        failed_message=SUMMARY_FAILED_MESSAGE)
+                        context_size=summary.context_size, failed_message=SUMMARY_FAILED_MESSAGE)
 
 
 async def prepare_document_summary(documents: DocumentRepository, collections: UserCollectionRepository,
@@ -551,11 +552,13 @@ async def prepare_document_summary(documents: DocumentRepository, collections: U
                                    request: ContextChatRequest, summarizer: TemplatedDocumentSummarizer
                                    ) -> PreparedChat:
     """A summary of ``document_id`` in ``collection_id`` (#249, #651), checked as a question is
-    (``prepare_document_chat``): the scope's first ``chunk_limit`` chunks in document order, so
-    a longer scope is summarized in part (``coverage: part``); the history is not used."""
+    (``prepare_document_chat``): the scope's first ``chunk_limit`` chunks in document order (at
+    most ``MAX_SCOPE_READ``), so a longer scope is summarized in part (``coverage: part``); the
+    history is not used."""
     scope, index = await _read_scope(documents, collections, user, collection_id, document_id)
     limit = min(summarizer.chunk_limit, documents_service.MAX_SCOPE_READ)
-    chunks = await documents_service.read_scope_chunks(documents, scope, index.orders[:limit])
+    # Several chunks may share an order (a damaged import): the limit counts chunks.
+    chunks = (await documents_service.read_scope_chunks(documents, scope, index.orders[:limit]))[:limit]
     document = await documents.read(scope.document_id)
     summary = summarizer.summary_input(chunks, document.title if document else None, request.summarize)
     return _summary(summary, chunks, index.total)

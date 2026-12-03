@@ -1,10 +1,10 @@
 # Document summary (#249). The model is the document_summary feature's tier (LLM_MODELS_CONFIG).
-chunk_limit: 40 # Maximum number of chunks summarized for one document. The caller truncates longer documents to their first chunk_limit chunks, in document order, before calling the summarizer.
+chunk_limit: 40 # Maximum number of chunks summarized for one document: longer documents are summarized from their first chunk_limit chunks in the collection, in document order. At most 200 (the most chunks the document chat reads at once); a larger value is used as 200.
 gen_summary_model_options: # Model options for document summary generation.
   temperature:  # Temperature for the model.
   context_size: # Context size for the model.
   max_completion_tokens: # Maximum number of tokens to generate. None for default.
-gen_summary_error_summary: N/A # Summary to use when document summary generation fails.
+gen_summary_error_summary: N/A # Unused since the document summary is streamed by the document chat (#651), which reports a failure as an error; kept so existing configurations still load.
 gen_summary_lengths: # Length levels of the document summary: short and detailed are word limits given to the prompts as brevity (the token limit stays max_completion_tokens of the model options, or the feature's max_output_tokens). default is the level used when a request names none (short when omitted), i.e. by API clients that omit length. The frontend panels always send the level the user sees (Short initially), so this default does not change them.
   default: short
   short: 150
