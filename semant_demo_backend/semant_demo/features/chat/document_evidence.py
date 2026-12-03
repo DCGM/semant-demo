@@ -22,17 +22,15 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from uuid import UUID
 
-import httpx
 
 from semant_demo.adapters.weaviate.documents import DocumentRepository
-from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.chat.schemas import ChatTurn, ContextChatRequest
 from semant_demo.features.documents import service as documents_service
 from semant_demo.features.documents.schemas import DocumentChunk, HitContexts
 from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import SearchType
-from semant_demo.features.search.scoped import PassageRetriever
+from semant_demo.features.search.scoped import PassageRetriever, search_unavailable
 
 logger = logging.getLogger(__name__)
 
@@ -89,13 +87,9 @@ class ScopedRetriever:
     async def search(self, query: str, limit: int) -> list[UUID]:
         """Hybrid search, which embeds the query: an embedding service that cannot be reached, fails
         or answers unusably is ``ServiceUnavailableError`` with a message the chat shows."""
-        try:
+        with search_unavailable(SEARCH_UNAVAILABLE, "Document chat"):
             found = await search_service.search_document_passages(self.backends, self.scope, query,
                                                                   mode=SearchType.hybrid, limit=limit)
-        except (httpx.HTTPError, ValueError, KeyError) as e:
-            # Unreachable, an error status, or an unusable answer (not JSON, wrong shape or count).
-            logger.warning("Document chat search failed: %s", type(e).__name__)
-            raise ServiceUnavailableError(SEARCH_UNAVAILABLE) from e
         return [hit.id for hit in found.hits]
 
     async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:

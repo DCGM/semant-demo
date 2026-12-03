@@ -182,6 +182,8 @@ direction agreed so far (2026-12-03):
    reading the first 20 loaded ones; with a selection it stays fixed to it.
    Every cited passage is one of the search's results; a neighbouring chunk read as context is
    cited as the result it surrounds.
+   The Search chat exists only in Passages mode; what a chat reads in Documents mode (a ranked
+   list of documents, not passages) is open in #931.
 3. The Chat assistant's pipelines behind the same contract, its page kept working meanwhile (#932).
 
 Related: the collection chat (#247), the annotation workspace chat (#679), the Chat assistant's

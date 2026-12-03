@@ -224,6 +224,27 @@ async def document_scope(documents: DocumentRepository, collections: UserCollect
     return DocumentScope(doc, grant.collection_id)
 
 
+async def document_scopes(documents: DocumentRepository, collections: UserCollectionRepository,
+                          user: Principal | None, document_ids: Sequence[UUID], collection_id: Id | None = None,
+                          ) -> dict[UUID, DocumentScope | None]:
+    """``document_scope`` of each of ``document_ids`` (e.g. the documents of search results, #930),
+    with the collection's read access checked once (its errors propagate); a document that is not
+    readable, or not in the collection, maps to None."""
+    grant = None if collection_id is None else await access.require_collection_read(collections, user, collection_id)
+
+    async def scope_of(document_id: UUID) -> DocumentScope | None:
+        try:
+            if grant is None:
+                return DocumentScope(await readable_document(documents, collections, user, document_id))
+            return DocumentScope(await access.require_document_in_collection(collections, document_id,
+                                                                             grant.collection_id),
+                                 grant.collection_id)
+        except NotFoundError:
+            return None
+
+    return dict(zip(document_ids, await asyncio.gather(*map(scope_of, document_ids))))
+
+
 MAX_ORDER = 10_000_000
 """The highest chunk order a document-scoped read or search accepts: far above any real document
 (the longest have thousands of chunks), and far below the store's 64-bit integer, which a larger
@@ -302,7 +323,7 @@ MAX_SCOPE_READ = 200
 """Most orders one ``read_scope_chunks`` call lists."""
 
 
-def _uuid_or_none(value: Id) -> UUID | None:
+def uuid_or_none(value: Id) -> UUID | None:
     try:
         return value if isinstance(value, UUID) else UUID(str(value))
     except ValueError:
@@ -324,9 +345,19 @@ async def read_hit_contexts(documents: DocumentRepository, scope: DocumentScope,
     chunk without an order has no neighbours to read and is omitted."""
     if len(chunk_ids) > MAX_CONTEXT_HITS:
         raise InvalidRequestError(f"At most {MAX_CONTEXT_HITS} chunks can be expanded at once")
-    requested = [chunk_id for chunk_id in map(_uuid_or_none, chunk_ids) if chunk_id is not None]
+    requested = [chunk_id for chunk_id in map(uuid_or_none, chunk_ids) if chunk_id is not None]
     return await read_scoped_hit_contexts(documents, [(scope, chunk_id) for chunk_id in requested], before, after,
                                           max_chars)
+
+
+def check_context_request(count: int, before: int, after: int, max_chars: int | None) -> None:
+    """The bounds of a hit-context read (``read_hit_contexts``), checked before any store call."""
+    if count > MAX_CONTEXT_HITS:
+        raise InvalidRequestError(f"At most {MAX_CONTEXT_HITS} chunks can be expanded at once")
+    if not (0 <= before <= MAX_CONTEXT_SIDE and 0 <= after <= MAX_CONTEXT_SIDE):
+        raise InvalidRequestError(f"before and after must be between 0 and {MAX_CONTEXT_SIDE}")
+    if max_chars is not None and max_chars < 0:
+        raise InvalidRequestError("max_chars must not be negative")
 
 
 async def read_scoped_hit_contexts(documents: DocumentRepository, hits: Sequence[tuple[DocumentScope, UUID]],
@@ -336,12 +367,7 @@ async def read_scoped_hit_contexts(documents: DocumentRepository, hits: Sequence
     them in the priority order of ``hits``. Passages are grouped by scope, the scopes in the order
     of their first chunk in ``hits``, each in document order. A chunk that is not one of its
     scope's is omitted."""
-    if len(hits) > MAX_CONTEXT_HITS:
-        raise InvalidRequestError(f"At most {MAX_CONTEXT_HITS} chunks can be expanded at once")
-    if not (0 <= before <= MAX_CONTEXT_SIDE and 0 <= after <= MAX_CONTEXT_SIDE):
-        raise InvalidRequestError(f"before and after must be between 0 and {MAX_CONTEXT_SIDE}")
-    if max_chars is not None and max_chars < 0:
-        raise InvalidRequestError("max_chars must not be negative")
+    check_context_request(len(hits), before, after, max_chars)
     requested = list(dict.fromkeys(hits))
     by_scope: dict[DocumentScope, list[UUID]] = {}
     for scope, chunk_id in requested:
