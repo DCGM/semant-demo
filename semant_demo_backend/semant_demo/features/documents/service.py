@@ -324,70 +324,104 @@ async def read_hit_contexts(documents: DocumentRepository, scope: DocumentScope,
     chunk without an order has no neighbours to read and is omitted."""
     if len(chunk_ids) > MAX_CONTEXT_HITS:
         raise InvalidRequestError(f"At most {MAX_CONTEXT_HITS} chunks can be expanded at once")
+    requested = [chunk_id for chunk_id in map(_uuid_or_none, chunk_ids) if chunk_id is not None]
+    return await read_scoped_hit_contexts(documents, [(scope, chunk_id) for chunk_id in requested], before, after,
+                                          max_chars)
+
+
+async def read_scoped_hit_contexts(documents: DocumentRepository, hits: Sequence[tuple[DocumentScope, UUID]],
+                                   before: int, after: int, max_chars: int | None = None) -> HitContexts:
+    """``read_hit_contexts`` for chunks of several document scopes, e.g. search results in many
+    documents (#930): each chunk with its neighbours in its own scope, the budget shared by all of
+    them in the priority order of ``hits``. Passages are grouped by scope, the scopes in the order
+    of their first chunk in ``hits``, each in document order. A chunk that is not one of its
+    scope's is omitted."""
+    if len(hits) > MAX_CONTEXT_HITS:
+        raise InvalidRequestError(f"At most {MAX_CONTEXT_HITS} chunks can be expanded at once")
     if not (0 <= before <= MAX_CONTEXT_SIDE and 0 <= after <= MAX_CONTEXT_SIDE):
         raise InvalidRequestError(f"before and after must be between 0 and {MAX_CONTEXT_SIDE}")
     if max_chars is not None and max_chars < 0:
         raise InvalidRequestError("max_chars must not be negative")
-    requested = list(dict.fromkeys(chunk_id for chunk_id in map(_uuid_or_none, chunk_ids) if chunk_id is not None))
-    ordered = {chunk_id: order for chunk_id, order in
-               (await documents.read_chunk_orders(scope.document_id, requested)).items() if order is not None}
-    orders = {o for order in ordered.values() for o in range(max(order - before, 0), order + after + 1)}
-    by_order: dict[int, list[DocumentChunk]] = {}
-    for chunk in await documents.read_chunks_at_orders(scope.document_id, sorted(orders), scope.collection_id):
-        by_order.setdefault(chunk.order, []).append(chunk)
-    in_scope = {chunk.id for chunks in by_order.values() for chunk in chunks}
+    requested = list(dict.fromkeys(hits))
+    by_scope: dict[DocumentScope, list[UUID]] = {}
+    for scope, chunk_id in requested:
+        by_scope.setdefault(scope, []).append(chunk_id)
 
-    selected: dict[UUID, DocumentChunk] = {}
+    async def read(scope: DocumentScope, chunk_ids: list[UUID]) -> tuple[dict[UUID, int], list[DocumentChunk]]:
+        ordered = {chunk_id: order for chunk_id, order in
+                   (await documents.read_chunk_orders(scope.document_id, chunk_ids)).items() if order is not None}
+        orders = {o for order in ordered.values() for o in range(max(order - before, 0), order + after + 1)}
+        return ordered, await documents.read_chunks_at_orders(scope.document_id, sorted(orders), scope.collection_id)
+
+    # A chunk or an order is keyed by its scope too: the orders of different documents are unrelated.
+    ordered: dict[tuple[DocumentScope, UUID], int] = {}
+    by_order: dict[tuple[DocumentScope, int], list[DocumentChunk]] = {}
+    for scope, (scope_ordered, chunks) in zip(by_scope, await asyncio.gather(
+            *(read(scope, chunk_ids) for scope, chunk_ids in by_scope.items()))):
+        ordered.update(((scope, chunk_id), order) for chunk_id, order in scope_ordered.items())
+        for chunk in chunks:
+            by_order.setdefault((scope, chunk.order), []).append(chunk)
+    in_scope = {(scope, chunk.id) for (scope, _), chunks in by_order.items() for chunk in chunks}
+
+    selected: dict[tuple[DocumentScope, UUID], DocumentChunk] = {}
     used, truncated = 0, False
     omitted: list[UUID] = []
 
-    def take(chunks: list[DocumentChunk]) -> bool:
-        """Select ``chunks`` (one order) if they fit; whether they did."""
+    def take(scope: DocumentScope, chunks: list[DocumentChunk]) -> bool:
+        """Select ``chunks`` (one order of ``scope``) if they fit; whether they did."""
         nonlocal used
-        size = sum(len(chunk.text) for chunk in chunks if chunk.id not in selected)
+        size = sum(len(chunk.text) for chunk in chunks if (scope, chunk.id) not in selected)
         if max_chars is not None and used + size > max_chars:
             return False
         used += size
-        selected.update((chunk.id, chunk) for chunk in chunks)
+        selected.update(((scope, chunk.id), chunk) for chunk in chunks)
         return True
 
-    anchors_kept: list[UUID] = []
-    for chunk_id in requested:
-        if chunk_id not in ordered or chunk_id not in in_scope:
+    anchors_kept: list[tuple[DocumentScope, UUID]] = []
+    for key in requested:
+        scope, chunk_id = key
+        if key not in ordered or key not in in_scope:
             omitted.append(chunk_id)
             continue
         # The two reads are not atomic: a chunk whose order changed between them (a re-import or
         # repair) is left out rather than failing the call.
-        anchor = next((c for c in by_order.get(ordered[chunk_id], ()) if c.id == chunk_id), None)
+        anchor = next((c for c in by_order.get((scope, ordered[key]), ()) if c.id == chunk_id), None)
         if anchor is None:
             omitted.append(chunk_id)
-        elif take([anchor]):
-            anchors_kept.append(chunk_id)
+        elif take(scope, [anchor]):
+            anchors_kept.append(key)
         else:
             omitted.append(chunk_id)
             truncated = True
     # Neighbours by distance, in rounds over the kept chunks in priority order (before first).
-    stopped: set[tuple[UUID, int]] = set()  # (chunk, side: -1 before, 1 after) no longer extended
+    stopped: set[tuple[tuple[DocumentScope, UUID], int]] = set()  # (chunk, side: -1 before, 1 after) no longer extended
     for step in range(1, max(before, after) + 1):
-        for chunk_id in anchors_kept:
+        for key in anchors_kept:
+            scope = key[0]
             for side, reach in ((-1, before), (1, after)):
-                order = ordered[chunk_id] + side * step
-                if step > reach or (chunk_id, side) in stopped:
+                order = ordered[key] + side * step
+                if step > reach or (key, side) in stopped:
                     continue
-                if order not in by_order:  # a gap of the scope or the document's end
-                    stopped.add((chunk_id, side))
-                elif not take(by_order[order]):
-                    stopped.add((chunk_id, side))
+                if (scope, order) not in by_order:  # a gap of the scope or the document's end
+                    stopped.add((key, side))
+                elif not take(scope, by_order[(scope, order)]):
+                    stopped.add((key, side))
                     truncated = True
 
     passages: list[ContextPassage] = []
-    for chunk in sorted(selected.values(), key=lambda c: c.order):
-        if not passages or chunk.order > passages[-1].chunks[-1].order + 1:
-            passages.append(ContextPassage(chunks=[], anchor_chunk_ids=[]))
-        passages[-1].chunks.append(chunk)
+    for scope in by_scope:
+        previous: int | None = None
+        for chunk in sorted((c for (s, _), c in selected.items() if s == scope), key=lambda c: c.order):
+            if previous is None or chunk.order > previous + 1:
+                passages.append(ContextPassage(chunks=[], anchor_chunk_ids=[]))
+            passages[-1].chunks.append(chunk)
+            previous = chunk.order
+            if (scope, chunk.id) in anchors_kept:
+                passages[-1].anchor_chunk_ids.append(chunk.id)
+    # Anchors in request order within each passage.
+    rank = {chunk_id: i for i, (_, chunk_id) in enumerate(anchors_kept)}
     for passage in passages:
-        ids = {chunk.id for chunk in passage.chunks}
-        passage.anchor_chunk_ids = [chunk_id for chunk_id in anchors_kept if chunk_id in ids]
+        passage.anchor_chunk_ids.sort(key=rank.__getitem__)
     return HitContexts(passages=passages, omitted_chunk_ids=omitted, truncated=truncated)
 
 

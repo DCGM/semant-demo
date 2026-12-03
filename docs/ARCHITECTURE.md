@@ -94,7 +94,9 @@ semant_demo_backend/semant_demo/
                           PassageSearchRequest/Response: POST /api/search/passages, #605;
                           PassageReadRequest/Response: .../passages/read, #611;
                           DocumentSearchRequest/Response: POST /api/search/documents, #606, #607;
-                          DocumentReadRequest/Response: .../documents/read, #607)
+                          DocumentReadRequest/Response: .../documents/read, #607);
+                          scoped (PassageRetriever, ResultsRetriever: retrieval limited to a
+                          checked scope, a search's results or a document, #930)
     rag/                  routes, service (answer, explain, answer feedback), registry (BaseRag,
                           class registration, YAML factory), schemas, pipelines/ (RagGenerator,
                           IncrementalAdaptiveRagGenerator, xmartiAgentRag, TestRag), run_demo

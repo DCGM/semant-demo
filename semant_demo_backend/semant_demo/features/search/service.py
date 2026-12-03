@@ -25,7 +25,7 @@ metadata matches first, then by their best chunk, which need not satisfy the chu
 """
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from time import time
 from collections.abc import Sequence
@@ -36,12 +36,13 @@ from semant_demo.adapters.llm.usage import OperationBudget
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
-from semant_demo.core.errors import InvalidRequestError
+from semant_demo.core.errors import InvalidRequestError, NotFoundError
 from semant_demo.features.quota.schemas import QuotaExhaustedResponse
 from semant_demo.features.quota.service import QuotaExhausted
 from semant_demo.features.user_collections import access
 from semant_demo.features.user_collections.access import Principal
 from semant_demo.features.documents import service as document_service
+from semant_demo.features.documents.schemas import HitContexts
 from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.documents.criteria import (
     MAX_TEXT_QUERY_LENGTH, ChunkFilters, ChunkVocabulary, Condition, DocumentFilters, SearchCriteria, chunk_conditions, document_conditions,
@@ -302,6 +303,92 @@ async def search_document_passages(backends: SearchBackends, scope: DocumentScop
     # Duplicates count towards ``limit + 1``, so a cut is never missed (as ``candidates``).
     return DocumentPassageSearch(hits=list(hits.values())[:limit], bounded=len(ranked) > limit,
                                  vector=None if mode == SearchType.text else resolved.id)
+
+
+@dataclass(frozen=True)
+class ResultsScope:
+    """The passages of one passage search that a caller may read (#846, #930): the search's results
+    (its ranked ids, or a selection of them) under the search's own restrictions (access,
+    collection, document and same-chunk filters). Build it only with ``results_scope``; every read
+    and search through it stays among ``chunk_ids`` and within the restrictions."""
+    chunk_ids: frozenset[UUID]
+    restrictions: ChunkQuery
+    """The search's authorized query limited to ``chunk_ids``; its text, mode and limit do not apply."""
+    vector: SearchVector
+    """The search vector a query in the scope is embedded with: the search's own."""
+
+
+async def results_scope(backends: SearchBackends, user: Principal | None, chunk_ids: Sequence[UUID],
+                        criteria: SearchCriteria, user_collection_id: str | None,
+                        filter_definitions: SearchFiltersResponse | None, vector: str | None,
+                        max_results: int) -> ResultsScope:
+    """The scope of a passage search's results ``chunk_ids`` (from the client, at most
+    ``max_results``: ``SEARCH_PASSAGES_LIMIT``). As for a later page of the search
+    (``read_search_hits``), nothing about them is trusted: access to the collection and the criteria
+    are checked again and every read is limited to the ids *and* the search's restrictions, so an id
+    the search could not have returned is never read. Nothing is ranked or embedded here. Raises
+    ``InvalidRequestError`` without ids or with too many, and the search's own errors (collection
+    access, invalid filters, an unknown vector)."""
+    ids = frozenset(chunk_ids)
+    if not 1 <= len(ids) <= max_results:
+        raise InvalidRequestError(f"A search's results are 1 to {max_results} passages")
+    _, query, resolved = await _passage_query(backends, user, criteria, user_collection_id, filter_definitions,
+                                              limit=len(ids), type=SearchType.text, vector=vector)
+    return ResultsScope(chunk_ids=ids, restrictions=replace(query, text="", vector=None, target_vector=None,
+                                                             chunk_ids=ids), vector=resolved)
+
+
+async def search_result_passages(backends: SearchBackends, scope: ResultsScope, query: str, *,
+                                 mode: SearchType = SearchType.hybrid, limit: int = 10, alpha: float = 0.5,
+                                 ) -> list[UUID]:
+    """The ids of the ``limit`` passages of ``scope`` that best match ``query``, best first (#930):
+    the ranking runs only over the search's results, within its restrictions, so it never reaches
+    another passage of the corpus. No LLM call; vector and hybrid search embed the query with the
+    search's vector."""
+    if not query.strip() or len(query) > MAX_TEXT_QUERY_LENGTH:
+        raise InvalidRequestError(f"query must be 1 to {MAX_TEXT_QUERY_LENGTH} characters")
+    if not 1 <= limit <= MAX_DOCUMENT_SEARCH_RESULTS:
+        raise InvalidRequestError(f"limit must be between 1 and {MAX_DOCUMENT_SEARCH_RESULTS}")
+    if not 0 <= alpha <= 1:
+        raise InvalidRequestError("alpha must be between 0 and 1")
+    chunk_query = replace(scope.restrictions, text=query, mode=mode, limit=limit, alpha=alpha,
+                          vector=await _embed_text(scope.vector, mode, query),
+                          target_vector=None if mode == SearchType.text else scope.vector.target_vector)
+    return list(dict.fromkeys(await backends.chunks.ranked_ids(chunk_query)))[:limit]
+
+
+async def read_result_contexts(documents: DocumentRepository, backends: SearchBackends, user: Principal | None,
+                               scope: ResultsScope, chunk_ids: Sequence[UUID], before: int, after: int,
+                               max_chars: int | None = None) -> HitContexts:
+    """The passages of ``scope`` among ``chunk_ids`` (priority order) with up to ``before``/``after``
+    neighbouring chunks each, within ``max_chars`` (``read_scoped_hit_contexts``; #930). A
+    neighbour is read from the passage's document as context although it need not be one of the
+    results (user decision, #930): it belongs to its passage, whose results are the
+    ``anchor_chunk_ids``. Neighbours come from the document's scope for the search's collection
+    (``document_scope``: only the collection's chunks of the document, or a public document's
+    chunks). Ids outside the scope, gone or no longer matching are ``omitted_chunk_ids``."""
+    requested = list(dict.fromkeys(chunk_ids))
+    if len(requested) > document_service.MAX_CONTEXT_HITS:
+        raise InvalidRequestError(f"At most {document_service.MAX_CONTEXT_HITS} chunks can be expanded at once")
+    wanted = [chunk_id for chunk_id in requested if chunk_id in scope.chunk_ids]
+    located = await backends.chunks.document_values(wanted, scope.restrictions, []) if wanted else []
+    collection_id = scope.restrictions.collection_id
+
+    async def scope_of(document_id: UUID) -> DocumentScope | None:
+        try:
+            return await document_service.document_scope(documents, backends.collections, user, document_id,
+                                                          collection_id)
+        except NotFoundError:  # removed from the collection or made private meanwhile
+            return None
+
+    document_ids = list(dict.fromkeys(document_id for _, document_id, _ in located))
+    scopes = dict(zip(document_ids, await asyncio.gather(*map(scope_of, document_ids))))
+    hits = [(scopes[document_id], chunk_id) for chunk_id, document_id, _ in located
+            if scopes[document_id] is not None]
+    found = await document_service.read_scoped_hit_contexts(documents, hits, before, after, max_chars)
+    kept = {chunk_id for passage in found.passages for chunk_id in passage.anchor_chunk_ids}
+    return found.model_copy(update={"omitted_chunk_ids": [chunk_id for chunk_id in requested
+                                                          if chunk_id not in kept]})
 
 
 @dataclass(frozen=True)

@@ -65,8 +65,8 @@ Rules every chat follows:
 
 | Part | What it does | Code |
 |---|---|---|
-| Scope | access check and the chunks a chat may read | `features/documents/service.py` (`document_scope`, `read_scope_index`, `read_scope_chunks`); `features/search/service.py` (`read_search_hits`) |
-| Retriever | search, neighbours and reads by position, only inside one checked document scope | `DocumentRetriever`, `ScopedRetriever` in `features/chat/document_evidence.py` |
+| Scope | access check and the chunks a chat may read | `features/documents/service.py` (`document_scope`, `read_scope_index`, `read_scope_chunks`); `features/search/service.py` (`read_search_hits`, `results_scope`) |
+| Retriever | search and neighbours only inside one checked scope (`PassageRetriever`); a document scope adds reads by position | `PassageRetriever`, `ResultsRetriever` in `features/search/scoped.py`; `DocumentRetriever`, `ScopedRetriever` in `features/chat/document_evidence.py` |
 | Planning | one model call that turns a question into searches or a position | `PLAN_PROMPT`, `plan_retrieval`, `gather_evidence` in `document_evidence.py` |
 | Selection or annotation | the reader's selection or open annotation, read again in the scope | `features/chat/document_focus.py` |
 | Framing and fitting | how passages are put before the model; fitting passages and history to the limit | `DocumentFraming`, `SearchFraming`, `fit_request` in `features/chat/service.py` |
@@ -81,6 +81,7 @@ Rules every chat follows:
 | Scope | What may be read | Checked by | Used by |
 |---|---|---|---|
 | Search results | the ids the page chose, read again under the search's criteria and collection | `read_search_hits` (collection access, filters) | Search chat and summary |
+| A search's results, searchable (#930) | the passages one passage search returned (its ranked ids, up to `SEARCH_PASSAGES_LIMIT`) or a selection of them, searched and read only under the search's criteria and collection; a result's neighbours in its document are read as its context though they need not be results | `results_scope`, `search_result_passages`, `read_result_contexts` (`ResultsRetriever`) | none yet (Search chat in #931) |
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
 | One annotation | the span, its tag and the surrounding text | `span_chat.py` (collection access, span in the collection) | span discussion |
@@ -173,14 +174,15 @@ swappable *strategy* behind one contract, for the contextual chats and the Chat 
 server fixes the scope; a strategy decides how to answer inside it and can never widen it. The
 direction agreed so far (2026-12-03):
 
-1. A scope type and a retriever limited to it (public corpus with the applied Search filters, a
-   collection, a document, a fixed selection), checked on the server.
+1. A scope type and a retriever limited to it, checked on the server (#930, done): a document,
+   or a search's results (its whole ranked list or a selection of it), never other passages.
 2. A strategy contract, with *plan once* generalized as the first strategy. A strategy produces
-   the answer itself but emits the common events above. The Search chat without a selection then
-   searches the whole applied search instead of reading the first 20 loaded results; with a
-   selection it stays fixed to it. A chat over Search filters reads only passages that match
-   them, also in Documents mode.
-3. The Chat assistant's pipelines behind the same contract, its page kept working meanwhile.
+   the answer itself but emits the common events above (#931). The Search chat without a
+   selection then searches within the search's results (its whole ranked list) instead of
+   reading the first 20 loaded ones; with a selection it stays fixed to it.
+   Every cited passage is one of the search's results; a neighbouring chunk read as context is
+   cited as the result it surrounds.
+3. The Chat assistant's pipelines behind the same contract, its page kept working meanwhile (#932).
 
 Related: the collection chat (#247), the annotation workspace chat (#679), the Chat assistant's
 sources read on the server (#554), authenticated MCP (#845), summaries research (#357).
