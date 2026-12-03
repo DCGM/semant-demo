@@ -129,8 +129,8 @@ async def test_the_neighbours_of_a_result_are_read_as_its_context_though_they_ar
 async def test_contexts_of_ids_outside_the_results_are_omitted(retriever, ids):
     scope_retriever = await retriever(["chronicle_1"])
 
-    contexts = await scope_retriever.contexts([UUID(ids.chunk["gazette_1"]), UUID(ids.chunk["chronicle_1"])],
-                                              0, 1, 10_000)
+    # An id as text (a citation from the client) is read like a UUID.
+    contexts = await scope_retriever.contexts([UUID(ids.chunk["gazette_1"]), ids.chunk["chronicle_1"]], 0, 1, 10_000)
 
     assert passages(ids, contexts) == [["chronicle_1", "chronicle_2"]]
     assert contexts.omitted_chunk_ids == [UUID(ids.chunk["gazette_1"])]

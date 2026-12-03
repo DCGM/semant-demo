@@ -36,7 +36,7 @@ from semant_demo.adapters.llm.usage import OperationBudget
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
-from semant_demo.core.errors import InvalidRequestError, NotFoundError
+from semant_demo.core.errors import InvalidRequestError
 from semant_demo.features.quota.schemas import QuotaExhaustedResponse
 from semant_demo.features.quota.service import QuotaExhausted
 from semant_demo.features.user_collections import access
@@ -325,8 +325,11 @@ async def results_scope(backends: SearchBackends, user: Principal | None, chunk_
     """The scope of a passage search's results ``chunk_ids`` (from the client, at most
     ``max_results``: ``SEARCH_PASSAGES_LIMIT``). As for a later page of the search
     (``read_search_hits``), nothing about them is trusted: access to the collection and the criteria
-    are checked again and every read is limited to the ids *and* the search's restrictions, so an id
-    the search could not have returned is never read. Nothing is ranked or embedded here. Raises
+    are checked again, and every search within the scope and every result read is limited to the ids
+    *and* the search's restrictions, so an id the search could not have returned is never searched or
+    read as a result. The neighbours of a result are the exception (user decision, #930): they are read
+    from the result's document scope as its context, whether or not they are results or match the
+    chunk filters (``read_result_contexts``). Nothing is ranked or embedded here. Raises
     ``InvalidRequestError`` without ids or with too many, and the search's own errors (collection
     access, invalid filters, an unknown vector)."""
     ids = frozenset(chunk_ids)
@@ -358,33 +361,30 @@ async def search_result_passages(backends: SearchBackends, scope: ResultsScope, 
 
 
 async def read_result_contexts(documents: DocumentRepository, backends: SearchBackends, user: Principal | None,
-                               scope: ResultsScope, chunk_ids: Sequence[UUID], before: int, after: int,
+                               scope: ResultsScope, chunk_ids: Sequence[UUID | str], before: int, after: int,
                                max_chars: int | None = None) -> HitContexts:
     """The passages of ``scope`` among ``chunk_ids`` (priority order) with up to ``before``/``after``
     neighbouring chunks each, within ``max_chars`` (``read_scoped_hit_contexts``; #930). A
     neighbour is read from the passage's document as context although it need not be one of the
-    results (user decision, #930): it belongs to its passage, whose results are the
-    ``anchor_chunk_ids``. Neighbours come from the document's scope for the search's collection
-    (``document_scope``: only the collection's chunks of the document, or a public document's
-    chunks). Ids outside the scope, gone or no longer matching are ``omitted_chunk_ids``."""
-    requested = list(dict.fromkeys(chunk_ids))
-    if len(requested) > document_service.MAX_CONTEXT_HITS:
-        raise InvalidRequestError(f"At most {document_service.MAX_CONTEXT_HITS} chunks can be expanded at once")
+    results nor match the chunk filters (user decision, #930): it belongs to its passage, whose
+    results are the ``anchor_chunk_ids``. Neighbours come from the document's scope for the search's
+    collection (``document_scopes``: only the collection's chunks of the document, or a public
+    document's chunks). Ids outside the scope, gone or no longer matching are ``omitted_chunk_ids``;
+    ids that are not UUIDs (e.g. a garbled citation) are ignored.
+
+    A result is read only when its *document* is in the search's collection, while the search
+    selects chunks by their own link to the collection. The two agree unless adding a chunk to the
+    collection linked the chunk but not its document (a partial write, ``add_chunk``): such a result
+    is omitted rather than read without the document's check (fail closed)."""
+    requested = list(dict.fromkeys(i for i in map(document_service.uuid_or_none, chunk_ids) if i is not None))
+    document_service.check_context_request(len(requested), before, after, max_chars)
     wanted = [chunk_id for chunk_id in requested if chunk_id in scope.chunk_ids]
     located = await backends.chunks.document_values(wanted, scope.restrictions, []) if wanted else []
-    collection_id = scope.restrictions.collection_id
-
-    async def scope_of(document_id: UUID) -> DocumentScope | None:
-        try:
-            return await document_service.document_scope(documents, backends.collections, user, document_id,
-                                                          collection_id)
-        except NotFoundError:  # removed from the collection or made private meanwhile
-            return None
-
     document_ids = list(dict.fromkeys(document_id for _, document_id, _ in located))
-    scopes = dict(zip(document_ids, await asyncio.gather(*map(scope_of, document_ids))))
-    hits = [(scopes[document_id], chunk_id) for chunk_id, document_id, _ in located
-            if scopes[document_id] is not None]
+    scopes = await document_service.document_scopes(documents, backends.collections, user, document_ids,
+                                                     scope.restrictions.collection_id) if document_ids else {}
+    hits = [(found_scope, chunk_id) for chunk_id, document_id, _ in located
+            if (found_scope := scopes[document_id]) is not None]
     found = await document_service.read_scoped_hit_contexts(documents, hits, before, after, max_chars)
     kept = {chunk_id for passage in found.passages for chunk_id in passage.anchor_chunk_ids}
     return found.model_copy(update={"omitted_chunk_ids": [chunk_id for chunk_id in requested

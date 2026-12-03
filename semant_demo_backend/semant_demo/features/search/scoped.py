@@ -9,16 +9,37 @@ other ids. The scope is checked before the retriever is built:
 * a search's results: ``search.service.ResultsScope``, the passages one passage search returned
   (its ranked ids) or a selection of them, never other passages of the corpus (:class:`ResultsRetriever`).
 """
-from collections.abc import Sequence
+import logging
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+import httpx
+
 from semant_demo.adapters.weaviate.documents import DocumentRepository
+from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.documents.schemas import HitContexts
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import SearchType
 from semant_demo.features.user_collections.access import Principal
+
+logger = logging.getLogger(__name__)
+
+RESULTS_SEARCH_UNAVAILABLE = "The search within the results is not available right now. Please try again later."
+
+
+@contextmanager
+def search_unavailable(message: str, label: str) -> Iterator[None]:
+    """A search that embeds its query fails as ``ServiceUnavailableError(message)``, which a chat
+    shows, when the embedding service cannot be reached, fails or answers unusably (an error status,
+    not JSON, a wrong shape or count). Logged with ``label`` and the error type only, never the query."""
+    try:
+        yield
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        logger.warning("%s search failed: %s", label, type(e).__name__)
+        raise ServiceUnavailableError(message) from e
 
 
 class PassageRetriever(Protocol):
@@ -46,8 +67,10 @@ class ResultsRetriever:
     scope: search_service.ResultsScope
 
     async def search(self, query: str, limit: int) -> list[UUID]:
-        return await search_service.search_result_passages(self.backends, self.scope, query,
-                                                           mode=SearchType.hybrid, limit=limit)
+        """Hybrid search; an embedding failure is ``ServiceUnavailableError`` (``search_unavailable``)."""
+        with search_unavailable(RESULTS_SEARCH_UNAVAILABLE, "Results"):
+            return await search_service.search_result_passages(self.backends, self.scope, query,
+                                                               mode=SearchType.hybrid, limit=limit)
 
     async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
         return await search_service.read_result_contexts(self.documents, self.backends, self.user, self.scope,

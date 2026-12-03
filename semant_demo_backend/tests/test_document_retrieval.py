@@ -7,14 +7,16 @@ of which only the chunks linked to that collection count (ADR 0006). Every read 
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 
-from semant_demo.core.errors import InvalidRequestError, NotFoundError
+from semant_demo.core.errors import InvalidRequestError, NotFoundError, ServiceUnavailableError
 from semant_demo.features.documents import service
 from semant_demo.features.documents.schemas import Document, DocumentChunk
 from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.search import service as search_service
-from semant_demo.features.search.schemas import Op, SearchResultChunk, SearchType
+from semant_demo.features.search.schemas import ChunkQuery, Op, SearchResultChunk, SearchType
+from semant_demo.features.search.scoped import RESULTS_SEARCH_UNAVAILABLE, ResultsRetriever
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.search.vectors import SearchVector, SearchVectors
 from semant_demo.features.user_collections.access import AuthenticationRequired
@@ -388,3 +390,64 @@ async def test_searches_are_bounded(arguments):
         await search_service.search_document_passages(search_backends(chunks), SCOPE,
                                                       **{"query": "hejtman", **arguments})
     assert chunks.queries == []
+
+
+###################################
+# A search's results (#930)       #
+###################################
+
+class FailingEmbedder:
+    def __init__(self, error):
+        self.error = error
+
+    async def embed_query(self, text):
+        raise self.error
+
+
+def results_scope(ids, embedder=None):
+    vector = SearchVector("qwen", "Qwen", "", "Qwen3_Embedding_0_6B", embedder or Embedder())
+    return search_service.ResultsScope(chunk_ids=frozenset(ids),
+                                       restrictions=ChunkQuery(text="", mode=SearchType.text, limit=1,
+                                                               chunk_ids=frozenset(ids)),
+                                       vector=vector)
+
+
+class NoStore:
+    """Any store call fails the test."""
+    def __getattr__(self, name):
+        raise AssertionError(f"unexpected store call {name}")
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError("embedding service down"), ValueError("Expected 1 embedding"),
+                                   KeyError("data")])
+async def test_an_unusable_embedding_of_a_results_search_is_service_unavailable(error, caplog):
+    scope = results_scope([uuid4()], FailingEmbedder(error))
+    retriever = ResultsRetriever(NoStore(), SearchBackends(chunks=NoStore(), collections=None, vectors=None), None,
+                                 scope)
+
+    with pytest.raises(ServiceUnavailableError) as raised:
+        await retriever.search("hejtman", 5)
+
+    assert str(raised.value) == RESULTS_SEARCH_UNAVAILABLE
+    assert "hejtman" not in caplog.text
+
+
+@pytest.mark.parametrize("arguments", [(11, 0, None), (0, -1, None), (0, 0, -1)])
+async def test_result_contexts_are_bounded_before_any_store_call(arguments):
+    scope = results_scope([uuid4()])
+
+    with pytest.raises(InvalidRequestError):
+        await search_service.read_result_contexts(NoStore(), SearchBackends(chunks=NoStore(), collections=NoStore(),
+                                                                             vectors=None),
+                                                  None, scope, list(scope.chunk_ids), *arguments)
+
+
+async def test_result_ids_outside_the_scope_or_not_uuids_read_nothing():
+    inside, outside = uuid4(), uuid4()
+    scope = results_scope([inside])
+
+    result = await search_service.read_result_contexts(
+        NoStore(), SearchBackends(chunks=NoStore(), collections=NoStore(), vectors=None), None, scope,
+        [str(outside), "garbled", 7], 1, 1)
+
+    assert (result.passages, result.omitted_chunk_ids) == ([], [outside])
