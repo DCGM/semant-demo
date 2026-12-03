@@ -27,7 +27,7 @@ from semant_demo.features.search.service import SUMMARY_QUOTA_WARNING
 from semant_demo.main import create_app
 from semant_demo.opentelemetry import UnhandledRequestError
 from semant_demo.routes.dependencies import get_annotation_store, get_document_summarizer_loader, get_documents, \
-    get_search_backends, get_topicer, get_user_collections
+    get_search_backends, get_summarizer_loader, get_topicer, get_user_collections
 from tests.app_support import make_test_config, offline_weaviate
 from tests.auth_support import auth_headers, register
 from tests.corpus import load_corpus
@@ -425,6 +425,12 @@ async def test_a_chat_left_mid_stream_closes_the_provider_stream_and_settles(ai,
 async def test_search_chat_streams_for_a_guest_about_the_chosen_results_and_is_settled(ai):
     hits = [hit("Jan Novák byl kronikář."), hit("Obec měla školu."), hit("Jiný odstavec.")]
     ai.app.dependency_overrides[get_search_backends] = lambda: search_backends(FakeChunks(hits))
+
+    def broken_summarizer():
+        raise RuntimeError("search_summarizer.yaml is broken")
+
+    # A question never loads the search summarizer (#651): a broken summary config cannot fail it.
+    ai.app.dependency_overrides[get_summarizer_loader] = lambda: broken_summarizer
     body = {"question": "Kdo psal kroniku?", "history": [], "chunk_ids": [str(hits[2].id), str(hits[0].id)],
             "criteria": {"text_query": "kronika"}}
     guest = await ai.guest()

@@ -549,13 +549,17 @@ def _summary(summary: SummaryInput, chunks: list[DocumentChunk], total_chunks: i
 
 async def prepare_document_summary(documents: DocumentRepository, collections: UserCollectionRepository,
                                    user: Principal | None, collection_id: str | UUID, document_id: str | UUID,
-                                   request: ContextChatRequest, summarizer: TemplatedDocumentSummarizer
-                                   ) -> PreparedChat:
+                                   request: ContextChatRequest,
+                                   load_summarizer: Callable[[], TemplatedDocumentSummarizer]) -> PreparedChat:
     """A summary of ``document_id`` in ``collection_id`` (#249, #651), checked as a question is
     (``prepare_document_chat``): the scope's first ``chunk_limit`` chunks in document order (at
     most ``MAX_SCOPE_READ``), so a longer scope is summarized in part (``coverage: part``); the
-    history is not used."""
+    history is not used. ``load_summarizer`` is called after the access check, so a denied
+    request is 401/404 whatever the summarizer's configuration. Chunks without an order are
+    left out (ADR 0009 gives every chunk one), and a scope too long to index (``ScopeTooLong``)
+    is refused, as for a question."""
     scope, index = await _read_scope(documents, collections, user, collection_id, document_id)
+    summarizer = load_summarizer()
     limit = min(summarizer.chunk_limit, documents_service.MAX_SCOPE_READ)
     # Several chunks may share an order (a damaged import): the limit counts chunks.
     chunks = (await documents_service.read_scope_chunks(documents, scope, index.orders[:limit]))[:limit]
@@ -589,12 +593,12 @@ async def prepare_search_chat(backends: search_service.SearchBackends, llm: Stre
 
 async def prepare_search_summary(backends: search_service.SearchBackends, user: Principal | None,
                                  request: SearchChatRequest, filter_definitions: SearchFiltersResponse | None,
-                                 summarizer: TemplatedSearchResultsSummarizer) -> PreparedChat:
+                                 load_summarizer: Callable[[], TemplatedSearchResultsSummarizer]) -> PreparedChat:
     """A summary of the search results ``request.chunk_ids`` (#245, #651), read again as for a
     question (``prepare_search_chat``), in result order; the history is not used. An input
     above the ``search_summary`` limit is refused when the call is made (an ``error`` event)."""
     hits = await _read_search_results(backends, user, request, filter_definitions)
-    summary = summarizer.results_summary_input(request.criteria.text_query or "", hits, request.summarize)
+    summary = load_summarizer().results_summary_input(request.criteria.text_query or "", hits, request.summarize)
     return _summary(summary, list(hits), len(hits))
 
 

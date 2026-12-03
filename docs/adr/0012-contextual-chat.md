@@ -25,7 +25,8 @@ the backend. Already in place:
   persistence (Q6) is deferred.
 - Backend: `POST /api/rag` (corpus Chat assistant; it takes source text from the client,
   which ADR 0006 does not allow for new chats), `POST /api/summarize/{type}` and the
-  document summary route (#249), the streamed span discussion `POST /api/ai/discuss_span`,
+  document summary route (#249; both removed in #651, when the chat routes took over the
+  summaries), the streamed span discussion `POST /api/ai/discuss_span`,
   the agentic RAG pipeline with tool calls, `count_annotations`, and the daily AI allowance
   (#396, #408).
 
