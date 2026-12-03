@@ -448,7 +448,7 @@
         @stop="searchChat.stop"
         @cite="showChatSource"
         @new-conversation="searchChat.reset"
-        @summarize="summarizeResults"
+        @summarize="searchChat.summarize"
       />
     </RightSidebarPanel>
 
@@ -479,7 +479,7 @@
 import { storeToRefs } from 'pinia'
 import { ref, computed, onMounted, nextTick, onBeforeUnmount, reactive, shallowRef, watch } from 'vue'
 import { QPage, QForm, QInput, QBtn, QBtnToggle, QCard, QCardSection, QSeparator, QSelect, QRange, QItem, QItemSection, QItemLabel, QBanner, QSpinner, QTabs, QTab, Notify, useQuasar } from 'quasar'
-import { SearchType, WriteOutcome, type SearchFilter, type SearchVectorInfo, type SummaryLength } from 'src/generated/api'
+import { SearchType, WriteOutcome, type SearchFilter, type SearchVectorInfo } from 'src/generated/api'
 import { captureSession, useApi } from 'src/shared/api'
 import { useUserStore } from 'src/features/auth/userStore'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
@@ -497,13 +497,11 @@ import { documentPopulation, passagePopulation, useResultCharts, type RankedChar
 import { withChartFilter, type ChartFilter } from 'src/features/analytics/corpusOverview'
 import ExploreVisualizations from 'src/features/explore/ExploreVisualizations.vue'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
-import { citedSources, MAX_SEARCH_CHAT_RESULTS, useScopedChat, type ChatAnswer, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
-import { summaryPrompt } from 'src/shared/summaryLength'
+import { MAX_SEARCH_CHAT_RESULTS, useScopedChat, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
 import { plural } from 'src/shared/plural'
 import SearchResultCard from './SearchResultCard.vue'
 import DocumentResultCard from './DocumentResultCard.vue'
 import { escapeClearsSelection } from './resultLayout'
-import { asSearchResponse } from './searchResults'
 import {
   criteriaChips, criteriaOfFilterValues, filterTarget, formatFilterLabel, historyFiltersOf, intervalBounds,
   nominalValuesOf, offeredCriteria, withNominalValues, withYearRange, yearRangeOf, type CriterionChip, type IntervalValue
@@ -777,32 +775,6 @@ const SEARCH_CHAT_QUESTIONS = [
   'What do these results have in common?',
   'Which people, places and dates appear in these results?'
 ]
-
-/**
- * A summary of exactly the chat's results (the selected ones, or the first loaded), as the
- * conversation's next answer: `/api/summarize` numbers them [doc1]... in result order. A
- * failed generation (the route's fallback text, `failed`) is a failed answer.
- */
-function summarizeResults (length: SummaryLength) {
-  void searchChat.summarize(summaryPrompt(length), async (scope, signal): Promise<ChatAnswer> => {
-    // The scope's results, in its (result) order.
-    const ids = new Set(scope.chunkIds)
-    const subset = results.value.filter(result => ids.has(result.id))
-    const searchResponse = asSearchResponse(scope.criteria.textQuery ?? '', passages.results.value?.timeSpent ?? 0, subset)
-    const data = await api.summarizeApiSummarizeSummaryTypePost({ summaryType: 'results', searchResponse, length }, { signal })
-    if (data.failed) return { text: '', sources: [], error: data.summary }
-    return {
-      text: data.summary,
-      sources: citedSources(data.summary, subset.map(result => ({
-        chunkId: result.id,
-        documentId: result.document,
-        order: result.order ?? null,
-        fromPage: result.fromPage ?? null,
-        toPage: result.toPage ?? null
-      })))
-    }
-  })
-}
 
 /** A citation shows its result and opens it in the Document panel; it never changes the selection (the scope). */
 async function showChatSource (source: ChatSource) {

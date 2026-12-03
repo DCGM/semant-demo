@@ -65,7 +65,7 @@ def feature_for_request(path: str, method: str) -> str | None:
         return "rag"
     if path == "/api/search":
         return "search"
-    if path.startswith("/api/summarize/") or path == "/api/question":
+    if path == "/api/question":
         return "summarize"
     if path.startswith("/api/ai/"):
         return "ai_assistance"
@@ -192,7 +192,7 @@ _RAW_URL_SPAN_ATTRIBUTES = ("http.target", "http.url", "url.path", "url.full", "
 
 
 def route_template(scope: Scope) -> str:
-    """The matched route's path template, e.g. ``/api/summarize/{summary_type}``.
+    """The matched route's path template, e.g. ``/api/user_collections/{collection_id}``.
 
     Never the raw path: path parameters can carry user text (a question, a search).
     """

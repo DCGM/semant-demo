@@ -72,6 +72,9 @@ the backend. Already in place:
      sources, so follow-up questions ask about it. Each page also suggests a few questions
      of its own while the conversation is empty. The summary scopes Focused/Broader/Extensive are gone; the document summary
      covers only the document's chunks in the collection, as the chat does (ADR 0006).
+     Since #651 the chat routes make the summaries too (a request with `summarize` instead of
+     a question), streamed like an answer with the summarizer's prompts and its own model
+     tier, so the client sends no source text and citations are mapped once, on the server.
    - Signed-out users may use it under the daily AI allowance and its warnings, like Summary
      and the Chat assistant.
 4. **Document chat (#248)**
@@ -125,7 +128,8 @@ the backend. Already in place:
   | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection; the document must belong to it | sign-in, collection read access; allowance |
 
   Sign-in and read access follow the document summary route
-  (`POST /api/user_collections/{cid}/documents/{did}/summary`); the allowance is the daily AI
+  (`POST /api/user_collections/{cid}/documents/{did}/summary`, replaced by this route's
+  `summarize` in #651); the allowance is the daily AI
   allowance of the caller (`get_allowance_budget`).
 
 - **Request:** `question`, `history`, for Search `chunk_ids` (bounded by the search

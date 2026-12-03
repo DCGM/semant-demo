@@ -1,4 +1,4 @@
-"""Summary length levels (#360): configuration, both summarizers, the use cases and the routes."""
+"""Summary length levels (#360): configuration, both summarizers and the chat routes that stream them (#651)."""
 from types import SimpleNamespace
 
 import pytest
@@ -9,17 +9,17 @@ from httpx import ASGITransport, AsyncClient
 
 from semant_demo.config import SCRIPT_PATH
 from semant_demo.features.search.schemas import SearchRequest
-from semant_demo.features.summarization import service
 from semant_demo.features.summarization.document import TemplatedDocumentSummarizer, load_document_summarizer
 from semant_demo.features.summarization.schemas import SummaryLength
 from semant_demo.features.summarization.templated import SummaryLengths, TemplatedSearchResultsSummarizer, \
     load_summarizer
 from semant_demo.main import create_app
-from semant_demo.routes.dependencies import get_summarizer
+from semant_demo.routes.dependencies import get_llm, get_search_backends, get_summarizer
 from semant_demo.utils.template import Template
 from tests.app_support import make_test_config, offline_weaviate
 from tests.auth_support import auth_headers, register
 from tests.fakes import FakeLlm
+from tests.test_search_service import FakeChunks, backends as search_backends
 from tests.test_summarization import test_document_service as documents
 from tests.test_summarization.test_service import results
 
@@ -36,8 +36,8 @@ def search_summarizer(llm, lengths=LENGTHS) -> TemplatedSearchResultsSummarizer:
     return summarizer
 
 
-def document_summarizer(llm, lengths=LENGTHS) -> TemplatedDocumentSummarizer:
-    summarizer = load_document_summarizer(str(CONFIGS / "document_summarizer.yaml"), llm)
+def document_summarizer(lengths=LENGTHS) -> TemplatedDocumentSummarizer:
+    summarizer = load_document_summarizer(str(CONFIGS / "document_summarizer.yaml"))
     summarizer.gen_summary_lengths = SummaryLengths.model_validate(lengths)
     summarizer.gen_summary_system_prompt = ECHO
     return summarizer
@@ -91,16 +91,17 @@ def test_a_malformed_length_level_fails_at_load(tmp_path, cls, name, prefix):
         cls.create(write_config(tmp_path, name, malformed))
 
 
-async def test_the_token_limit_is_the_model_options_for_every_level():
+def test_the_token_limit_is_the_model_options_for_every_level():
     # The level sets only the word limit; the token limit stays a safety limit (#441 review).
-    llm = FakeLlm()
-    summarizer = search_summarizer(llm)
-    summarizer.gen_results_summary_model_options.max_completion_tokens = 700
+    search = search_summarizer(FakeLlm())
+    search.gen_results_summary_model_options.max_completion_tokens = 700
+    document = document_summarizer()
+    document.gen_summary_model_options.max_completion_tokens = 900
+    hits = results("Lhota.").results
 
     for length in SummaryLength:
-        await service.summarize(summarizer, "results", results("Lhota."), length=length)
-
-    assert [options["max_tokens"] for _, _, options in llm.calls] == [700] * len(SummaryLength)
+        assert search.results_summary_input("q", hits, length).max_tokens == 700
+        assert document.summary_input(hits, length=length).max_tokens == 900
 
 
 @pytest.mark.parametrize("length, expected", [
@@ -108,20 +109,17 @@ async def test_the_token_limit_is_the_model_options_for_every_level():
     (SummaryLength.short, "length=short brevity=50"),
     (SummaryLength.detailed, "length=detailed brevity=250"),
 ])
-async def test_the_results_summary_follows_the_length_level(length, expected):
-    llm = FakeLlm()
+def test_the_results_summary_follows_the_length_level(length, expected):
+    summary = search_summarizer(FakeLlm()).results_summary_input("q", results("Jan Novák.").results, length)
 
-    await service.summarize(search_summarizer(llm), "results", results("Jan Novák byl kronikář."), length=length)
-
-    assert sent(llm) == expected
+    assert summary.messages[0]["content"] == expected
 
 
-async def test_the_configured_default_level_is_used_when_none_is_requested():
-    llm = FakeLlm()
+def test_the_configured_default_level_is_used_when_none_is_requested():
+    summarizer = search_summarizer(FakeLlm(), {**LENGTHS, "default": "detailed"})
 
-    await service.summarize(search_summarizer(llm, {**LENGTHS, "default": "detailed"}), "results", results("Lhota."))
-
-    assert sent(llm) == "length=detailed brevity=250"
+    assert summarizer.results_summary_input("q", results("Lhota.").results).messages[0]["content"] \
+        == "length=detailed brevity=250"
 
 
 async def test_the_results_summary_of_a_search_uses_the_default_level():
@@ -142,16 +140,10 @@ async def test_the_results_summary_of_a_search_uses_the_default_level():
     (None, "length=short brevity=50"),
     (SummaryLength.detailed, "length=detailed brevity=250"),
 ])
-async def test_the_document_summary_follows_the_length_level(length, expected):
-    llm = FakeLlm()
+def test_the_document_summary_follows_the_length_level(length, expected):
+    summary = document_summarizer().summary_input([documents.chunk(0)], length=length)
 
-    response = await service.summarize_document(documents.FakeDocuments([documents.chunk(0)]),
-                                                documents.FakeCollections(), document_summarizer(llm),
-                                                documents.OWNER, documents.DOCUMENT, documents.COLLECTION,
-                                                length=length)
-
-    assert response.summary == "fake reply"
-    assert sent(llm) == expected
+    assert summary.messages[0]["content"] == expected
 
 
 @pytest.mark.parametrize("name", ["search_summarizer.yaml", "document_summarizer.yaml"])
@@ -175,39 +167,40 @@ async def app(tmp_path):
             yield SimpleNamespace(app=app, client=client)
 
 
-SEARCH_RESPONSE = results("Jan Novák byl kronikář.").model_dump(mode="json")
+def search_summary_body(**fields) -> tuple[dict, FakeChunks]:
+    hits = results("Jan Novák byl kronikář.").results
+    return ({"summarize": "short", "chunk_ids": [str(h.id) for h in hits], "criteria": {"text_query": "kronikář"},
+             **fields}, FakeChunks(hits))
 
 
-async def test_the_summarize_route_passes_the_length_level(app):
+@pytest.mark.parametrize("length, expected", [("detailed", "length=detailed brevity=250"),
+                                              ("short", "length=short brevity=50")])
+async def test_the_search_chat_route_passes_the_length_level(app, length, expected):
     llm = FakeLlm()
+    body, chunks = search_summary_body(summarize=length)
     app.app.dependency_overrides[get_summarizer] = lambda: search_summarizer(llm)
+    app.app.dependency_overrides[get_search_backends] = lambda: search_backends(chunks)
+    app.app.dependency_overrides[get_llm] = lambda: llm
 
-    response = await app.client.post("/api/summarize/results", params={"length": "detailed"}, json=SEARCH_RESPONSE)
+    response = await app.client.post("/api/search/chat", json=body)
 
     assert response.status_code == 200, response.text
-    assert sent(llm) == "length=detailed brevity=250"
-
-
-async def test_the_summarize_route_without_a_level_uses_the_default(app):
-    llm = FakeLlm()
-    app.app.dependency_overrides[get_summarizer] = lambda: search_summarizer(llm)
-
-    response = await app.client.post("/api/summarize/results", json=SEARCH_RESPONSE)
-
-    assert response.status_code == 200, response.text
-    assert sent(llm) == "length=short brevity=50"
+    assert sent(llm) == expected
+    assert llm.operations == ["search_summary"]
 
 
 async def test_an_unknown_level_is_rejected_before_any_model_call(app):
     llm = FakeLlm()
-    app.app.dependency_overrides[get_summarizer] = lambda: search_summarizer(llm)
+    body, chunks = search_summary_body(summarize="medium")
+    app.app.dependency_overrides[get_search_backends] = lambda: search_backends(chunks)
+    app.app.dependency_overrides[get_llm] = lambda: llm
     assert (await register(app.client, email="a@example.com", password="StrongPassw0rd!")).status_code == 201
     headers = await auth_headers(app.client, "a@example.com", "StrongPassw0rd!")
 
-    summarize = await app.client.post("/api/summarize/results", params={"length": "medium"}, json=SEARCH_RESPONSE)
+    search = await app.client.post("/api/search/chat", json=body)
     document = await app.client.post(
-        f"/api/user_collections/{documents.COLLECTION}/documents/{documents.DOCUMENT}/summary",
-        params={"length": "medium"}, headers=headers)
+        f"/api/user_collections/{documents.COLLECTION}/documents/{documents.DOCUMENT}/chat",
+        json={"summarize": "medium"}, headers=headers)
 
-    assert (summarize.status_code, document.status_code) == (422, 422)
-    assert llm.calls == []
+    assert (search.status_code, document.status_code) == (422, 422)
+    assert llm.calls == [] and llm.operations == []

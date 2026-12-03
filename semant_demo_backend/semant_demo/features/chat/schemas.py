@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from semant_demo.features.documents.criteria import SearchCriteria
+from semant_demo.features.summarization.schemas import SummaryLength
 
 MAX_HISTORY_TURNS = 40
 """Earlier turns a request may carry (20 questions and answers); older ones are left out
@@ -34,16 +35,26 @@ class ChatTurn(BaseModel):
 
 
 class ContextChatRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    """A ``question`` about the scope, or a summary of it (``summarize``: its length level, #651);
+    exactly one of them. A summary is made with the page's summarizer configuration and its own
+    model tier, from the scope alone: ``history`` is not given to it."""
+    question: str | None = Field(None, min_length=1, max_length=MAX_QUESTION_CHARS)
+    summarize: SummaryLength | None = None
     history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
 
     @field_validator("question")
     @classmethod
-    def _not_blank(cls, question: str) -> str:
+    def _not_blank(cls, question: str | None) -> str | None:
         """A question of only whitespace is refused (422), as the chat panel never sends one."""
-        if not question.strip():
+        if question is not None and not question.strip():
             raise ValueError("The question must not be blank.")
         return question
+
+    @model_validator(mode="after")
+    def _question_or_summary(self) -> "ContextChatRequest":
+        if (self.question is None) == (self.summarize is None):
+            raise ValueError("Send either a question or summarize, not both.")
+        return self
 
 
 class SelectionFocus(BaseModel):
@@ -76,13 +87,20 @@ DocumentFocus = Annotated[SelectionFocus | AnnotationFocus, Field(discriminator=
 
 
 class DocumentChatRequest(ContextChatRequest):
-    """A question about a document (#248). ``focus``: what the user selected in the reader, which
-    the question may be about ("what does this mean?"); omitted when nothing is selected."""
+    """A question about a document (#248), or its summary. ``focus``: what the user selected in
+    the reader, which the question may be about ("what does this mean?"); omitted when nothing is
+    selected, and never sent with ``summarize`` (a summary is of the document)."""
     focus: DocumentFocus | None = None
+
+    @model_validator(mode="after")
+    def _no_focus_for_a_summary(self) -> "DocumentChatRequest":
+        if self.summarize is not None and self.focus is not None:
+            raise ValueError("A summary is of the document; it takes no focus.")
+        return self
 
 
 class SearchChatRequest(ContextChatRequest):
-    """A question about search results (#245). ``chunk_ids`` are the results the page chose
+    """A question about search results (#245), or their summary. ``chunk_ids`` are the results the page chose
     (the first ``MAX_SEARCH_CHAT_RESULTS`` selected or loaded ones), in result order; ``criteria`` and
     ``user_collection_id`` are those of the search. The server reads the passages again
     under them, so an id the search could not have returned is left out (ADR 0006)."""

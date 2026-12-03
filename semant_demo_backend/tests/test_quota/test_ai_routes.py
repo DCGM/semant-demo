@@ -47,7 +47,6 @@ GUEST_ROUTES = {
     "explain": ("/api/rag/explain", {"rag_id": "adaptive", "selected_text": "Novák", "full_answer": "Novák [doc1]",
                                      "sources": [hit("Jan Novák byl kronikář.").model_dump(mode="json")]}),
     "question": ("/api/question", {"question_text": "Kdo byl Novák?", "search_response": SEARCH_RESPONSE}),
-    "summarize": ("/api/summarize/results", SEARCH_RESPONSE),
 }
 
 
@@ -138,7 +137,7 @@ async def test_an_agentic_rag_answer_settles_all_its_calls_as_one_operation(ai):
     assert status["reserved_usd"] == 0 and status["charged_usd"] > 0
 
 
-@pytest.mark.parametrize("route", ["explain", "question", "summarize"])
+@pytest.mark.parametrize("route", ["explain", "question"])
 async def test_an_admitted_guest_operation_is_charged(ai, route):
     path, body = GUEST_ROUTES[route]
     await ai.guest()
@@ -264,26 +263,31 @@ def summary_stores(user_id: str):
     return Collections(), documents.FakeDocuments([documents.chunk(0), documents.chunk(1)])
 
 
-async def test_document_summary_admits_after_authorization(ai):
+async def test_a_document_summary_streams_as_its_own_operation_admitted_after_authorization(ai):
+    # #651: the document chat route makes the summary, as one operation of its own feature.
     account, headers = await ai.account()
     collections, chunks = summary_stores(account.id)
     ai.app.dependency_overrides[get_user_collections] = lambda: collections
     ai.app.dependency_overrides[get_documents] = lambda: chunks
-    path = f"/api/user_collections/{documents.COLLECTION}/documents/{documents.DOCUMENT}/summary"
+    base = f"/api/user_collections/{documents.COLLECTION}/documents"
+    path, body = f"{base}/{documents.DOCUMENT}/chat", {"summarize": "short"}
 
-    summarized = await ai.client.post(path, json={}, headers=headers)
-    other = await ai.client.post(f"/api/user_collections/{documents.COLLECTION}/documents/"
-                                 f"{documents.OUTSIDE_DOCUMENT}/summary", json={}, headers=headers)
+    summarized = await ai.client.post(path, json=body, headers=headers)
+    other = await ai.client.post(f"{base}/{documents.OUTSIDE_DOCUMENT}/chat", json=body, headers=headers)
     await ai.exhaust(account)
-    refused = await ai.client.post(path, json={}, headers=headers)
+    refused = await ai.client.post(path, json=body, headers=headers)
 
     assert summarized.status_code == 200, summarized.text
+    events = [json.loads(line) for line in summarized.text.splitlines()]
+    assert "".join(e["text"] for e in events if e["event"] == "delta") == "Fake summary of 2 passage(s); last [doc2]."
+    assert [(s["citation"], s["chunk_id"]) for s in events[-2]["sources"]] == [(2, str(chunks._chunks[1].id))]
+    assert events[-1]["event"] == "end" and events[-1]["coverage"] == "all"
     assert other.status_code == 404
     assert_refused(refused, "account")
     assert len(ai.provider.paths) == 1
     # The summary and the exhausting operation; the denied request reserved nothing.
-    assert ai.rows("SELECT feature FROM llm_quota_operation ORDER BY started_at") \
-        == [("document_summary",), ("test",)]
+    assert ai.rows("SELECT feature, status FROM llm_quota_operation ORDER BY started_at") \
+        == [("document_summary", "settled"), ("test", "settled")]
 
 
 async def test_document_chat_streams_an_answer_admitted_after_authorization_and_settled(ai):
@@ -437,13 +441,34 @@ async def test_search_chat_streams_for_a_guest_about_the_chosen_results_and_is_s
     assert ai.rows("SELECT status FROM llm_quota_operation WHERE feature = 'context_chat'") == [("settled",)]
 
 
+async def test_a_search_summary_streams_for_a_guest_as_its_own_operation(ai):
+    # #651: the Search chat route makes the results summary of the chosen results.
+    hits = [hit("Jan Novák byl kronikář."), hit("Obec měla školu."), hit("Jiný odstavec.")]
+    ai.app.dependency_overrides[get_search_backends] = lambda: search_backends(FakeChunks(hits))
+    body = {"summarize": "detailed", "chunk_ids": [str(hits[2].id), str(hits[0].id)],
+            "criteria": {"text_query": "kronika"}}
+    guest = await ai.guest()
+
+    summarized = await ai.client.post("/api/search/chat", json=body)
+    await ai.exhaust(guest)
+    refused = await ai.client.post("/api/search/chat", json=body)
+
+    assert summarized.status_code == 200, summarized.text
+    events = [json.loads(line) for line in summarized.text.splitlines()]
+    assert "".join(e["text"] for e in events if e["event"] == "delta") == "Fake summary of 2 passage(s); last [doc2]."
+    assert [(s["citation"], s["chunk_id"]) for s in events[-2]["sources"]] == [(2, str(hits[0].id))]
+    assert_refused(refused, "guest")
+    assert len(ai.provider.paths) == 1
+    assert ai.rows("SELECT feature, status FROM llm_quota_operation WHERE feature != 'test'") \
+        == [("search_summary", "settled")]
+
+
 def test_ai_routes_declare_the_429_and_search_does_not(openapi_schema):
     paths = openapi_schema["paths"]
 
-    for path in ("/api/rag", "/api/rag/explain", "/api/question", "/api/summarize/{summary_type}",
+    for path in ("/api/rag", "/api/rag/explain", "/api/question",
                  "/api/ai/discuss_span", "/api/ai/suggest_spans/thorough", "/api/ai/suggest_spans/optimized",
                  "/api/ai/suggest_spans/selection",
-                 "/api/user_collections/{collection_id}/documents/{document_id}/summary",
                  "/api/user_collections/{collection_id}/documents/{document_id}/chat", "/api/search/chat"):
         refused = paths[path]["post"]["responses"]["429"]
         assert refused["content"]["application/json"]["schema"]["$ref"].endswith("/QuotaExhaustedResponse")

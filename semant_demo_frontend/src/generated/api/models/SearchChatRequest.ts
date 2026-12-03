@@ -20,6 +20,13 @@ import {
     ChatTurnToJSON,
     ChatTurnToJSONTyped,
 } from './ChatTurn';
+import type { SummaryLength } from './SummaryLength';
+import {
+    SummaryLengthFromJSON,
+    SummaryLengthFromJSONTyped,
+    SummaryLengthToJSON,
+    SummaryLengthToJSONTyped,
+} from './SummaryLength';
 import type { SearchCriteria } from './SearchCriteria';
 import {
     SearchCriteriaFromJSON,
@@ -29,7 +36,7 @@ import {
 } from './SearchCriteria';
 
 /**
- * A question about search results (#245). ``chunk_ids`` are the results the page chose
+ * A question about search results (#245), or their summary. ``chunk_ids`` are the results the page chose
  * (the first ``MAX_SEARCH_CHAT_RESULTS`` selected or loaded ones), in result order; ``criteria`` and
  * ``user_collection_id`` are those of the search. The server reads the passages again
  * under them, so an id the search could not have returned is left out (ADR 0006).
@@ -42,7 +49,13 @@ export interface SearchChatRequest {
      * @type {string}
      * @memberof SearchChatRequest
      */
-    question: string;
+    question?: string | null;
+    /**
+     * 
+     * @type {SummaryLength}
+     * @memberof SearchChatRequest
+     */
+    summarize?: SummaryLength | null;
     /**
      * 
      * @type {Array<ChatTurn>}
@@ -69,11 +82,12 @@ export interface SearchChatRequest {
     userCollectionId?: string | null;
 }
 
+
+
 /**
  * Check if a given object implements the SearchChatRequest interface.
  */
 export function instanceOfSearchChatRequest(value: object): value is SearchChatRequest {
-    if (!('question' in value) || value['question'] === undefined) return false;
     if (!('chunkIds' in value) || value['chunkIds'] === undefined) return false;
     if (!('criteria' in value) || value['criteria'] === undefined) return false;
     return true;
@@ -89,7 +103,8 @@ export function SearchChatRequestFromJSONTyped(json: any, ignoreDiscriminator: b
     }
     return {
         
-        'question': json['question'],
+        'question': json['question'] == null ? undefined : json['question'],
+        'summarize': json['summarize'] == null ? undefined : SummaryLengthFromJSON(json['summarize']),
         'history': json['history'] == null ? undefined : ((json['history'] as Array<any>).map(ChatTurnFromJSON)),
         'chunkIds': json['chunk_ids'],
         'criteria': SearchCriteriaFromJSON(json['criteria']),
@@ -109,6 +124,7 @@ export function SearchChatRequestToJSONTyped(value?: SearchChatRequest | null, i
     return {
         
         'question': value['question'],
+        'summarize': SummaryLengthToJSON(value['summarize']),
         'history': value['history'] == null ? undefined : ((value['history'] as Array<any>).map(ChatTurnToJSON)),
         'chunk_ids': value['chunkIds'],
         'criteria': SearchCriteriaToJSON(value['criteria']),
