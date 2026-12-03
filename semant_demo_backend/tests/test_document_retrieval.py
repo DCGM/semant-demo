@@ -213,6 +213,54 @@ async def test_a_requested_chunk_beyond_the_budget_is_omitted():
     assert (result.omitted_chunk_ids, result.truncated) == ([c[12].id], True)
 
 
+PUBLIC_SCOPE = DocumentScope(PUBLIC_DOC)
+
+
+def with_public_document(documents, count=10):
+    """``documents`` with a public document of ``count`` chunks besides RESTRICTED_DOC (orders 0..count-1)."""
+    public = chunks_of(PUBLIC_DOC, count, text=lambda order: "y" * 10)
+    documents.chunks.extend(public)
+    return public
+
+
+async def test_hits_in_several_documents_are_grouped_by_document_never_merged_across_them():
+    documents = FakeDocuments(count=10)
+    r = documents.chunks[:]
+    p = with_public_document(documents)
+
+    result = await service.read_scoped_hit_contexts(
+        documents, [(PUBLIC_SCOPE, p[5].id), (SCOPE, r[5].id), (PUBLIC_SCOPE, p[6].id)], 1, 1)
+
+    # The same orders in two documents stay apart; documents in the order of their first hit.
+    assert [(p_.chunks[0].document, orders(p_)) for p_ in result.passages] == [
+        (PUBLIC_DOC, [4, 5, 6, 7]), (RESTRICTED_DOC, [4, 5, 6])]
+    assert result.passages[0].anchor_chunk_ids == [p[5].id, p[6].id]
+    assert (result.omitted_chunk_ids, result.truncated) == ([], False)
+
+
+async def test_the_budget_is_shared_by_the_documents_in_priority_order():
+    documents = FakeDocuments(count=10, text=lambda order: "x" * 10)
+    r = documents.chunks[:]
+    p = with_public_document(documents)
+
+    # Room for 3 chunks: both hits, then the first hit's nearest neighbour before it.
+    result = await service.read_scoped_hit_contexts(documents, [(PUBLIC_SCOPE, p[5].id), (SCOPE, r[5].id)],
+                                                    1, 1, max_chars=30)
+
+    assert [(p_.chunks[0].document, orders(p_)) for p_ in result.passages] == [
+        (PUBLIC_DOC, [4, 5]), (RESTRICTED_DOC, [5])]
+    assert result.truncated
+
+
+async def test_a_hit_paired_with_another_documents_scope_is_omitted():
+    documents = FakeDocuments(count=10)
+    p = with_public_document(documents)
+
+    result = await service.read_scoped_hit_contexts(documents, [(SCOPE, p[5].id)], 1, 1)
+
+    assert (result.passages, result.omitted_chunk_ids) == ([], [p[5].id])
+
+
 async def test_a_chunk_whose_order_changed_between_the_reads_is_omitted():
     documents = FakeDocuments(count=10)
     moved = documents.chunks[4]

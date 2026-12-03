@@ -5,7 +5,8 @@ The plan is one model call that turns the question (and the end of the conversat
 references like "that person") into either search queries within the document or a position
 (beginning, middle, end) to read by order. The searches, ranges and neighbouring passages come
 from the shared document-scoped services (#842) through :class:`DocumentRetriever`, a small
-interface that another retrieval strategy (#846) or transport can implement. Every read stays in
+interface (the shared ``PassageRetriever`` of #930 plus reads by order) that another retrieval
+strategy (#846) or transport can implement. Every read stays in
 the checked ``DocumentScope``; ids from the client (earlier citations) are re-read there.
 
 Logs never carry the question, the history, queries or document text.
@@ -31,6 +32,7 @@ from semant_demo.features.documents.schemas import DocumentChunk, HitContexts
 from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import SearchType
+from semant_demo.features.search.scoped import PassageRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -63,16 +65,9 @@ class DocumentChatSettings:
     """Chunks read on either side of the user's selection or open annotation."""
 
 
-class DocumentRetriever(Protocol):
-    """Read-only access to one checked document scope."""
-
-    async def search(self, query: str, limit: int) -> list[UUID]:
-        """The ids of the scope's chunks that best match ``query``, best first."""
-        ...
-
-    async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
-        """The scope's chunks among ``chunk_ids`` with their neighbours, within ``max_chars``."""
-        ...
+class DocumentRetriever(PassageRetriever, Protocol):
+    """Read-only access to one checked document scope: the shared ``search`` and ``contexts``
+    (``features/search/scoped.py``, #930) and reads by order and by id."""
 
     async def chunks(self, orders: Sequence[int]) -> list[DocumentChunk]:
         """The scope's chunks at ``orders``, in document order."""

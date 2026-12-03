@@ -198,6 +198,10 @@ class ChunkSearchRepository:
                            .by_id().equal(query.collection_id))
         if query.document_id is not None:
             filters.append(Filter.by_ref(link_on="document").by_id().equal(query.document_id))
+        if query.chunk_ids is not None:
+            if not query.chunk_ids:
+                raise ValueError("A query limited to no chunks matches nothing; it must not be run.")
+            filters.append(Filter.by_id().contains_any(sorted(query.chunk_ids)))
         if query.document_collection_id is not None:
             filters.append(Filter.by_ref(link_on="document").by_ref(link_on="collection")
                            .by_id().equal(query.document_collection_id))
