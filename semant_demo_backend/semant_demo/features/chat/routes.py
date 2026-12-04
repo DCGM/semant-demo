@@ -27,6 +27,7 @@ from semant_demo.features.chat.document_evidence import DocumentChatSettings
 from semant_demo.features.annotations import service as annotations_service
 from semant_demo.features.annotations.service import AnnotationStore
 from semant_demo.features.chat.schemas import ChatEvent, DocumentChatRequest, SearchChatRequest
+from semant_demo.features.chat.strategy import ChatStrategy
 from semant_demo.features.quota.principal import get_allowance_budget
 from semant_demo.features.quota.schemas import QUOTA_EXHAUSTED_RESPONSES
 from semant_demo.features.quota.service import AllowanceBudget
@@ -86,7 +87,7 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
     async def read_span(span_id):
         return await annotations_service.read_span_with_tag(annotations, current_user, collection_id, span_id)
 
-    chat: service.PreparedChat | service.DocumentChat
+    chat: ChatStrategy
     if body.summarize is not None:
         chat = await service.prepare_document_summary(documents, collections, current_user, collection_id,
                                                       document_id, body, load_summarizer)
