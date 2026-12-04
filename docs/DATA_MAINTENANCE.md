@@ -891,12 +891,12 @@ embedder, the classifier or another chunk writer.
 ```mermaid
 flowchart LR
   ingest["chunk_ingest --write"] --> meta["metadata_sync<br/>--document-ids"]
-  meta --> year["chunk_year"]
+  meta --> year["chunk_year<br/>--document-ids"]
   meta --> vis["chunk_document_public<br/>--document-ids"]
   meta --> titles["chunk_titles"]
   ingest --> emb["data_tools/embedder"]
   vis --> cls["data_tools/<br/>meta_data_enrichment"]
-  cls --> sum["chunk_summaries"]
+  cls --> sum["chunk_summaries<br/>--document-ids"]
 ```
 
 1. `metadata_sync --report REPORT --document-ids CHECKPOINT.documents.txt`, then
@@ -908,7 +908,8 @@ flowchart LR
    inferred libraries (`--inferred FILE`) before `--apply`, which refuses unresolved documents
    unless `--accept-incomplete` is given
    ([`metadata_sync`](#kramerius-metadata-sync-metadata_sync-257)).
-2. `chunk_year --write` copies their year to the chunks (a full scan); it needs the metadata.
+2. `chunk_year --write --document-ids CHECKPOINT.documents.txt` copies their year to the
+   chunks; it needs the metadata.
    `chunk_document_public --write --document-ids CHECKPOINT.documents.txt` copies their access
    (`public`) to the chunks, which the import created not public
    ([visibility](#document-visibility-on-chunks-chunk_document_public-793)); it needs the
@@ -936,10 +937,12 @@ flowchart LR
    and the import creates every new chunk not public, so a run straight after the import selects
    none of them (they stay `UNPROCESSED` for a later run). A local model, or
    `include_restricted_documents: true`, also selects the chunks of documents that are not public.
-6. `chunk_summaries --write` is the final pass, after the classification, since it summarizes
-   the chunks' classifications. Until it runs, the new documents have no summaries and match no
-   chunk filter. A run before the classification (e.g. for the language filter) is only interim:
-   the import is not complete while the classification is pending. It is a full-corpus pass.
+6. `chunk_summaries --write --document-ids CHECKPOINT.documents.txt` is the final pass, after
+   the classification, since it summarizes the chunks' classifications. Until it runs, the new
+   documents have no summaries and match no chunk filter. A run before the classification (e.g.
+   for the language filter) is only interim: the import is not complete while the classification
+   is pending. Without `--document-ids` it is a full-corpus pass, which an import does not need
+   (#909).
 7. `import_status --document-ids CHECKPOINT.documents.txt` checks, read-only, that every step
    above reached the imported documents and that the index finds their vectors
    ([Import status](#import-status-import_status-884)).

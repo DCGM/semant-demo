@@ -63,7 +63,7 @@ async def test_appended_data_runs_through_every_stage_and_a_replay_writes_nothin
 
     report, applied, code = await stages.metadata(document_list)
     assert report["counts"]["unresolved"] == {"no_library": 1} and (applied["applied"], code) == (2, 0)
-    years, code = await stages.year()
+    years, code = await stages.year(document_list)
     assert code == 0
     visible, code = await stages.visibility(document_list)
     assert code == 0 and visible["counts"]["written"] == len(of[chronicle])   # the appended chunks
@@ -73,7 +73,7 @@ async def test_appended_data_runs_through_every_stage_and_a_replay_writes_nothin
     assert embedded.embedded == len(lines)
     classified = await stages.classify()
     assert (classified.selected, classified.classified) == (len(shown), len(shown))
-    summarized, code = await stages.summaries()
+    summarized, code = await stages.summaries(document_list)
     assert code == 0
 
     # What each stage hands over: the new public chunks are complete, the unresolved document's
@@ -113,12 +113,12 @@ async def test_appended_data_runs_through_every_stage_and_a_replay_writes_nothin
     assert (imported["counts"]["chunks_inserted"], code) == (0, 0)
     report, applied, code = await stages.metadata(document_list)
     assert (applied["applied"], code) == (0, 1)   # exit 1: nothing eligible (documented)
-    await stages.year()
+    await stages.year(document_list)
     await stages.visibility(document_list)
     await stages.titles_run()
     assert (await stages.embed()).selected == 0
     assert (await stages.classify()).selected == 0
-    await stages.summaries()
+    await stages.summaries(document_list)
     assert await snapshot(seeded_store, names) == before
 
 

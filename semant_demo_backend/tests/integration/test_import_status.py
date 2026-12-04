@@ -48,7 +48,7 @@ async def run_stages(stages, *, leave_out: str | None = None) -> list[UUID]:
     if leave_out != "metadata":
         await stages.metadata(document_list)
     if leave_out != "year":
-        await stages.year()
+        await stages.year(document_list)
     if leave_out != "visibility":
         await stages.visibility(document_list)
     if leave_out != "titles":
@@ -58,7 +58,7 @@ async def run_stages(stages, *, leave_out: str | None = None) -> list[UUID]:
     if leave_out != "classification":
         await stages.classify()
     if leave_out != "summaries":
-        await stages.summaries()
+        await stages.summaries(document_list)
     return metadata_sync.read_document_ids(document_list)
 
 
