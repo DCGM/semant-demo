@@ -15,12 +15,12 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Protocol
 from uuid import UUID
 
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.features.chat import plan_once
-from semant_demo.features.chat.plan_once import Action, Plan, PlanOnceSettings, Position
+from semant_demo.features.chat.plan_once import Action, Method, Plan, PlanOnceSettings, Position
 from semant_demo.features.chat.schemas import ContextChatRequest
 from semant_demo.features.documents import service as documents_service
 from semant_demo.features.documents.schemas import DocumentChunk, HitContexts
@@ -28,11 +28,6 @@ from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import SearchType
 from semant_demo.features.search.scoped import PassageRetriever, search_unavailable
-
-Method = Literal["whole", "search", "beginning", "middle", "end", "focus"]
-"""How the passages were chosen: the whole scope, a search, a range at a position, or only the
-user's selection and the passages around it (#843)."""
-
 
 @dataclass(frozen=True)
 class DocumentChatSettings(PlanOnceSettings):

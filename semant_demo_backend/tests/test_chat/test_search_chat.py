@@ -6,10 +6,10 @@ from uuid import uuid4
 import pytest
 
 from semant_demo.adapters.llm.usage import LlmInputTooLarge
-from semant_demo.config import SCRIPT_PATH
+from semant_demo.config import MAX_PASSAGES_LIMIT, SCRIPT_PATH
 from semant_demo.core.errors import InvalidRequestError, NotFoundError
 from semant_demo.features.chat import service
-from semant_demo.features.chat.schemas import MAX_SEARCH_CHAT_RESULTS, ChatTurn, SearchChatRequest
+from semant_demo.features.chat.schemas import ChatTurn, SearchChatRequest
 from semant_demo.features.documents.criteria import ChunkFilters, DocumentFilters, SearchCriteria
 from semant_demo.features.summarization.schemas import SummaryLength
 from semant_demo.features.summarization.templated import load_summarizer
@@ -164,10 +164,11 @@ def test_the_request_needs_results_and_takes_no_unknown_fields():
         SearchChatRequest(question="?", chunk_ids=[uuid4()], criteria=SearchCriteria(), sources=["text"])
 
 
-def test_a_question_is_about_at_most_the_first_page_of_results():
-    ids = [uuid4() for _ in range(MAX_SEARCH_CHAT_RESULTS + 1)]
+def test_a_question_may_be_about_a_whole_ranking_up_to_the_largest_passage_limit():
+    ids = [uuid4() for _ in range(MAX_PASSAGES_LIMIT + 1)]
 
-    assert len(SearchChatRequest(question="?", chunk_ids=ids[:-1], criteria=SearchCriteria()).chunk_ids) == 20
+    assert len(SearchChatRequest(question="?", chunk_ids=ids[:-1], criteria=SearchCriteria()).chunk_ids) == \
+        MAX_PASSAGES_LIMIT
     with pytest.raises(ValueError):
         SearchChatRequest(question="?", chunk_ids=ids, criteria=SearchCriteria())
 

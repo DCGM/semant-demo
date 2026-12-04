@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { documentCoverageText } from 'src/features/chat/chatCoverage'
+import { documentCoverageText, searchCoverageText } from 'src/features/chat/chatCoverage'
 
 describe('documentCoverageText', () => {
   it('names the part of a document used', () => {
@@ -30,5 +30,18 @@ describe('documentCoverageText', () => {
     // Passages chosen around a selection that then did not fit the model's input.
     expect(documentCoverageText({ coverage: 'retrieved', usedChunks: 5, totalChunks: 900, retrieval: null, focus: null }))
       .toBe('Based on 5 passages around the selection, of the 900 in the collection.')
+  })
+})
+
+describe('searchCoverageText', () => {
+  it('names the first results used, or those chosen for the question (#931)', () => {
+    const text = (coverage: 'part' | 'retrieved', usedChunks: number, retrieval: 'search' | 'top' | null = null) =>
+      searchCoverageText({ coverage, usedChunks, totalChunks: 600, retrieval })
+
+    expect(text('part', 20)).toBe('Based on the first 20 of 600 results.')
+    expect(text('retrieved', 8, 'search')).toBe('Based on 8 results found for this question, of 600.')
+    expect(text('retrieved', 1, 'search')).toBe('Based on 1 result found for this question, of 600.')
+    expect(text('retrieved', 0, 'search')).toBe('None of the 600 results was found for this question.')
+    expect(text('retrieved', 25, 'top')).toBe('Based on the 25 best-ranked of 600 results.')
   })
 })

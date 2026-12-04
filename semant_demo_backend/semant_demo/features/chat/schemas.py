@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from semant_demo.config import MAX_PASSAGES_LIMIT
 from semant_demo.features.documents.criteria import SearchCriteria
 from semant_demo.features.summarization.schemas import SummaryLength
 
@@ -18,8 +19,9 @@ by the client. The server drops more of the oldest when they do not fit the inpu
 MAX_TURN_CHARS = 20000
 MAX_QUESTION_CHARS = 4000
 MAX_SEARCH_CHAT_RESULTS = 20
-"""Most search results one Search chat question is about (#245; the first page of a passage
-search): the page asks about the first of the selected or loaded results."""
+"""Most search results a Search chat summary is of (#245, #651; the first page of a passage search):
+the first of the selected or loaded results. A question about more results searches within them
+(#931)."""
 
 
 class ChatTurn(BaseModel):
@@ -100,15 +102,20 @@ class DocumentChatRequest(ContextChatRequest):
 
 
 class SearchChatRequest(ContextChatRequest):
-    """A question about search results (#245), or their summary. ``chunk_ids`` are the results the page chose
-    (the first ``MAX_SEARCH_CHAT_RESULTS`` selected or loaded ones), in result order; ``criteria`` and
-    ``user_collection_id`` are those of the search. The server reads the passages again
-    under them, so an id the search could not have returned is left out (ADR 0006)."""
+    """A question about search results (#245, #931), or their summary. ``chunk_ids`` are the results the
+    chat is about, in result order: the search's whole ranking (its ``ranked_ids``) or the user's
+    selection of them; a summary is of the first ``MAX_SEARCH_CHAT_RESULTS``. ``criteria``,
+    ``user_collection_id`` and ``vector`` are those of the search. The server reads the passages again
+    under them, so an id the search could not have returned is left out (ADR 0006); a question about
+    many results searches only within them."""
     model_config = ConfigDict(extra="forbid")
 
-    chunk_ids: list[UUID] = Field(min_length=1, max_length=MAX_SEARCH_CHAT_RESULTS)
+    chunk_ids: list[UUID] = Field(min_length=1, max_length=MAX_PASSAGES_LIMIT)
     criteria: SearchCriteria
     user_collection_id: str | None = None
+    vector: str | None = None
+    """The search's vector (``GET /api/search/vectors``), which a search within the results embeds the
+    question's queries with; None: the default."""
 
 
 class ChatSource(BaseModel):
@@ -135,16 +142,16 @@ class ChatSourcesEvent(BaseModel):
 class ChatEndEvent(BaseModel):
     """``coverage`` is ``all`` when every chunk of the scope was given to the model, ``part``
     when only ``used_chunks`` of the scope's ``total_chunks`` fitted the input limit (the first
-    ones, in scope order), and ``retrieved`` when a document chat chose ``used_chunks`` of the
-    document's ``total_chunks`` for the question (#843): by a search, or at a position of the
-    document (``retrieval``). ``focus``: the answer was given the user's selection or open
+    ones, in scope order), and ``retrieved`` when the chat chose ``used_chunks`` of the scope's
+    ``total_chunks`` for the question (``retrieval``): by a search, at a position of a document
+    (#843), or a search's best-ranked results (``top``, Search chat, #931). ``focus``: the answer was given the user's selection or open
     annotation (#843); a retrieved answer without ``retrieval`` read only the focus and the
     passages around it."""
     event: Literal["end"] = "end"
     coverage: Literal["all", "part", "retrieved"]
     used_chunks: int
     total_chunks: int
-    retrieval: Literal["search", "beginning", "middle", "end"] | None = None
+    retrieval: Literal["search", "beginning", "middle", "end", "top"] | None = None
     focus: Literal["selection", "annotation"] | None = None
 
 
