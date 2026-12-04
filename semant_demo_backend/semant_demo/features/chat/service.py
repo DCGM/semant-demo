@@ -41,17 +41,18 @@ from typing import Literal, Protocol, TypeVar
 from uuid import UUID
 
 from semant_demo.adapters.llm.gateway import OperationScope
-from semant_demo.adapters.llm.models import ModelCatalog
 from semant_demo.adapters.llm.usage import CHARS_PER_TOKEN, LlmInputTooLarge, LlmOperationLimitExceeded, \
     LlmRequestRefused
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.core.errors import NotFoundError, ServiceUnavailableError
 from semant_demo.features.chat.document_evidence import PLAN_FOCUS_CHARS, DocumentChatSettings, DocumentRetriever, \
-    Method, ScopedRetriever, exchanges, gather_evidence, plan_retrieval
+    Method, ScopedRetriever, gather_evidence, plan_retrieval
 from semant_demo.features.chat.document_focus import Focus, SpanReader, resolve_focus
+from semant_demo.features.chat.plan_once import exchanges
 from semant_demo.features.chat.schemas import ChatDeltaEvent, ChatEndEvent, ChatErrorEvent, ChatEvent, ChatSource, \
     ChatSourcesEvent, ContextChatRequest, DocumentChatRequest, SearchChatRequest
+from semant_demo.features.chat.strategy import StreamingLlm
 from semant_demo.features.documents import service as documents_service
 from semant_demo.features.documents.schemas import DocumentChunk
 from semant_demo.features.search import service as search_service
@@ -97,19 +98,6 @@ SEARCH_PROMPT = "\n".join([
     "If only the first of the results are given, say that your answer is based on that part.",
     "Answer in the language of the question.",
 ])
-
-
-class StreamingLlm(Protocol):
-    """The parts of ``adapters.llm.gateway.LlmGateway`` the chat uses."""
-    catalog: ModelCatalog
-
-    def operation(self, feature: str, budget=None) -> OperationScope: ...
-
-    def stream(self, feature: str, messages: Sequence[dict[str, str]], *, temperature: float | None = None,
-               max_tokens: int | None = None, context_size: int | None = None) -> AsyncGenerator[str, None]: ...
-
-    async def complete(self, feature: str, messages: Sequence[dict[str, str]], *, max_tokens: int | None = None
-                       ) -> str: ...
 
 
 def rewrite_citations(text: str, cited: Sequence[UUID], numbering: dict[UUID, int]) -> str:

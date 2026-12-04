@@ -491,6 +491,8 @@ async def test_a_partial_answer_keeps_its_citations_and_a_failure_before_any_tex
     ('Zde je plán: {"action": "range", "position": "end"} hotovo', Plan("range", position="end")),
     ('{"action": "range", "position": "end"}\nNote: the {last} part.', Plan("range", position="end")),
     ('{"action": "range", "position": "top"}', Plan("search", ("Otázka?",), fallback=True)),
+    # Search results' action (plan_once), not a document's.
+    ('{"action": "top"}', Plan("search", ("Otázka?",), fallback=True)),
     ('{"action": "search", "queries": ["", 5]}', Plan("search", ("Otázka?",), fallback=True)),
     ("{nejde o JSON}", Plan("search", ("Otázka?",), fallback=True)),
     ("", Plan("search", ("Otázka?",), fallback=True)),

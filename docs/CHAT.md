@@ -67,7 +67,8 @@ Rules every chat follows:
 |---|---|---|
 | Scope | access check and the chunks a chat may read | `features/documents/service.py` (`document_scope`, `read_scope_index`, `read_scope_chunks`); `features/search/service.py` (`read_search_hits`, `results_scope`) |
 | Retriever | search and neighbours only inside one checked scope (`PassageRetriever`); a document scope adds reads by position | `PassageRetriever`, `ResultsRetriever` in `features/search/scoped.py`; `DocumentRetriever`, `ScopedRetriever` in `features/chat/document_evidence.py` |
-| Planning | one model call that turns a question into searches or a position | `PLAN_PROMPT`, `plan_retrieval`, `gather_evidence` in `document_evidence.py` |
+| Strategy contract | what a route streams: a strategy built on a checked scope, emitting the common events | `ChatStrategy`, `StreamingLlm` in `features/chat/strategy.py` |
+| Planning (*plan once*) | one model call that turns a question into an action; the planned searches within the scope | `parse_plan`, `plan_messages`, `plan_retrieval`, `search_hits`, `PlanOnceSettings` in `features/chat/plan_once.py`; the document's `PLAN_PROMPT`, ranges and `gather_evidence` in `document_evidence.py` |
 | Selection or annotation | the reader's selection or open annotation, read again in the scope | `features/chat/document_focus.py` |
 | Framing and fitting | how passages are put before the model; fitting passages and history to the limit | `DocumentFraming`, `SearchFraming`, `fit_request` in `features/chat/service.py` |
 | Answer stream | events, citation mapping, errors, the operation | `answer_events`, `cited_sources`, `rewrite_citations` in `service.py`; events in `features/chat/schemas.py` |
@@ -96,7 +97,8 @@ How a chat chooses the passages it answers from.
   (`coverage: part`).
 - **Whole document.** A document chat scope of at most `DOCUMENT_CHAT_WHOLE_MAX_CHUNKS` (100)
   chunks that fits beside the history budget goes whole (`coverage: all`).
-- **Plan once** (#843, the document chat for a longer document). One planning call reads the
+- **Plan once** (#843, the document chat for a longer document; shared code in
+  `features/chat/plan_once.py` since #931). One planning call reads the
   question, the last two exchanges and the user's selection, and replies with JSON:
   - `search`: one to three standalone queries; the hits come with one neighbour on each side,
     and the chunks the last answer cited come first, so a follow-up keeps its evidence;
@@ -176,7 +178,8 @@ direction agreed so far (2026-12-03):
 
 1. A scope type and a retriever limited to it, checked on the server (#930, done): a document,
    or a search's results (its whole ranked list or a selection of it), never other passages.
-2. A strategy contract, with *plan once* generalized as the first strategy. A strategy produces
+2. A strategy contract (`ChatStrategy`, done in the first PR of #931), with *plan once*
+   generalized as the first strategy. A strategy produces
    the answer itself but emits the common events above (#931). The Search chat without a
    selection then searches within the search's results (its whole ranked list) instead of
    reading the first 20 loaded ones; with a selection it stays fixed to it.

@@ -9,6 +9,8 @@ other ids. The scope is checked before the retriever is built:
 * a search's results: ``search.service.ResultsScope``, the passages one passage search returned
   (its ranked ids, as the client names them) or a selection of them, under the search's access and
   filters, never other passages of the corpus (:class:`ResultsRetriever`).
+
+A chat strategy (``features/chat/strategy.py``, #931) is built with such a retriever.
 """
 import logging
 from collections.abc import Iterator, Sequence
