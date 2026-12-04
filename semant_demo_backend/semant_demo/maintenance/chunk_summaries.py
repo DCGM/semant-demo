@@ -16,16 +16,18 @@ Write::
     python -m semant_demo.maintenance.chunk_summaries --write REPORT.json --confirm-endpoint HOST:PORT \\
         [--concurrency 16]
 
-Both read every chunk once in id order (pages of 1000; only the id, the dimension values and
-the document reference, never text or vectors) and keep, per document, one bit per distinct
-(dimension, value) pair, so memory grows with the number of documents, not of chunks. Then
-they read every document in id order with its stored summaries and compare. Writing
-**replaces** every document's summaries (values that no longer occur are removed; a document
-without chunks or values gets empty summaries) and sets its recomputation time to the start of
-the chunk pass; the write is a merge that keeps text, references and other properties, and
-every page of writes is read back. Documents whose write failed or did not read back are
-listed in ``REPORT.json.manifest.jsonl`` with chunks that reference no document or several
-documents (those chunks are not counted for any document).
+A run reads every chunk once in id order (pages of 1000; only the id, the dimension
+values and the document reference, never text or vectors) and keeps, per document, one bit per
+distinct (dimension, value) pair, so memory grows with the number of documents, not of chunks.
+Then it reads every document in id order with its stored summaries and compares. Writing
+**replaces** the summaries of every document whose summaries were never computed or differ
+(values that no longer occur are removed; a document without chunks or values gets empty
+summaries) and sets its recomputation time to the start of the run; a document whose stored
+summaries equal the recomputed ones is not written, so ``chunk_summaries_computed_at`` records
+when its summaries were last written (#909). The write is a merge that keeps text, references
+and other properties, and every page of writes is read back. Documents whose write failed or
+did not read back are listed in ``REPORT.json.manifest.jsonl`` with chunks that reference no
+document or several documents (those chunks are not counted for any document).
 
 The run is repeatable: a second run over unchanged chunks reports every document
 ``unchanged``. An interrupted run is rerun from the start (with a new report). There is no
@@ -33,7 +35,8 @@ write-time synchronization: after ingesting, deleting, editing or classifying ch
 summaries are stale until the next run. Run while nothing else writes chunks.
 
 Counts (``documents``): ``never_computed`` (no recomputation time), ``changed``,
-``unchanged``; ``without_values`` (no chunk values at all); ``written`` (verified writes).
+``unchanged`` (not written); ``without_values`` (no chunk values at all); ``written`` (verified
+writes).
 Chunks: ``examined``, ``no_document``, ``several_documents``; documents that chunks reference
 but that do not exist are ``missing_documents``. Exit code 0 when a dry run finds nothing to
 change, or a write completes without failures; 1 otherwise; 2 when refused (missing or
@@ -234,8 +237,8 @@ class _Run:
         return {"id": str(chunk.id), "kind": "chunk", "status": status,
                 "document_ids": [str(i) for i in chunk.document_ids]}
 
-    def compare(self, document: store.DocumentSummaries, values: dict[str, tuple[str, ...]]) -> None:
-        """Count the document's recomputed summaries against the stored ones."""
+    def compare(self, document: store.DocumentSummaries, values: dict[str, tuple[str, ...]]) -> bool:
+        """Count the document; whether its summaries are to be written (never computed or changed)."""
         counts = self.counts["documents"]
         counts["examined"] += 1
         if not any(values.values()):
@@ -248,6 +251,8 @@ class _Run:
             counts["changed"] += 1
         else:
             counts["unchanged"] += 1
+            return False
+        return True
 
     async def write_planned(self, planned: dict[UUID, dict[str, tuple[str, ...]]]) -> None:
         if not (self.write and planned):
@@ -311,8 +316,8 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, report: Pa
         planned: dict[UUID, dict[str, tuple[str, ...]]] = {}
         for document in page:
             values = summaries.pop(document.id)
-            state.compare(document, values)
-            planned[document.id] = values
+            if state.compare(document, values):
+                planned[document.id] = values
         await state.write_planned(planned)
         if document_counts["examined"] % (DOCUMENT_PAGE_SIZE * 100) < len(page) or len(page) < DOCUMENT_PAGE_SIZE:
             progress(f"documents examined {document_counts['examined']}, written {document_counts['written']}, "
@@ -343,7 +348,7 @@ def _parser() -> argparse.ArgumentParser:
     mode.add_argument("--dry-run", type=Path, metavar="REPORT",
                       help="recompute and compare with the stored summaries (read-only)")
     mode.add_argument("--write", type=Path, metavar="REPORT",
-                      help="recompute and replace every document's summaries")
+                      help="recompute and replace the summaries that were never computed or differ")
     p.add_argument("--confirm-endpoint", metavar="HOST:PORT", help="with --write: the configured Weaviate endpoint")
     p.add_argument("--concurrency", type=int, default=CONCURRENCY, help=f"parallel writes (default {CONCURRENCY})")
     return p

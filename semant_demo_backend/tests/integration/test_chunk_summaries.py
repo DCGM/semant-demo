@@ -218,6 +218,21 @@ async def test_a_new_run_replaces_the_summaries_and_removes_values_that_no_longe
     assert await select(classified(style=["formal"])) == {"chronicle"}
 
 
+async def test_a_write_leaves_unchanged_documents_alone(summarized, recompute, collection_names, corpus, update):
+    first = await recompute()
+    await update("chronicle_2", style=["informal"])
+
+    second = await recompute()
+
+    assert {k: second["counts"]["documents"][k] for k in ("changed", "unchanged", "written")} == {
+        "changed": 1, "unchanged": 2, "written": 1}
+    stored = await store.read_documents(summarized, collection_names.document_collection_name,
+                                        [UUID(d["id"]) for d in corpus.documents.values()], chunk_summaries.DIMENSIONS)
+    computed = {key: stored[UUID(d["id"])].computed_at.isoformat() for key, d in corpus.documents.items()}
+    assert computed == {"chronicle": second["computed_at"], "letters": first["computed_at"],
+                        "gazette": first["computed_at"]}
+
+
 ########
 # HTTP #
 ########

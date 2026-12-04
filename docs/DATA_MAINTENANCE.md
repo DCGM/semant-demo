@@ -484,7 +484,7 @@ dimension: a document matches when, for each filter, some chunk of it has one of
 `Documents`, never the chunks: `chunk_<dimension>` (`text[]`, `field` tokenization, so values
 match whole) holds the distinct values of the document's chunks for `language` and each
 classification of `TASK_CLASSES`, and `chunk_summaries_computed_at` (`date`) when they were
-last recomputed. The summaries describe the document; they do not say that values occur
+last written. The summaries describe the document; they do not say that values occur
 together on one chunk.
 
 ```bash
@@ -501,10 +501,13 @@ python -m semant_demo.maintenance.chunk_summaries --dry-run dry_after.json    # 
   reviewed migration.
 - **Recomputation.** `chunk_summaries` reads every chunk once (ids, the dimension values and the
   document reference; no text or vectors) and keeps one bit per (dimension, value) per
-  document, so memory grows with the documents, not the chunks. It then **replaces** every
-  document's summaries, removing values that no longer occur (a document without chunks gets
-  empty ones), sets the recomputation time to the start of the chunk pass and reads each page
-  of writes back. `--dry-run` compares without writing (`never_computed`, `changed`,
+  document, so memory grows with the documents, not the chunks. It then **replaces** the
+  summaries of every document that was never recomputed or whose summaries differ, removing
+  values that no longer occur (a document without chunks gets empty ones), sets the
+  recomputation time to the start of the run and reads each page of writes back. A document
+  whose summaries are unchanged is not written (#909), so its update time and
+  `chunk_summaries_computed_at` keep saying when it last changed; when it was last checked is
+  in the run's report. `--dry-run` compares without writing (`never_computed`, `changed`,
   `unchanged`). Chunks without exactly one document, and documents whose write failed, are
   listed in the manifest. An interrupted run is simply rerun (with a new report); a rerun over
   unchanged chunks reports every document `unchanged`. `--write` refuses a store without the
