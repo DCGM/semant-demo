@@ -84,11 +84,8 @@
             </tfoot>
           </table>
         </div>
-        <p v-if="current.rows.truncated" class="crosstab__note" data-testid="crosstab-rows-truncated">
-          {{ formatCount(current.rows.truncated) }} more {{ rowsLabel.toLowerCase() }} values with fewer annotations are not shown as rows.
-        </p>
-        <p v-if="current.columns.truncated" class="crosstab__note" data-testid="crosstab-columns-truncated">
-          {{ formatCount(current.columns.truncated) }} more {{ columnsLabel.toLowerCase() }} values with fewer annotations are not shown as columns.
+        <p v-for="note in truncationNotes" :key="note.testId" class="crosstab__note" :data-testid="note.testId">
+          {{ note.text }}
         </p>
       </template>
     </template>
@@ -159,6 +156,32 @@ const table = computed(() => (current.value
   ? crosstabTable(current.value, props.rows, props.columns, props.filters,
     { tags: props.tags, documents: props.documents }, props.attributes, !props.stale)
   : null))
+
+/** What the bounded axes leave out (#820 review): which values, and that the totals still count them. */
+const truncationNotes = computed(() => {
+  const result = current.value
+  if (!result) return []
+  const notes: { testId: string, text: string }[] = []
+  const axisNote = (axis: typeof result.rows, label: string, where: 'rows' | 'columns') => {
+    const n = axis.truncated ?? 0
+    if (!n) return
+    const text = axis.facet === 'year'
+      ? `Only the ${axis.values.length} years with most annotations are shown as ${where}: ${formatCount(n)} other years, ` +
+        'between or around them, are left out, so the years shown are not consecutive.'
+      : `${formatCount(n)} more ${label.toLowerCase()} values with fewer annotations are not shown as ${where}.`
+    notes.push({ testId: `crosstab-${where}-truncated`, text })
+  }
+  axisNote(result.rows, rowsLabel.value, 'rows')
+  axisNote(result.columns, columnsLabel.value, 'columns')
+  if (notes.length) {
+    notes.push({
+      testId: 'crosstab-truncated-totals',
+      text: 'The totals and percentages also count the annotations of the values not shown, so the cells shown ' +
+        'add up to less than their row or column total (and its percentages to less than 100 %).'
+    })
+  }
+  return notes
+})
 
 function shown (count: number | null, rowTotal: number, columnTotal: number): string {
   if (count == null) return '–'

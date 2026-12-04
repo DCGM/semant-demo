@@ -16,9 +16,10 @@ Counting reuses the facet aggregations of #667 (Weaviate aggregations only, no r
 * two document dimensions (year by library, ...) are counted from one read of the annotated documents
   with their per-document counts.
 
-The Missing line of an outer attribute is counted (annotations without a value); of a tag or status
-(which every annotation has) it is the remainder of the other dimension's margins, exact while every
-value is shown.
+The Missing line of an outer attribute is counted (annotations without a value); a tag or status is
+held by every annotation, so its Missing line is empty (annotations without one would be reported in the
+margin only, not broken down). The lines read no documents: the population's documents (filtered once)
+and their metadata are reused, a document dimension per line is one ``count_by_document`` aggregation.
 """
 import asyncio
 from dataclasses import dataclass
@@ -152,23 +153,34 @@ async def annotation_crosstab(store: service.AnnotationStore, user: Principal | 
         return empty()
     limiter = asyncio.Semaphore(service._MAX_PARTITION_QUERIES)
 
-    async def found_of(scope: facets._Scope) -> "service._Documents":
-        return scope.found or await service._annotated_documents(
-            store, cid, scope.query, AnnotationSort.document, scope.document_ids, [])
+    base_found: "service._Documents | None" = None
+
+    async def documents() -> "service._Documents":
+        """The population's annotated documents with their metadata: read once."""
+        nonlocal base_found
+        if base_found is None:
+            base_found = base.found or await service._annotated_documents(
+                store, cid, base.query, AnnotationSort.document, base.document_ids, [])
+        return base_found
 
     async def count(scope: facets._Scope, facet: str) -> _Counts:
         if scope.total == 0:
             return _Counts({}, 0, 0)
         attribute = _attribute_id(facet)
         if attribute is not None:
-            counted = await facets._by_attribute(store, cid, facet, scope, definitions[attribute], limiter)
+            # The population holds only annotations of tags the attribute applies to: no inapplicable holders.
+            counted = await facets._by_attribute(store, cid, facet, scope, definitions[attribute], limiter,
+                                                 inapplicable=False)
             return _Counts({v.value: v.count for v in counted.values}, counted.missing, scope.total)
         if facet in ("tag", "type"):
             counted = await facets._by_property(store, cid, facet, scope)
             return _Counts({v.value: v.count for v in counted.values}, counted.missing, scope.total)
-        found = await found_of(scope)
+        found = await documents()
+        # A line's annotations per document by one aggregation; the metadata is the population's.
+        per_document = found.counts if scope is base else await store.spans.count_by_document(
+            cid, scope.query, service._MAX_DOCUMENTS + 1, scope.document_ids)
         values: dict[str, int] = {}
-        for document, n in found.counts.items():
+        for document, n in per_document.items():
             value = facets.document_value(facet, document, found)
             if value is not None:
                 values[value] = values.get(value, 0) + n
@@ -177,7 +189,7 @@ async def annotation_crosstab(store: service.AnnotationStore, user: Principal | 
     axes = (request.rows, request.columns)
     outer_candidates = [f for f in axes if f not in DOCUMENT_FACETS]
     if not outer_candidates:
-        return await _documents_by_documents(request, base, await found_of(base), wanted)
+        return await _documents_by_documents(request, base, await documents(), wanted)
     # A tag or status outer rather than an attribute; of two attributes the one the query does not filter
     # by its values (its lines then narrow by value without a second "holds" condition).
     outer = min(outer_candidates, key=lambda f: (_attribute_id(f) is not None, _attribute_id(f) in query.attribute_values))
@@ -192,20 +204,20 @@ async def annotation_crosstab(store: service.AnnotationStore, user: Principal | 
         if value is not None and not outer_margin.values[value]:
             return _Counts({}, 0, 0)  # a value no annotation holds (an attribute's): nothing to count
         async with lines_at_once:
-            scope = await facets.query_scope(store, cid, _narrow(base.query, outer, value), base.document_ids, conditions)
-            return await count(scope, inner)
+            # Within the population's documents (those the document filters selected, already read): a line
+            # reads no documents again.
+            narrowed = _narrow(base.query, outer, value)
+            async with limiter:
+                total = await store.spans.count_rows(cid, narrowed, base.document_ids)
+            return await count(facets._Scope(narrowed, base.document_ids, total), inner)
 
     counted_missing = outer_margin.missing > 0 and _attribute_id(outer) is not None
     lines = await asyncio.gather(*(line(v) for v in outer_shown), *([line(None)] if counted_missing else []))
     matrix: list[list[int | None]] = [[c.values.get(v, 0) for v in inner_shown] + [c.missing] for c in lines]
     if not counted_missing:
-        if outer_margin.missing == 0:
-            matrix.append([0] * (len(inner_shown) + 1))
-        elif outer_truncated:
-            matrix.append([None] * (len(inner_shown) + 1))
-        else:  # every annotation of the outer values is in a line: the rest has no outer value
-            margins = [inner_margin.values.get(v, 0) for v in inner_shown] + [inner_margin.missing]
-            matrix.append([max(0, m - sum(row[j] for row in matrix)) for j, m in enumerate(margins)])
+        # Every stored annotation has a tag and a status: their Missing line is empty. Annotations without one
+        # (not written by the application) are reported in the margin, not broken down.
+        matrix.append([0 if outer_margin.missing == 0 else None] * (len(inner_shown) + 1))
     outer_axis = _axis(outer, outer_margin, outer_shown, outer_truncated)
     inner_axis = _axis(inner, inner_margin, inner_shown, inner_truncated)
     if outer == request.rows:

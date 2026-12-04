@@ -205,3 +205,14 @@ export function populationText (result: AnnotationCrosstab, dimensions: Crosstab
 }
 
 export type CrosstabShare = 'count' | 'row' | 'column'
+
+/** The same counts with rows and columns swapped. */
+export function transposed (result: AnnotationCrosstab): AnnotationCrosstab {
+  const columns = result.cells[0]?.length ?? 0
+  return {
+    ...result,
+    rows: result.columns,
+    columns: result.rows,
+    cells: Array.from({ length: columns }, (_, j) => result.cells.map(line => line[j] ?? null))
+  }
+}

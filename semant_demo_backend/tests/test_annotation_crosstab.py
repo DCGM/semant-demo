@@ -236,3 +236,16 @@ def test_the_dimensions_are_validated():
     for rows, columns in (("tag", "tag"), ("tags", "year"), ("attribute:x", "year")):
         with pytest.raises(ValidationError):
             AnnotationCrosstabRequest(rows=rows, columns=columns)
+
+
+async def test_lines_reuse_the_population_documents_and_keep_its_document_filters(populated):
+    """The review of #820: a document dimension inside a tag or attribute reads the documents once,
+    not once per line; with document filters the lines stay within the filtered documents."""
+    result = await tabulate(populated, "tag", "year")
+    assert len(populated.documents.reads) == 1
+    filtered = await tabulate(populated, f"attribute:{SIZE}", "language", document_filters=DocumentFilters(year_min=1900))
+    listed = await service.query_annotations(populated, OWNER, COLLECTION, AnnotationFilters(
+        types=[SpanType.pos], document_filters=DocumentFilters(year_min=1900)))
+    assert filtered.total == listed.total
+    assert {key: n for key, n in as_dict(filtered).items()} == {(str(BIG), "ces"): 1, (str(SMALL), "ces"): 1}
+    assert result.total == 8

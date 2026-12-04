@@ -125,7 +125,7 @@ async def _by_document(store: service.AnnotationStore, cid: UUID, name: str, sco
 
 
 async def _by_attribute(store: service.AnnotationStore, cid: UUID, facet: str, scope: _Scope, attribute,
-                        limiter: asyncio.Semaphore, statistics: bool = False) -> Facet:
+                        limiter: asyncio.Semaphore, statistics: bool = False, inapplicable: bool = True) -> Facet:
     """Approved annotations holding each value of the attribute (as the attribute filter matches), and
     of them those whose current tag the attribute no longer applies to (#500). An annotation holding
     several values counts once under each.
@@ -148,7 +148,7 @@ async def _by_attribute(store: service.AnnotationStore, cid: UUID, facet: str, s
     async def value(v) -> FacetValue:
         held = query.model_copy(update={"holds_value": codec.encode(attribute.id, v.id)})
         n = await count(held)
-        if n == 0 or attribute.all_tags:
+        if n == 0 or attribute.all_tags or not inapplicable:
             return FacetValue(value=str(v.id), count=n)
         applying = await count(held.model_copy(update={"tag_ids": applicable_tags})) if applicable_tags else 0
         return FacetValue(value=str(v.id), count=n, inapplicable=n - applying)

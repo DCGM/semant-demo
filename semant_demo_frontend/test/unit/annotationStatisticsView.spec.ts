@@ -44,6 +44,11 @@ describe('the statistics view of the annotations page', () => {
         return json(body.self_exclusion === false ? statistics : { population: 'filtered', self_exclusion: true, facets: [] })
       }
       if (path.endsWith('/annotations/crosstab')) {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
+        if (body.columns === 'library') {
+          return new Response(JSON.stringify({ detail: 'The annotations are in more than 10000 documents; narrow the query.' }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } })
+        }
         return json({
           rows: { facet: 'tag', values: [{ value: 't1', count: 3 }, { value: 't2', count: 1 }], missing: 0 },
           columns: { facet: 'year', values: [{ value: '1912', count: 4 }], missing: 0 },
@@ -130,6 +135,8 @@ describe('the statistics view of the annotations page', () => {
     await wrapper.get('[data-testid="statistics-breakdown-swap"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ view: 'statistics', dimension: 'year', by: 'tag' })
+    expect(requests.filter(r => r.path.endsWith('/annotations/crosstab'))).toHaveLength(1) // transposed, not read again
+    expect(wrapper.get('[data-testid="crosstab-cell-1912-t1"]').text()).toBe('3')
     await router.push({ query: { view: 'statistics', dimension: 'tag', by: 'year' } })
     await flushPromises()
 
@@ -137,6 +144,12 @@ describe('the statistics view of the annotations page', () => {
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({})
     expect(store.filters).toMatchObject({ tagIds: ['t1'], text: 'Karel', documentFilters: { yearMin: 1912, yearMax: 1912 } })
+    wrapper.unmount()
+  })
+
+  it('shows the server\'s reason when a breakdown is refused', async () => {
+    const { wrapper } = await mountPage('?view=statistics&dimension=tag&by=library')
+    expect(wrapper.get('[data-testid="crosstab-error"]').text()).toContain('more than 10000 documents')
     wrapper.unmount()
   })
 

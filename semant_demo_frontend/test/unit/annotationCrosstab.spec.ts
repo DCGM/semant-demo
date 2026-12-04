@@ -6,7 +6,7 @@ import { Cardinality, SpanType, type AnnotationCrosstab, type Attribute } from '
 import { defaultFilters, type ConcordanceFilters } from 'src/features/annotations/concordance/concordanceStore'
 import AnnotationStatisticsPanel from 'src/features/annotations/statistics/AnnotationStatisticsPanel.vue'
 import CrosstabView from 'src/features/annotations/statistics/CrosstabView.vue'
-import { crosstabChoices, crosstabRequest, crosstabTable, isCrosstabDimension, narrowedChange } from 'src/features/annotations/statistics/crosstab'
+import { crosstabChoices, crosstabRequest, crosstabTable, isCrosstabDimension, narrowedChange, transposed } from 'src/features/annotations/statistics/crosstab'
 
 // The cross-tabulation of the statistics view (#820): the table of the server's counts with Missing
 // lines and totals, drill-downs that list exactly a cell's annotations (both values, and for an
@@ -117,6 +117,10 @@ describe('the cross-tabulation view', () => {
     }
     const wrapper = mountView({ crosstab: truncated, rows: 'tag' })
     expect(wrapper.get('[data-testid="crosstab-rows-truncated"]').text()).toContain('3 more tag values')
+    expect(wrapper.get('[data-testid="crosstab-truncated-totals"]').text()).toContain('less than 100 %')
+    // Years left out by count leave gaps: said so, not "fewer annotations" alone.
+    const years = mountView({ crosstab: { ...truncated, rows: { facet: 'year', values: [{ value: '1912', count: 4 }], missing: 1, truncated: 3 }, columns: { facet: 'tag', values: [{ value: 't1', count: 5 }], missing: 0 } }, rows: 'year', columns: 'tag' })
+    expect(years.get('[data-testid="crosstab-rows-truncated"]').text()).toContain('not consecutive')
     expect(wrapper.get('[data-testid="crosstab-cell-__missing__-1912"]').text()).toBe('–')
   })
 
@@ -181,5 +185,15 @@ describe('the cross-tabulation view while other dimensions are counted', () => {
     })
     expect(wrapper.find('[data-testid="crosstab-table"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="crosstab-loading"]').text()).toContain('Counting tag by library')
+  })
+})
+
+describe('swapping rows and columns', () => {
+  it('transposes the counts', () => {
+    const swapped = transposed(byYear)
+    expect(swapped.rows.facet).toBe('year')
+    expect(swapped.columns.facet).toBe('attribute:a1')
+    expect(swapped.cells).toEqual([[1, 2, 1], [1, 0, 0], [0, 0, 1]])
+    expect(transposed(swapped).cells).toEqual(byYear.cells)
   })
 })
