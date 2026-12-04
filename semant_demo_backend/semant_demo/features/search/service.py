@@ -32,11 +32,13 @@ from collections.abc import Sequence
 from typing import Any, Awaitable, Callable, Protocol
 from uuid import UUID
 
+import httpx
+
 from semant_demo.adapters.llm.usage import OperationBudget
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
-from semant_demo.core.errors import InvalidRequestError
+from semant_demo.core.errors import InvalidRequestError, ServiceUnavailableError
 from semant_demo.features.quota.schemas import QuotaExhaustedResponse
 from semant_demo.features.quota.service import QuotaExhausted
 from semant_demo.features.user_collections import access
@@ -292,7 +294,7 @@ async def search_document_passages(backends: SearchBackends, scope: DocumentScop
     chunk_query = ChunkQuery(
         text=query, mode=mode, limit=limit + 1, alpha=alpha, collection_id=scope.collection_id,
         document_id=scope.document_id, conditions=conditions, readable_collection_id=scope.collection_id,
-        vector=await _embed_text(resolved, mode, query),
+        vector=await _embed_scoped_query(resolved, mode, query),
         target_vector=None if mode == SearchType.text else resolved.target_vector)
     ranked = await backends.chunks.search(chunk_query)
     hits: dict[UUID, SearchResultChunk] = {}
@@ -316,14 +318,16 @@ class ResultsScope:
     """The search's authorized query limited to ``chunk_ids``; its text, mode and limit do not apply."""
     vector: SearchVector
     """The search vector a query in the scope is embedded with: the search's own."""
+    user: Principal | None = None
+    """The caller whose access ``results_scope`` checked; neighbours are read with the same access."""
 
 
-async def results_scope(backends: SearchBackends, user: Principal | None, chunk_ids: Sequence[UUID],
+async def results_scope(backends: SearchBackends, user: Principal | None, chunk_ids: Sequence[UUID | str],
                         criteria: SearchCriteria, user_collection_id: str | None,
                         filter_definitions: SearchFiltersResponse | None, vector: str | None,
                         max_results: int) -> ResultsScope:
     """The scope of a passage search's results ``chunk_ids`` (from the client, at most
-    ``max_results``: ``SEARCH_PASSAGES_LIMIT``). As for a later page of the search
+    ``max_results``: ``SEARCH_PASSAGES_LIMIT``; ids as text are read as UUIDs, others ignored). As for a later page of the search
     (``read_search_hits``), nothing about them is trusted: access to the collection and the criteria
     are checked again, and every search within the scope and every result read is limited to the ids
     *and* the search's restrictions, so an id the search could not have returned is never searched or
@@ -332,13 +336,15 @@ async def results_scope(backends: SearchBackends, user: Principal | None, chunk_
     chunk filters (``read_result_contexts``). Nothing is ranked or embedded here. Raises
     ``InvalidRequestError`` without ids or with too many, and the search's own errors (collection
     access, invalid filters, an unknown vector)."""
-    ids = frozenset(chunk_ids)
+    if len(chunk_ids) > max_results:
+        raise InvalidRequestError(f"A search's results are 1 to {max_results} passages")
+    ids = frozenset(i for i in map(document_service.uuid_or_none, chunk_ids) if i is not None)
     if not 1 <= len(ids) <= max_results:
         raise InvalidRequestError(f"A search's results are 1 to {max_results} passages")
     _, query, resolved = await _passage_query(backends, user, criteria, user_collection_id, filter_definitions,
                                               limit=len(ids), type=SearchType.text, vector=vector)
     return ResultsScope(chunk_ids=ids, restrictions=replace(query, text="", vector=None, target_vector=None,
-                                                             chunk_ids=ids), vector=resolved)
+                                                             chunk_ids=ids), vector=resolved, user=user)
 
 
 async def search_result_passages(backends: SearchBackends, scope: ResultsScope, query: str, *,
@@ -355,13 +361,12 @@ async def search_result_passages(backends: SearchBackends, scope: ResultsScope, 
     if not 0 <= alpha <= 1:
         raise InvalidRequestError("alpha must be between 0 and 1")
     chunk_query = replace(scope.restrictions, text=query, mode=mode, limit=limit, alpha=alpha,
-                          vector=await _embed_text(scope.vector, mode, query),
+                          vector=await _embed_scoped_query(scope.vector, mode, query),
                           target_vector=None if mode == SearchType.text else scope.vector.target_vector)
     return list(dict.fromkeys(await backends.chunks.ranked_ids(chunk_query)))[:limit]
 
 
-async def read_result_contexts(documents: DocumentRepository, backends: SearchBackends, user: Principal | None,
-                               scope: ResultsScope, chunk_ids: Sequence[UUID | str], before: int, after: int,
+async def read_result_contexts(documents: DocumentRepository, backends: SearchBackends, scope: ResultsScope, chunk_ids: Sequence[UUID | str], before: int, after: int,
                                max_chars: int | None = None) -> HitContexts:
     """The passages of ``scope`` among ``chunk_ids`` (priority order) with up to ``before``/``after``
     neighbouring chunks each, within ``max_chars`` (``read_scoped_hit_contexts``; #930). A
@@ -376,12 +381,12 @@ async def read_result_contexts(documents: DocumentRepository, backends: SearchBa
     selects chunks by their own link to the collection. The two agree unless adding a chunk to the
     collection linked the chunk but not its document (a partial write, ``add_chunk``): such a result
     is omitted rather than read without the document's check (fail closed)."""
+    document_service.check_context_request(len(chunk_ids), before, after, max_chars)
     requested = list(dict.fromkeys(i for i in map(document_service.uuid_or_none, chunk_ids) if i is not None))
-    document_service.check_context_request(len(requested), before, after, max_chars)
     wanted = [chunk_id for chunk_id in requested if chunk_id in scope.chunk_ids]
     located = await backends.chunks.document_values(wanted, scope.restrictions, []) if wanted else []
     document_ids = list(dict.fromkeys(document_id for _, document_id, _ in located))
-    scopes = await document_service.document_scopes(documents, backends.collections, user, document_ids,
+    scopes = await document_service.document_scopes(documents, backends.collections, scope.user, document_ids,
                                                      scope.restrictions.collection_id) if document_ids else {}
     hits = [(found_scope, chunk_id) for chunk_id, document_id, _ in located
             if (found_scope := scopes[document_id]) is not None]
@@ -648,6 +653,20 @@ async def _embed(vector: SearchVector, request: SearchRequest) -> list[float] | 
     if request.is_hyde and request.type != SearchType.text:
         return await vector.embedder.embed_document(request.query)
     return await _embed_text(vector, request.type, request.query)
+
+
+class QueryEmbeddingUnavailable(ServiceUnavailableError):
+    """The query of a scoped search (``search_document_passages``, ``search_result_passages``) could not
+    be embedded: the embedding service cannot be reached, fails or answers unusably (an error status,
+    not JSON, a wrong shape or count). Only the embedding step raises it, so a chat can tell a
+    temporary outage from any other error."""
+
+
+async def _embed_scoped_query(vector: SearchVector, mode: SearchType, text: str) -> list[float] | None:
+    try:
+        return await _embed_text(vector, mode, text)
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        raise QueryEmbeddingUnavailable("The query could not be embedded.") from e
 
 
 async def _embed_text(vector: SearchVector, mode: SearchType, text: str) -> list[float] | None:

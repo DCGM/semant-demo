@@ -422,8 +422,7 @@ class NoStore:
                                    KeyError("data")])
 async def test_an_unusable_embedding_of_a_results_search_is_service_unavailable(error, caplog):
     scope = results_scope([uuid4()], FailingEmbedder(error))
-    retriever = ResultsRetriever(NoStore(), SearchBackends(chunks=NoStore(), collections=None, vectors=None), None,
-                                 scope)
+    retriever = ResultsRetriever(NoStore(), SearchBackends(chunks=NoStore(), collections=None, vectors=None), scope)
 
     with pytest.raises(ServiceUnavailableError) as raised:
         await retriever.search("hejtman", 5)
@@ -439,7 +438,7 @@ async def test_result_contexts_are_bounded_before_any_store_call(arguments):
     with pytest.raises(InvalidRequestError):
         await search_service.read_result_contexts(NoStore(), SearchBackends(chunks=NoStore(), collections=NoStore(),
                                                                              vectors=None),
-                                                  None, scope, list(scope.chunk_ids), *arguments)
+                                                  scope, list(scope.chunk_ids), *arguments)
 
 
 async def test_result_ids_outside_the_scope_or_not_uuids_read_nothing():
@@ -447,7 +446,38 @@ async def test_result_ids_outside_the_scope_or_not_uuids_read_nothing():
     scope = results_scope([inside])
 
     result = await search_service.read_result_contexts(
-        NoStore(), SearchBackends(chunks=NoStore(), collections=NoStore(), vectors=None), None, scope,
+        NoStore(), SearchBackends(chunks=NoStore(), collections=NoStore(), vectors=None), scope,
         [str(outside), "garbled", 7], 1, 1)
 
     assert (result.passages, result.omitted_chunk_ids) == ([], [outside])
+
+
+async def test_result_contexts_count_the_ids_as_given_before_parsing_them():
+    scope = results_scope([uuid4()])
+
+    with pytest.raises(InvalidRequestError):
+        await search_service.read_result_contexts(
+            NoStore(), SearchBackends(chunks=NoStore(), collections=NoStore(), vectors=None), scope,
+            ["garbled"] * (service.MAX_CONTEXT_HITS + 1), 0, 0)
+
+
+async def test_a_failing_store_query_of_a_results_search_is_not_an_unavailable_search():
+    class FailingChunks:
+        async def ranked_ids(self, query):
+            raise ValueError("unknown search type")
+
+    scope = results_scope([uuid4()])
+    retriever = ResultsRetriever(NoStore(), SearchBackends(chunks=FailingChunks(), collections=None, vectors=None),
+                                 scope)
+
+    with pytest.raises(ValueError, match="unknown search type"):
+        await retriever.search("hejtman", 5)
+
+
+async def test_one_document_in_two_scopes_is_refused():
+    documents = FakeDocuments(count=10)
+
+    with pytest.raises(ValueError):
+        await service.read_scoped_hit_contexts(documents, [(SCOPE, documents.chunks[1].id),
+                                                           (DocumentScope(RESTRICTED_DOC), documents.chunks[2].id)],
+                                               0, 0)

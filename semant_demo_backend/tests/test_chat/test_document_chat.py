@@ -66,13 +66,19 @@ class FakeDocuments:
 
 
 class Embedder:
+    """Embeds every query, or raises ``error`` as an embedding service that cannot be reached."""
+    def __init__(self, error: Exception | None = None):
+        self.error = error
+
     async def embed_query(self, text):
+        if self.error is not None:
+            raise self.error
         return [0.5, 0.5]
 
 
 class FakeSearch:
     """Returns the chunks at ``hits[query]`` (orders), best first; records the queries. ``error`` is
-    raised instead, as by an embedding service that cannot be reached."""
+    raised instead, as by a failing store query."""
 
     def __init__(self, documents: FakeDocuments, hits: dict[str, list[int]] | None = None,
                  error: Exception | None = None):
@@ -90,8 +96,9 @@ class FakeSearch:
                 for o in self.hits.get(query.text, [])][:query.limit]
 
 
-def backends(search: FakeSearch | None = None) -> SearchBackends:
-    vectors = SearchVectors([SearchVector("qwen", "Qwen", "", "Qwen3_Embedding_0_6B", Embedder())], default="qwen")
+def backends(search: FakeSearch | None = None, embed_error: Exception | None = None) -> SearchBackends:
+    vectors = SearchVectors([SearchVector("qwen", "Qwen", "", "Qwen3_Embedding_0_6B", Embedder(embed_error))],
+                            default="qwen")
     return SearchBackends(chunks=search, collections=None, vectors=vectors)
 
 
@@ -137,10 +144,10 @@ def ask(question="Kdo psal kroniku?", history=()):
 
 
 async def run(llm, chunks, user=OWNER, request=None, document=DOCUMENT, settings=DocumentChatSettings(),
-              hits=None, operation=None, search_error=None, read_span=None):
+              hits=None, operation=None, embed_error=None, store_error=None, read_span=None):
     documents = FakeDocuments(chunks)
-    search = FakeSearch(documents, hits, search_error)
-    chat = await service.prepare_document_chat(documents, FakeCollections(), backends(search),
+    search = FakeSearch(documents, hits, store_error)
+    chat = await service.prepare_document_chat(documents, FakeCollections(), backends(search, embed_error),
                                                llm, user, COLLECTION, document, request or ask(), settings,
                                                read_span)
     events = [event async for event in chat.events(llm, operation or FakeOperation())]
@@ -314,11 +321,21 @@ async def test_an_unusable_search_ends_with_a_clear_error_and_no_answer_call(err
     llm = FakeLlm()
 
     _, events = await run(llm, [chunk(i) for i in range(10)], settings=LONG, hits={"hejtman": [1]},
-                          search_error=error)
+                          embed_error=error)
 
     assert [e.event for e in events] == ["error"]
     assert (events[0].code, events[0].message) == ("failed", document_evidence.SEARCH_UNAVAILABLE)
     assert llm.calls == [] and "hejtman" not in caplog.text
+
+
+async def test_a_failing_store_query_is_not_reported_as_an_unavailable_search():
+    llm = FakeLlm()
+
+    _, events = await run(llm, [chunk(i) for i in range(10)], settings=LONG, hits={"hejtman": [1]},
+                          store_error=ValueError("unknown search type"))
+
+    assert [e.event for e in events] == ["error"]
+    assert events[0].message != document_evidence.SEARCH_UNAVAILABLE
 
 
 async def test_a_position_whose_anchor_chunk_alone_is_over_the_budget_keeps_it_cut():
