@@ -22,7 +22,8 @@ import {
 } from './LiveQuery';
 
 /**
- * Renames a saved selection and/or replaces its query.
+ * Renames a saved selection and/or replaces its query (a live filter's only: the members of
+ * a fixed selection are never replaced, 400).
  * @export
  * @interface PatchSavedSelection
  */

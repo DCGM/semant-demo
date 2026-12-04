@@ -94,7 +94,7 @@
         data-testid="annotations-view"
         :options="[
           { value: 'list', label: 'List', icon: 'view_list', attrs: { 'data-testid': 'annotations-view-list' } },
-          { value: 'statistics', label: 'Statistics', icon: 'bar_chart', attrs: { 'data-testid': 'annotations-view-statistics' } }
+          { value: 'statistics', label: 'Statistics', icon: 'bar_chart', disable: !!store.fixed && !statisticsView, attrs: { 'data-testid': 'annotations-view-statistics', title: store.fixed ? 'Statistics count the filters\' matches, not a fixed selection' : undefined } }
         ]"
         @update:model-value="showView"
       />
@@ -179,6 +179,7 @@
       :pending="assignWaiting"
       :saving="savingIds"
       :unmatched="store.unmatched"
+      :changed="changedIds"
       :query="store.filters.text"
       :query-scope="store.filters.textScope"
       :rank-start="ranked ? store.offset + 1 : null"
@@ -518,7 +519,7 @@ import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from '
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
-  RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type Attribute, type AttributeAssignResult
+  MemberState, RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type Attribute, type AttributeAssignResult
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, errorStatus } from 'src/shared/api'
 import { spanWriteWarning } from 'src/shared/writeOutcome'
@@ -659,10 +660,11 @@ const ranked = computed(() => store.filters.mode !== RetrievalMode.lexical)
 
 const rangeLabel = computed(() => {
   if (!store.page) return ''
-  if (!store.total) return ranked.value ? 'No ranked annotations' : 'No matching annotations'
+  const kind = store.fixed ? 'existing' : ranked.value ? 'ranked' : 'matching'
+  if (!store.total) return `No ${kind} annotations`
   const first = store.offset + 1
   const last = store.offset + store.rows.length
-  return `Rows ${first}–${last} of ${store.total} ${ranked.value ? 'ranked' : 'matching'} annotations`
+  return `Rows ${first}–${last} of ${store.total} ${kind} annotations`
 })
 
 // ── CSV export (#719) ──
@@ -687,7 +689,13 @@ const unsortableText = computed(() => unsortableLabel(store.page?.unsortable, st
 /** Proximity (#333): what could not be compared for lack of current positions. */
 const proximityText = computed(() => proximityLabel(store.page?.proximity))
 
+/** Rows of the open fixed selection changed since it was saved (#825). */
+const changedIds = computed(() => new Set(store.fixed
+  ? (store.fixedMembers?.members ?? []).filter(m => m.state === MemberState.changed).map(m => m.id)
+  : []))
+
 const emptyText = computed(() => {
+  if (store.fixed) return 'None of the annotations of this fixed selection exists any more.'
   if (ranked.value) return 'No annotation matching these filters has a current vector to rank by.'
   return JSON.stringify(store.filters) === JSON.stringify(defaultFilters())
     ? 'This collection has no confirmed or proposed annotations yet.'

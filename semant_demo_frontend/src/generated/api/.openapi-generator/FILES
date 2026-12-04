@@ -92,6 +92,9 @@ docs/FacetPopulation.md
 docs/FacetValue.md
 docs/FeedbackRequest.md
 docs/FilterType.md
+docs/FixedMember.md
+docs/FixedMemberStatus.md
+docs/FixedSelectionMembers.md
 docs/HTTPValidationError.md
 docs/LayoutStart.md
 docs/LibraryYearDistribution.md
@@ -100,6 +103,7 @@ docs/LiveQuery.md
 docs/LocationInner.md
 docs/MaxValue.md
 docs/MaxValue1.md
+docs/MemberState.md
 docs/MinValue.md
 docs/MinValue1.md
 docs/NearDirection.md
@@ -284,6 +288,9 @@ models/FacetPopulation.ts
 models/FacetValue.ts
 models/FeedbackRequest.ts
 models/FilterType.ts
+models/FixedMember.ts
+models/FixedMemberStatus.ts
+models/FixedSelectionMembers.ts
 models/HTTPValidationError.ts
 models/LayoutStart.ts
 models/LibraryYearDistribution.ts
@@ -292,6 +299,7 @@ models/LiveQuery.ts
 models/LocationInner.ts
 models/MaxValue.ts
 models/MaxValue1.ts
+models/MemberState.ts
 models/MinValue.ts
 models/MinValue1.ts
 models/NearDirection.ts

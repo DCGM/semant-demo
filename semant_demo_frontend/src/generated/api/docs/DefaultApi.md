@@ -60,6 +60,8 @@ All URIs are relative to *http://localhost*
 | [**listAttributeChangesApiUserCollectionsCollectionIdAnnotationsAnnotationIdAttributeChangesGet**](DefaultApi.md#listattributechangesapiusercollectionscollectionidannotationsannotationidattributechangesget) | **GET** /api/user_collections/{collection_id}/annotations/{annotation_id}/attribute-changes | List Attribute Changes |
 | [**listAttributesApiUserCollectionsCollectionIdAttributesGet**](DefaultApi.md#listattributesapiusercollectionscollectionidattributesget) | **GET** /api/user_collections/{collection_id}/attributes | List Attributes |
 | [**listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet**](DefaultApi.md#listcollectionannotationsapiusercollectionscollectionidannotationsget) | **GET** /api/user_collections/{collection_id}/annotations | List Collection Annotations |
+| [**listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet**](DefaultApi.md#listfixedselectionannotationsapiusercollectionscollectionidsavedselectionsselectionidannotationsget) | **GET** /api/user_collections/{collection_id}/saved-selections/{selection_id}/annotations | List Fixed Selection Annotations |
+| [**listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet**](DefaultApi.md#listfixedselectionmembersapiusercollectionscollectionidsavedselectionsselectionidmembersget) | **GET** /api/user_collections/{collection_id}/saved-selections/{selection_id}/members | List Fixed Selection Members |
 | [**listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet**](DefaultApi.md#listsavedselectionsapiusercollectionscollectionidsavedselectionsget) | **GET** /api/user_collections/{collection_id}/saved-selections | List Saved Selections |
 | [**listSuggestionRunsApiAiSuggestionRunsGet**](DefaultApi.md#listsuggestionrunsapiaisuggestionrunsget) | **GET** /api/ai/suggestion_runs | List Suggestion Runs |
 | [**questionApiQuestionPost**](DefaultApi.md#questionapiquestionpost) | **POST** /api/question | Question |
@@ -1257,7 +1259,7 @@ example().catch(console.error);
 
 Create Saved Selection
 
-Saves a live filter: the annotation query and how it is listed, evaluated again on every open.
+Saves a live filter (&#x60;&#x60;query&#x60;&#x60;: the annotation query and how it is listed, evaluated again on every open) or a fixed selection (&#x60;&#x60;members&#x60;&#x60;: annotation ids and their versions, listed as they are now on every open; never other annotations).
 
 ### Example
 
@@ -4335,6 +4337,171 @@ example().catch(console.error);
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
+## listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet
+
+> AnnotationPage listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet(collectionId, selectionId, sort, descending, sortAttribute, limit, offset)
+
+List Fixed Selection Annotations
+
+One page of a fixed selection\&#39;s annotations that still exist, as concordance rows as they are now (every status), in the concordance\&#39;s orders: exactly its members, never another annotation.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // string
+    selectionId: selectionId_example,
+    // AnnotationSort | The row order, default document (optional)
+    sort: ...,
+    // boolean | Reverse the sort (optional)
+    descending: true,
+    // string | Sort attribute: the attribute whose values order the rows (optional)
+    sortAttribute: sortAttribute_example,
+    // number (optional)
+    limit: 56,
+    // number (optional)
+    offset: 56,
+  } satisfies ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest;
+
+  try {
+    const data = await api.listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **selectionId** | `string` |  | [Defaults to `undefined`] |
+| **sort** | `AnnotationSort` | The row order, default document | [Optional] [Defaults to `undefined`] [Enum: document, year, text, left, right, attribute] |
+| **descending** | `boolean` | Reverse the sort | [Optional] [Defaults to `false`] |
+| **sortAttribute** | `string` | Sort attribute: the attribute whose values order the rows | [Optional] [Defaults to `undefined`] |
+| **limit** | `number` |  | [Optional] [Defaults to `50`] |
+| **offset** | `number` |  | [Optional] [Defaults to `0`] |
+
+### Return type
+
+[**AnnotationPage**](AnnotationPage.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet
+
+> FixedSelectionMembers listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet(collectionId, selectionId)
+
+List Fixed Selection Members
+
+The annotations of a fixed selection in the order saved, each unchanged, changed or deleted since.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // string
+    selectionId: selectionId_example,
+  } satisfies ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest;
+
+  try {
+    const data = await api.listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **selectionId** | `string` |  | [Defaults to `undefined`] |
+
+### Return type
+
+[**FixedSelectionMembers**](FixedSelectionMembers.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
 ## listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet
 
 > Array&lt;SavedSelection&gt; listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet(collectionId)
@@ -7004,7 +7171,7 @@ example().catch(console.error);
 
 Update Saved Selection
 
-Renames a saved selection and/or replaces its query. Its creator and the collection owner.
+Renames a saved selection and/or replaces a live filter\&#39;s query. Its creator and the collection owner.
 
 ### Example
 

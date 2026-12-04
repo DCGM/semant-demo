@@ -314,6 +314,11 @@
           <!-- Reviewed here and out of the filters now: dimmed until the query is read again (#690);
                the summary line counts these rows. -->
           <span v-if="unmatched.has(row.id)" class="sr-only">No longer matches the filters</span>
+          <!-- A fixed selection's annotation changed since it was saved (#825): listed as it is now. -->
+          <span v-if="changed.has(row.id)" class="kwic__changed" data-testid="kwic-changed">
+            Changed
+            <q-tooltip max-width="18rem">Edited, reviewed, retagged or given other attribute values since the fixed selection was saved; shown as it is now</q-tooltip>
+          </span>
           <q-btn
             v-if="hasMenu"
             flat
@@ -383,6 +388,8 @@ const props = withDefaults(defineProps<{
   saving?: Set<string>
   /** Rows a review took out of the filters; they stay, marked, until the list is read again (#690). */
   unmatched?: Set<string>
+  /** Rows of an open fixed selection changed since it was saved (#825). */
+  changed?: Set<string>
   /** The lexical query whose matches are marked (#663), and where it searches. */
   query?: string
   queryScope?: TextScope
@@ -399,6 +406,7 @@ const props = withDefaults(defineProps<{
   pending: () => new Set(),
   saving: () => new Set(),
   unmatched: () => new Set(),
+  changed: () => new Set(),
   query: '',
   queryScope: TextScope.annotation,
   rankStart: null,
@@ -579,7 +587,8 @@ function sourceLabel (row: AnnotationListRow): string {
 function rowLabel (row: AnnotationListRow): string {
   const text = row.text ?? missingText(row)
   const away = props.unmatched.has(row.id) ? ', no longer matches the filters' : ''
-  return `${text} (${tagName(row)}, ${statusLabel(row.type)}${away}, ${sourceLabel(row)})`
+  const changed = props.changed.has(row.id) ? ', changed since the fixed selection was saved' : ''
+  return `${text} (${tagName(row)}, ${statusLabel(row.type)}${away}${changed}, ${sourceLabel(row)})`
 }
 
 // The open value picker (one at a time, of one row's one attribute). Choosing one value of a
@@ -1400,6 +1409,18 @@ defineExpose({ reveal, focusRowById })
 
 .kwic__status-spinner {
   color: var(--q-primary);
+}
+
+/* Changed since its fixed selection was saved (#825). */
+.kwic__changed {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #fff3e0;
+  color: #e65100;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.5;
 }
 
 /* Reviewed out of the filters (#690): still there, but visibly no longer part of the result. */

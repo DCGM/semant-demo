@@ -67,6 +67,7 @@ import type {
   DocumentStats,
   ExplainRequest,
   FeedbackRequest,
+  FixedSelectionMembers,
   HTTPValidationError,
   LibraryYearDistribution,
   NearDirection,
@@ -225,6 +226,8 @@ import {
     ExplainRequestToJSON,
     FeedbackRequestFromJSON,
     FeedbackRequestToJSON,
+    FixedSelectionMembersFromJSON,
+    FixedSelectionMembersToJSON,
     HTTPValidationErrorFromJSON,
     HTTPValidationErrorToJSON,
     LibraryYearDistributionFromJSON,
@@ -619,6 +622,21 @@ export interface ListCollectionAnnotationsApiUserCollectionsCollectionIdAnnotati
     k?: number;
     similarTo?: string | null;
     includeSource?: boolean;
+}
+
+export interface ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest {
+    collectionId: string;
+    selectionId: string;
+    sort?: AnnotationSort | null;
+    descending?: boolean;
+    sortAttribute?: string | null;
+    limit?: number;
+    offset?: number;
+}
+
+export interface ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest {
+    collectionId: string;
+    selectionId: string;
 }
 
 export interface ListSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGetRequest {
@@ -1241,7 +1259,7 @@ export interface DefaultApiInterface {
     createSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPostRequestOpts(requestParameters: CreateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Saves a live filter: the annotation query and how it is listed, evaluated again on every open.
+     * Saves a live filter (``query``: the annotation query and how it is listed, evaluated again on every open) or a fixed selection (``members``: annotation ids and their versions, listed as they are now on every open; never other annotations).
      * @summary Create Saved Selection
      * @param {string} collectionId 
      * @param {PostSavedSelection} postSavedSelection 
@@ -1252,7 +1270,7 @@ export interface DefaultApiInterface {
     createSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPostRaw(requestParameters: CreateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SavedSelection>>;
 
     /**
-     * Saves a live filter: the annotation query and how it is listed, evaluated again on every open.
+     * Saves a live filter (``query``: the annotation query and how it is listed, evaluated again on every open) or a fixed selection (``members``: annotation ids and their versions, listed as they are now on every open; never other annotations).
      * Create Saved Selection
      */
     createSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPost(requestParameters: CreateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SavedSelection>;
@@ -2343,6 +2361,68 @@ export interface DefaultApiInterface {
     listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet(requestParameters: ListCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationPage>;
 
     /**
+     * Creates request options for listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet without sending the request
+     * @param {string} collectionId 
+     * @param {string} selectionId 
+     * @param {AnnotationSort} [sort] The row order, default document
+     * @param {boolean} [descending] Reverse the sort
+     * @param {string} [sortAttribute] Sort attribute: the attribute whose values order the rows
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequestOpts(requestParameters: ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * One page of a fixed selection\'s annotations that still exist, as concordance rows as they are now (every status), in the concordance\'s orders: exactly its members, never another annotation.
+     * @summary List Fixed Selection Annotations
+     * @param {string} collectionId 
+     * @param {string} selectionId 
+     * @param {AnnotationSort} [sort] The row order, default document
+     * @param {boolean} [descending] Reverse the sort
+     * @param {string} [sortAttribute] Sort attribute: the attribute whose values order the rows
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRaw(requestParameters: ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationPage>>;
+
+    /**
+     * One page of a fixed selection\'s annotations that still exist, as concordance rows as they are now (every status), in the concordance\'s orders: exactly its members, never another annotation.
+     * List Fixed Selection Annotations
+     */
+    listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet(requestParameters: ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationPage>;
+
+    /**
+     * Creates request options for listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet without sending the request
+     * @param {string} collectionId 
+     * @param {string} selectionId 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequestOpts(requestParameters: ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The annotations of a fixed selection in the order saved, each unchanged, changed or deleted since.
+     * @summary List Fixed Selection Members
+     * @param {string} collectionId 
+     * @param {string} selectionId 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRaw(requestParameters: ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<FixedSelectionMembers>>;
+
+    /**
+     * The annotations of a fixed selection in the order saved, each unchanged, changed or deleted since.
+     * List Fixed Selection Members
+     */
+    listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet(requestParameters: ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<FixedSelectionMembers>;
+
+    /**
      * Creates request options for listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet without sending the request
      * @param {string} collectionId 
      * @throws {RequiredError}
@@ -3273,7 +3353,7 @@ export interface DefaultApiInterface {
     updateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatchRequestOpts(requestParameters: UpdateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatchRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Renames a saved selection and/or replaces its query. Its creator and the collection owner.
+     * Renames a saved selection and/or replaces a live filter\'s query. Its creator and the collection owner.
      * @summary Update Saved Selection
      * @param {string} collectionId 
      * @param {string} selectionId 
@@ -3285,7 +3365,7 @@ export interface DefaultApiInterface {
     updateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatchRaw(requestParameters: UpdateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatchRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SavedSelection>>;
 
     /**
-     * Renames a saved selection and/or replaces its query. Its creator and the collection owner.
+     * Renames a saved selection and/or replaces a live filter\'s query. Its creator and the collection owner.
      * Update Saved Selection
      */
     updateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatch(requestParameters: UpdateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatchRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SavedSelection>;
@@ -4339,7 +4419,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Saves a live filter: the annotation query and how it is listed, evaluated again on every open.
+     * Saves a live filter (``query``: the annotation query and how it is listed, evaluated again on every open) or a fixed selection (``members``: annotation ids and their versions, listed as they are now on every open; never other annotations).
      * Create Saved Selection
      */
     async createSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPostRaw(requestParameters: CreateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SavedSelection>> {
@@ -4350,7 +4430,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Saves a live filter: the annotation query and how it is listed, evaluated again on every open.
+     * Saves a live filter (``query``: the annotation query and how it is listed, evaluated again on every open) or a fixed selection (``members``: annotation ids and their versions, listed as they are now on every open; never other annotations).
      * Create Saved Selection
      */
     async createSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPost(requestParameters: CreateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SavedSelection> {
@@ -6741,6 +6821,146 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet without sending the request
+     */
+    async listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequestOpts(requestParameters: ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['collectionId'] == null) {
+            throw new runtime.RequiredError(
+                'collectionId',
+                'Required parameter "collectionId" was null or undefined when calling listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet().'
+            );
+        }
+
+        if (requestParameters['selectionId'] == null) {
+            throw new runtime.RequiredError(
+                'selectionId',
+                'Required parameter "selectionId" was null or undefined when calling listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['sort'] != null) {
+            queryParameters['sort'] = requestParameters['sort'];
+        }
+
+        if (requestParameters['descending'] != null) {
+            queryParameters['descending'] = requestParameters['descending'];
+        }
+
+        if (requestParameters['sortAttribute'] != null) {
+            queryParameters['sort_attribute'] = requestParameters['sortAttribute'];
+        }
+
+        if (requestParameters['limit'] != null) {
+            queryParameters['limit'] = requestParameters['limit'];
+        }
+
+        if (requestParameters['offset'] != null) {
+            queryParameters['offset'] = requestParameters['offset'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/user_collections/{collection_id}/saved-selections/{selection_id}/annotations`;
+        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
+        urlPath = urlPath.replace(`{${"selection_id"}}`, encodeURIComponent(String(requestParameters['selectionId'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * One page of a fixed selection\'s annotations that still exist, as concordance rows as they are now (every status), in the concordance\'s orders: exactly its members, never another annotation.
+     * List Fixed Selection Annotations
+     */
+    async listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRaw(requestParameters: ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationPage>> {
+        const requestOptions = await this.listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => AnnotationPageFromJSON(jsonValue));
+    }
+
+    /**
+     * One page of a fixed selection\'s annotations that still exist, as concordance rows as they are now (every status), in the concordance\'s orders: exactly its members, never another annotation.
+     * List Fixed Selection Annotations
+     */
+    async listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet(requestParameters: ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationPage> {
+        const response = await this.listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet without sending the request
+     */
+    async listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequestOpts(requestParameters: ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['collectionId'] == null) {
+            throw new runtime.RequiredError(
+                'collectionId',
+                'Required parameter "collectionId" was null or undefined when calling listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet().'
+            );
+        }
+
+        if (requestParameters['selectionId'] == null) {
+            throw new runtime.RequiredError(
+                'selectionId',
+                'Required parameter "selectionId" was null or undefined when calling listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/user_collections/{collection_id}/saved-selections/{selection_id}/members`;
+        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
+        urlPath = urlPath.replace(`{${"selection_id"}}`, encodeURIComponent(String(requestParameters['selectionId'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * The annotations of a fixed selection in the order saved, each unchanged, changed or deleted since.
+     * List Fixed Selection Members
+     */
+    async listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRaw(requestParameters: ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<FixedSelectionMembers>> {
+        const requestOptions = await this.listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => FixedSelectionMembersFromJSON(jsonValue));
+    }
+
+    /**
+     * The annotations of a fixed selection in the order saved, each unchanged, changed or deleted since.
+     * List Fixed Selection Members
+     */
+    async listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet(requestParameters: ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<FixedSelectionMembers> {
+        const response = await this.listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet without sending the request
      */
     async listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGetRequestOpts(requestParameters: ListSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGetRequest): Promise<runtime.RequestOpts> {
@@ -8908,7 +9128,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Renames a saved selection and/or replaces its query. Its creator and the collection owner.
+     * Renames a saved selection and/or replaces a live filter\'s query. Its creator and the collection owner.
      * Update Saved Selection
      */
     async updateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatchRaw(requestParameters: UpdateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatchRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SavedSelection>> {
@@ -8919,7 +9139,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Renames a saved selection and/or replaces its query. Its creator and the collection owner.
+     * Renames a saved selection and/or replaces a live filter\'s query. Its creator and the collection owner.
      * Update Saved Selection
      */
     async updateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatch(requestParameters: UpdateSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsSelectionIdPatchRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SavedSelection> {

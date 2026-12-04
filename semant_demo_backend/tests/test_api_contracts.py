@@ -134,6 +134,8 @@ USER_COLLECTION_ROUTES = {
     ("post", "/api/user_collections/{collection_id}/saved-selections"),
     ("patch", "/api/user_collections/{collection_id}/saved-selections/{selection_id}"),
     ("delete", "/api/user_collections/{collection_id}/saved-selections/{selection_id}"),
+    ("get", "/api/user_collections/{collection_id}/saved-selections/{selection_id}/members"),
+    ("get", "/api/user_collections/{collection_id}/saved-selections/{selection_id}/annotations"),
     ("post", "/api/user_collections/{collection_id}/chunks/{chunk_id}"),
     ("delete", "/api/user_collections/{collection_id}/chunks/{chunk_id}"),
     ("get", "/api/user_collections/{collection_id}/documents"),
