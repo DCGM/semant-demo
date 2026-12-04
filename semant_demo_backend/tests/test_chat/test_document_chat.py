@@ -568,6 +568,21 @@ async def test_one_failing_search_cancels_the_others_and_raises_its_error():
     assert cancelled == ["slow"]
 
 
+async def test_a_plan_the_document_chat_cannot_read_fails_instead_of_searching_nothing():
+    # ``top`` is a search results' action (plan_once); a document has no ranking to read.
+    retriever = FakeRetriever({})
+    with pytest.raises(ValueError, match="'top'"):
+        await document_evidence.gather_evidence(Plan("top"), retriever, index_of(), DocumentChatSettings(), [], 10000)
+
+
+async def test_a_retrieval_is_planned_only_for_a_question():
+    llm = FakeLlm()
+    with pytest.raises(ValueError, match="question"):
+        await document_evidence.plan_retrieval(llm, service.FEATURE, None, None, 500,
+                                               ContextChatRequest(summarize="short"), DocumentChatSettings())
+    assert llm.plans == []
+
+
 def test_the_fixed_part_is_measured_with_the_header_that_is_sent():
     framing = service.DocumentFraming("Kronika", method="search", scope_total=900)
 
