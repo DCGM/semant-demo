@@ -476,7 +476,7 @@ python -m semant_demo.maintenance.chunk_titles --write --confirm-endpoint HOST:P
 The older export-based scripts in `weaviate_utils/generate_text_chunk_titles/` (#80) were
 retired: they rewrote `order` and changed the schema.
 
-## Document chunk-value summaries (`chunk_summary_schema`, `chunk_summaries`, #529)
+## Document chunk-value summaries (`chunk_summary_schema`, `chunk_summaries`, #529, #909)
 
 Document browsing and Analytics apply chunk filters (chunk language, classifications) per
 dimension: a document matches when, for each filter, some chunk of it has one of the values
@@ -493,6 +493,10 @@ python -m semant_demo.maintenance.chunk_summary_schema --apply --confirm-endpoin
 python -m semant_demo.maintenance.chunk_summaries --dry-run dry.json          # read-only
 python -m semant_demo.maintenance.chunk_summaries --write write.json --confirm-endpoint HOST:PORT
 python -m semant_demo.maintenance.chunk_summaries --dry-run dry_after.json    # expect exit 0
+# one document list (chunk_ingest's CHECKPOINT.documents.txt)
+python -m semant_demo.maintenance.chunk_summaries --write docs.json --confirm-endpoint HOST:PORT \
+    --document-ids ids.txt
+python -m semant_demo.maintenance.chunk_summaries --dry-run docs_after.json --document-ids ids.txt  # exit 0
 ```
 
 - **Schema.** `chunk_summary_schema --apply` adds the missing properties to the collection
@@ -512,6 +516,13 @@ python -m semant_demo.maintenance.chunk_summaries --dry-run dry_after.json    # 
   listed in the manifest. An interrupted run is simply rerun (with a new report); a rerun over
   unchanged chunks reports every document `unchanged`. `--write` refuses a store without the
   properties.
+- **Document mode** (`--document-ids`, #909): reads only the listed documents and each one's
+  chunks through the `document` reference, and compares and writes them as the full pass does.
+  Summaries depend only on the document's own chunks, so after an import the import's list is
+  enough. It finds no chunks without a document. A listed document that does not exist, or has
+  more chunks than Weaviate's `QUERY_MAXIMUM_RESULTS` (10,000) lets a filtered read reach, is
+  listed in the manifest (`missing_document`, `too_many_chunks`), not written, and makes the
+  exit code 1; the full pass handles the large one.
 - **Staleness.** There is no write-time or incremental synchronization: after ingesting,
   deleting, editing or classifying chunks, the summaries are stale until the next run, and
   responses carry no staleness warning (accepted on #529). A document never recomputed has no
