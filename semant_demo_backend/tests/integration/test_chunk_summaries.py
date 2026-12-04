@@ -253,8 +253,7 @@ async def test_the_document_mode_reads_and_writes_only_the_listed_documents(
 
     assert result["counts"]["chunks"] == {"examined": 6, "no_document": 0, "several_documents": 1}
     assert result["counts"]["documents"] == {"examined": 2, "never_computed": 2, "changed": 0, "unchanged": 0,
-                                             "without_values": 0, "written": 2, "failed": 0, "missing_documents": 1,
-                                             "too_many_chunks": 0}
+                                             "without_values": 0, "written": 2, "failed": 0, "missing_documents": 1}
     assert result["document_ids"] == 3 and chunk_summaries.exit_code(result) == 1
     manifest = [json.loads(line) for line in Path(result["manifest"]).read_text(encoding="utf-8").splitlines()]
     assert [(m["id"], m["status"]) for m in manifest] == [(str(shared), "several_documents"),
@@ -268,12 +267,11 @@ async def test_the_document_mode_reads_and_writes_only_the_listed_documents(
     again = await run("again.json", [d["chronicle"], d["letters"]], write=False)
     assert again["counts"]["documents"]["unchanged"] == 2 and chunk_summaries.exit_code(again) == 0
 
-    monkeypatch.setattr(chunk_summaries, "MAX_QUERY_RESULTS", 2)   # gazette's two chunks fit, chronicle's three not
-    limited = await run("limited.json", [d["chronicle"], d["gazette"]])
-    assert limited["counts"]["documents"]["too_many_chunks"] == 1
-    assert limited["counts"]["documents"]["written"] == 1 and chunk_summaries.exit_code(limited) == 1
-    lines = [json.loads(line) for line in Path(limited["manifest"]).read_text(encoding="utf-8").splitlines()]
-    assert lines == [{"id": str(d["chronicle"]), "kind": "document", "status": "too_many_chunks"}]
+    listed = [d["chronicle"], d["gazette"]]
+    whole = await run("whole.json", listed, write=False)
+    monkeypatch.setattr(store, "DOCUMENT_CHUNK_PAGE", 2)   # chronicle's three chunks: two queries
+    paged = await run("paged.json", listed, write=False)
+    assert paged["counts"] == whole["counts"] and paged["counts"]["documents"]["examined"] == 2
 
 
 ########

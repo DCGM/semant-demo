@@ -47,10 +47,9 @@ the full pass does, then reads the document's chunks again: a document is verifi
 is left to write. Its checkpoint also holds a hash of the list and the number of documents
 finished; documents whose writes failed or did not verify are retried first when the command
 runs again. It does not find chunks without a document and compares no year ranges; the full
-pass does both. A listed document that does not exist (``missing_document``), or that has more
-chunks than Weaviate's ``QUERY_MAXIMUM_RESULTS`` lets a filtered read reach
-(``too_many_chunks``; the full pass handles it), is listed in the manifest, is not written and
-makes the exit code 1.
+pass does both. A document's chunks are read in queries of at most ``QUERY_MAXIMUM_RESULTS``,
+leaving out those already read, so a document may have any number of them. A listed document
+that does not exist (``missing_document``) is listed in the manifest and makes the exit code 1.
 
 When the pass is complete (and nothing is left to retry), the summary compares the number
 of chunks the search finds for several year ranges (``yearIssued >= first AND <= last``,
@@ -89,7 +88,6 @@ from weaviate import WeaviateAsyncClient
 from semant_demo.adapters.weaviate import chunk_year as store
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
 from semant_demo.adapters.weaviate.names import CollectionNames
-from semant_demo.config import MAX_QUERY_RESULTS
 
 PAGE_SIZE = 1000
 CONCURRENCY = 16
@@ -99,9 +97,9 @@ BACKOFF = 2.0
 WRITES = ("set", "change", "clear")
 REPORTED = ("no_document", "missing_document", "several_documents", "invalid_year")
 ACTIONS = ("consistent", "no_year", *WRITES, *REPORTED)
-DOCUMENT_COUNTS = ("verified", "differing", "missing_document", "too_many_chunks")
+DOCUMENT_COUNTS = ("verified", "differing", "missing_document")
 """Documents of the document mode: ``verified`` (nothing left to write), ``differing`` (a check
-found chunks to write), not read (``missing_document``, ``too_many_chunks``)."""
+found chunks to write), not found (``missing_document``)."""
 YEAR_TYPES = ("int", "number")
 QUERY_TIMEOUT = 600
 """Seconds per query: counting a range of 8 million chunks takes about 40 s on production."""
@@ -430,10 +428,6 @@ async def run_documents(client: WeaviateAsyncClient, names: CollectionNames, doc
             if first:
                 document_counts["missing_document"] += 1
                 lines.append({"id": str(document_id), "status": "missing_document"})
-        elif await _retrying(lambda: store.count_document_chunks(client, chunks, document_id)) > MAX_QUERY_RESULTS:
-            if first:
-                document_counts["too_many_chunks"] += 1
-                lines.append({"id": str(document_id), "status": "too_many_chunks"})
         else:
             page = await _retrying(lambda: store.read_document_chunks(client, chunks, document_id, with_year))
             planned: dict[UUID, int | None] = {}
@@ -501,7 +495,7 @@ def documents_exit_code(result: dict[str, Any]) -> int:
     document_counts = result["document_counts"]
     if not result["done"] or result["to_retry"]:
         return 1
-    if document_counts["missing_document"] or document_counts["too_many_chunks"]:
+    if document_counts["missing_document"]:
         return 1
     if not (result["year_property"] or {}).get("range_index"):
         return 1

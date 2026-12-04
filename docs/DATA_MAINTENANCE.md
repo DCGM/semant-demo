@@ -331,10 +331,11 @@ one's chunks through the `document` reference, writes them as the full pass does
 the document's chunks again; a document is verified when nothing is left to write. The
 checkpoint also holds a hash of the list (another list is refused) and the documents finished;
 documents whose writes failed are retried first. It finds no chunks without a document and
-compares no year ranges; the full pass does both. A listed document that does not exist, or
-has more chunks than Weaviate's `QUERY_MAXIMUM_RESULTS` (10,000) lets a filtered read reach, is
-listed in the manifest (`missing_document`, `too_many_chunks`), not written, and makes the exit
-code 1; the full pass handles the large one. `--limit` applies to the full pass only.
+compares no year ranges; the full pass does both. A document may have any number of chunks:
+they are read in queries of at most `QUERY_MAXIMUM_RESULTS` (10,000), each leaving out by id
+those already read (23,009 chunks in 2.2 s on a copy of production). A listed document that
+does not exist is listed in the manifest (`missing_document`) and makes the exit code 1.
+`--limit` applies to the full pass only.
 
 Run it on every store before deploying the chunk-year search (a store without the property
 answers year-filtered searches with an error), and again after ingesting chunks or changing
@@ -519,10 +520,9 @@ python -m semant_demo.maintenance.chunk_summaries --dry-run docs_after.json --do
 - **Document mode** (`--document-ids`, #909): reads only the listed documents and each one's
   chunks through the `document` reference, and compares and writes them as the full pass does.
   Summaries depend only on the document's own chunks, so after an import the import's list is
-  enough. It finds no chunks without a document. A listed document that does not exist, or has
-  more chunks than Weaviate's `QUERY_MAXIMUM_RESULTS` (10,000) lets a filtered read reach, is
-  listed in the manifest (`missing_document`, `too_many_chunks`), not written, and makes the
-  exit code 1; the full pass handles the large one.
+  enough. It finds no chunks without a document. A document may have any number of chunks, read
+  as in `chunk_year`'s document mode. A listed document that does not exist is listed in the
+  manifest (`missing_document`) and makes the exit code 1.
 - **Staleness.** There is no write-time or incremental synchronization: after ingesting,
   deleting, editing or classifying chunks, the summaries are stale until the next run, and
   responses carry no staleness warning (accepted on #529). A document never recomputed has no

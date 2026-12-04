@@ -19,13 +19,16 @@ from weaviate import WeaviateAsyncClient
 from weaviate.classes.config import DataType, Property, Tokenization
 from weaviate.classes.query import Filter, QueryReference
 
-from semant_demo.adapters.weaviate.paging import fetch_all
+from semant_demo.adapters.weaviate.paging import fetch_all_excluding
+from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.features.documents.criteria import SUMMARIES_COMPUTED_AT, summary_property
 
 DOCUMENT_LINK = "document"
 SUMMARY_TYPE = "text[]"
 SUMMARY_TOKENIZATION = "field"
 COMPUTED_AT_TYPE = "date"
+DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
+"""Chunks per query of a document's read; the tests lower it to read a document in several pages."""
 
 
 @dataclass(frozen=True)
@@ -109,20 +112,12 @@ def _of_document(document_id: UUID) -> Filter:
     return Filter.by_ref(DOCUMENT_LINK).by_id().equal(document_id)
 
 
-async def count_document_chunks(client: WeaviateAsyncClient, collection: str, document_id: UUID) -> int:
-    """The chunks referencing the document."""
-    result = await client.collections.get(collection).aggregate.over_all(filters=_of_document(document_id),
-                                                                         total_count=True)
-    return result.total_count or 0
-
-
 async def read_document_chunks(client: WeaviateAsyncClient, collection: str, document_id: UUID,
                                dimensions: Sequence[str]) -> list[ChunkValues]:
-    """The chunks referencing the document, with the values of ``dimensions`` and the document
-    reference. More chunks than Weaviate's ``QUERY_MAXIMUM_RESULTS`` fail instead of being
-    truncated (``paging.fetch_all``); count them first."""
-    objects = await fetch_all(client.collections.get(collection), page_size=1000,
-                              filters=_of_document(document_id), **_returned(dimensions))
+    """The chunks referencing the document, any number of them (``paging.fetch_all_excluding``),
+    with the values of ``dimensions`` and the document reference."""
+    objects = await fetch_all_excluding(client.collections.get(collection), page_size=DOCUMENT_CHUNK_PAGE,
+                                        filters=_of_document(document_id), **_returned(dimensions))
     return [_chunk(obj, dimensions) for obj in objects]
 
 

@@ -1,6 +1,10 @@
 """Reading every object matching a filter, page by page."""
 from typing import Any
 
+from weaviate.classes.query import Filter
+
+from semant_demo.config import MAX_QUERY_RESULTS
+
 PAGE_SIZE = 100
 
 
@@ -19,4 +23,29 @@ async def fetch_all(collection, *, filters=None, page_size: int = PAGE_SIZE, **f
             filters=filters, limit=page_size, offset=len(objects), **fetch_kwargs)
         objects.extend(response.objects)
         if len(response.objects) < page_size:
+            return objects
+
+
+async def fetch_all_excluding(collection, *, filters, page_size: int = MAX_QUERY_RESULTS,
+                              **fetch_kwargs: Any) -> list:
+    """All objects of ``collection`` matching ``filters``, any number of them, in no particular order.
+
+    Reads the first ``page_size`` matches again and again, leaving out by id
+    (``by_id().contains_none``) the objects already read, so no query passes
+    ``QUERY_MAXIMUM_RESULTS`` (the selection of the embedder, #816). Meant for filters
+    matching a bounded set, such as one document's chunks: every query carries the ids read
+    so far. Offset paging (``fetch_all``) stops at ``QUERY_MAXIMUM_RESULTS``, and keyset
+    paging sorted by ``_id`` took 13 s for the 23,009 chunks of one document on a copy of
+    production, against 2.2 s for this (#909). An object written to match meanwhile may be
+    included; ``fetch_kwargs`` are passed to ``fetch_objects``.
+    """
+    objects: list = []
+    seen: set = set()
+    while True:
+        query = filters & Filter.by_id().contains_none(list(seen)) if seen else filters
+        response = await collection.query.fetch_objects(filters=query, limit=page_size, **fetch_kwargs)
+        new = [obj for obj in response.objects if obj.uuid not in seen]
+        objects.extend(new)
+        seen.update(obj.uuid for obj in new)
+        if len(response.objects) < page_size or not new:
             return objects

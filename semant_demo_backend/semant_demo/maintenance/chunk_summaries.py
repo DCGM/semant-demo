@@ -37,10 +37,10 @@ document or several documents (those chunks are not counted for any document).
 
 The document mode (``--document-ids``) reads only the listed documents and, for each, the
 chunks that reference it (through the ``document`` reference); it compares and writes them as
-the full pass does. It does not find chunks without a document; the full pass does. A listed
-document that does not exist (``missing_documents``), or that has more chunks than Weaviate's
-``QUERY_MAXIMUM_RESULTS`` lets a filtered read reach (``too_many_chunks``; the full pass
-handles it), is listed in the manifest, is not written and makes the exit code 1.
+the full pass does. It does not find chunks without a document; the full pass does. A
+document's chunks are read in queries of at most ``QUERY_MAXIMUM_RESULTS``, leaving out those
+already read, so a document may have any number of them. A listed document that does not
+exist (``missing_documents``) is listed in the manifest and makes the exit code 1.
 
 The run is repeatable: a second run over unchanged chunks reports every document
 ``unchanged``. An interrupted run is rerun from the start (with a new report). There is no
@@ -75,7 +75,6 @@ from weaviate import WeaviateAsyncClient
 from semant_demo.adapters.weaviate import chunk_summaries as store
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
 from semant_demo.adapters.weaviate.names import CollectionNames
-from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.features.documents.criteria import LANGUAGE_PROPERTY
 from semant_demo.features.search.filters import TASK_CLASSES
 
@@ -155,11 +154,9 @@ class Summaries:
         return counts
 
 
-def _counts(listed: bool = False) -> dict[str, dict[str, int]]:
+def _counts() -> dict[str, dict[str, int]]:
     documents = {"examined": 0, "never_computed": 0, "changed": 0, "unchanged": 0, "without_values": 0,
                  "written": 0, "failed": 0, "missing_documents": 0}
-    if listed:
-        documents["too_many_chunks"] = 0
     return {"chunks": {"examined": 0, "no_document": 0, "several_documents": 0}, "documents": documents}
 
 
@@ -216,10 +213,10 @@ class _Run:
     properties, the counts and the writes."""
 
     def __init__(self, client: WeaviateAsyncClient, report: Path, write: bool, dimensions: Sequence[str],
-                 concurrency: int, computed_at: datetime, listed: bool):
+                 concurrency: int, computed_at: datetime):
         self.client, self.report, self.write, self.dimensions = client, report, write, tuple(dimensions)
         self.concurrency, self.computed_at = concurrency, computed_at
-        self.counts = _counts(listed)
+        self.counts = _counts()
         self.with_values = {d: 0 for d in self.dimensions}
         self.manifest = manifest_path(report)
 
@@ -300,7 +297,7 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, report: Pa
               progress: Callable[[str], None] = _progress, now: Callable[[], datetime] = _now) -> dict[str, Any]:
     """One full recomputation (see the module docstring); returns the summary, also saved to
     ``report``. Raises ``Refused`` before reading chunks when it cannot run."""
-    state = _Run(client, report, write, dimensions, concurrency, now(), listed=False)
+    state = _Run(client, report, write, dimensions, concurrency, now())
     await state.resolve(names)
     counts = state.counts
     summaries = Summaries(dimensions)
@@ -356,7 +353,7 @@ async def run_documents(client: WeaviateAsyncClient, names: CollectionNames, doc
                         now: Callable[[], datetime] = _now) -> dict[str, Any]:
     """Recompute the listed documents only (the module docstring's document mode); returns the
     summary, also saved to ``report``. Raises ``Refused`` before reading when it cannot run."""
-    state = _Run(client, report, write, dimensions, concurrency, now(), listed=True)
+    state = _Run(client, report, write, dimensions, concurrency, now())
     await state.resolve(names)
     ids = list(dict.fromkeys(document_ids))
     counts = state.counts["documents"]
@@ -365,12 +362,8 @@ async def run_documents(client: WeaviateAsyncClient, names: CollectionNames, doc
     started = time.monotonic()
     semaphore = asyncio.Semaphore(concurrency)
 
-    async def read(document_id: UUID) -> list[store.ChunkValues] | None:
-        """The document's chunks; None when there are more than a filtered read reaches."""
+    async def read(document_id: UUID) -> list[store.ChunkValues]:
         async with semaphore:
-            total = await _retrying(lambda: store.count_document_chunks(client, state.chunks, document_id))
-            if total > MAX_QUERY_RESULTS:
-                return None
             return await _retrying(lambda: store.read_document_chunks(client, state.chunks, document_id,
                                                                       state.chunk_dimensions))
 
@@ -387,12 +380,7 @@ async def run_documents(client: WeaviateAsyncClient, names: CollectionNames, doc
                 counts["missing_documents"] += 1
                 lines.append({"id": str(document_id), "kind": "document", "status": "missing_document"})
                 continue
-            chunks = read_chunks[document_id]
-            if chunks is None:
-                counts["too_many_chunks"] += 1
-                lines.append({"id": str(document_id), "kind": "document", "status": "too_many_chunks"})
-                continue
-            for chunk in chunks:
+            for chunk in read_chunks[document_id]:
                 if len(chunk.document_ids) != 1:
                     if chunk.id not in reported:  # a chunk of several listed documents is counted once
                         reported.add(chunk.id)
@@ -415,7 +403,7 @@ def exit_code(result: dict[str, Any]) -> int:
     """0 for a dry run with nothing to change on declared properties, or a write without failures;
     in the document mode, also every listed document read."""
     documents = result["counts"]["documents"]
-    if "document_ids" in result and (documents["missing_documents"] or documents["too_many_chunks"]):
+    if "document_ids" in result and documents["missing_documents"]:
         return 1
     if result["mode"] == "write":
         return 1 if documents["failed"] else 0

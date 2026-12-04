@@ -66,10 +66,9 @@ def test_exit_code(result, code):
 @pytest.mark.parametrize("documents, code", [
     ({}, 0),
     ({"missing_documents": 1}, 1),
-    ({"too_many_chunks": 1}, 1),
 ])
 def test_exit_code_of_the_document_mode(documents, code):
-    result = _result("dry_run", unchanged=1, missing_documents=0, too_many_chunks=0) | {"document_ids": 2}
+    result = _result("dry_run", unchanged=1, missing_documents=0) | {"document_ids": 2}
     result["counts"]["documents"] |= documents
     assert exit_code(result) == code
     assert exit_code(_result("dry_run", unchanged=1, missing_documents=1)) == 0  # the full pass: chunks' references

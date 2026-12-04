@@ -222,7 +222,7 @@ async def test_the_document_mode_checks_and_writes_only_the_listed_documents(
     assert check["counts"] == {"examined": 3, "consistent": 0, "no_year": 0, "set": 0, "change": 2, "clear": 0,
                                "no_document": 0, "missing_document": 0, "several_documents": 1,
                                "invalid_year": 0, "written": 0}
-    assert check["document_counts"] == {"verified": 0, "differing": 1, "missing_document": 1, "too_many_chunks": 0}
+    assert check["document_counts"] == {"verified": 0, "differing": 1, "missing_document": 1}
     assert check["document_ids"] == 2 and chunk_year.documents_exit_code(check) == 1
     manifest = [json.loads(line) for line in (tmp_path / "check.json.manifest.jsonl").read_text().splitlines()]
     assert [(m["id"], m["status"]) for m in manifest] == [(str(TWO_DOCUMENTS), "several_documents"),
@@ -230,6 +230,7 @@ async def test_the_document_mode_checks_and_writes_only_the_listed_documents(
 
     with pytest.raises(LookupError, match="document_list"):   # the checkpoint of another list
         await run("check.json", ids=[UUID(d["letters"])])
+    monkeypatch.setattr(store, "QUERY_PAGE", 1)   # from here one chunk per query: a document and its writes in pages
     written = await run("write.json", ids=[UUID(d["letters"])], write=True)
     assert (written["counts"]["written"], written["to_retry"]) == (2, 0)
     assert written["document_counts"]["verified"] == 1 and chunk_year.documents_exit_code(written) == 0
@@ -243,13 +244,8 @@ async def test_the_document_mode_checks_and_writes_only_the_listed_documents(
     after = await run("after.json", ids=[UUID(d["letters"])])
     assert after["counts"]["consistent"] == 2 and chunk_year.documents_exit_code(after) == 0
 
-    monkeypatch.setattr(chunk_year, "MAX_QUERY_RESULTS", 2)   # chronicle's three chunks exceed it
-    limited = await run("limited.json", ids=[UUID(d["chronicle"])], write=True)
-    assert limited["document_counts"]["too_many_chunks"] == 1 and limited["counts"]["examined"] == 0
-    assert chunk_year.documents_exit_code(limited) == 1
-    assert (await store.read_chunks(seeded_store, names.chunks_collection_name,
-                                    [UUID(corpus.chunks["chronicle_1"]["id"])]))[
-        UUID(corpus.chunks["chronicle_1"]["id"])].year == 1851
+    chronicle = await run("chronicle.json", ids=[UUID(d["chronicle"])])   # three queries of one chunk, then none
+    assert chronicle["counts"]["examined"] == 3
 
 
 async def test_a_document_whose_writes_failed_is_retried_by_resuming(
