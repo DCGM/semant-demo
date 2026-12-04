@@ -7,7 +7,8 @@ other ids. The scope is checked before the retriever is built:
 * a document: ``documents.service.DocumentScope`` (document chat, #843; its retriever adds reads
   by order, ``features/chat/document_evidence.DocumentRetriever``);
 * a search's results: ``search.service.ResultsScope``, the passages one passage search returned
-  (its ranked ids) or a selection of them, never other passages of the corpus (:class:`ResultsRetriever`).
+  (its ranked ids, as the client names them) or a selection of them, under the search's access and
+  filters, never other passages of the corpus (:class:`ResultsRetriever`).
 """
 import logging
 from collections.abc import Iterator, Sequence
