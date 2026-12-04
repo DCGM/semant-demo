@@ -8,6 +8,8 @@ Date: 2026-11-02. Parent: #104. Refines ADR 0003 (request-scoped AI) and ADR 000
 chat scope) without changing the confirmed Q3 decision; implemented by #245 (Search),
 #247 (collection) and #248 (document).
 
+How the chats work today, together with the other AI chats: [CHAT.md](../CHAT.md).
+
 ## Context
 
 Three pages get a Chat tool in the shared right sidebar: Search (#245), a user collection
@@ -25,7 +27,8 @@ the backend. Already in place:
   persistence (Q6) is deferred.
 - Backend: `POST /api/rag` (corpus Chat assistant; it takes source text from the client,
   which ADR 0006 does not allow for new chats), `POST /api/summarize/{type}` and the
-  document summary route (#249), the streamed span discussion `POST /api/ai/discuss_span`,
+  document summary route (#249; both removed in #651, when the chat routes took over the
+  summaries), the streamed span discussion `POST /api/ai/discuss_span`,
   the agentic RAG pipeline with tool calls, `count_annotations`, and the daily AI allowance
   (#396, #408).
 
@@ -52,12 +55,13 @@ the backend. Already in place:
 3. **Search chat (#245)**
    - Scope: the selected results if any are checked, otherwise all retrieved results of the
      current search. The panel always says which ("Asking about 3 selected results",
-     "Asking about all 50 loaded results").
-   - "All results" are the results loaded on the page, not the whole
-     ranking behind *Load more* (maintainer, 2026-11-11). For now a question is about at most
-     the first 20 of them (the first page), or of the selected ones, and the panel says so
-     ("Asking about the first 20 of 35 selected results"); *Load more* therefore does not
-     change the scope.
+     "Asking about all 600 results").
+   - "All results" are the search's whole ranking, also the results not loaded yet (#846,
+     #931, maintainer, 2026-12-03; this replaces "the results loaded on the page, at most the
+     first 20", 2026-11-11). Up to 20 results are given to the model whole; a question about
+     more searches only within them (one planning call: queries within the results, or their
+     best-ranked ones) and the answer says how many it used. A summary is of the first 20
+     (2026-12-04). *Load more* does not change the scope.
    - A citation shows its result and opens it in the Document panel; it never selects the
      result, which would change the scope.
    - Any selection change is a scope change (decision 1), including unchecking the last
@@ -72,6 +76,9 @@ the backend. Already in place:
      sources, so follow-up questions ask about it. Each page also suggests a few questions
      of its own while the conversation is empty. The summary scopes Focused/Broader/Extensive are gone; the document summary
      covers only the document's chunks in the collection, as the chat does (ADR 0006).
+     Since #651 the chat routes make the summaries too (a request with `summarize` instead of
+     a question), streamed like an answer with the summarizer's prompts and its own model
+     tier, so the client sends no source text and citations are mapped once, on the server.
    - Signed-out users may use it under the daily AI allowance and its warnings, like Summary
      and the Chat assistant.
 4. **Document chat (#248)**
@@ -125,12 +132,15 @@ the backend. Already in place:
   | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection; the document must belong to it | sign-in, collection read access; allowance |
 
   Sign-in and read access follow the document summary route
-  (`POST /api/user_collections/{cid}/documents/{did}/summary`); the allowance is the daily AI
+  (`POST /api/user_collections/{cid}/documents/{did}/summary`, replaced by this route's
+  `summarize` in #651); the allowance is the daily AI
   allowance of the caller (`get_allowance_budget`).
 
 - **Request:** `question`, `history`, for Search `chunk_ids` (bounded by the search
   result limit), and for a document optionally `focus` (`{"kind": "selection", "chunk_id",
-  "start", "end"}` or `{"kind": "annotation", "span_id"}`, #843). History is the earlier turns (bounded like `RAG_HISTORY_LIMIT`): each has
+  "start", "end"}` or `{"kind": "annotation", "span_id"}`, #843). Instead of `question`, a
+  request may send `summarize` (`short` | `detailed`, #651): exactly one of the two; a summary
+  takes no `focus` and is not given the history. History is the earlier turns (bounded like `RAG_HISTORY_LIMIT`): each has
   its role and text, and an assistant turn also has the chunk IDs its citations referred to,
   in citation order.
 - **Sources are loaded on the server.** It loads every source by ID and rechecks access on

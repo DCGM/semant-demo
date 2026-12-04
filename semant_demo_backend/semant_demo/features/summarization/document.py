@@ -1,33 +1,29 @@
-"""Document summarization (#249): a summary of a whole document's chunks.
+"""Document summarization (#249): the prompt of a summary of a document's chunks, which the
+document chat streams (#651, ``features/chat/service.py``).
 
 Deliberately not a subclass of ``SearchResultsSummarizer`` (``features/summarization/base.py``):
 every one of its abstract methods takes a search ``query`` as a required first argument, and a
-document summary has none. Forcing one through that contract would mean inventing a fake query
-string. It shares its prompt-selection and single-call LLM generation with
-``TemplatedSearchResultsSummarizer`` (``templated.py``) via ``TemplateGenerationMixin``, and
-otherwise follows the same ``_generate``/``_generate_or_fallback`` pattern.
+document summary has none. It shares its prompt rendering with
+``TemplatedSearchResultsSummarizer`` (``templated.py``) via ``TemplateGenerationMixin``.
 """
-import logging
-from contextlib import nullcontext
-from typing import Callable, Optional, Sequence
+from typing import Optional, Sequence
 
 from classconfig import ConfigurableFactory, ConfigurableMixin, ConfigurableValue
 from classconfig.configurable import CreatableMixin
 from ruamel.yaml.scalarstring import LiteralScalarString
 
-from semant_demo.adapters.llm.gateway import LlmGateway
-from semant_demo.adapters.llm.usage import OperationBudget
 from semant_demo.features.documents.schemas import DocumentChunk
 from semant_demo.features.summarization.schemas import SummaryLength
-from semant_demo.features.summarization.templated import ModelOptions, SummaryLengths, TemplateGenerationMixin
+from semant_demo.features.summarization.templated import ModelOptions, SummaryInput, SummaryLengths, \
+    TemplateGenerationMixin
 from semant_demo.utils.template import Template, TemplateTransformer
 
 
 class TemplatedDocumentSummarizer(TemplateGenerationMixin, ConfigurableMixin, CreatableMixin):
     """
-    Summarizes a document from a (possibly truncated) sequence of its chunks. Prompts and
-    options come from the configuration; the model is the ``document_summary`` feature's
-    tier of ``llm``, set after construction (see :func:`load_document_summarizer`).
+    The summary prompt of a document from a (possibly truncated) sequence of its chunks.
+    Prompts and options come from the configuration; the model is the ``document_summary``
+    feature's tier.
 
     Chunks are labelled ``[docN]`` in the prompt (N = 1-based position in ``chunks``), the
     same citation convention ``TemplatedSearchResultsSummarizer`` uses (and the one the e2e
@@ -37,9 +33,11 @@ class TemplatedDocumentSummarizer(TemplateGenerationMixin, ConfigurableMixin, Cr
 
     chunk_limit: int = ConfigurableValue(
         user_default=40,
-        desc="Maximum number of chunks summarized for one document. The caller truncates "
-             "longer documents to their first chunk_limit chunks, in document order, before "
-             "calling the summarizer."
+        desc="Maximum number of chunks summarized for one document: longer documents are "
+             "summarized from their first chunk_limit chunks in the collection, in document order. "
+             "At most 200 (the most chunks the document chat reads at once; a larger value "
+             "is used as 200), and the chunks must also fit the document_summary feature's "
+             "max_input_tokens, as the summary is not cut to fit: about 40 at the default limit."
     )
 
     gen_summary_model_options: ModelOptions = ConfigurableFactory(
@@ -48,7 +46,9 @@ class TemplatedDocumentSummarizer(TemplateGenerationMixin, ConfigurableMixin, Cr
     )
     gen_summary_error_summary: str = ConfigurableValue(
         user_default="N/A",
-        desc="Summary to use when document summary generation fails."
+        desc="Unused since the document summary is streamed by the document chat (#651), which "
+             "reports a failure as an error; kept so existing configurations still load.",
+        voluntary=True
     )
     gen_summary_lengths: SummaryLengths = ConfigurableValue(
         user_default={"default": "short", "short": 150, "detailed": 400},
@@ -86,62 +86,27 @@ Odpověz pouze souhrnem, bez dalších komentářů nebo úvodních frází.
         transform=TemplateTransformer()
     )
 
-    def operation(self, budget: OperationBudget | None = None):
-        """``async with``: the ``document_summary`` LLM operation, admitted against ``budget``."""
-        return self.llm.operation("document_summary", budget) if self.llm is not None else nullcontext()
-
-    async def _generate(self, system_prompt: Template, prompt: Template, values: dict,
-                        options: ModelOptions) -> str:
-        """The generated text; raises when the model call fails."""
-        return await self._complete("document_summary", system_prompt, prompt, values, options)
-
-    async def _generate_or_fallback(self, kind: str, fallback: str,
-                                    on_error: Optional[Callable[[str, Exception], None]], *args) -> str:
-        try:
-            return await self._generate(*args)
-        except Exception as e:
-            # Content-free: the provider error may quote the request (chunk text/prompts).
-            logging.error("Document %s generation failed: %s", kind, type(e).__name__)
-            if on_error is not None:
-                # The caller decides what a failure means for its API contract (#358 review):
-                # the search summarizer's callers keep partial results with a warning, but a
-                # document summary has only this one generated part, so its caller
-                # (features.summarization.service.summarize_document) turns this into a
-                # failed request rather than returning the fallback text as if it were a
-                # successful summary. The exception itself, not just its kind, is passed
-                # through so the caller can keep a safe, server-authored LlmRequestRefused
-                # message (as answer_question does) instead of a generic one.
-                on_error(kind, e)
-            return fallback
-
-    async def gen_document_summary(self, chunks: Sequence[DocumentChunk], document_title: Optional[str] = None,
-                                   on_error: Optional[Callable[[str, Exception], None]] = None,
-                                   length: Optional[SummaryLength] = None) -> str:
+    def summary_input(self, chunks: Sequence[DocumentChunk], document_title: Optional[str] = None,
+                      length: Optional[SummaryLength] = None) -> SummaryInput:
         """
-        Creates an overall summary of a document from ``chunks`` (already truncated by the
-        caller to ``chunk_limit``, in document order).
+        The summary of a document from ``chunks`` (already cut by the caller to ``chunk_limit``,
+        in document order; ``[docN]`` is ``chunks[N - 1]``) as the document chat streams it (#651):
+        the configured prompts and length level, the ``document_summary`` tier.
 
-        Unlike the search-results summarizer, there is no caller-supplied prompt override here:
-        nothing in the document-summary API lets a client set one (#358 review — it was
-        speculative generality, added for symmetry rather than an actual need).
+        There is no caller-supplied prompt override: nothing in the API lets a client set one
+        (#358 review).
 
-        :param chunks: the document's chunks to summarize, in document order; labelled
-            ``[docN]`` (1-based) in the prompt
         :param document_title: optional document title given to the model for context
-        :param on_error: called with ("summary", the exception) if generation fails
         :param length: length level of the summary; None for the configured default
-        :return: the generated summary, or the configured fallback text on failure
         """
         level, words = self.gen_summary_lengths.resolve(length)
-        return await self._generate_or_fallback(
-            "summary", self.gen_summary_error_summary, on_error,
-            self.gen_summary_system_prompt, self.gen_summary_prompt,
-            {"chunks": chunks, "document_title": document_title, "length": level.value, "brevity": words},
-            self.gen_summary_model_options)
+        return SummaryInput.of("document_summary",
+                               self._messages(self.gen_summary_system_prompt, self.gen_summary_prompt,
+                                              {"chunks": chunks, "document_title": document_title,
+                                               "length": level.value, "brevity": words}),
+                               self.gen_summary_model_options)
 
 
-def load_document_summarizer(path: str, llm: LlmGateway) -> TemplatedDocumentSummarizer:
-    """The document summarizer configured in the YAML file at ``path``, generating with ``llm``."""
-    summarizer = TemplatedDocumentSummarizer.create(path)
-    summarizer.llm = llm
-    return summarizer
+def load_document_summarizer(path: str) -> TemplatedDocumentSummarizer:
+    """The document summarizer configured in the YAML file at ``path``."""
+    return TemplatedDocumentSummarizer.create(path)

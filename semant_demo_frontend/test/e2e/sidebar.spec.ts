@@ -40,10 +40,14 @@ test('suggested messages: Summarize in detail sends the length (#360), questions
   const questions = page.getByTestId('chat-suggested-question')
   await expect(questions).toHaveCount(2)
 
-  const request = page.waitForRequest((r) => r.url().includes('/api/summarize/results'))
+  const request = page.waitForRequest(/\/api\/search\/chat$/)
   await page.getByRole('button', { name: 'Summarize in detail' }).click()
 
-  expect(new URL((await request).url()).searchParams.get('length')).toBe('detailed')
+  // The chat route summarizes the chat's results (#651): ids and the search, never their text.
+  const summaryBody = (await request).postDataJSON()
+  expect(summaryBody.summarize).toBe('detailed')
+  expect(summaryBody.question).toBeUndefined()
+  expect(summaryBody.chunk_ids.length).toBeGreaterThan(0)
   await expect(page.getByTestId('chat-question')).toHaveText('Summarize in detail')
   await expect(answers(page)).toContainText('Fake summary of')
   // The summaries stay; the suggested questions are for an empty conversation.
@@ -71,15 +75,18 @@ test('suggested messages: Summarize in detail sends the length (#360), questions
 
 test('a failed search summary is shown as an error and not sent back as history', async ({ page }) => {
   await search(page, 'Lhota')
-  // The route answers 200 with the configured fallback text when generation fails.
-  await page.route((url) => url.pathname.endsWith('/api/summarize/results'), (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ summary: 'The summary could not be generated.', time_spent: 0.1, failed: true })
-  }))
+  // A failed generation ends the summary's stream with an error event (#651).
+  await page.route(/\/api\/search\/chat$/, async (route) => {
+    if (!route.request().postDataJSON().summarize) return await route.continue()
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/x-ndjson',
+      body: JSON.stringify({ event: 'error', code: 'failed', message: 'The summary could not be made.' }) + '\n'
+    })
+  })
 
   await page.getByRole('button', { name: 'Summarize briefly' }).click()
-  await expect(answers(page).getByRole('alert')).toHaveText('The summary could not be generated.')
+  await expect(answers(page).getByRole('alert')).toHaveText('The summary could not be made.')
 
   const followUp = page.waitForRequest(/\/api\/search\/chat$/)
   await page.getByLabel('Ask about these results').fill('Proč?')

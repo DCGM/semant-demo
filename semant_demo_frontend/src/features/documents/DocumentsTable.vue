@@ -1,7 +1,10 @@
 <template>
   <q-table
+    class="documents-table"
+    :class="{ 'documents-table--selectable': rights.editMembership }"
     flat
     :columns="columns"
+    :table-style="{ tableLayout: 'fixed', width: tableWidth }"
     :rows="documents"
     row-key="id"
     :selection="rights.editMembership ? 'multiple' : 'none'"
@@ -82,9 +85,61 @@
       </q-td>
     </template>
     <template #body-cell-documentTitle="props">
+      <q-td :props="props" class="document-title-column">
+        <div class="document-title-content">
+          <!-- The only additional keyboard stop per row; the metadata is available on focus. -->
+          <button
+            type="button"
+            class="document-title-action"
+            :aria-label="`Open document: ${displayCellValue(props.value) === '-' ? 'Untitled document' : displayCellValue(props.value)}`"
+            @click.stop="handleTagDocument(props.row.id)"
+            @focus="showTitleDetails($event, props.row.id)"
+            @blur="closeTooltip"
+            @mouseenter="showOverflowTooltip($event, props.row.id, 'documentTitle')"
+            @mouseleave="hideTooltipIfNotFocused"
+          >
+            <span class="document-cell-text document-cell-text--title">{{ displayCellValue(props.value) }}</span>
+            <q-tooltip
+              no-parent-event
+              :model-value="tooltipKey === `${props.row.id}:documentTitle`"
+              style="max-width: min(420px, 90vw); overflow-wrap: anywhere; white-space: normal;"
+              @update:model-value="handleTooltipVisibilityChange"
+            >
+              <template v-if="focusedTitleId === props.row.id">
+                <div><strong>Document Title:</strong> {{ displayCellValue(props.value) }}</div>
+                <div v-for="detail in fullMetadataDetails(props.row)" :key="detail.name">
+                  <strong>{{ detail.label }}:</strong> {{ detail.value }}
+                </div>
+              </template>
+              <template v-else>{{ displayCellValue(props.value) }}</template>
+            </q-tooltip>
+          </button>
+          <DocumentRightsBadge :value="props.row._public" class="document-rights-badge" />
+        </div>
+      </q-td>
+    </template>
+    <!-- Hover shows only truncated metadata; keyboard users read the full row from its title. -->
+    <template
+      v-for="columnName in truncatedMetadataColumns"
+      :key="columnName"
+      #[`body-cell-${columnName}`]="props"
+    >
       <q-td :props="props">
-        {{ props.value }}
-        <DocumentRightsBadge :value="props.row._public" class="q-ml-xs" />
+        <span
+          class="document-cell-text document-cell-text--metadata"
+          @mouseenter="showOverflowTooltip($event, props.row.id, columnName)"
+          @mouseleave="hideTooltipIfNotFocused"
+        >
+          {{ displayCellValue(props.value) }}
+          <q-tooltip
+            no-parent-event
+            :model-value="tooltipKey === `${props.row.id}:${columnName}`"
+            style="max-width: min(420px, 90vw); overflow-wrap: anywhere; white-space: normal;"
+            @update:model-value="handleTooltipVisibilityChange"
+          >
+            {{ displayCellValue(props.value) }}
+          </q-tooltip>
+        </span>
       </q-td>
     </template>
     <template #body-cell-docStats="props">
@@ -319,15 +374,88 @@ const visibleColumns = ref<string[]>([
   'placeOfPublication'
 ])
 
-const columns: QTableColumn<Document>[] = [
+// A fixed-layout table and bounded inner text keep long values from changing column widths
+// in Chromium, Firefox and Safari. The title is narrower when it is sticky on a phone.
+const titleWidth = computed(() => $q.screen.lt.sm ? 200 : 320)
+const titleColumnWidth = computed(() => `width: ${titleWidth.value}px; min-width: ${titleWidth.value}px; max-width: ${titleWidth.value}px;`)
+const metadataColumnWidth = 'width: 180px; min-width: 180px; max-width: 180px;'
+const compactColumnWidth = 'width: 96px; min-width: 96px; white-space: nowrap;'
+const truncatedMetadataColumns = [
+  'author', 'dateIssued', 'language', 'publisher',
+  'placeOfPublication', 'documentType', 'keywords'
+] as const
+
+// QTable is allowed to be wider than its scroll container, but never than its explicit columns.
+// This includes Quasar's auto-generated selection column when the owner can select rows.
+const columnWidths: Record<string, number> = {
+  actions: 88,
+  documentTitle: 320,
+  docStats: 180,
+  yearIssued: 96,
+  author: 180,
+  dateIssued: 180,
+  language: 180,
+  publisher: 180,
+  placeOfPublication: 180,
+  documentType: 180,
+  keywords: 180
+}
+const tableWidth = computed(() => {
+  const width = visibleColumns.value.reduce((sum, name) =>
+    sum + (name === 'documentTitle' ? titleWidth.value : columnWidths[name] ?? 180),
+  rights.value.editMembership ? 48 : 0)
+  return `max(100%, ${width}px)`
+})
+
+const displayCellValue = (value: unknown) => String(value ?? '').trim() || '-'
+const fullMetadataDetails = (doc: Document) => [
+  { name: 'author', label: 'Author', value: displayCellValue(doc.author?.join(', ')) },
+  { name: 'dateIssued', label: 'Date Issued', value: doc.dateIssued?.toISOString().slice(0, 10) ?? '-' },
+  { name: 'language', label: 'Language', value: displayCellValue(doc.language) },
+  { name: 'publisher', label: 'Publisher', value: displayCellValue(doc.publisher) },
+  { name: 'placeOfPublication', label: 'Place of Publication', value: displayCellValue(doc.placeOfPublication) },
+  { name: 'documentType', label: 'Document Type', value: displayCellValue(doc.documentType) },
+  { name: 'keywords', label: 'Keywords', value: displayCellValue(doc.keywords?.join(', ')) }
+].filter(detail => visibleColumns.value.includes(detail.name))
+
+const tooltipKey = ref<string | null>(null)
+const focusedTitleId = ref<string | null>(null)
+const closeTooltip = () => { tooltipKey.value = null; focusedTitleId.value = null }
+const handleTooltipVisibilityChange = (visible: boolean) => {
+  if (!visible) closeTooltip()
+}
+const isTextClipped = (element: HTMLElement) =>
+  element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1
+const showTitleDetails = (event: FocusEvent, id: string) => {
+  const row = (event.currentTarget as HTMLElement).closest('tr')
+  const clipped = row && Array.from(row.querySelectorAll<HTMLElement>('.document-cell-text')).some(isTextClipped)
+  if (clipped) {
+    focusedTitleId.value = id
+    tooltipKey.value = `${id}:documentTitle`
+  }
+}
+const hideTooltipIfNotFocused = () => {
+  tooltipKey.value = focusedTitleId.value ? `${focusedTitleId.value}:documentTitle` : null
+}
+const showOverflowTooltip = (event: MouseEvent, id: string, column: string) => {
+  const target = event.currentTarget as HTMLElement
+  const text = target.classList.contains('document-cell-text')
+    ? target : target.querySelector<HTMLElement>('.document-cell-text')
+  if (text && displayCellValue(text.textContent) !== '-' &&
+      isTextClipped(text)) {
+    tooltipKey.value = `${id}:${column}`
+  }
+}
+
+const columns = computed<QTableColumn<Document>[]>(() => [
   {
     name: 'actions',
     label: 'Actions',
     field: () => '',
     align: 'center' as const,
     required: true,
-    headerStyle: 'width: 1%; white-space: nowrap;',
-    style: 'width: 1%; white-space: nowrap;'
+    headerStyle: 'width: 88px; min-width: 88px; white-space: nowrap;',
+    style: 'width: 88px; min-width: 88px; white-space: nowrap;'
   },
   {
     name: 'documentTitle',
@@ -335,69 +463,184 @@ const columns: QTableColumn<Document>[] = [
     field: (doc) => doc.title,
     align: 'left' as const,
     sortable: true,
-    required: true
+    required: true,
+    headerClasses: 'document-title-column',
+    headerStyle: titleColumnWidth.value,
+    style: titleColumnWidth.value
   },
   {
     name: 'author',
     label: 'Author',
     field: (doc) => doc.author?.join(', ') ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'docStats',
     label: 'Usage in collection',
     field: () => '',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: 'width: 180px; min-width: 180px; white-space: nowrap;',
+    style: 'width: 180px; min-width: 180px; white-space: nowrap;'
   },
   {
     name: 'dateIssued',
     label: 'Date Issued',
-    field: (doc) => doc.dateIssued ?? '-',
+    field: (doc) => doc.dateIssued?.toISOString().slice(0, 10) ?? '-',
     align: 'center' as const,
-    sortable: true
+    sortable: true,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'yearIssued',
     label: 'Year Issued',
     field: (doc) => doc.yearIssued ?? '-',
     align: 'center' as const,
-    sortable: true
+    sortable: true,
+    headerStyle: compactColumnWidth,
+    style: compactColumnWidth
   },
   {
     name: 'language',
     label: 'Language',
     field: (doc) => doc.language ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'publisher',
     label: 'Publisher',
     field: (doc) => doc.publisher ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'placeOfPublication',
     label: 'Place of Publication',
     field: (doc) => doc.placeOfPublication ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'documentType',
     label: 'Document Type',
     field: (doc) => doc.documentType ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   },
   {
     name: 'keywords',
     label: 'Keywords',
     field: (doc) => doc.keywords?.join(', ') ?? '-',
-    align: 'center' as const
+    align: 'center' as const,
+    headerStyle: metadataColumnWidth,
+    style: metadataColumnWidth
   }
-]
+])
 
 </script>
 
 <style scoped>
+/* Quasar keeps scrolling inside the table instead of the page. */
+.documents-table :deep(.q-table__middle) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The key identifying cells stay in view when users scroll sideways. */
+.documents-table--selectable :deep(.q-table thead th:first-child),
+.documents-table--selectable :deep(.q-table tbody td:first-child) {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  width: 48px;
+  min-width: 48px;
+  max-width: 48px;
+  background: #fff;
+}
+.documents-table :deep(.document-title-column) {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #fff;
+}
+.documents-table--selectable :deep(.document-title-column) {
+  left: 48px;
+}
+.documents-table :deep(.q-table thead th.document-title-column),
+.documents-table--selectable :deep(.q-table thead th:first-child) {
+  z-index: 4;
+  background: #f5f5f5;
+}
+.documents-table :deep(.q-table tbody tr:hover td.document-title-column),
+.documents-table--selectable :deep(.q-table tbody tr:hover td:first-child) {
+  background: #f5f5f5;
+}
+
+/* The explicit text cap also works with intrinsic table sizing in other browsers. */
+.document-cell-text {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.document-cell-text--metadata {
+  max-width: 180px;
+}
+.document-title-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.document-title-action {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 320px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.document-title-action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.document-title-content .document-rights-badge {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+/* Keep useful title context visible, even for titles without spaces. */
+.document-cell-text--title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 320px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 599px) {
+  .document-title-action,
+  .document-cell-text--title {
+    max-width: 200px;
+  }
+}
+
 .doc-stats-cell {
   display: flex;
   align-items: center;

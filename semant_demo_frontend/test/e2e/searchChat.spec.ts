@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { search, sidebarPanelButton, useViewport } from './support'
 
-// Search chat in the right sidebar (#245, ADR 0012): about the selected results, or all
-// loaded ones. The e2e profile's fake LLM answers "Fake summary of N passage(s); last
+// Search chat in the right sidebar (#245, #931, ADR 0012): about the selected results, or all
+// the search's results (all loaded here: the fixture search returns fewer than a page, so they are
+// sent whole). The e2e profile's fake LLM answers "Fake summary of N passage(s); last
 // [docN]." for the [docN]-labelled passages of the last user message
 // (tests/fake_providers.py::fake_chat_answer), so N is the number of results asked about and
 // the citation is the last of them.
@@ -17,13 +18,13 @@ async function ask (page: Page, question: string) {
   await page.getByRole('button', { name: 'Send the question' }).click()
 }
 
-test('a signed-out user asks about all loaded results, and a citation shows its result in the Document panel', async ({ page }) => {
+test('a signed-out user asks about all results, and a citation shows its result in the Document panel', async ({ page }) => {
   await useViewport(page, 'narrow')
   await search(page, 'Lhota')
   const count = await page.locator('.search-result').count()
   // AI Chat is the default panel.
   await expect(page.getByTestId('right-sidebar-title')).toHaveText('AI Chat')
-  await expect(scope(page)).toHaveText(count === 1 ? 'Asking about the one loaded result' : `Asking about all ${count} loaded results`)
+  await expect(scope(page)).toHaveText(count === 1 ? 'Asking about the one result' : `Asking about all ${count} results`)
   const request = page.waitForRequest(CHAT_URL)
   await ask(page, 'Co se stalo v Lhotě?')
 
@@ -65,4 +66,33 @@ test('selecting results is a new scope: the old conversation stays with a notice
   await expect(answers(page)).toHaveText('Fake summary of 2 passage(s); last [S1].')
   await expect(page.getByTestId('chat-question')).toHaveText('A tyto dva?')
   await expect(notice(page)).toHaveCount(0)
+})
+
+test('the chat is about all the search\'s results, also those not loaded; citing one opens it in the Document panel', async ({ page }) => {
+  // A first page of three of the fixture's ranked passages (#931): the chat still asks about all of them.
+  let rankedIds: string[] = []
+  await page.route('**/api/search/passages', async (route) => {
+    const response = await route.fetch({ postData: JSON.stringify({ ...route.request().postDataJSON(), limit: 3 }) })
+    rankedIds = (await response.json()).ranked_ids
+    await route.fulfill({ response })
+  })
+  await useViewport(page, 'narrow')
+  await search(page, 'Lhota')
+  await expect(page.locator('.search-result')).toHaveCount(3)
+  expect(rankedIds.length).toBeGreaterThan(3)
+  await expect(scope(page)).toHaveText(`Asking about all ${rankedIds.length} results`)
+
+  const request = page.waitForRequest(CHAT_URL)
+  await ask(page, 'Co se stalo v Lhotě?')
+  expect((await request).postDataJSON().chunk_ids).toEqual(rankedIds)
+  await expect(answers(page)).toHaveText(`Fake summary of ${rankedIds.length} passage(s); last [S1].`)
+
+  // The last result is cited; it is not loaded, so it opens only in the Document panel.
+  await answers(page).getByRole('link', { name: '[S1]' }).click()
+  await expect(page.getByTestId('right-sidebar-title')).toHaveText('Document')
+  await expect(page.getByTestId('chunk-context')).toBeVisible()
+  await expect(page.locator('.search-result')).toHaveCount(3)
+  // Its card is not loaded: Focus on result says so instead of jumping to another card.
+  await page.getByTestId('chunk-context').getByRole('button', { name: 'Focus on result' }).click()
+  await expect(page.locator('.q-notification').filter({ hasText: 'This result is not loaded yet' })).toBeVisible()
 })
