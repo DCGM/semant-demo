@@ -125,6 +125,7 @@ async def chat_about_search_results(body: SearchChatRequest,
     under the daily AI allowance. The client sends the earlier turns and never source text.
     ``summarize``: the results summary of the same results instead (#651).
     """
+    chat: ChatStrategy
     try:
         if body.summarize is not None:
             chat = await service.prepare_search_summary(backends, current_user, body, available_filters,

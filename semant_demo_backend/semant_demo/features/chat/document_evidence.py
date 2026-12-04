@@ -143,9 +143,11 @@ async def plan_retrieval(llm, feature: str, title: str | None, language: str | N
                          ) -> Plan:
     """One model call choosing the retrieval (``plan_once.plan_retrieval``). ``focus``: the user's
     selection as the plan sees it (``plan_messages``)."""
+    if request.question is None:
+        raise ValueError("A retrieval is planned for a question, not for a summary.")
     actions: tuple[Action, ...] = ("search", "range", "none") if focus is not None else ("search", "range")
     return await plan_once.plan_retrieval(llm, feature, plan_messages(title, language, total, request, focus),
-                                          request.question or "", settings, actions, "Document chat")
+                                          request.question, settings, actions, "Document chat")
 
 
 ##################
@@ -213,6 +215,8 @@ async def gather_evidence(plan: Plan, retriever: DocumentRetriever, index: docum
     if plan.action == "range" and plan.position is not None:
         chunks = await retriever.chunks(position_orders(index.orders, plan.position, settings.range_chunks))
         return Evidence(_within(chunks, plan.position, max_chars, cut_anchor=not known), plan.position)
+    if plan.action != "search":
+        raise ValueError(f"A document chat cannot read a {plan.action!r} plan.")
     ids = await plan_once.search_hits(plan.queries, retriever, settings, remembered, index.chunk_ids,
                                       documents_service.MAX_CONTEXT_HITS, known)
     if not ids:
