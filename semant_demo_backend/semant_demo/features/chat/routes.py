@@ -4,11 +4,13 @@
 answer about a document of the collection, ``POST /api/search/chat`` one about search
 results, as NDJSON (``schemas.ChatEvent``); with ``summarize`` instead of a question, the page's
 summary of the same scope (#651), as one operation of the summary's own feature. Access is
-checked (and, for Search chat, the input fitted) before the stream starts, then the answer is
-admitted as one AI operation against the caller's daily allowance: a denial is 401/404, a
-Search chat input that cannot fit 413 and a refusal 429, all before the stream. A long
-document's passages are chosen inside the operation, while streaming (#843). The operation is settled when the
-stream ends, also when the client disconnects during it or before it starts (#563).
+checked before the stream starts, then the answer is admitted as one AI operation against the
+caller's daily allowance: a denial is 401/404 and a refusal 429, before the stream. Search chat
+results sent whole (up to ``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are also fitted before the stream,
+so an input that cannot fit is 413. Otherwise the passages are chosen inside the
+operation, while streaming (a long document, #843; more Search chat results, #931), and an input
+that cannot fit arrives as an ``error`` event. The operation is settled when the stream ends, also
+when the client disconnects during it or before it starts (#563).
 """
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
@@ -24,7 +26,6 @@ from semant_demo.adapters.weaviate.user_collections import UserCollectionReposit
 from semant_demo.config import Config
 from semant_demo.features.chat import service
 from semant_demo.features.chat.document_evidence import DocumentChatSettings
-from semant_demo.features.chat.results_evidence import SearchChatSettings
 from semant_demo.features.chat.results_evidence import SearchChatSettings
 from semant_demo.features.annotations import service as annotations_service
 from semant_demo.features.annotations.service import AnnotationStore

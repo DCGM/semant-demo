@@ -396,9 +396,9 @@
               :filters="availableSearchFilters"
               :selected="selectedResults.includes(chunk.id)"
               :highlighted="highlightedDocNumber === index + 1"
-              :context-shown="contextResultNumber === index + 1"
+              :context-shown="contextChunkId === chunk.id"
               @update:selected="setSelected(chunk.id, $event)"
-              @view-context="viewContext(chunk, index + 1)"
+              @view-context="viewContext(chunk)"
             />
           </div>
 
@@ -453,7 +453,7 @@
     </RightSidebarPanel>
 
     <!-- Registered once a result is opened, so AI Chat stays the default panel. -->
-    <RightSidebarPanel v-if="contextResultNumber !== null" :id="CONTEXT_PANEL_ID" label="Document" icon="menu_book" :order="1" v-slot="{ visible }">
+    <RightSidebarPanel v-if="contextChunkId !== null" :id="CONTEXT_PANEL_ID" label="Document" icon="menu_book" :order="1" v-slot="{ visible }">
       <ChunkContextPanel
         :visible="visible"
         :target-chunk-id="chunkContext.target?.chunkId ?? null"
@@ -785,15 +785,14 @@ const SEARCH_CHAT_QUESTIONS = [
 async function showChatSource (source: ChatSource) {
   const index = results.value.findIndex(result => result.id === source.chunkId)
   if (index < 0) {
-    const rank = passages.results.value?.rankedIds.indexOf(source.chunkId) ?? -1
-    if (rank < 0) {
+    if (!passages.results.value?.rankedIds.includes(source.chunkId)) {
       Notify.create({ message: `Source S${source.label} is not among the search results.`, position: 'top', color: 'warning' })
       return
     }
-    await viewContext({ document: source.documentId, id: source.chunkId }, rank + 1)
+    await viewContext({ document: source.documentId, id: source.chunkId })
     return
   }
-  const opening = viewContext(results.value[index], index + 1)
+  const opening = viewContext(results.value[index])
   // On narrow screens the sidebar covers the results; the Document panel shows the result there.
   if ($q.screen.gt.sm) await jumpToResult(index + 1)
   await opening
@@ -831,10 +830,12 @@ const CONTEXT_PANEL_ID = 'search-context'
 const $q = useQuasar()
 const rightSidebar = useRightSidebarStore()
 const chunkContext = reactive(useChunkContext())
-const contextResultNumber = ref<number | null>(null)
+// The shown result's chunk, not its number: a cited result may not be loaded (#931), and its
+// card is looked up when needed, so "Focus on result" finds it even after more results load.
+const contextChunkId = ref<string | null>(null)
 
-async function viewContext (chunk: { document: string, id: string }, number: number) {
-  contextResultNumber.value = number
+async function viewContext (chunk: { document: string, id: string }) {
+  contextChunkId.value = chunk.id
   // The results' own collection (#279): a restricted document of it is readable only through it.
   const collectionId = passages.results.value?.query.userCollectionId ?? null
   const opening = chunkContext.open({ documentId: chunk.document, chunkId: chunk.id, collectionId })
@@ -844,17 +845,22 @@ async function viewContext (chunk: { document: string, id: string }, number: num
 }
 
 async function returnToContextResult () {
-  if (contextResultNumber.value === null) return
+  if (contextChunkId.value === null) return
+  const index = results.value.findIndex(result => result.id === contextChunkId.value)
+  if (index < 0) {
+    Notify.create({ message: 'This result is not loaded yet: load more results to see it in the list.', position: 'top', color: 'warning' })
+    return
+  }
   // On narrow screens the sidebar covers the results.
   if ($q.screen.lt.md) rightSidebar.open = false
-  await jumpToResult(contextResultNumber.value)
+  await jumpToResult(index + 1)
 }
 
 // The shown result belongs to one search: another search (or none) closes it and its
 // panel, so the view never shows a result that is no longer in the list. Loading more keeps it.
 watch(() => passages.results.value?.id, () => {
   chunkContext.clear()
-  contextResultNumber.value = null
+  contextChunkId.value = null
 })
 
 // Collections & User State

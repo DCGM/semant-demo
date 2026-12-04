@@ -25,6 +25,7 @@ from semant_demo.features.chat.schemas import ContextChatRequest
 from semant_demo.features.documents import service as documents_service
 from semant_demo.features.documents.schemas import DocumentChunk, HitContexts
 from semant_demo.features.search.scoped import PassageRetriever
+from semant_demo.features.search.service import display_text
 
 
 @dataclass(frozen=True)
@@ -114,7 +115,8 @@ async def _hits(found: HitContexts | None, priority: Sequence[UUID], documents: 
                 ) -> list[ResultHit]:
     """The results of ``found`` in ``priority`` order, each with the neighbours nearest to it in its
     passage (between two results, a neighbour goes to the nearer one, the earlier one on a tie), and
-    its document's title and year."""
+    its document's title and year. Texts are as search shows them (``display_text``), as for results
+    sent whole."""
     if found is None:
         return []
     by_id: dict[UUID, tuple[DocumentChunk, list[str], list[str]]] = {}
@@ -131,7 +133,7 @@ async def _hits(found: HitContexts | None, priority: Sequence[UUID], documents: 
                 continue
             nearest = min(positions, key=lambda p: (abs(p - i), p))
             _, before, after = by_id[passage.chunks[nearest].id]
-            (before if i < nearest else after).append(chunk.text)
+            (before if i < nearest else after).append(display_text(chunk.text))
     document_ids = list(dict.fromkeys(chunk.document for chunk, _, _ in by_id.values()))
     read = await documents.read_many(document_ids) if document_ids else {}
     hits = []
@@ -140,7 +142,7 @@ async def _hits(found: HitContexts | None, priority: Sequence[UUID], documents: 
             continue
         chunk, before, after = by_id[chunk_id]
         document = read.get(chunk.document)
-        hits.append(ResultHit(**chunk.model_dump(), document_title=document.title if document else None,
+        hits.append(ResultHit(**(chunk.model_dump() | {"text": display_text(chunk.text)}), document_title=document.title if document else None,
                               document_year=document.yearIssued if document else None,
                               before=" ".join(before), after=" ".join(after)))
     return hits
