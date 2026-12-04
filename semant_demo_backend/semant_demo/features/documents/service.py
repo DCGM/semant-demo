@@ -366,7 +366,10 @@ async def read_scoped_hit_contexts(documents: DocumentRepository, hits: Sequence
     documents (#930): each chunk with its neighbours in its own scope, the budget shared by all of
     them in the priority order of ``hits``. Passages are grouped by scope, the scopes in the order
     of their first chunk in ``hits``, each in document order. A chunk that is not one of its
-    scope's is omitted."""
+    scope's is omitted. Each document must come in one scope only (one collection per call, as
+    ``document_scopes`` gives them): two scopes of one document would read its chunks twice."""
+    if len({scope.document_id for scope, _ in hits}) != len({scope for scope, _ in hits}):
+        raise ValueError("Each document must come in one scope only")
     check_context_request(len(hits), before, after, max_chars)
     requested = list(dict.fromkeys(hits))
     by_scope: dict[DocumentScope, list[UUID]] = {}

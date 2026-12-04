@@ -16,14 +16,11 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
-import httpx
-
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.documents.schemas import HitContexts
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import SearchType
-from semant_demo.features.user_collections.access import Principal
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +29,14 @@ RESULTS_SEARCH_UNAVAILABLE = "The search within the results is not available rig
 
 @contextmanager
 def search_unavailable(message: str, label: str) -> Iterator[None]:
-    """A search that embeds its query fails as ``ServiceUnavailableError(message)``, which a chat
-    shows, when the embedding service cannot be reached, fails or answers unusably (an error status,
-    not JSON, a wrong shape or count). Logged with ``label`` and the error type only, never the query."""
+    """A search whose query cannot be embedded (``search_service.QueryEmbeddingUnavailable``: the
+    embedding service cannot be reached, fails or answers unusably) fails as
+    ``ServiceUnavailableError(message)``, which a chat shows; any other error passes unchanged. Logged
+    with ``label`` and the cause's type only, never the query."""
     try:
         yield
-    except (httpx.HTTPError, ValueError, KeyError) as e:
-        logger.warning("%s search failed: %s", label, type(e).__name__)
+    except search_service.QueryEmbeddingUnavailable as e:
+        logger.warning("%s search failed: %s", label, type(e.__cause__).__name__)
         raise ServiceUnavailableError(message) from e
 
 
@@ -63,7 +61,6 @@ class ResultsRetriever:
     context of that hit's passage (``read_result_contexts``)."""
     documents: DocumentRepository
     backends: search_service.SearchBackends
-    user: Principal | None
     scope: search_service.ResultsScope
 
     async def search(self, query: str, limit: int) -> list[UUID]:
@@ -73,5 +70,5 @@ class ResultsRetriever:
                                                                mode=SearchType.hybrid, limit=limit)
 
     async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
-        return await search_service.read_result_contexts(self.documents, self.backends, self.user, self.scope,
-                                                         chunk_ids, before, after, max_chars)
+        return await search_service.read_result_contexts(self.documents, self.backends, self.scope, chunk_ids,
+                                                         before, after, max_chars)

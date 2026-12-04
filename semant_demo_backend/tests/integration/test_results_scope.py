@@ -68,9 +68,10 @@ def update(seeded_store, collection_names, corpus):
 def retriever(backends, documents, ids):
     """A retriever over the results ``keys`` (fixture chunk keys) of a search with ``criteria``."""
     async def build(keys, principal=None, criteria=SearchCriteria(text_query="Lhota"), collection=None):
-        scope = await service.results_scope(backends, principal, [UUID(ids.chunk[key]) for key in keys], criteria,
+        # The ids as text, as a route receives them from the client.
+        scope = await service.results_scope(backends, principal, [ids.chunk[key] for key in keys], criteria,
                                             collection and ids.col[collection], FILTERS, None, LIMIT)
-        return ResultsRetriever(documents, backends, principal, scope)
+        return ResultsRetriever(documents, backends, scope)
     return build
 
 
