@@ -55,12 +55,13 @@ the backend. Already in place:
 3. **Search chat (#245)**
    - Scope: the selected results if any are checked, otherwise all retrieved results of the
      current search. The panel always says which ("Asking about 3 selected results",
-     "Asking about all 50 loaded results").
-   - "All results" are the results loaded on the page, not the whole
-     ranking behind *Load more* (maintainer, 2026-11-11). For now a question is about at most
-     the first 20 of them (the first page), or of the selected ones, and the panel says so
-     ("Asking about the first 20 of 35 selected results"); *Load more* therefore does not
-     change the scope.
+     "Asking about all 600 results").
+   - "All results" are the search's whole ranking, also the results not loaded yet (#846,
+     #931, maintainer, 2026-12-03; this replaces "the results loaded on the page, at most the
+     first 20", 2026-11-11). Up to 20 results are given to the model whole; a question about
+     more searches only within them (one planning call: queries within the results, or their
+     best-ranked ones) and the answer says how many it used. A summary is of the first 20
+     (2026-12-04). *Load more* does not change the scope.
    - A citation shows its result and opens it in the Document panel; it never selects the
      result, which would change the scope.
    - Any selection change is a scope change (decision 1), including unchecking the last

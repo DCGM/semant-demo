@@ -1044,7 +1044,7 @@ export interface DefaultApiInterface {
     chatAboutSearchResultsApiSearchChatPostRequestOpts(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): they are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the same results instead (#651).
+     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): the search\'s ranking or the user\'s selection of it. They are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. A few results (``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS`` instead (#651).
      * @summary Chat About Search Results
      * @param {SearchChatRequest} searchChatRequest 
      * @param {*} [options] Override http request option.
@@ -1054,7 +1054,7 @@ export interface DefaultApiInterface {
     chatAboutSearchResultsApiSearchChatPostRaw(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
 
     /**
-     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): they are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the same results instead (#651).
+     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): the search\'s ranking or the user\'s selection of it. They are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. A few results (``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS`` instead (#651).
      * Chat About Search Results
      */
     chatAboutSearchResultsApiSearchChatPost(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
@@ -3899,7 +3899,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): they are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the same results instead (#651).
+     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): the search\'s ranking or the user\'s selection of it. They are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. A few results (``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS`` instead (#651).
      * Chat About Search Results
      */
     async chatAboutSearchResultsApiSearchChatPostRaw(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -3910,7 +3910,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): they are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the same results instead (#651).
+     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): the search\'s ranking or the user\'s selection of it. They are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. A few results (``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS`` instead (#651).
      * Chat About Search Results
      */
     async chatAboutSearchResultsApiSearchChatPost(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {

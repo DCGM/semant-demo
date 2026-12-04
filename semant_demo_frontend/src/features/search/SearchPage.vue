@@ -443,7 +443,7 @@
         input-label="Ask about these results"
         summaries
         :suggested-questions="SEARCH_CHAT_QUESTIONS"
-        :coverage-text="(coverage) => `Based on the first ${coverage.usedChunks} of ${coverage.totalChunks} results.`"
+        :coverage-text="searchCoverageText"
         @ask="(question: string) => searchChat.ask(question)"
         @stop="searchChat.stop"
         @cite="showChatSource"
@@ -497,7 +497,8 @@ import { documentPopulation, passagePopulation, useResultCharts, type RankedChar
 import { withChartFilter, type ChartFilter } from 'src/features/analytics/corpusOverview'
 import ExploreVisualizations from 'src/features/explore/ExploreVisualizations.vue'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
-import { MAX_SEARCH_CHAT_RESULTS, useScopedChat, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
+import { useScopedChat, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
+import { searchCoverageText } from 'src/features/chat/chatCoverage'
 import { plural } from 'src/shared/plural'
 import SearchResultCard from './SearchResultCard.vue'
 import DocumentResultCard from './DocumentResultCard.vue'
@@ -738,31 +739,32 @@ function setSelected (chunkId: string, selected: boolean) {
   selectedResults.value = selected ? [...others, chunkId] : others
 }
 
-// Chat (right sidebar, #245, ADR 0012): about the first MAX_SEARCH_CHAT_RESULTS of the selected
-// results, or of the loaded ones. A new search or a selection change is a new scope: the panel
-// keeps the old conversation with a notice, and the next question starts a new one.
-const searchChatCandidates = computed(() => {
+// Chat (right sidebar, #245, #931, ADR 0012): about the selected results, or all the search's
+// results (its whole ranking, not only the loaded ones); a question about more than a few searches
+// within them, a summary is of the first MAX_SEARCH_CHAT_RESULTS. A new search or a selection change
+// is a new scope: the panel keeps the old conversation with a notice, and the next question starts a
+// new one. Loading more results is the same scope.
+const searchChatIds = computed<readonly string[]>(() => {
   const selected = new Set(selectedResults.value)
-  return selected.size ? results.value.filter(result => selected.has(result.id)) : results.value
+  if (selected.size) return results.value.filter(result => selected.has(result.id)).map(result => result.id)
+  return passages.results.value?.rankedIds ?? []
 })
-const searchChatResults = computed(() => searchChatCandidates.value.slice(0, MAX_SEARCH_CHAT_RESULTS))
 const searchChatScope = computed<SearchChatScope | null>(() => {
   const current = passages.results.value
-  if (!current || !searchChatResults.value.length) return null
+  if (!current || !searchChatIds.value.length) return null
   return {
     kind: 'search',
-    chunkIds: searchChatResults.value.map(result => result.id),
+    chunkIds: searchChatIds.value,
     criteria: toSearchCriteria(current.query.criteria),
-    userCollectionId: current.query.userCollectionId
+    userCollectionId: current.query.userCollectionId,
+    vector: current.query.vector
   }
 })
 const searchChatScopeText = computed(() => {
-  const count = searchChatResults.value.length
-  const total = searchChatCandidates.value.length
-  const kind = selectedResults.value.length ? 'selected' : 'loaded'
-  if (total > count) return `about the first ${count} of ${total} ${kind} results`
-  if (kind === 'selected') return `about ${plural(count, 'selected result')}`
-  return count === 1 ? 'about the one loaded result' : `about all ${count} loaded results`
+  const count = searchChatIds.value.length
+  if (selectedResults.value.length) return `about ${plural(count, 'selected result')}`
+  if (passages.results.value?.bounded) return `about the ${count} best-ranked results`
+  return count === 1 ? 'about the one result' : `about all ${count} results`
 })
 const searchChatScopeLabel = computed(() =>
   searchChatScope.value ? `Asking ${searchChatScopeText.value}` : 'Waiting for the search results…')
@@ -776,11 +778,19 @@ const SEARCH_CHAT_QUESTIONS = [
   'Which people, places and dates appear in these results?'
 ]
 
-/** A citation shows its result and opens it in the Document panel; it never changes the selection (the scope). */
+/**
+ * A citation shows its result and opens it in the Document panel; it never changes the selection (the scope).
+ * A result that is not loaded (the chat searches all results, #931) only opens in the Document panel.
+ */
 async function showChatSource (source: ChatSource) {
   const index = results.value.findIndex(result => result.id === source.chunkId)
   if (index < 0) {
-    Notify.create({ message: `Source S${source.label} is not among the loaded results.`, position: 'top', color: 'warning' })
+    const rank = passages.results.value?.rankedIds.indexOf(source.chunkId) ?? -1
+    if (rank < 0) {
+      Notify.create({ message: `Source S${source.label} is not among the search results.`, position: 'top', color: 'warning' })
+      return
+    }
+    await viewContext({ document: source.documentId, id: source.chunkId }, rank + 1)
     return
   }
   const opening = viewContext(results.value[index], index + 1)

@@ -680,7 +680,7 @@ example().catch(console.error);
 
 Chat About Search Results
 
-Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the search results &#x60;&#x60;chunk_ids&#x60;&#x60; only (#245): they are read again under the search\&#39;s &#x60;&#x60;criteria&#x60;&#x60; and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. &#x60;&#x60;summarize&#x60;&#x60;: the results summary of the same results instead (#651).
+Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the search results &#x60;&#x60;chunk_ids&#x60;&#x60; only (#245): the search\&#39;s ranking or the user\&#39;s selection of it. They are read again under the search\&#39;s &#x60;&#x60;criteria&#x60;&#x60; and collection, and those the search could not have returned are left out. A few results (&#x60;&#x60;SEARCH_CHAT_WHOLE_MAX_RESULTS&#x60;&#x60;) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. &#x60;&#x60;summarize&#x60;&#x60;: the results summary of the first &#x60;&#x60;MAX_SEARCH_CHAT_RESULTS&#x60;&#x60; instead (#651).
 
 ### Example
 
@@ -743,6 +743,7 @@ example().catch(console.error);
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
 | **401** | The search is in a user collection and the caller is not signed in. |  -  |
+| **400** | More results than a search returns, or an unknown search vector. |  -  |
 | **404** | None of the search results can be read any more, or the collection is not readable. |  -  |
 | **422** | A filter of the criteria is not available in this corpus database. |  -  |
 | **413** | The question and the first search result do not fit the input limit. |  -  |

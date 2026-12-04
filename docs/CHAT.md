@@ -12,8 +12,8 @@ the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
 
 | Chat | Where | Route | Scope | Passages chosen by | Model feature |
 |---|---|---|---|---|---|
-| **Search chat** (#245) | *AI Chat* panel on Search | `POST /api/search/chat` | the first 20 selected results, or of the loaded ones | fixed: the scope's results, the first that fit | `context_chat` |
-| **Search summary** (#651) | *Summarize briefly / in detail* in the same panel | the same route, `summarize` | as the Search chat | fixed: the summarizer's prompt | `search_summary` |
+| **Search chat** (#245, #931) | *AI Chat* panel on Search (Passages mode) | `POST /api/search/chat` | the selected results, or all the search's results (its ranking, not only the loaded ones) | up to 20 results: fixed, the first that fit; more: *plan once* within the results (below) | `context_chat` |
+| **Search summary** (#651) | *Summarize briefly / in detail* in the same panel | the same route, `summarize` | the first 20 of the Search chat's results | fixed: the summarizer's prompt | `search_summary` |
 | **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
@@ -68,9 +68,9 @@ Rules every chat follows:
 | Scope | access check and the chunks a chat may read | `features/documents/service.py` (`document_scope`, `read_scope_index`, `read_scope_chunks`); `features/search/service.py` (`read_search_hits`, `results_scope`) |
 | Retriever | search and neighbours only inside one checked scope (`PassageRetriever`); a document scope adds reads by position | `PassageRetriever`, `ResultsRetriever` in `features/search/scoped.py`; `DocumentRetriever`, `ScopedRetriever` in `features/chat/document_evidence.py` |
 | Strategy contract | what a route streams: a strategy built on a checked scope, emitting the common events | `ChatStrategy`, `StreamingLlm` in `features/chat/strategy.py` |
-| Planning (*plan once*) | one model call that turns a question into an action; the planned searches within the scope | `parse_plan`, `plan_messages`, `plan_retrieval`, `search_hits`, `PlanOnceSettings` in `features/chat/plan_once.py`; the document's `PLAN_PROMPT`, ranges and `gather_evidence` in `document_evidence.py` |
+| Planning (*plan once*) | one model call that turns a question into an action; the planned searches within the scope | `parse_plan`, `plan_messages`, `plan_retrieval`, `search_hits`, `PlanOnceSettings` in `features/chat/plan_once.py`; the document's `PLAN_PROMPT`, ranges and `gather_evidence` in `document_evidence.py`; the results' `PLAN_PROMPT`, `top` and `gather_results` in `results_evidence.py` |
 | Selection or annotation | the reader's selection or open annotation, read again in the scope | `features/chat/document_focus.py` |
-| Framing and fitting | how passages are put before the model; fitting passages and history to the limit | `DocumentFraming`, `SearchFraming`, `fit_request` in `features/chat/service.py` |
+| Framing and fitting | how passages are put before the model; fitting passages and history to the limit | `DocumentFraming`, `SearchFraming`, `ResultsFraming` (results chosen for the question, neighbours as context), `fit_request` in `features/chat/service.py` |
 | Answer stream | events, citation mapping, errors, the operation | `answer_events`, `cited_sources`, `rewrite_citations` in `service.py`; events in `features/chat/schemas.py` |
 | Summaries | the summarizers' prompts as a chat answer | `results_summary_input`, `summary_input` in `features/summarization/` |
 | Routes | the two chat routes | `features/chat/routes.py` |
@@ -81,8 +81,8 @@ Rules every chat follows:
 
 | Scope | What may be read | Checked by | Used by |
 |---|---|---|---|
-| Search results | the ids the page chose, read again under the search's criteria and collection | `read_search_hits` (collection access, filters) | Search chat and summary |
-| A search's results, searchable (#930) | the passages one passage search returned (its ranked ids as the page sends them, up to `SEARCH_PASSAGES_LIMIT`) or a selection of them, searched and read only under the search's criteria and collection (the ids are not checked against the text query, as for Analytics of a ranked result); no keyword fallback when the query cannot be embedded; a result's neighbours in its document are read as its context though they need not be results | `results_scope`, `search_result_passages`, `read_result_contexts` (`ResultsRetriever`) | none yet (Search chat in #931) |
+| Search results | the ids the page chose, read again under the search's criteria and collection | `read_search_hits` (collection access, filters) | Search chat with up to 20 results, and summary |
+| A search's results, searchable (#930) | the passages one passage search returned (its ranked ids as the page sends them, up to `SEARCH_PASSAGES_LIMIT`) or a selection of them, searched and read only under the search's criteria and collection (the ids are not checked against the text query, as for Analytics of a ranked result); no keyword fallback when the query cannot be embedded; a result's neighbours in its document are read as its context though they need not be results | `results_scope`, `search_result_passages`, `read_result_contexts` (`ResultsRetriever`) | Search chat with more than 20 results (#931) |
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
 | One annotation | the span, its tag and the surrounding text | `span_chat.py` (collection access, span in the collection) | span discussion |
@@ -92,9 +92,9 @@ Rules every chat follows:
 
 How a chat chooses the passages it answers from.
 
-- **Fixed set.** The scope itself is the evidence. The Search chat sends its results in result
-  order; when they do not all fit, the first ones go and the answer says it is based on a part
-  (`coverage: part`).
+- **Fixed set.** The scope itself is the evidence. The Search chat with up to
+  `SEARCH_CHAT_WHOLE_MAX_RESULTS` (20) results sends them in result order; when they do not all
+  fit, the first ones go and the answer says it is based on a part (`coverage: part`).
 - **Whole document.** A document chat scope of at most `DOCUMENT_CHAT_WHOLE_MAX_CHUNKS` (100)
   chunks that fits beside the history budget goes whole (`coverage: all`).
 - **Plan once** (#843, the document chat for a longer document; shared code in
@@ -108,10 +108,17 @@ How a chat chooses the passages it answers from.
   An unusable reply searches for the question itself. The passages fill an evidence budget
   (`DOCUMENT_CHAT_EVIDENCE_TOKENS`) and the answer says how they were chosen
   (`coverage: retrieved`). At most two model calls per question.
+
+  The Search chat with more results (#931, `results_evidence.py`) plans the same way among the
+  results only: `search` (queries within the results, the last answer's cited results first,
+  one neighbour on each side) or `top` (the 25 best-ranked results, no neighbours); `range` and
+  `none` are not its actions. Only results are numbered; a neighbour is shown as `Before:` /
+  `After:` text of its result, so citing it cites the result. Budget
+  `SEARCH_CHAT_EVIDENCE_TOKENS`, history `SEARCH_CHAT_HISTORY_TOKENS`.
 - **Selection first.** With a selection or open annotation, its chunks and two neighbours on each
   side are read first; the plan fills the rest of the budget.
-- **Summary.** The summarizer's configured prompt over a fixed set (Search: the chat's results;
-  document: the first `chunk_limit` chunks). The conversation is not given to it.
+- **Summary.** The summarizer's configured prompt over a fixed set (Search: the chat's first 20
+  results, `coverage: part` when there are more; document: the first `chunk_limit` chunks). The conversation is not given to it.
 - **RAG pipelines** (the Chat assistant, `features/rag/pipelines/`), configured in YAML
   (`configs/rag/`), each with its own model tier:
   - **Basic-RAG** (`RagGenerator`): rewrite the question with the history, search once, answer;
@@ -154,14 +161,18 @@ the Chat assistant answers with one JSON object.
 - **Span discussion and Chat assistant:** in memory, sent whole with each question; the server
   uses the last `SPAN_CHAT_HISTORY_LIMIT` or `RAG_HISTORY_LIMIT` messages.
 
-The document chat gives the history its own budget (`DOCUMENT_CHAT_HISTORY_TOKENS`); the Search
-chat gives it the room left after the passages. Both send the newest exchanges first.
+The document chat gives the history its own budget (`DOCUMENT_CHAT_HISTORY_TOKENS`), and so does
+the Search chat about many results (`SEARCH_CHAT_HISTORY_TOKENS`); with up to 20 results it gets
+the room left after them. All send the newest exchanges first.
 
 ## Limits and settings
 
 | Setting | Default | Where |
 |---|---|---|
-| Results per Search chat question | 20 | `MAX_SEARCH_CHAT_RESULTS`, `features/chat/schemas.py` |
+| Results sent whole in a Search chat question | 20 | `SEARCH_CHAT_WHOLE_MAX_RESULTS` |
+| Results per Search chat summary | 20 | `MAX_SEARCH_CHAT_RESULTS`, `features/chat/schemas.py` |
+| Results chosen per Search chat answer | 10,000 tokens | `SEARCH_CHAT_EVIDENCE_TOKENS` |
+| History per Search chat question (many results) | 8,000 tokens | `SEARCH_CHAT_HISTORY_TOKENS` |
 | Whole document up to | 100 chunks | `DOCUMENT_CHAT_WHOLE_MAX_CHUNKS` |
 | Passages per document chat answer | 10,000 tokens | `DOCUMENT_CHAT_EVIDENCE_TOKENS` |
 | History per document chat question | 8,000 tokens | `DOCUMENT_CHAT_HISTORY_TOKENS` |
@@ -180,13 +191,11 @@ direction agreed so far (2026-12-03):
    or a search's results (its whole ranked list or a selection of it), never other passages.
 2. A strategy contract (`ChatStrategy`, done in the first PR of #931), with *plan once*
    generalized as the first strategy. A strategy produces
-   the answer itself but emits the common events above (#931). The Search chat without a
-   selection then searches within the search's results (its whole ranked list) instead of
-   reading the first 20 loaded ones; with a selection it stays fixed to it.
-   Every cited passage is one of the search's results; a neighbouring chunk read as context is
-   cited as the result it surrounds.
+   the answer itself but emits the common events above (#931). The Search chat (second PR of
+   #931, done) asks about all the search's results or the selection, and searches within them
+   when there are more than 20.
    The Search chat exists only in Passages mode; what a chat reads in Documents mode (a ranked
-   list of documents, not passages) is open in #931.
+   list of documents, not passages) is left for later (user decision for #931).
 3. The Chat assistant's pipelines behind the same contract, its page kept working meanwhile (#932).
 
 Related: the collection chat (#247), the annotation workspace chat (#679), the Chat assistant's

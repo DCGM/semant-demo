@@ -39,15 +39,18 @@ export interface DocumentChatScope {
 }
 
 /**
- * Search results (#245): `chunkIds` are the selected results, or all loaded ones, in result
- * order; `criteria` and `userCollectionId` are those of the search, under which the server
- * reads them again.
+ * Search results (#245, #931): `chunkIds` are the selected results, or the search's whole ranking
+ * (its ranked ids, not only the loaded ones), in result order; `criteria`, `userCollectionId` and
+ * `vector` are those of the search, under which the server reads them again. A question about more
+ * than a few results searches only within them; a summary is of the first
+ * `MAX_SEARCH_CHAT_RESULTS`.
  */
 export interface SearchChatScope {
   kind: 'search'
   chunkIds: readonly string[]
   criteria: SearchCriteria
   userCollectionId: string | null
+  vector: string | null
 }
 
 export type ChatScope = DocumentChatScope | SearchChatScope
@@ -65,7 +68,7 @@ export interface ChatSource {
   label: number
 }
 
-export type ChatRetrieval = 'search' | 'beginning' | 'middle' | 'end'
+export type ChatRetrieval = 'search' | 'beginning' | 'middle' | 'end' | 'top'
 export type ChatFocusKind = 'selection' | 'annotation'
 
 /**
@@ -81,8 +84,8 @@ export interface ChatFocus {
 
 /**
  * What an answer was based on: the whole scope (`all`), its first `usedChunks` (`part`), or
- * `usedChunks` passages a document chat chose for the question (`retrieved`, #843) by a search
- * or at a position of the document (`retrieval`). `focus`: the answer was given the user's
+ * `usedChunks` passages the chat chose for the question (`retrieved`): by a search, at a position
+ * of the document (#843) or the search's best-ranked results (`top`, #931) (`retrieval`). `focus`: the answer was given the user's
  * selection or annotation; retrieved without `retrieval`, it read only that and its surroundings.
  */
 export interface ChatCoverage {
@@ -146,7 +149,7 @@ type ChatEvent =
 export const MAX_HISTORY_TURNS = 40
 /** Longest question the backend takes (`MAX_QUESTION_CHARS`, `features/chat/schemas.py`). */
 export const MAX_QUESTION_CHARS = 4000
-/** Most search results one question is about (`MAX_SEARCH_CHAT_RESULTS` of the backend). */
+/** Most search results a summary is of (`MAX_SEARCH_CHAT_RESULTS` of the backend); a question about more searches within them (#931). */
 export const MAX_SEARCH_CHAT_RESULTS = 20
 const CITATION = /\[doc([1-9][0-9]*)]/g
 const FAILED = 'The assistant could not answer.'
@@ -164,7 +167,8 @@ function chatRequest (scope: ChatScope, ask: ChatAsk, focus: ChatFocus | null): 
         ...ask,
         chunkIds: [...scope.chunkIds],
         criteria: scope.criteria,
-        userCollectionId: scope.userCollectionId
+        userCollectionId: scope.userCollectionId,
+        vector: scope.vector
       })
     }
   }
@@ -178,7 +182,7 @@ function chatRequest (scope: ChatScope, ask: ChatAsk, focus: ChatFocus | null): 
 export function scopeKey (scope: ChatScope | null): string {
   if (!scope) return ''
   if (scope.kind === 'search') {
-    return `search:${scope.userCollectionId ?? ''}:${JSON.stringify(scope.criteria)}:${scope.chunkIds.join(',')}`
+    return `search:${scope.userCollectionId ?? ''}:${scope.vector ?? ''}:${JSON.stringify(scope.criteria)}:${scope.chunkIds.join(',')}`
   }
   return `document:${scope.collectionId}:${scope.documentId}`
 }
