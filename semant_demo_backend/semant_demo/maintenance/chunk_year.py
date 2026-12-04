@@ -243,12 +243,10 @@ def _line(chunk: store.ChunkYear, action: str) -> dict[str, Any]:
             "stored_year": chunk.year}
 
 
-async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint: Path, endpoint: str,
-              write: bool, limit: int | None = None, concurrency: int = CONCURRENCY,
-              progress=_progress) -> dict[str, Any]:
-    """One pass over the chunks (see the module docstring); returns the summary. Raises
-    ``LookupError`` before writing if a collection is missing, ``Chunks.yearIssued`` has
-    another type or the checkpoint belongs to another endpoint, collection or mode."""
+async def _resolve(client: WeaviateAsyncClient, names: CollectionNames,
+                   write: bool) -> tuple[str, str, store.YearProperty | None]:
+    """The chunks and documents collections and the declared year; raises ``LookupError`` when
+    a collection is missing or the year is declared so that it cannot be checked or written."""
     chunks = await resolve_collection(client, names.chunks_collection_name)
     documents = await resolve_collection(client, names.document_collection_name)
     for name in (chunks, documents):
@@ -262,8 +260,12 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint
         raise LookupError(f"{chunks}.{store.YEAR} is declared without a range index (indexRangeFilters). Index "
                           "settings of a declared property cannot be changed: adding it needs a separate, reviewed "
                           "schema or collection migration. Nothing was written")
+    return chunks, documents, prop
 
-    identity = {"endpoint": endpoint, "chunks": chunks, "documents": documents, "mode": "write" if write else "check"}
+
+def _load_state(checkpoint: Path, identity: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
+    """The checkpoint's state, or a new one with ``fresh``; raises ``LookupError`` for the
+    checkpoint of another run or of a finished one."""
     if checkpoint.exists():
         state = json.loads(checkpoint.read_text(encoding="utf-8"))
         differing = sorted(key for key, value in identity.items() if state.get(key) != value)
@@ -273,17 +275,33 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint
         if state["done"] and not state["retry"]:
             raise LookupError(f"The checkpoint {checkpoint} belongs to a finished run; give a new checkpoint "
                               "file name to check or write again")
-        progress(f"Resuming {checkpoint}: after {state['after']}, {len(state['retry'])} to retry")
-    else:
-        state = {**identity, "started": _now(), "after": None, "done": False, "retry": [],
-                 "counts": _counts(), "histogram": {}}
-        _write_json(checkpoint, state)
+        return state
+    state = {**identity, "started": _now(), "done": False, "retry": [], "counts": _counts(), **fresh}
+    _write_json(checkpoint, state)
+    return state
 
+
+async def _declare(client: WeaviateAsyncClient, chunks: str, state: dict[str, Any], progress) -> store.YearProperty:
+    await store.add_year_property(client, chunks)
+    state["property_added"] = _now()
+    progress(f"Declared {chunks}.{store.YEAR} (int, range index)")
+    return await store.year_property(client, chunks)
+
+
+async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint: Path, endpoint: str,
+              write: bool, limit: int | None = None, concurrency: int = CONCURRENCY,
+              progress=_progress) -> dict[str, Any]:
+    """One pass over the chunks (see the module docstring); returns the summary. Raises
+    ``LookupError`` before writing if a collection is missing, ``Chunks.yearIssued`` has
+    another type or the checkpoint belongs to another endpoint, collection or mode."""
+    chunks, documents, prop = await _resolve(client, names, write)
+    identity = {"endpoint": endpoint, "chunks": chunks, "documents": documents, "mode": "write" if write else "check"}
+    resumed = checkpoint.exists()
+    state = _load_state(checkpoint, identity, {"after": None, "histogram": {}})
+    if resumed:
+        progress(f"Resuming {checkpoint}: after {state['after']}, {len(state['retry'])} to retry")
     if write and prop is None:
-        await store.add_year_property(client, chunks)
-        prop = await store.year_property(client, chunks)
-        state["property_added"] = _now()
-        progress(f"Declared {chunks}.{store.YEAR} (int, range index)")
+        prop = await _declare(client, chunks, state, progress)
     with_year = prop is not None
 
     years = await _retrying(lambda: store.read_document_years(client, documents, PAGE_SIZE))
