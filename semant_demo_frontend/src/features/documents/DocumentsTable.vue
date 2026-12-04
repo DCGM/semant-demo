@@ -199,29 +199,16 @@
     </template>
   </q-table>
 
-  <Teleport to="body">
-    <transition name="fade-slide-up">
-      <div v-if="selected.length > 0 && rights.editMembership" class="bulk-action-bar">
-        <span class="bulk-count">{{ selected.length }} selected</span>
-        <q-btn
-          flat dense no-caps
-          icon="delete_sweep"
-          label="Remove selected"
-          color="negative"
-          size="md"
-          @click="handleBulkRemoveFromCollection"
-        />
-        <q-btn
-          flat dense round
-          icon="close"
-          size="md"
-          color="grey-4"
-          title="Clear selection"
-          @click="selected = []"
-        />
-      </div>
-    </transition>
-  </Teleport>
+  <SelectionActionBar :count="rights.editMembership ? selected.length : 0" @clear="selected = []">
+    <q-btn
+      flat dense no-caps
+      icon="delete_sweep"
+      label="Remove selected"
+      color="negative"
+      size="md"
+      @click="handleBulkRemoveFromCollection"
+    />
+  </SelectionActionBar>
 </template>
 
 <script setup lang="ts">
@@ -234,6 +221,7 @@ import TextUploadDialog from './upload/TextUploadDialog.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import BaseButton from 'src/shared/ui/BaseButton.vue'
 import ColumnPicker from 'src/shared/ui/ColumnPicker.vue'
+import SelectionActionBar from 'src/shared/ui/SelectionActionBar.vue'
 import DocumentRightsBadge from './DocumentRightsBadge.vue'
 import { plural } from 'src/shared/plural'
 import { QTableColumn, useQuasar } from 'quasar'
@@ -651,40 +639,6 @@ const columns = computed<QTableColumn<Document>[]>(() => [
   .document-cell-text--title {
     max-width: 200px;
   }
-}
-
-.bulk-action-bar {
-  position: fixed;
-  bottom: 28px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  background: #1c2636;
-  border-radius: 16px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
-  z-index: 9000;
-  white-space: nowrap;
-}
-
-.bulk-count {
-  font-size: 0.92rem;
-  font-weight: 600;
-  padding: 0 10px;
-  color: #f1f5f9;
-}
-
-.fade-slide-up-enter-active,
-.fade-slide-up-leave-active {
-  transition: all 0.2s ease;
-}
-
-.fade-slide-up-enter-from,
-.fade-slide-up-leave-to {
-  opacity: 0;
-  transform: translateX(-50%) translateY(10px);
 }
 
 .doc-stats-cell {
