@@ -15,47 +15,79 @@
         No annotations match the filters.
       </p>
 
-      <!-- One distribution in full. -->
-      <div v-else-if="dimension" class="annotation-statistics__detail" :data-testid="`statistics-detail-${dimension}`">
+      <!-- One distribution in full, or broken down by a second dimension (#820). -->
+      <div v-else-if="dimension" class="annotation-statistics__detail" :class="{ 'annotation-statistics__detail--wide': by }" :data-testid="`statistics-detail-${dimension}`">
         <div class="annotation-statistics__detail-head">
           <q-btn
             flat dense no-caps color="primary" icon="arrow_back" label="All statistics"
             data-testid="statistics-back" @click="emit('dimension', null)"
           />
-          <h3 class="annotation-statistics__detail-title">{{ DIMENSION_LABELS[dimension] }}</h3>
+          <h3 class="annotation-statistics__detail-title">{{ detailLabel }}</h3>
+          <q-select
+            :model-value="by ?? null" :options="breakdownChoices" emit-value map-options dense outlined options-dense
+            label="Break down by" class="annotation-statistics__breakdown" data-testid="statistics-breakdown"
+            :disable="topK"
+            @update:model-value="(d: string | null) => emit('breakdown', dimension!, d)"
+          >
+            <q-tooltip v-if="topK">A ranked top k is not broken down; clear the similarity ranking to count every match.</q-tooltip>
+          </q-select>
+          <q-btn
+            v-if="by" flat round dense icon="swap_horiz" color="primary" aria-label="Swap rows and columns"
+            data-testid="statistics-breakdown-swap" @click="emit('breakdown', by, dimension)"
+          >
+            <q-tooltip>Swap rows and columns</q-tooltip>
+          </q-btn>
           <q-space />
           <q-btn-toggle
+            v-if="!by && basicDimension"
             v-model="order"
             dense no-caps unelevated toggle-color="primary" color="grey-2" text-color="dark"
             aria-label="Order"
             :options="[{ value: 'count', label: 'Most annotations' }, { value: 'value', label: dimension === 'year' ? 'By year' : 'By name' }]"
           />
         </div>
-        <p v-if="!detailFacet" class="annotation-statistics__state text-grey-8" :data-testid="`statistics-${dimension}-unavailable`">
-          Not available for this query: too many source documents to count. Narrow the query to see it.
-        </p>
-        <template v-else>
-          <DistributionTable
-            :rows="detailRows"
-            :title="DIMENSION_LABELS[dimension]"
-            :caption="`Annotations per ${DIMENSION_LABELS[dimension].toLowerCase()}, ${denominator}`"
-            :test-id="`statistics-${dimension}`"
-            class="annotation-statistics__detail-table"
-            @drill="change => emit('drill', change)"
-          />
-          <p v-if="truncatedBy" class="annotation-statistics__note">
-            {{ formatCount(truncatedBy) }} more source documents with fewer annotations are not listed.
+        <CrosstabView
+          v-if="by"
+          :filters="filters"
+          :crosstab="crosstab ?? null"
+          :error="crosstabError ?? null"
+          :stale="crosstabStale"
+          :ranked="topK"
+          :rows="dimension"
+          :columns="by"
+          :tags="tags"
+          :documents="documents"
+          :attributes="attributes ?? []"
+          @drill="change => emit('drill', change)"
+          @retry="emit('retryCrosstab')"
+        />
+        <template v-else-if="basicDimension">
+          <p v-if="!detailFacet" class="annotation-statistics__state text-grey-8" :data-testid="`statistics-${dimension}-unavailable`">
+            Not available for this query: too many source documents to count. Narrow the query to see it.
           </p>
+          <template v-else>
+            <DistributionTable
+              :rows="detailRows"
+              :title="detailLabel"
+              :caption="`Annotations per ${detailLabel.toLowerCase()}, ${denominator}`"
+              :test-id="`statistics-${dimension}`"
+              class="annotation-statistics__detail-table"
+              @drill="change => emit('drill', change)"
+            />
+            <p v-if="truncatedBy" class="annotation-statistics__note">
+              {{ formatCount(truncatedBy) }} more source documents with fewer annotations are not listed.
+            </p>
+          </template>
         </template>
-      </div>
-
-      <div v-else-if="!topK" class="annotation-statistics__actions">
-        <q-btn
-          outline dense no-caps color="primary" icon="grid_on" label="Cross-tabulate two dimensions"
-          data-testid="statistics-crosstab-open" @click="emit('crosstab')"
-        >
-          <q-tooltip>Count the annotations by two dimensions at once, for example tag by publication year</q-tooltip>
-        </q-btn>
+        <AttributeDistributionCard
+          v-else-if="detailAttribute"
+          full
+          :attribute="detailAttribute"
+          :facet="statistics.facets.find(f => f.facet === dimension) ?? null"
+          :filters="filters"
+          :drillable="drillable"
+          @drill="change => emit('drill', change)"
+        />
       </div>
 
       <!-- Columns filled top to bottom in a fixed order: each distribution as tall as its rows, never
@@ -70,8 +102,11 @@
           :labels="labels"
           :denominator="denominator"
           :drillable="drillable"
+          :breakdown="!topK"
+          :attributes="attributes ?? []"
           @drill="change => emit('drill', change)"
           @open="emit('dimension', d)"
+          @breakdown="by => emit('breakdown', d, by)"
         />
       </div>
 
@@ -89,7 +124,10 @@
             :facet="c.facet"
             :filters="filters"
             :drillable="drillable"
+            :breakdown="!topK"
+            :attributes="attributes ?? []"
             @drill="change => emit('drill', change)"
+            @breakdown="by => emit('breakdown', attributeFacetName(c.attribute.id), by)"
           />
         </div>
       </section>
@@ -104,18 +142,21 @@
  * reads the statistics (`useAnnotationStatistics`) and keeps the toolbar, filter chips and the
  * summary line above this view, so the scope is the list's query. A category's label
  * emits `drill` with the filter change that lists exactly its annotations; `dimension` shows one
- * distribution in full (`dimension` events open and close it).
+ * distribution in full (`dimension` events open and close it), an attribute's too, and `by` breaks it
+ * down by a second dimension as a cross-tabulation (#820; *Break down* on a card or in the detail).
  */
 import { computed, ref, watch } from 'vue'
-import { QBtn, QBtnToggle, QSpace, QTooltip } from 'quasar'
-import type { AnnotatedDocument, AnnotationFacets, Attribute, Tag } from 'src/generated/api'
+import { QBtn, QBtnToggle, QSelect, QSpace, QTooltip } from 'quasar'
+import type { AnnotatedDocument, AnnotationCrosstab, AnnotationFacets, Attribute, Tag } from 'src/generated/api'
 import type { ConcordanceFilters } from '../concordance/concordanceStore'
 import AttributeDistributionCard from './AttributeDistributionCard.vue'
 import { MAX_FACET_ATTRIBUTES } from '../concordance/concordanceStore'
 import DistributionCard from './DistributionCard.vue'
+import CrosstabView from './CrosstabView.vue'
 import DistributionTable from './DistributionTable.vue'
+import { crosstabChoices, dimensionLabel, type CrosstabDimension } from './crosstab'
 import {
-  DIMENSIONS, DIMENSION_LABELS, attributeFacetName, defaultOrder, denominatorText, distributionRows, facetOf, formatCount, isTopK, orderedRows,
+  DIMENSIONS, attributeFacetName, defaultOrder, denominatorText, distributionRows, facetOf, formatCount, isTopK, orderedRows,
   type Dimension, type RowOrder
 } from './statistics'
 
@@ -129,11 +170,21 @@ const props = defineProps<{
   documents: AnnotatedDocument[]
   /** The collection's attributes, whose accepted values are counted (#819). */
   attributes?: Attribute[]
-  /** The distribution shown in full; null for all of them. */
-  dimension: Dimension | null
+  /** The distribution shown in full (one of `DIMENSIONS` or `attribute:<id>`); null for all of them. */
+  dimension: CrosstabDimension | null
+  /** The second dimension the distribution is broken down by (#820); null: none. */
+  by?: CrosstabDimension | null
+  crosstab?: AnnotationCrosstab | null
+  crosstabError?: string | null
+  /** A newer cross-tabulation is being counted. */
+  crosstabStale?: boolean
 }>()
 const emit = defineEmits<{
-  drill: [change: Partial<ConcordanceFilters>], dimension: [dimension: Dimension | null], crosstab: [], retry: []
+  drill: [change: Partial<ConcordanceFilters>]
+  dimension: [dimension: CrosstabDimension | null]
+  breakdown: [dimension: CrosstabDimension, by: CrosstabDimension | null]
+  retry: []
+  retryCrosstab: []
 }>()
 
 const statistics = computed(() => props.statistics)
@@ -153,11 +204,20 @@ const attributeCards = computed(() => countedAttributes.value.slice(0, MAX_FACET
   facet: props.statistics?.facets.find(f => f.facet === attributeFacetName(attribute.id)) ?? null
 })))
 
+/** The detail's dimension when it is one of the distributions (else an attribute). */
+const basicDimension = computed<Dimension | null>(() =>
+  (DIMENSIONS as readonly string[]).includes(props.dimension ?? '') ? props.dimension as Dimension : null)
+const detailAttribute = computed(() => countedAttributes.value.find(a => attributeFacetName(a.id) === props.dimension) ?? null)
+const detailLabel = computed(() => (props.dimension ? dimensionLabel(props.dimension, props.attributes ?? []) : ''))
+const breakdownChoices = computed(() => [
+  { value: null, label: 'Nothing (one dimension)' },
+  ...crosstabChoices(props.attributes ?? []).filter(c => c.value !== props.dimension)
+])
 const order = ref<RowOrder>('count')
-watch(() => props.dimension, (d) => { if (d) order.value = defaultOrder(d) }, { immediate: true })
-const detailFacet = computed(() => (props.dimension ? facetOf(props.statistics, props.dimension) : null))
+watch(basicDimension, (d) => { if (d) order.value = defaultOrder(d) }, { immediate: true })
+const detailFacet = computed(() => (basicDimension.value ? facetOf(props.statistics, basicDimension.value) : null))
 const detailRows = computed(() => {
-  const d = props.dimension
+  const d = basicDimension.value
   if (!d || !detailFacet.value) return []
   return orderedRows(distributionRows(detailFacet.value, d, labels.value, props.filters, drillable.value), d, order.value)
 })
@@ -195,10 +255,6 @@ const truncatedBy = computed(() => {
   margin-bottom: 12px;
 }
 
-.annotation-statistics__actions {
-  margin-bottom: 12px;
-}
-
 .annotation-statistics__attributes {
   margin-top: 16px;
 }
@@ -206,6 +262,15 @@ const truncatedBy = computed(() => {
 .annotation-statistics__detail {
   max-width: 1100px;
   --label-width: 28rem;
+}
+
+.annotation-statistics__detail--wide {
+  max-width: none;
+}
+
+.annotation-statistics__breakdown {
+  min-width: 220px;
+  margin-left: 8px;
 }
 
 .annotation-statistics__detail-head {

@@ -4,6 +4,7 @@ import { Quasar } from 'quasar'
 
 import { Cardinality, SpanType, type AnnotationCrosstab, type Attribute } from 'src/generated/api'
 import { defaultFilters, type ConcordanceFilters } from 'src/features/annotations/concordance/concordanceStore'
+import AnnotationStatisticsPanel from 'src/features/annotations/statistics/AnnotationStatisticsPanel.vue'
 import CrosstabView from 'src/features/annotations/statistics/CrosstabView.vue'
 import { crosstabChoices, crosstabRequest, crosstabTable, isCrosstabDimension, narrowedChange } from 'src/features/annotations/statistics/crosstab'
 
@@ -125,10 +126,49 @@ describe('the cross-tabulation view', () => {
     expect(failed.get('[data-testid="crosstab-error"]').text()).toContain('Failed')
     expect(failed.find('[data-testid="crosstab-table"]').exists()).toBe(false)
   })
+})
 
-  it('asks for swapped dimensions', async () => {
-    const wrapper = mountView()
-    await wrapper.get('[data-testid="crosstab-swap"]').trigger('click')
-    expect(wrapper.emitted('dimensions')![0]).toEqual(['year', 'attribute:a1'])
+describe('breaking a distribution down in the statistics view', () => {
+  const facets = (population = 'filtered') => ({
+    population,
+    self_exclusion: false,
+    k: population === 'top_k' ? 10 : null,
+    facets: [
+      { facet: 'type', values: [{ value: 'pos', count: 5 }], missing: 0, total: 5 },
+      { facet: 'tag', values: [{ value: 't1', count: 5 }], missing: 0, total: 5 },
+      { facet: 'attribute:a1', values: [{ value: 'red', count: 2, inapplicable: 0 }, { value: 'green', count: 2, inapplicable: 0 }], missing: 1, total: 5, eligible: 5, withValue: 4, assignments: 4 }
+    ]
+  }) as never
+  const mountPanel = (props: Record<string, unknown> = {}) => mount(AnnotationStatisticsPanel, {
+    props: { filters: filters(), statistics: facets(), error: null, tags: labels.tags, documents: [], attributes: [color()], dimension: null, ...props },
+    global: { plugins: [Quasar] }
+  })
+
+  it('offers Break down on every card, an attribute\'s included, but not for a ranked top k', () => {
+    const wrapper = mountPanel()
+    expect(wrapper.find('[data-testid="statistics-breakdown-tag"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="statistics-breakdown-attribute:a1"]').exists()).toBe(true)
+    const ranked = mountPanel({ statistics: facets('top_k') })
+    expect(ranked.find('[data-testid="statistics-breakdown-tag"]').exists()).toBe(false)
+  })
+
+  it('shows an attribute in full and asks for a breakdown from the detail', async () => {
+    const wrapper = mountPanel({ dimension: 'attribute:a1' })
+    const detail = wrapper.get('[data-testid="statistics-detail-attribute:a1"]')
+    expect(detail.text()).toContain('Colour')
+    expect(detail.findAll('[data-testid="statistics-attribute-a1-values"] tbody tr')).toHaveLength(3) // red, green, Not assigned
+    expect(wrapper.find('[data-testid="statistics-attribute-a1-all"]').exists()).toBe(false)
+    const select = wrapper.getComponent({ name: 'QSelect' })
+    select.vm.$emit('update:modelValue', 'year')
+    expect(wrapper.emitted('breakdown')![0]).toEqual(['attribute:a1', 'year'])
+    select.vm.$emit('update:modelValue', null)
+    expect(wrapper.emitted('breakdown')![1]).toEqual(['attribute:a1', null])
+  })
+
+  it('shows the cross-tabulation in the detail when broken down, and swaps its axes', async () => {
+    const wrapper = mountPanel({ dimension: 'attribute:a1', by: 'year', crosstab: byYear })
+    expect(wrapper.find('[data-testid="crosstab-table"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="statistics-breakdown-swap"]').trigger('click')
+    expect(wrapper.emitted('breakdown')![0]).toEqual(['year', 'attribute:a1'])
   })
 })

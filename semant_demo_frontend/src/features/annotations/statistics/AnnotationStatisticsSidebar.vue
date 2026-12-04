@@ -101,7 +101,7 @@
  * and rows as the Statistics view (#818), each distribution cut to its `SIDEBAR_ROWS` most frequent
  * values and the Missing row, and the accepted values of the collection's attributes (#819) cut the
  * same way, without the view's retained-value toggle. A value's label narrows the filter (`drill`) without leaving the list;
- * `open` shows the full view, of one distribution or of all; `openAttribute` the full view at one attribute. Read only while `active` (the panel is
+ * `open` shows the full view, of one distribution or of all; `openAttribute` one attribute's distribution in full. Read only while `active` (the panel is
  * shown and the sidebar open), again on every return and on each `refresh`.
  */
 import { computed, watch } from 'vue'
@@ -133,7 +133,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   drill: [change: Partial<ConcordanceFilters>]
   open: [dimension: Dimension | null]
-  /** The full view, scrolled to this attribute's card (its values are not a `dimension`). */
+  /** This attribute's distribution in full (`dimension` `attribute:<id>`). */
   openAttribute: [attributeId: string]
 }>()
 

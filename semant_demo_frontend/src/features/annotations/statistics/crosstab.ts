@@ -17,9 +17,6 @@ import {
 /** A dimension: one of the distributions (#818) or `attribute:<id>` (#819). */
 export type CrosstabDimension = string
 
-export const DEFAULT_ROWS: CrosstabDimension = 'tag'
-export const DEFAULT_COLUMNS: CrosstabDimension = 'year'
-
 const attributeIdOf = (dimension: CrosstabDimension) => (dimension.startsWith('attribute:') ? dimension.slice('attribute:'.length) : null)
 const isBasic = (dimension: CrosstabDimension): dimension is Dimension => (DIMENSIONS as readonly string[]).includes(dimension)
 

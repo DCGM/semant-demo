@@ -111,18 +111,27 @@ describe('the statistics view of the annotations page', () => {
     wrapper.unmount()
   })
 
-  it('opens the cross-tabulation (#820) and lists exactly a cell: both values, other filters kept', async () => {
+  it('breaks a distribution down by a second dimension (#820) and lists exactly a cell, other filters kept', async () => {
     const store = useConcordanceStore()
     const { wrapper, router } = await mountPage('?view=statistics')
     await store.setFilters({ text: 'Karel' })
     await flushPromises()
-    await wrapper.get('[data-testid="statistics-crosstab-open"]').trigger('click')
+    expect(requests.some(r => r.path.endsWith('/annotations/crosstab'))).toBe(false) // nothing until asked
+    await wrapper.get('[data-testid="statistics-breakdown-tag"]').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', rows: 'tag', columns: 'year' })
+    ;(document.body.querySelector('[data-testid="statistics-breakdown-tag-by-year"]') as HTMLElement).click()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', dimension: 'tag', by: 'year' })
     const read = requests.filter(r => r.path.endsWith('/annotations/crosstab'))
     expect(read).toHaveLength(1)
     expect(read[0]!.body).toMatchObject({ rows: 'tag', columns: 'year', q: 'Karel' })
     expect(wrapper.get('[data-testid="crosstab-total"]').text()).toBe('4')
+
+    await wrapper.get('[data-testid="statistics-breakdown-swap"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', dimension: 'year', by: 'tag' })
+    await router.push({ query: { view: 'statistics', dimension: 'tag', by: 'year' } })
+    await flushPromises()
 
     await wrapper.get('[data-testid="crosstab-cell-t1-1912"] button').trigger('click')
     await flushPromises()

@@ -1,30 +1,7 @@
 <template>
   <div class="crosstab" :class="{ 'crosstab--stale': stale }" data-testid="statistics-crosstab" :aria-busy="stale ? 'true' : 'false'">
-    <div class="crosstab__head">
-      <q-btn
-        flat dense no-caps color="primary" icon="arrow_back" label="All statistics"
-        data-testid="statistics-back" @click="emit('close')"
-      />
-      <h3 class="crosstab__title">Cross-tabulation</h3>
-    </div>
-
     <div class="crosstab__controls">
-      <q-select
-        :model-value="rows" :options="rowChoices" emit-value map-options dense outlined options-dense
-        label="Rows" class="crosstab__select" data-testid="crosstab-rows"
-        @update:model-value="(d: string) => emit('dimensions', d, columns)"
-      />
-      <q-btn
-        flat round dense icon="swap_horiz" color="primary" aria-label="Swap rows and columns"
-        data-testid="crosstab-swap" @click="emit('dimensions', columns, rows)"
-      >
-        <q-tooltip>Swap rows and columns</q-tooltip>
-      </q-btn>
-      <q-select
-        :model-value="columns" :options="columnChoices" emit-value map-options dense outlined options-dense
-        label="Columns" class="crosstab__select" data-testid="crosstab-columns"
-        @update:model-value="(d: string) => emit('dimensions', rows, d)"
-      />
+      <span class="crosstab__note crosstab__lead">Rows: {{ rowsLabel }} · columns: {{ columnsLabel }}</span>
       <q-space />
       <q-btn-toggle
         v-model="share"
@@ -119,17 +96,18 @@
 
 <script setup lang="ts">
 /**
- * The cross-tabulation of the statistics view (#820): the query's annotations counted by a value of
- * the `rows` dimension and of the `columns` one, with each axis's Missing line, row and column totals,
- * and counts or row/column percentages. A cell, a line's label and the total list exactly their
- * annotations (`drill`); `dimensions` asks for other dimensions, `close` returns to all statistics.
+ * A distribution broken down by a second dimension (#820): the query's annotations counted by a value
+ * of the `rows` dimension (the distribution shown) and of the `columns` one (the breakdown), with each
+ * axis's Missing line, row and column totals, and counts or row/column percentages. A cell, a line's
+ * label and the total list exactly their annotations (`drill`). The detail view around it chooses the
+ * dimensions.
  */
 import { computed, defineComponent, h, ref, type PropType } from 'vue'
-import { QBtn, QBtnToggle, QSelect, QSpace, QTooltip } from 'quasar'
+import { QBtn, QBtnToggle, QSpace } from 'quasar'
 import type { AnnotatedDocument, AnnotationCrosstab, Attribute, Tag } from 'src/generated/api'
 import type { ConcordanceFilters } from '../concordance/concordanceStore'
 import {
-  crosstabChoices, crosstabTable, dimensionLabel, multiValuedAttributes, populationText, type CrosstabDimension, type CrosstabLine,
+  crosstabTable, dimensionLabel, multiValuedAttributes, populationText, type CrosstabDimension, type CrosstabLine,
   type CrosstabShare
 } from './crosstab'
 import { formatCount, formatShare } from './statistics'
@@ -148,12 +126,7 @@ const props = defineProps<{
   documents: AnnotatedDocument[]
   attributes: Attribute[]
 }>()
-const emit = defineEmits<{
-  drill: [change: Partial<ConcordanceFilters>]
-  dimensions: [rows: CrosstabDimension, columns: CrosstabDimension]
-  close: []
-  retry: []
-}>()
+const emit = defineEmits<{ drill: [change: Partial<ConcordanceFilters>], retry: [] }>()
 
 /** A line's label: a button listing its annotations when it has a drill-down. */
 const LineLabel = defineComponent({
@@ -173,9 +146,6 @@ const LineLabel = defineComponent({
 })
 
 const share = ref<CrosstabShare>('count')
-const choices = computed(() => crosstabChoices(props.attributes))
-const rowChoices = computed(() => choices.value.filter(c => c.value !== props.columns))
-const columnChoices = computed(() => choices.value.filter(c => c.value !== props.rows))
 const rowsLabel = computed(() => dimensionLabel(props.rows, props.attributes))
 const columnsLabel = computed(() => dimensionLabel(props.columns, props.attributes))
 const multiValued = computed(() => multiValuedAttributes([props.rows, props.columns], props.attributes))
@@ -204,7 +174,6 @@ function shade (count: number | null): string | undefined {
   transition: opacity 0.15s;
 }
 
-.crosstab__head,
 .crosstab__controls {
   display: flex;
   flex-wrap: wrap;
@@ -213,14 +182,8 @@ function shade (count: number | null): string | undefined {
   margin-bottom: 8px;
 }
 
-.crosstab__title {
-  font-size: 1rem;
-  font-weight: 600;
+.crosstab__lead {
   margin: 0;
-}
-
-.crosstab__select {
-  min-width: 200px;
 }
 
 .crosstab__warning {
