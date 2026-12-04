@@ -15,6 +15,8 @@ from weaviate import WeaviateAsyncClient
 from weaviate.classes.config import DataType, Property
 from weaviate.classes.query import Filter, QueryReference
 
+from semant_demo.adapters.weaviate.paging import fetch_all
+
 YEAR = "yearIssued"
 DOCUMENT_LINK = "document"
 
@@ -68,6 +70,16 @@ async def read_document_years(client: WeaviateAsyncClient, collection: str, page
         after = response.objects[-1].uuid
 
 
+async def read_years(client: WeaviateAsyncClient, collection: str, ids: list[UUID]) -> dict[UUID, Any]:
+    """Document id -> stored ``yearIssued`` (None when absent), for the documents with these ids
+    that exist."""
+    if not ids:
+        return {}
+    response = await client.collections.get(collection).query.fetch_objects(
+        filters=Filter.by_id().contains_any(ids), limit=len(ids), return_properties=[YEAR])
+    return {obj.uuid: obj.properties.get(YEAR) for obj in response.objects}
+
+
 def _chunk(obj) -> ChunkYear:
     refs = (obj.references or {}).get(DOCUMENT_LINK)
     return ChunkYear(obj.uuid, obj.properties.get(YEAR),
@@ -96,6 +108,26 @@ async def read_chunks(client: WeaviateAsyncClient, collection: str, ids: list[UU
     response = await client.collections.get(collection).query.fetch_objects(
         filters=Filter.by_id().contains_any(ids), limit=len(ids), **_returned(with_year))
     return {obj.uuid: _chunk(obj) for obj in response.objects}
+
+
+def _of_document(document_id: UUID) -> Filter:
+    return Filter.by_ref(DOCUMENT_LINK).by_id().equal(document_id)
+
+
+async def count_document_chunks(client: WeaviateAsyncClient, collection: str, document_id: UUID) -> int:
+    """The chunks referencing the document."""
+    result = await client.collections.get(collection).aggregate.over_all(filters=_of_document(document_id),
+                                                                         total_count=True)
+    return result.total_count or 0
+
+
+async def read_document_chunks(client: WeaviateAsyncClient, collection: str, document_id: UUID,
+                               with_year: bool = True) -> list[ChunkYear]:
+    """The chunks referencing the document. More chunks than Weaviate's ``QUERY_MAXIMUM_RESULTS``
+    fail instead of being truncated (``paging.fetch_all``); count them first."""
+    objects = await fetch_all(client.collections.get(collection), page_size=1000,
+                              filters=_of_document(document_id), **_returned(with_year))
+    return [_chunk(obj) for obj in objects]
 
 
 async def set_chunk_year(client: WeaviateAsyncClient, collection: str, chunk_id: UUID, year: int | None) -> None:

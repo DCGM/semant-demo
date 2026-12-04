@@ -90,6 +90,31 @@ def test_exit_code():
     assert exit_code(result(ranges=[match], range_index=False)) == 1  # declared without a range index
 
 
+def documents_result(mode="check-documents", done=True, to_retry=0, range_index=True, documents=None, **counts):
+    return {"mode": mode, "done": done, "to_retry": to_retry,
+            "year_property": {"data_type": "int", "range_index": range_index},
+            "document_counts": {"verified": 1, "differing": 0, "missing_document": 0, "too_many_chunks": 0,
+                                **(documents or {})},
+            "counts": {"set": 0, "change": 0, "clear": 0, **counts}}
+
+
+def test_documents_exit_code():
+    assert chunk_year.documents_exit_code(documents_result(no_document=1)) == 0
+    assert chunk_year.documents_exit_code(documents_result(set=1)) == 1        # a check that finds work
+    assert chunk_year.documents_exit_code(documents_result("write-documents", set=1)) == 0
+    assert chunk_year.documents_exit_code(documents_result("write-documents", to_retry=1)) == 1
+    assert chunk_year.documents_exit_code(documents_result(done=False)) == 1
+    assert chunk_year.documents_exit_code(documents_result(documents={"missing_document": 1})) == 1
+    assert chunk_year.documents_exit_code(documents_result(documents={"too_many_chunks": 1})) == 1
+    assert chunk_year.documents_exit_code(documents_result(range_index=False)) == 1
+
+
+async def test_the_document_mode_takes_no_limit(tmp_path, capsys):
+    assert await chunk_year._main(["--check", str(tmp_path / "c.json"), "--document-ids", "ids.txt",
+                                   "--limit", "5"]) == 2
+    assert "full pass only" in capsys.readouterr().err
+
+
 async def test_a_failing_range_count_is_a_reported_mismatch(monkeypatch):
     async def count(client, collection, first, last):
         if (first, last) == (1850, 1950):

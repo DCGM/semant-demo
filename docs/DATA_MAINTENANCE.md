@@ -296,7 +296,7 @@ python -m semant_demo.maintenance.page_import anchors --check check_after.json -
   backup). The `assets` step writes to the asset directory only. Rehearse on a disposable
   copy first; record the results on the issue or PR.
 
-## Document year on chunks (`chunk_year`, #153)
+## Document year on chunks (`chunk_year`, #153, #909)
 
 The search filters years on `Chunks.yearIssued`, a copy of the referenced document's
 `yearIssued` ([SEARCH_FILTERS](SEARCH_FILTERS.md#4-applying-filters-in-search)). This command
@@ -310,6 +310,10 @@ text, vectors, references and other properties.
 python -m semant_demo.maintenance.chunk_year --check check.json             # read-only
 python -m semant_demo.maintenance.chunk_year --write write.json --confirm-endpoint HOST:PORT
 python -m semant_demo.maintenance.chunk_year --check check_after.json       # expect exit 0
+# one document list (chunk_ingest's CHECKPOINT.documents.txt)
+python -m semant_demo.maintenance.chunk_year --write docs.json --confirm-endpoint HOST:PORT \
+    --document-ids ids.txt
+python -m semant_demo.maintenance.chunk_year --check docs_after.json --document-ids ids.txt  # expect exit 0
 ```
 
 `--write` first declares `Chunks.yearIssued` (`int`, range index) when the collection lacks
@@ -322,10 +326,21 @@ new check or write takes a new checkpoint file name. A complete pass compares th
 that the search predicates find for several year ranges with those expected from the
 documents; a check exits 0 only when nothing is left to write and every range matches.
 
+**Document mode** (`--document-ids`, #909): reads the years of the listed documents and each
+one's chunks through the `document` reference, writes them as the full pass does, then reads
+the document's chunks again; a document is verified when nothing is left to write. The
+checkpoint also holds a hash of the list (another list is refused) and the documents finished;
+documents whose writes failed are retried first. It finds no chunks without a document and
+compares no year ranges; the full pass does both. A listed document that does not exist, or
+has more chunks than Weaviate's `QUERY_MAXIMUM_RESULTS` (10,000) lets a filtered read reach, is
+listed in the manifest (`missing_document`, `too_many_chunks`), not written, and makes the exit
+code 1; the full pass handles the large one. `--limit` applies to the full pass only.
+
 Run it on every store before deploying the chunk-year search (a store without the property
 answers year-filtered searches with an error), and again after ingesting chunks or changing
 document years (for example after `metadata_sync`) until ingestion keeps the copy itself
-([#313](https://github.com/DCGM/semant-demo/issues/313)).
+([#313](https://github.com/DCGM/semant-demo/issues/313)); after an import, the document mode
+with the import's list is enough.
 
 ## Document visibility on chunks (`chunk_document_public`, #793)
 
