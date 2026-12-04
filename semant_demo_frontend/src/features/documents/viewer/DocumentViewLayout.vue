@@ -53,8 +53,10 @@
         empty-text="Summarize this document or ask a question about it. Answers cite its passages as S1, S2…; click one to show it in the text."
         summaries
         :suggested-questions="DOCUMENT_CHAT_QUESTIONS"
-        @summarize="summarizeDocument"
-        @ask="documentChat.ask"
+        :focus="chatFocus"
+        @summarize="documentChat.summarize"
+        @ask="askDocument"
+        @dismiss-focus="dismissFocus"
         @stop="documentChat.stop"
         @new-conversation="clearChat"
         @cite="onCite"
@@ -85,7 +87,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
-import { Document, type SummaryLength } from 'src/generated/api'
+import { Document } from 'src/generated/api'
 import { useDocumentsStore } from 'src/features/documents/documentsStore'
 import DocumentMetadataPanel from 'src/features/documents/DocumentMetadataPanel.vue'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
@@ -96,11 +98,12 @@ import useAiAssistance from 'src/features/annotations/useAiAssistance'
 import useTagSpans from 'src/features/annotations/useTagSpans'
 import { citeInReader, clearReaderCitation } from 'src/features/documents/readerCitation'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
-import useScopedChat, { citedSources, type ChatAnswer, type ChatSource, type DocumentChatScope } from 'src/features/chat/useScopedChat'
+import useScopedChat, { type ChatFocus, type ChatSource, type DocumentChatScope } from 'src/features/chat/useScopedChat'
+import {
+  dismissReaderFocus, dismissedFocusKey, focusKey, readerFocus, type ReaderFocus
+} from 'src/features/documents/readerFocus'
 import { documentChatKey } from 'src/features/chat/chatStorage'
 import { useUserStore } from 'src/features/auth/userStore'
-import { useApi } from 'src/shared/api'
-import { summaryPrompt } from 'src/shared/summaryLength'
 import { DOCUMENT_SIDEBAR_PANELS } from './documentSidebar'
 import DocumentHeader from 'src/features/documents/workspace/DocumentHeader.vue'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
@@ -124,7 +127,8 @@ const { fetchDocument } = documentsStore
 const collectionsStore = useUserCollectionsStore()
 const { activeCollection } = storeToRefs(collectionsStore)
 const { fetchCollection } = collectionsStore
-const { fetchTagsByCollection } = useTagsStore()
+const tagsStore = useTagsStore()
+const { fetchTagsByCollection } = tagsStore
 const aiAssist = useAiAssistance()
 const tagSpans = useTagSpans()
 // Document chat (#248): one conversation per document of a collection, kept in this browser
@@ -140,6 +144,36 @@ function clearChat () {
   documentChat.reset()
   clearReaderCitation()
 }
+// The reader's selection or open annotation is asked about with the next question (#843),
+// unless the user left it out (×) until the selection ends (`readerFocus.ts`). Compared by
+// position, as the reader publishes the same selection again when its preview text changes.
+function dismissFocus () {
+  dismissReaderFocus()
+}
+const chatFocus = computed((): (Pick<ChatFocus, 'kind' | 'tag'> & { text: string, focus: ReaderFocus }) | null => {
+  const focus = readerFocus.value
+  if (!focus || focusKey(focus) === dismissedFocusKey.value) return null
+  if (focus.documentId !== props.documentId || focus.collectionId !== props.collectionId) return null
+  const tag = focus.tagId ? tagsStore.tags.find(t => t.id === focus.tagId)?.name ?? null : null
+  return { kind: focus.spanId ? 'annotation' : 'selection', tag: focus.spanId ? tag : null, text: focus.text, focus }
+})
+// Suggested questions and summaries are about the whole document; only a typed question is
+// asked about the selection.
+function askDocument (question: string, typed: boolean) {
+  const shown = typed ? chatFocus.value : null
+  if (!shown) {
+    void documentChat.ask(question)
+    return
+  }
+  const { focus } = shown
+  void documentChat.ask(question, {
+    kind: shown.kind,
+    tag: shown.tag,
+    request: focus.spanId
+      ? { kind: 'annotation', spanId: focus.spanId }
+      : { kind: 'selection', chunkId: focus.chunkId, start: focus.start, end: focus.end }
+  })
+}
 function onCite (source: ChatSource) {
   // Document chat is not a cross-document navigation tool; ignore a mismatched source.
   if (source.documentId !== props.documentId) return
@@ -149,35 +183,13 @@ const tagsPanelRef = ref<InstanceType<typeof DocumentTagsPanel> | null>(null)
 /** The collection could not be read (no access, or it does not exist). */
 const collectionUnavailable = ref(false)
 
-// Summaries are the chat's answers (#245): only the document's chunks in the collection, the
-// chat's scope; a long document's summary of its first chunks says so as partial coverage.
-const api = useApi().default
+// Summaries are the chat's answers (#245, #651): the server summarizes the document's chunks in
+// the collection, the chat's scope; a long document's summary of its first chunks says so as
+// partial coverage.
 const DOCUMENT_CHAT_QUESTIONS = [
   'Who are the people and places mentioned, and what is their role?',
   'When and where does this take place?'
 ]
-
-function summarizeDocument(length: SummaryLength) {
-  void documentChat.summarize(summaryPrompt(length), async (scope, signal): Promise<ChatAnswer> => {
-    const data = await api.summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost(
-      { collectionId: scope.collectionId, documentId: scope.documentId, length }, { signal })
-    return {
-      text: data.summary,
-      sources: citedSources(data.summary, data.citations.map(citation => ({
-        chunkId: citation.chunkId,
-        documentId: scope.documentId,
-        order: citation.order ?? null,
-        fromPage: citation.fromPage ?? null,
-        toPage: citation.toPage ?? null
-      }))),
-      coverage: {
-        coverage: data.truncated ? 'part' : 'all',
-        usedChunks: data.summarizedChunks,
-        totalChunks: data.totalChunks
-      }
-    }
-  })
-}
 
 // Ctrl+F searches the tags while the Tags panel is the sidebar's active panel (also when
 // the sidebar is closed or mini); otherwise the browser's own find is left alone.

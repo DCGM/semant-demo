@@ -128,11 +128,11 @@
         no-caps
         color="primary"
         icon="file_download"
-        label="Export CSV"
-        data-testid="export-csv"
-        @click="exportOpen = true"
+        label="Export"
+        data-testid="export-open"
+        @click="openExport"
       >
-        <q-tooltip>Download the selected annotations, the filter matches or all annotations as a spreadsheet file</q-tooltip>
+        <q-tooltip>Export the selected annotations, the filter matches or all annotations as CSV or JSON</q-tooltip>
       </q-btn>
       <PagerButtons v-if="store.total > PAGE_SIZE && !statisticsView" />
     </div>
@@ -153,17 +153,6 @@
       @retry="loadStatistics"
     />
     <template v-else>
-
-    <AnnotationExportDialog
-      v-model="exportOpen"
-      :collection-id="collectionId"
-      :filters="store.filters"
-      :filter-summary="filterSummary"
-      :selected-ids="selection.ids"
-      :hidden-selected="store.hiddenSelected"
-      :total="store.total"
-      :ranked="ranked"
-    />
 
     <div v-if="store.error" class="collection-annotations__state text-negative" role="alert" data-testid="concordance-error">
       {{ store.error }}
@@ -519,12 +508,24 @@
         @open-attribute="openAttributeFromSidebar"
       />
     </RightSidebarPanel>
+
+    <!-- Export (#719, #826): stays in view while a file is being written, also when a row is opened. -->
+    <RightSidebarPanel :id="EXPORT_PANEL_ID" label="Export" icon="file_download" :order="4" :busy="exportRun.running.value" v-slot="{ visible }">
+      <AnnotationExportPanel
+        :active="visible && !sidebarSettling"
+        :collection-id="collectionId"
+        :filters="store.filters"
+        :selected-ids="selection.ids"
+        :total="store.total"
+        :ranked="ranked"
+      />
+    </RightSidebarPanel>
   </q-page>
 </template>
 
 <script setup lang="ts">
 import { plural } from 'src/shared/plural'
-import { computed, defineComponent, h, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineComponent, h, nextTick, onActivated, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from 'quasar'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -563,8 +564,8 @@ import TagChipMenu from './TagChipMenu.vue'
 import ProvenanceSummary from './ProvenanceSummary.vue'
 import BoundaryEditor from './BoundaryEditor.vue'
 import AnnotationAttributes from './AnnotationAttributes.vue'
-import AnnotationExportDialog from './AnnotationExportDialog.vue'
-import { exportFilterSummary } from './annotationExport'
+import AnnotationExportPanel from './AnnotationExportPanel.vue'
+import { ANNOTATION_EXPORT, useAnnotationExport } from './useAnnotationExport'
 import { useAttributesStore } from 'src/features/attributes/attributesStore'
 import { assignMayHaveChanged, useAttributeAssignStore } from 'src/features/attributes/attributeAssignStore'
 import AssignAttributeDialog from 'src/features/attributes/AssignAttributeDialog.vue'
@@ -574,7 +575,7 @@ import {
 } from './boundaryEdit'
 import { useAnnotationReviewStore, type ReviewReport } from './annotationReviewStore'
 import { PAGE_SIZE, defaultFilters, useConcordanceStore } from './concordanceStore'
-import { concordanceChips, proximityLabel, rankedLabel, unsortableLabel } from './filterChips'
+import { proximityLabel, rankedLabel, unsortableLabel } from './filterChips'
 import { formatWhen, personName } from './provenance'
 import { useUserStore } from 'src/features/auth/userStore'
 import type { SelectionEntry } from 'src/features/annotations/annotationSelectionStore'
@@ -582,6 +583,7 @@ import type { SelectionEntry } from 'src/features/annotations/annotationSelectio
 const CONTEXT_PANEL_ID = 'annotation-context'
 const AI_PANEL_ID = 'annotation-ai'
 const STATISTICS_PANEL_ID = 'annotation-statistics'
+const EXPORT_PANEL_ID = 'annotation-export'
 
 const route = useRoute()
 const $q = useQuasar()
@@ -680,11 +682,18 @@ const rangeLabel = computed(() => {
 })
 
 // ── CSV export (#719) ──
-const exportOpen = ref(false)
-/** The active filters in words, for the export's filter scope. */
-const filterSummary = computed(() => exportFilterSummary(store.filters,
-  concordanceChips(store.filters, tags.value, store.documents, attributesStore.attributes)))
+/** The export, held here so a file being written survives the panel being hidden (#545, #826). */
+const exportRun = useAnnotationExport()
+provide(ANNOTATION_EXPORT, exportRun)
+watch(collectionId, () => exportRun.reset())
+onBeforeUnmount(() => exportRun.abort())
 
+/** Shows the export panel (opening the sidebar, also the phone overlay). */
+function openExport () {
+  rightSidebar.open = true
+  rightSidebar.miniState = false
+  rightSidebar.activate(EXPORT_PANEL_ID)
+}
 /** A ranked page's description (#664): top k, truncation and vector coverage. */
 const rankedText = computed(() => rankedLabel(store.page?.result, store.total))
 
@@ -839,8 +848,13 @@ async function openContext (row: AnnotationListRow) {
   selection.focus(row)
   const opening = showContext(row)
   await nextTick() // the panel registers when the first row is opened
-  // The AI Chat stays when the user chose it (#679 review): browsing annotations goes on there.
-  rightSidebar.activate(rightSidebar.activePanelId === AI_PANEL_ID ? AI_PANEL_ID : CONTEXT_PANEL_ID)
+  // A file being written keeps the Export panel while it is in view, and the AI Chat stays when the
+  // user chose it (#679 review): browsing annotations goes on there. Otherwise (also when the sidebar
+  // is a rail or a closed overlay) the row's context is shown, as the review shortcuts need it.
+  const exportInView = exportRun.running.value && rightSidebar.activePanelId === EXPORT_PANEL_ID &&
+    rightSidebar.open && !rightSidebar.miniState
+  if (rightSidebar.activePanelId === AI_PANEL_ID) rightSidebar.activate(AI_PANEL_ID)
+  else if (!exportInView) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
 

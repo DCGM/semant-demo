@@ -1,29 +1,20 @@
 
-# DocumentSummaryCitation
+# ExportFormat
 
-A chunk the document summary cites as ``[docN]``, N being this citation\'s 1-based position in :attr:`DocumentSummaryResponse.citations`.
 
 ## Properties
 
 Name | Type
 ------------ | -------------
-`chunkId` | string
-`order` | number
-`fromPage` | number
-`toPage` | number
 
 ## Example
 
 ```typescript
-import type { DocumentSummaryCitation } from ''
+import type { ExportFormat } from ''
 
 // TODO: Update the object below with actual values
 const example = {
-  "chunkId": null,
-  "order": null,
-  "fromPage": null,
-  "toPage": null,
-} satisfies DocumentSummaryCitation
+} satisfies ExportFormat
 
 console.log(example)
 
@@ -32,7 +23,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as DocumentSummaryCitation
+const exampleParsed = JSON.parse(exampleJSON) as ExportFormat
 console.log(exampleParsed)
 ```
 

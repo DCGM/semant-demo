@@ -296,7 +296,7 @@ class AppResources:
 
     def get_document_summarizer(self) -> TemplatedDocumentSummarizer:
         if self._document_summarizer is None:
-            self._document_summarizer = load_document_summarizer(self.config.DOCUMENT_SUMMARIZER_CONFIG, self.llm)
+            self._document_summarizer = load_document_summarizer(self.config.DOCUMENT_SUMMARIZER_CONFIG)
         return self._document_summarizer
 
     async def close(self) -> None:

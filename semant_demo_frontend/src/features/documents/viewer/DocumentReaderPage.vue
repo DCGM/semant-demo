@@ -239,6 +239,7 @@ import useTagSpans from 'src/features/annotations/useTagSpans'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
 import { collectionRights } from 'src/features/user_collections/permissions'
 import { clearReaderCitation, requestedCitation } from 'src/features/documents/readerCitation'
+import { forgetDismissedFocus, setReaderFocus, type ReaderFocus } from 'src/features/documents/readerFocus'
 import useChunks from '../useChunks'
 import ChunkMembershipGutter from './ChunkMembershipGutter.vue'
 import ChunkSelectionBar from './ChunkSelectionBar.vue'
@@ -472,6 +473,7 @@ watch(highlightedAutoSpanId, (spanId) => {
 // All of this is read-only; the annotation popover, selection and tag state are untouched.
 watch(requestedCitation, async (citation) => {
   const generation = ++citationGeneration
+  const mark = interactionMark()
   citedChunkId.value = null
   scanSync.sync.clearCitationScan()
   if (!citation || citation.documentId !== props.documentId || citation.collectionId !== props.collectionId) return
@@ -489,9 +491,11 @@ watch(requestedCitation, async (citation) => {
   await nextTick()
   if (generation !== citationGeneration) return
   citedChunkId.value = citation.chunkId
-  scrollToChunk(citation.chunkId)
+  // The reader clicked or selected while its text loaded: the outline is drawn, nothing moves (#891).
+  const untouched = mark === interactionMark()
+  if (untouched) scrollToChunk(citation.chunkId)
   const chunk = chunkWindow.findChunk(citation.chunkId)
-  if (chunk) showOnScan(citation.chunkId, 0, chunk.text.length)
+  if (chunk) showOnScan(citation.chunkId, 0, chunk.text.length, { focus: untouched })
 })
 
 // A link from the annotation workspace (#329): `?annotation=&chunk=&order=` brings that
@@ -511,7 +515,8 @@ async function linkedChunkOrder(chunk: string, order: unknown): Promise<number |
     return null
   }
 }
-async function showLinkedAnnotation() {
+/** `mark`: `interactionMark()` when the link started; what the reader did since wins (#891). */
+async function showLinkedAnnotation(mark: number) {
   const { annotation, chunk, order } = route.query
   if (typeof annotation !== 'string' || typeof chunk !== 'string' || linkedAnnotationShown === annotation) return
   linkedAnnotationShown = annotation
@@ -529,6 +534,8 @@ async function showLinkedAnnotation() {
   await nextTick()
   relayout()
   navHighlightedSpanId.value = annotation
+  // The reader clicked or selected while it loaded: the annotation is marked, nothing moves (#891).
+  if (mark !== interactionMark()) return
   scrollToSpan(chunk, span.start, span.end)
   showOnScan(chunk, span.start, span.end)
 }
@@ -555,6 +562,19 @@ const textLoaded = new Promise<void>(resolve => { textReady = resolve })
 let scanReady: () => void = () => undefined
 const scanLoaded = new Promise<void>(resolve => { scanReady = resolve })
 let firstScanPage = true
+/**
+ * The reader's text clicks and selections (also those still waiting for the scan's pages) and
+ * scan page changes so far (#891); a page change is counted here because one made while the text
+ * loads is followed only once it is loaded.
+ */
+let readerInteractions = 0
+/**
+ * Changes whenever the reader clicks or selects in the text, changes the scan page or begins an
+ * interaction on the scan: a citation or link still loading then moves neither pane (#891).
+ */
+const interactionMark = () => readerInteractions + scanSync.sync.interactionCount()
+/** The mark when the reader opened: the link of the URL is shown only if they did nothing since. */
+const openedMark = interactionMark()
 /** Incremented by every page shown in the scan: an older page still waiting for the text gives up. */
 let scanPageGeneration = 0
 /** The link's targets: an annotation or a chunk, or a page. */
@@ -571,6 +591,7 @@ function chooseMode (mode: WorkspaceMode) {
 
 /** Browsing other scan pages must not dismiss the cited evidence: it may span pages. */
 function onScanNavigate (page: DocumentPage) {
+  ++readerInteractions
   const query = withScanPage(route.query, page.pageId, TEXT_TARGETS)
   ownTarget = targetKey(query, LINK_TARGETS)
   void router.replace({ query })
@@ -602,6 +623,7 @@ async function onScanPage (page: DocumentPage, index: number) {
 
 /** A text click or selection on the scan; one made before the scan's pages are known waits for them (#790). */
 function showInteractionOnScan (range: ChunkRange) {
+  ++readerInteractions
   void scanLoaded.then(() => scanSync.sync.showTextOnScan(range))
 }
 
@@ -615,14 +637,14 @@ function annotationCutAt (group: { gapAfter: number | null, gapBefore: number | 
 
 /** Annotation links still use transient scan focus. An active AI citation owns its own,
  * persistent scan outline; later text/scan interactions may not overwrite it. */
-function showOnScan (chunkId: string, start: number, end: number) {
+function showOnScan (chunkId: string, start: number, end: number, { focus = true } = {}) {
   const citation = citedChunkId.value === chunkId
   const generation = citationGeneration
   void scanLoaded.then(() => {
     if (citation) {
       if (generation !== citationGeneration || citedChunkId.value !== chunkId) return
       const chunk = chunkWindow.findChunk(chunkId)
-      if (chunk) void scanSync.sync.showCitationOnScan({ chunkId, start: 0, end: chunk.text.length })
+      if (chunk) void scanSync.sync.showCitationOnScan({ chunkId, start: 0, end: chunk.text.length }, { focus })
     } else {
       void scanSync.sync.showTextOnScan({ chunkId, start, end })
     }
@@ -646,14 +668,15 @@ watch(() => targetKey(route.query, LINK_TARGETS), async (key, before) => {
   ownTarget = null
   clearReaderCitation()
   const interactions = scanSync.sync.interactionCount()
+  const mark = interactionMark()
   await textLoaded
   linkedAnnotationShown = null
   linkedChunkShown = null
   if (navHighlightedSpanId.value === linkedSpanId.value) navHighlightedSpanId.value = null
   const { annotation, chunk } = route.query
   if (typeof annotation === 'string' || typeof chunk === 'string') {
-    await showLinkedAnnotation()
-    await showLinkedChunk()
+    await showLinkedAnnotation(mark)
+    await showLinkedChunk(mark)
     return
   }
   // The scan shows the linked page already: its text is shown as for a page change.
@@ -669,7 +692,7 @@ watch(() => route.query.view, (view) => {
 
 /** A link to a chunk without an annotation (`?chunk=&order=`): the chunk in view and on the scan. */
 let linkedChunkShown: string | null = null
-async function showLinkedChunk () {
+async function showLinkedChunk (mark: number) {
   const { annotation, chunk, order } = route.query
   if (typeof annotation === 'string' || typeof chunk !== 'string' || linkedChunkShown === chunk) return
   linkedChunkShown = chunk
@@ -677,7 +700,8 @@ async function showLinkedChunk () {
     const chunkOrder = await linkedChunkOrder(chunk, order)
     if (chunkOrder != null) await chunkWindow.loadUntil(chunkOrder)
   }
-  if (!chunkWindow.findChunk(chunk)) return
+  // The reader clicked or selected while it loaded: neither pane moves (#891).
+  if (!chunkWindow.findChunk(chunk) || mark !== interactionMark()) return
   await nextTick()
   scrollToChunk(chunk)
   showOnScan(chunk, 0, 0)
@@ -966,6 +990,33 @@ const selectedSpanText = computed(() => {
   return selectionText(sel, [...displayChunks.value, ...hiddenPreviewChunks.value])
 })
 
+// The document chat may ask about the selection or the open annotation (#843, `readerFocus.ts`).
+// The selection is anchored at the chunk its text starts in (a drag from the very end of a chunk
+// starts at its length), as span requests are. Only one starting in a chunk of the collection is
+// offered (re-checked when membership changes): the chat reads only those, so a selection in a
+// preview chunk would make every question fail. An annotation whose boundaries were moved but not
+// saved is offered as the selection shown, not the stored span.
+const offeredFocus = computed((): ReaderFocus | null => {
+  const sel = annotations.selection.value
+  if (!sel || sel.end <= sel.start) return null
+  const anchored = annotations.normalizeSelectionToStartChunk(sel)
+  if (!anchored || chunkWindow.findChunk(anchored.chunkId)?.inCollection !== true) return null
+  const spanId = annotations.positionChanged.value ? null : sel.editingSpanId ?? null
+  return {
+    documentId: props.documentId,
+    collectionId: props.collectionId,
+    chunkId: anchored.chunkId,
+    start: anchored.start,
+    end: anchored.end,
+    spanId,
+    tagId: spanId ? sel.tagId ?? null : null,
+    text: selectedSpanText.value
+  }
+})
+watch(offeredFocus, setReaderFocus, { immediate: true })
+// A selection left out of the chat (×) is offered again once it has ended and is made again.
+watch(() => annotations.selection.value === null, (ended) => { if (ended) forgetDismissedFocus() })
+
 // ── Suggest tags via AI for the highlighted selection ──
 const onRunAiOnSelection = async (tagIds: string[]) => {
   const sel = annotations.selection.value
@@ -1047,8 +1098,8 @@ watch(
       await nextTick()
       relayout()
       await chunkWindow.checkNeighbours()
-      await showLinkedAnnotation()
-      await showLinkedChunk()
+      await showLinkedAnnotation(openedMark)
+      await showLinkedChunk(openedMark)
     }
     // Not the chunks cleared when the load starts: the text is loaded once the load is done.
     if (!loading.value) textReady()
@@ -1103,6 +1154,9 @@ const onClickOutside = (e: MouseEvent) => {
 // selection first, then ends a tag focus, unless it was typed in a field (the tag search).
 const onEscape = (e: KeyboardEvent) => {
   if (e.key !== 'Escape' || overlayOpen()) return
+  // Escape in the document chat (typing a question about the selection) keeps the selection
+  // the chat asks about (#843); elsewhere in the sidebar it closes the selection as before.
+  if (annotations.hasSelection.value && (e.target as HTMLElement | null)?.closest?.('.scoped-chat-panel')) return
   if (focusTaggedSelection.value && annotations.selection.value === focusTaggedSelection.value && cancelPendingClick()) {
     // A double-clicked word not tagged yet: it is dropped, the focus stays.
     annotations.clearSelection()
@@ -1136,6 +1190,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  setReaderFocus(null)
+  forgetDismissedFocus()
   citationGeneration++
   spanRequests.enter()
   scanSync.sync.cancel()

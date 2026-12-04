@@ -396,9 +396,9 @@
               :filters="availableSearchFilters"
               :selected="selectedResults.includes(chunk.id)"
               :highlighted="highlightedDocNumber === index + 1"
-              :context-shown="contextResultNumber === index + 1"
+              :context-shown="contextChunkId === chunk.id"
               @update:selected="setSelected(chunk.id, $event)"
-              @view-context="viewContext(chunk, index + 1)"
+              @view-context="viewContext(chunk)"
             />
           </div>
 
@@ -443,17 +443,17 @@
         input-label="Ask about these results"
         summaries
         :suggested-questions="SEARCH_CHAT_QUESTIONS"
-        :coverage-text="(coverage) => `Based on the first ${coverage.usedChunks} of ${coverage.totalChunks} results.`"
-        @ask="searchChat.ask"
+        :coverage-text="searchCoverageText"
+        @ask="(question: string) => searchChat.ask(question)"
         @stop="searchChat.stop"
         @cite="showChatSource"
         @new-conversation="searchChat.reset"
-        @summarize="summarizeResults"
+        @summarize="searchChat.summarize"
       />
     </RightSidebarPanel>
 
     <!-- Registered once a result is opened, so AI Chat stays the default panel. -->
-    <RightSidebarPanel v-if="contextResultNumber !== null" :id="CONTEXT_PANEL_ID" label="Document" icon="menu_book" :order="1" v-slot="{ visible }">
+    <RightSidebarPanel v-if="contextChunkId !== null" :id="CONTEXT_PANEL_ID" label="Document" icon="menu_book" :order="1" v-slot="{ visible }">
       <ChunkContextPanel
         :visible="visible"
         :target-chunk-id="chunkContext.target?.chunkId ?? null"
@@ -479,7 +479,7 @@
 import { storeToRefs } from 'pinia'
 import { ref, computed, onMounted, nextTick, onBeforeUnmount, reactive, shallowRef, watch } from 'vue'
 import { QPage, QForm, QInput, QBtn, QBtnToggle, QCard, QCardSection, QSeparator, QSelect, QRange, QItem, QItemSection, QItemLabel, QBanner, QSpinner, QTabs, QTab, Notify, useQuasar } from 'quasar'
-import { SearchType, WriteOutcome, type SearchFilter, type SearchVectorInfo, type SummaryLength } from 'src/generated/api'
+import { SearchType, WriteOutcome, type SearchFilter, type SearchVectorInfo } from 'src/generated/api'
 import { captureSession, useApi } from 'src/shared/api'
 import { useUserStore } from 'src/features/auth/userStore'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
@@ -497,13 +497,12 @@ import { documentPopulation, passagePopulation, useResultCharts, type RankedChar
 import { withChartFilter, type ChartFilter } from 'src/features/analytics/corpusOverview'
 import ExploreVisualizations from 'src/features/explore/ExploreVisualizations.vue'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
-import { citedSources, MAX_SEARCH_CHAT_RESULTS, useScopedChat, type ChatAnswer, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
-import { summaryPrompt } from 'src/shared/summaryLength'
+import { useScopedChat, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
+import { searchCoverageText } from 'src/features/chat/chatCoverage'
 import { plural } from 'src/shared/plural'
 import SearchResultCard from './SearchResultCard.vue'
 import DocumentResultCard from './DocumentResultCard.vue'
 import { escapeClearsSelection } from './resultLayout'
-import { asSearchResponse } from './searchResults'
 import {
   criteriaChips, criteriaOfFilterValues, filterTarget, formatFilterLabel, historyFiltersOf, intervalBounds,
   nominalValuesOf, offeredCriteria, withNominalValues, withYearRange, yearRangeOf, type CriterionChip, type IntervalValue
@@ -740,31 +739,32 @@ function setSelected (chunkId: string, selected: boolean) {
   selectedResults.value = selected ? [...others, chunkId] : others
 }
 
-// Chat (right sidebar, #245, ADR 0012): about the first MAX_SEARCH_CHAT_RESULTS of the selected
-// results, or of the loaded ones. A new search or a selection change is a new scope: the panel
-// keeps the old conversation with a notice, and the next question starts a new one.
-const searchChatCandidates = computed(() => {
+// Chat (right sidebar, #245, #931, ADR 0012): about the selected results, or all the search's
+// results (its whole ranking, not only the loaded ones); a question about more than a few searches
+// within them, a summary is of the first MAX_SEARCH_CHAT_RESULTS. A new search or a selection change
+// is a new scope: the panel keeps the old conversation with a notice, and the next question starts a
+// new one. Loading more results is the same scope.
+const searchChatIds = computed<readonly string[]>(() => {
   const selected = new Set(selectedResults.value)
-  return selected.size ? results.value.filter(result => selected.has(result.id)) : results.value
+  if (selected.size) return results.value.filter(result => selected.has(result.id)).map(result => result.id)
+  return passages.results.value?.rankedIds ?? []
 })
-const searchChatResults = computed(() => searchChatCandidates.value.slice(0, MAX_SEARCH_CHAT_RESULTS))
 const searchChatScope = computed<SearchChatScope | null>(() => {
   const current = passages.results.value
-  if (!current || !searchChatResults.value.length) return null
+  if (!current || !searchChatIds.value.length) return null
   return {
     kind: 'search',
-    chunkIds: searchChatResults.value.map(result => result.id),
+    chunkIds: searchChatIds.value,
     criteria: toSearchCriteria(current.query.criteria),
-    userCollectionId: current.query.userCollectionId
+    userCollectionId: current.query.userCollectionId,
+    vector: current.query.vector
   }
 })
 const searchChatScopeText = computed(() => {
-  const count = searchChatResults.value.length
-  const total = searchChatCandidates.value.length
-  const kind = selectedResults.value.length ? 'selected' : 'loaded'
-  if (total > count) return `about the first ${count} of ${total} ${kind} results`
-  if (kind === 'selected') return `about ${plural(count, 'selected result')}`
-  return count === 1 ? 'about the one loaded result' : `about all ${count} loaded results`
+  const count = searchChatIds.value.length
+  if (selectedResults.value.length) return `about ${plural(count, 'selected result')}`
+  if (passages.results.value?.bounded) return `about the ${count} best-ranked results`
+  return count === 1 ? 'about the one result' : `about all ${count} results`
 })
 const searchChatScopeLabel = computed(() =>
   searchChatScope.value ? `Asking ${searchChatScopeText.value}` : 'Waiting for the search results…')
@@ -779,39 +779,20 @@ const SEARCH_CHAT_QUESTIONS = [
 ]
 
 /**
- * A summary of exactly the chat's results (the selected ones, or the first loaded), as the
- * conversation's next answer: `/api/summarize` numbers them [doc1]... in result order. A
- * failed generation (the route's fallback text, `failed`) is a failed answer.
+ * A citation shows its result and opens it in the Document panel; it never changes the selection (the scope).
+ * A result that is not loaded (the chat searches all results, #931) only opens in the Document panel.
  */
-function summarizeResults (length: SummaryLength) {
-  void searchChat.summarize(summaryPrompt(length), async (scope, signal): Promise<ChatAnswer> => {
-    // The scope's results, in its (result) order.
-    const ids = new Set(scope.chunkIds)
-    const subset = results.value.filter(result => ids.has(result.id))
-    const searchResponse = asSearchResponse(scope.criteria.textQuery ?? '', passages.results.value?.timeSpent ?? 0, subset)
-    const data = await api.summarizeApiSummarizeSummaryTypePost({ summaryType: 'results', searchResponse, length }, { signal })
-    if (data.failed) return { text: '', sources: [], error: data.summary }
-    return {
-      text: data.summary,
-      sources: citedSources(data.summary, subset.map(result => ({
-        chunkId: result.id,
-        documentId: result.document,
-        order: result.order ?? null,
-        fromPage: result.fromPage ?? null,
-        toPage: result.toPage ?? null
-      })))
-    }
-  })
-}
-
-/** A citation shows its result and opens it in the Document panel; it never changes the selection (the scope). */
 async function showChatSource (source: ChatSource) {
   const index = results.value.findIndex(result => result.id === source.chunkId)
   if (index < 0) {
-    Notify.create({ message: `Source S${source.label} is not among the loaded results.`, position: 'top', color: 'warning' })
+    if (!passages.results.value?.rankedIds.includes(source.chunkId)) {
+      Notify.create({ message: `Source S${source.label} is not among the search results.`, position: 'top', color: 'warning' })
+      return
+    }
+    await viewContext({ document: source.documentId, id: source.chunkId })
     return
   }
-  const opening = viewContext(results.value[index], index + 1)
+  const opening = viewContext(results.value[index])
   // On narrow screens the sidebar covers the results; the Document panel shows the result there.
   if ($q.screen.gt.sm) await jumpToResult(index + 1)
   await opening
@@ -849,10 +830,12 @@ const CONTEXT_PANEL_ID = 'search-context'
 const $q = useQuasar()
 const rightSidebar = useRightSidebarStore()
 const chunkContext = reactive(useChunkContext())
-const contextResultNumber = ref<number | null>(null)
+// The shown result's chunk, not its number: a cited result may not be loaded (#931), and its
+// card is looked up when needed, so "Focus on result" finds it even after more results load.
+const contextChunkId = ref<string | null>(null)
 
-async function viewContext (chunk: { document: string, id: string }, number: number) {
-  contextResultNumber.value = number
+async function viewContext (chunk: { document: string, id: string }) {
+  contextChunkId.value = chunk.id
   // The results' own collection (#279): a restricted document of it is readable only through it.
   const collectionId = passages.results.value?.query.userCollectionId ?? null
   const opening = chunkContext.open({ documentId: chunk.document, chunkId: chunk.id, collectionId })
@@ -862,17 +845,22 @@ async function viewContext (chunk: { document: string, id: string }, number: num
 }
 
 async function returnToContextResult () {
-  if (contextResultNumber.value === null) return
+  if (contextChunkId.value === null) return
+  const index = results.value.findIndex(result => result.id === contextChunkId.value)
+  if (index < 0) {
+    Notify.create({ message: 'This result is not loaded yet: load more results to see it in the list.', position: 'top', color: 'warning' })
+    return
+  }
   // On narrow screens the sidebar covers the results.
   if ($q.screen.lt.md) rightSidebar.open = false
-  await jumpToResult(contextResultNumber.value)
+  await jumpToResult(index + 1)
 }
 
 // The shown result belongs to one search: another search (or none) closes it and its
 // panel, so the view never shows a result that is no longer in the list. Loading more keeps it.
 watch(() => passages.results.value?.id, () => {
   chunkContext.clear()
-  contextResultNumber.value = null
+  contextChunkId.value = null
 })
 
 // Collections & User State

@@ -98,6 +98,28 @@ describe('useTextScanSync', () => {
     expect(sync.citationScanHighlights.value).toEqual([])
   })
 
+  it('draws a citation still loading, but does not move the scan after a newer interaction or without focus (#891)', async () => {
+    let release: () => void = () => undefined
+    const slow = new Promise<void>(resolve => { release = resolve })
+    const { sync, focusScan } = setup({ delay: { p0: slow } })
+    const citation = sync.showCitationOnScan({ chunkId: 'c0', start: 0, end: CHUNKS[0].text.length })
+    await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: 3 })
+    expect(focusScan).toHaveBeenCalledTimes(1)
+    release()
+    await citation
+    expect(sync.citationScanHighlights.value).toHaveLength(4)
+    expect(focusScan).toHaveBeenCalledTimes(1)
+    expect(focusScan).toHaveBeenLastCalledWith(expect.objectContaining({ pageId: 'p1' }))
+
+    // An owner that knows the reader acted meanwhile asks for the outline alone.
+    const other = setup()
+    await other.sync.showCitationOnScan({ chunkId: 'c2', start: 0, end: CHUNKS[2].text.length }, { focus: false })
+    expect(other.sync.notice.value).toBe('')
+    await other.sync.showCitationOnScan({ chunkId: 'c0', start: 0, end: CHUNKS[0].text.length }, { focus: false })
+    expect(other.sync.citationScanHighlights.value).toHaveLength(4)
+    expect(other.focusScan).not.toHaveBeenCalled()
+  })
+
   it('moves from approximate to exact citations without precision notices, and reports missing correspondence', async () => {
     const { sync, pages } = setup()
     await sync.showCitationOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })

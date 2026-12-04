@@ -93,7 +93,7 @@ describe('the statistics panel of the annotations sidebar', () => {
     const { wrapper } = await mountPage()
     expect(sidebar.open).toBe(true)
     expect(sidebar.miniState).toBe(true)
-    expect(sidebar.sortedPanels.map(p => [p.label, p.disabled])).toEqual([['Annotation', true], ['AI Chat', true], ['Statistics', false]])
+    expect(sidebar.sortedPanels.map(p => [p.label, p.disabled])).toEqual([['Annotation', true], ['AI Chat', true], ['Statistics', false], ['Export', false]])
     expect(sidebar.activePanelId).toBe('annotation-statistics')
     sidebar.activate('annotation-context') // a disabled panel cannot be chosen
     expect(sidebar.activePanelId).toBe('annotation-statistics')
@@ -108,7 +108,7 @@ describe('the statistics panel of the annotations sidebar', () => {
 
   it('is registered after the annotation and AI panels and reads nothing while the sidebar is closed', async () => {
     const { wrapper, sidebar } = await mountPage()
-    expect(sidebar.sortedPanels.map(p => p.label)).toEqual(['Annotation', 'AI Chat', 'Statistics'])
+    expect(sidebar.sortedPanels.map(p => p.label)).toEqual(['Annotation', 'AI Chat', 'Statistics', 'Export'])
     expect(sidebar.sortedPanels[2]).toMatchObject({ icon: 'bar_chart', order: 3 })
     expect(reads()).toHaveLength(0)
     sidebar.open = true

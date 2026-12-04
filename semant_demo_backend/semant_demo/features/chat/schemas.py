@@ -4,12 +4,14 @@ The response is NDJSON, one :data:`ChatEvent` per line: ``delta`` events with th
 text, then ``sources`` and ``end``, or an ``error`` that ends the stream. A stream without
 ``end`` or ``error`` was interrupted.
 """
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from semant_demo.config import MAX_PASSAGES_LIMIT
 from semant_demo.features.documents.criteria import SearchCriteria
+from semant_demo.features.summarization.schemas import SummaryLength
 
 MAX_HISTORY_TURNS = 40
 """Earlier turns a request may carry (20 questions and answers); older ones are left out
@@ -17,8 +19,9 @@ by the client. The server drops more of the oldest when they do not fit the inpu
 MAX_TURN_CHARS = 20000
 MAX_QUESTION_CHARS = 4000
 MAX_SEARCH_CHAT_RESULTS = 20
-"""Most search results one Search chat question is about (#245; the first page of a passage
-search): the page asks about the first of the selected or loaded results."""
+"""Most search results a Search chat summary is of (#245, #651; the first page of a passage search):
+the first of the selected or loaded results. A question about more results searches within them
+(#931)."""
 
 
 class ChatTurn(BaseModel):
@@ -34,28 +37,85 @@ class ChatTurn(BaseModel):
 
 
 class ContextChatRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    """A ``question`` about the scope, or a summary of it (``summarize``: its length level, #651);
+    exactly one of them. A summary is made with the page's summarizer configuration and its own
+    model tier, from the scope alone: ``history`` is not given to it."""
+    question: str | None = Field(None, min_length=1, max_length=MAX_QUESTION_CHARS)
+    summarize: SummaryLength | None = None
     history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
 
     @field_validator("question")
     @classmethod
-    def _not_blank(cls, question: str) -> str:
+    def _not_blank(cls, question: str | None) -> str | None:
         """A question of only whitespace is refused (422), as the chat panel never sends one."""
-        if not question.strip():
+        if question is not None and not question.strip():
             raise ValueError("The question must not be blank.")
         return question
 
+    @model_validator(mode="after")
+    def _question_or_summary(self) -> "ContextChatRequest":
+        if (self.question is None) == (self.summarize is None):
+            raise ValueError("Send exactly one of question or summarize.")
+        return self
 
-class SearchChatRequest(ContextChatRequest):
-    """A question about search results (#245). ``chunk_ids`` are the results the page chose
-    (the first ``MAX_SEARCH_CHAT_RESULTS`` selected or loaded ones), in result order; ``criteria`` and
-    ``user_collection_id`` are those of the search. The server reads the passages again
-    under them, so an id the search could not have returned is left out (ADR 0006)."""
+
+class SelectionFocus(BaseModel):
+    """Text the user selected in the reader (#843): from ``start`` in chunk ``chunk_id`` to ``end``,
+    half-open, in UTF-16 code units of that chunk's text; ``end`` may run on into the following
+    chunks, as a span's does (ADR 0006, ``annotations/offsets.py``). The server reads the text."""
     model_config = ConfigDict(extra="forbid")
 
-    chunk_ids: list[UUID] = Field(min_length=1, max_length=MAX_SEARCH_CHAT_RESULTS)
+    kind: Literal["selection"]
+    chunk_id: UUID
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> "SelectionFocus":
+        if self.end <= self.start:
+            raise ValueError("The selection must end after it starts.")
+        return self
+
+
+class AnnotationFocus(BaseModel):
+    """The annotation open in the reader (#843): its span and tag are read from the collection."""
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["annotation"]
+    span_id: UUID
+
+
+DocumentFocus = Annotated[SelectionFocus | AnnotationFocus, Field(discriminator="kind")]
+
+
+class DocumentChatRequest(ContextChatRequest):
+    """A question about a document (#248), or its summary. ``focus``: what the user selected in
+    the reader, which the question may be about ("what does this mean?"); omitted when nothing is
+    selected, and never sent with ``summarize`` (a summary is of the document)."""
+    focus: DocumentFocus | None = None
+
+    @model_validator(mode="after")
+    def _no_focus_for_a_summary(self) -> "DocumentChatRequest":
+        if self.summarize is not None and self.focus is not None:
+            raise ValueError("A summary is of the document; it takes no focus.")
+        return self
+
+
+class SearchChatRequest(ContextChatRequest):
+    """A question about search results (#245, #931), or their summary. ``chunk_ids`` are the results the
+    chat is about, in result order: the search's whole ranking (its ``ranked_ids``) or the user's
+    selection of them; a summary is of the first ``MAX_SEARCH_CHAT_RESULTS``. ``criteria``,
+    ``user_collection_id`` and ``vector`` are those of the search. The server reads the passages again
+    under them, so an id the search could not have returned is left out (ADR 0006); a question about
+    many results searches only within them."""
+    model_config = ConfigDict(extra="forbid")
+
+    chunk_ids: list[UUID] = Field(min_length=1, max_length=MAX_PASSAGES_LIMIT)
     criteria: SearchCriteria
     user_collection_id: str | None = None
+    vector: str | None = None
+    """The search's vector (``GET /api/search/vectors``), which a search within the results embeds the
+    question's queries with; None: the default."""
 
 
 class ChatSource(BaseModel):
@@ -82,14 +142,17 @@ class ChatSourcesEvent(BaseModel):
 class ChatEndEvent(BaseModel):
     """``coverage`` is ``all`` when every chunk of the scope was given to the model, ``part``
     when only ``used_chunks`` of the scope's ``total_chunks`` fitted the input limit (the first
-    ones, in scope order), and ``retrieved`` when a document chat chose ``used_chunks`` of the
-    document's ``total_chunks`` for the question (#843): by a search, or at a position of the
-    document (``retrieval``)."""
+    ones, in scope order), and ``retrieved`` when the chat chose ``used_chunks`` of the scope's
+    ``total_chunks`` for the question (``retrieval``): by a search, at a position of a document
+    (#843), or a search's best-ranked results (``top``, Search chat, #931). ``focus``: the answer was given the user's selection or open
+    annotation (#843); a retrieved answer without ``retrieval`` read only the focus and the
+    passages around it."""
     event: Literal["end"] = "end"
     coverage: Literal["all", "part", "retrieved"]
     used_chunks: int
     total_chunks: int
-    retrieval: Literal["search", "beginning", "middle", "end"] | None = None
+    retrieval: Literal["search", "beginning", "middle", "end", "top"] | None = None
+    focus: Literal["selection", "annotation"] | None = None
 
 
 ChatErrorCode = Literal["too_large", "refused", "failed"]

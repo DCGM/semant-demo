@@ -28,7 +28,10 @@
       <div v-if="!messages.length" class="text-caption text-grey-7">{{ emptyText }}</div>
       <template v-for="(message, index) in messages" :key="index">
         <div v-if="message.role === 'user'" class="chat-message chat-message--user q-mb-sm" data-testid="chat-question">
-          {{ message.text }}
+          <div v-if="message.focus" class="text-caption text-grey-8" data-testid="chat-question-focus">
+            <q-icon :name="focusIcon(message.focus.kind)" size="14px" class="q-mr-xs" aria-hidden="true" />{{ focusName(message.focus) }}
+          </div>
+          <span>{{ message.text }}</span>
         </div>
         <div v-else class="chat-message chat-message--assistant q-mb-md" data-testid="chat-answer">
           <CitedSummaryText
@@ -93,10 +96,29 @@
         :aria-disabled="streaming || disabled"
         :disable="streaming || disabled"
         data-testid="chat-suggested-question"
-        @click="emit('ask', question)"
+        @click="emit('ask', question, false)"
       >
         {{ question }}
       </q-chip>
+    </div>
+
+    <!-- The reader's selection or open annotation, asked about with the next question (#843). -->
+    <div v-if="focus" class="row items-center no-wrap q-mt-sm chat-focus" data-testid="chat-focus">
+      <q-icon :name="focusIcon(focus.kind)" size="16px" color="primary" class="q-mr-xs" aria-hidden="true" />
+      <div class="col ellipsis text-caption" :title="focus.text">
+        <span class="text-weight-medium">Asking about {{ focusName(focus, 'the') }}:</span>
+        “{{ focus.text }}”
+      </div>
+      <q-btn
+        flat round dense
+        size="sm"
+        icon="close"
+        aria-label="Do not ask about the selection"
+        data-testid="chat-focus-dismiss"
+        @click="emit('dismiss-focus')"
+      >
+        <q-tooltip>Ask about the whole document instead</q-tooltip>
+      </q-btn>
     </div>
 
     <div class="row items-end no-wrap q-gutter-x-sm q-mt-sm">
@@ -141,12 +163,15 @@ import { computed, nextTick, ref, watch } from 'vue'
 import CitedSummaryText from 'src/shared/ui/CitedSummaryText.vue'
 import type { SummaryLength } from 'src/generated/api'
 import { SUMMARY_LENGTHS, summaryPrompt } from 'src/shared/summaryLength'
-import { chatTokens, MAX_QUESTION_CHARS, type ChatCoverage, type ChatMessage, type ChatSource } from './useScopedChat'
+import {
+  chatTokens, MAX_QUESTION_CHARS, type ChatCoverage, type ChatFocus, type ChatFocusKind, type ChatMessage, type ChatSource
+} from './useScopedChat'
 import { documentCoverageText } from './chatCoverage'
 
 // Props-in/events-out only (docs/RIGHT_SIDEBAR.md section 3): the page owns
 // useScopedChat() and its scope and passes the conversation here.
 type CoverageText = (coverage: ChatCoverage) => string
+type ShownFocus = Pick<ChatFocus, 'kind' | 'tag'> & { text: string }
 
 // The wording defaults to the document scope (#248); other scopes pass their own.
 const props = withDefaults(defineProps<{
@@ -168,7 +193,10 @@ const props = withDefaults(defineProps<{
   summaries?: boolean
   /** Questions suggested while the conversation is empty (or its scope changed). */
   suggestedQuestions?: readonly string[]
+  /** The selection or annotation the next question is about, with its text as the reader shows it (#843). */
+  focus?: ShownFocus | null
 }>(), {
+  focus: null,
   summaries: false,
   suggestedQuestions: () => [],
   disabled: false,
@@ -180,12 +208,24 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  ask: [question: string]
+  /** `typed`: written by the user, not a suggested question; only that one is about the `focus`. */
+  ask: [question: string, typed: boolean]
   stop: []
   cite: [source: ChatSource]
   'new-conversation': []
   summarize: [length: SummaryLength]
+  'dismiss-focus': []
 }>()
+
+function focusIcon (kind: ChatFocusKind): string {
+  return kind === 'annotation' ? 'sell' : 'format_quote'
+}
+
+/** "The selection", or "The annotation “Person”" with its tag. */
+function focusName (focus: Pick<ChatFocus, 'kind' | 'tag'>, article = 'The'): string {
+  if (focus.kind === 'selection') return `${article} selection`
+  return focus.tag ? `${article} annotation “${focus.tag}”` : `${article} annotation`
+}
 
 const draft = ref('')
 const shownQuestions = computed(() =>
@@ -195,7 +235,7 @@ const listRef = ref<HTMLElement | null>(null)
 function send () {
   const question = draft.value.trim()
   if (!question || props.streaming || props.disabled) return
-  emit('ask', question)
+  emit('ask', question, true)
   draft.value = ''
 }
 
@@ -256,6 +296,12 @@ watch(() => {
 
 .chat-message--assistant {
   padding: 2px 0;
+}
+
+.chat-focus {
+  padding: 2px 4px 2px 8px;
+  border-left: 3px solid var(--q-primary);
+  background: #f3f6fa;
 }
 
 /* A long suggested question wraps inside the panel instead of running past its edge. */

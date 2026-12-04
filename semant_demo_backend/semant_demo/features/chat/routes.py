@@ -2,14 +2,17 @@
 
 ``POST /api/user_collections/{collection_id}/documents/{document_id}/chat`` streams an
 answer about a document of the collection, ``POST /api/search/chat`` one about search
-results, as NDJSON (``schemas.ChatEvent``). Access is
-checked (and, for Search chat, the input fitted) before the stream starts, then the answer is
-admitted as one AI operation against the caller's daily allowance: a denial is 401/404, a
-Search chat input that cannot fit 413 and a refusal 429, all before the stream. A long
-document's passages are chosen inside the operation, while streaming (#843). The operation is settled when the
-stream ends, also when the client disconnects during it or before it starts (#563).
+results, as NDJSON (``schemas.ChatEvent``); with ``summarize`` instead of a question, the page's
+summary of the same scope (#651), as one operation of the summary's own feature. Access is
+checked before the stream starts, then the answer is admitted as one AI operation against the
+caller's daily allowance: a denial is 401/404 and a refusal 429, before the stream. Search chat
+results sent whole (up to ``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are also fitted before the stream,
+so an input that cannot fit is 413. Otherwise the passages are chosen inside the
+operation, while streaming (a long document, #843; more Search chat results, #931), and an input
+that cannot fit arrives as an ``error`` event. The operation is settled when the stream ends, also
+when the client disconnects during it or before it starts (#563).
 """
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -23,14 +26,20 @@ from semant_demo.adapters.weaviate.user_collections import UserCollectionReposit
 from semant_demo.config import Config
 from semant_demo.features.chat import service
 from semant_demo.features.chat.document_evidence import DocumentChatSettings
-from semant_demo.features.chat.schemas import ChatEvent, ContextChatRequest, SearchChatRequest
+from semant_demo.features.chat.results_evidence import SearchChatSettings
+from semant_demo.features.annotations import service as annotations_service
+from semant_demo.features.annotations.service import AnnotationStore
+from semant_demo.features.chat.schemas import ChatEvent, DocumentChatRequest, SearchChatRequest
+from semant_demo.features.chat.strategy import ChatStrategy
 from semant_demo.features.quota.principal import get_allowance_budget
 from semant_demo.features.quota.schemas import QUOTA_EXHAUSTED_RESPONSES
 from semant_demo.features.quota.service import AllowanceBudget
 from semant_demo.features.search.schemas import SearchFiltersResponse
 from semant_demo.features.search.service import SearchBackends
-from semant_demo.routes.dependencies import get_config, get_documents, get_llm, get_search_backends, \
-    get_search_filters, get_user_collections
+from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
+from semant_demo.features.summarization.templated import TemplatedSearchResultsSummarizer
+from semant_demo.routes.dependencies import get_annotation_store, get_config, get_document_summarizer_loader, \
+    get_documents, get_llm, get_search_backends, get_search_filters, get_summarizer_loader, get_user_collections
 from semant_demo.routes.streaming import OperationStreamingResponse
 from semant_demo.users.auth import current_active_optional_user, current_active_user
 from semant_demo.users.models import User
@@ -42,6 +51,12 @@ def document_chat_settings(config: Config) -> DocumentChatSettings:
     return DocumentChatSettings(whole_document_chunks=config.DOCUMENT_CHAT_WHOLE_MAX_CHUNKS,
                                 evidence_tokens=config.DOCUMENT_CHAT_EVIDENCE_TOKENS,
                                 history_tokens=config.DOCUMENT_CHAT_HISTORY_TOKENS)
+
+
+def search_chat_settings(config: Config) -> SearchChatSettings:
+    return SearchChatSettings(whole_results=config.SEARCH_CHAT_WHOLE_MAX_RESULTS,
+                              evidence_tokens=config.SEARCH_CHAT_EVIDENCE_TOKENS,
+                              history_tokens=config.SEARCH_CHAT_HISTORY_TOKENS)
 
 _NDJSON_MEDIA_TYPE = "application/x-ndjson"
 
@@ -57,23 +72,39 @@ async def _ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[byt
     response_class=StreamingResponse,
     responses={**QUOTA_EXHAUSTED_RESPONSES},
 )
-async def chat_about_document(collection_id: str, document_id: str, body: ContextChatRequest,
+async def chat_about_document(collection_id: str, document_id: str, body: DocumentChatRequest,
                               documents: DocumentRepository = Depends(get_documents),
                               collections: UserCollectionRepository = Depends(get_user_collections),
+                              annotations: AnnotationStore = Depends(get_annotation_store),
                               backends: SearchBackends = Depends(get_search_backends),
                               config: Config = Depends(get_config),
                               llm: LlmGateway = Depends(get_llm),
+                              load_summarizer: Callable[[], TemplatedDocumentSummarizer] = Depends(
+                                  get_document_summarizer_loader),
                               current_user: User = Depends(current_active_user),
                               budget: AllowanceBudget = Depends(get_allowance_budget)):
     """
     Streams an answer to ``question`` about the document, from its chunks in the collection
     only (#248). A short document is sent whole; from a longer one, the passages a planning
     call chooses for the question (#843). The client sends the earlier turns (``history``)
-    and never source text.
+    and never source text. ``focus``: the user's selection or open annotation in the reader,
+    which the answer is given with its surroundings; one that is no longer there is 404, and
+    offsets outside its passage's text 400. ``summarize``: the document summary instead (#249,
+    #651), of the first ``chunk_limit`` chunks in the collection.
     """
-    chat = await service.prepare_document_chat(documents, collections, backends, llm, current_user, collection_id,
-                                               document_id, body, document_chat_settings(config))
-    operation = llm.operation(service.FEATURE, budget)
+
+    async def read_span(span_id):
+        return await annotations_service.read_span_with_tag(annotations, current_user, collection_id, span_id)
+
+    chat: ChatStrategy
+    if body.summarize is not None:
+        chat = await service.prepare_document_summary(documents, collections, current_user, collection_id,
+                                                      document_id, body, load_summarizer)
+    else:
+        chat = await service.prepare_document_chat(documents, collections, backends, llm, current_user,
+                                                   collection_id, document_id, body, document_chat_settings(config),
+                                                   read_span)
+    operation = llm.operation(chat.feature, budget)
     await operation.admit()
     return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)
 
@@ -83,6 +114,7 @@ async def chat_about_document(collection_id: str, document_id: str, body: Contex
     response_class=StreamingResponse,
     responses={**QUOTA_EXHAUSTED_RESPONSES,
                401: {"description": "The search is in a user collection and the caller is not signed in."},
+               400: {"description": "More results than a search returns, or an unknown search vector."},
                404: {"description": "None of the search results can be read any more, or the collection is not "
                                     "readable."},
                422: {"description": "A filter of the criteria is not available in this corpus database."},
@@ -90,22 +122,37 @@ async def chat_about_document(collection_id: str, document_id: str, body: Contex
 )
 async def chat_about_search_results(body: SearchChatRequest,
                                     backends: SearchBackends = Depends(get_search_backends),
+                                    documents: DocumentRepository = Depends(get_documents),
+                                    config: Config = Depends(get_config),
                                     available_filters: SearchFiltersResponse = Depends(get_search_filters),
                                     llm: LlmGateway = Depends(get_llm),
+                                    load_summarizer: Callable[[], TemplatedSearchResultsSummarizer] = Depends(
+                                        get_summarizer_loader),
                                     current_user: User | None = Depends(current_active_optional_user),
                                     budget: AllowanceBudget = Depends(get_allowance_budget)):
     """
-    Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245):
-    they are read again under the search's ``criteria`` and collection, and those the search
-    could not have returned are left out. Signed-out users may ask about public results
-    under the daily AI allowance. The client sends the earlier turns and never source text.
+    Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): the
+    search's ranking or the user's selection of it. They are read again under the search's
+    ``criteria`` and collection, and those the search could not have returned are left out. A few
+    results (``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are sent whole; for more, one planning call chooses
+    a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask
+    about public results under the daily AI allowance. The client sends the earlier turns and
+    never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS``
+    instead (#651).
     """
+    chat: ChatStrategy
     try:
-        chat = await service.prepare_search_chat(backends, llm, current_user, body, available_filters)
+        if body.summarize is not None:
+            chat = await service.prepare_search_summary(backends, current_user, body, available_filters,
+                                                        load_summarizer)
+        else:
+            chat = await service.prepare_search_chat(backends, llm, current_user, body, available_filters,
+                                                     documents=documents, settings=search_chat_settings(config),
+                                                     max_results=config.SEARCH_PASSAGES_LIMIT)
     except UnavailableFilter as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except LlmInputTooLarge as e:
         raise HTTPException(status_code=413, detail=str(e))
-    operation = llm.operation(service.FEATURE, budget)
+    operation = llm.operation(chat.feature, budget)
     await operation.admit()
     return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)

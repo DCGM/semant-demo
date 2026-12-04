@@ -90,8 +90,6 @@ All URIs are relative to *http://localhost*
 | [**suggestSpansOptimizedApiAiSuggestSpansOptimizedPost**](DefaultApi.md#suggestspansoptimizedapiaisuggestspansoptimizedpost) | **POST** /api/ai/suggest_spans/optimized | Suggest Spans Optimized |
 | [**suggestSpansSelectionApiAiSuggestSpansSelectionPost**](DefaultApi.md#suggestspansselectionapiaisuggestspansselectionpost) | **POST** /api/ai/suggest_spans/selection | Suggest Spans Selection |
 | [**suggestSpansThoroughApiAiSuggestSpansThoroughPost**](DefaultApi.md#suggestspansthoroughapiaisuggestspansthoroughpost) | **POST** /api/ai/suggest_spans/thorough | Suggest Spans Thorough |
-| [**summarizeApiSummarizeSummaryTypePost**](DefaultApi.md#summarizeapisummarizesummarytypepost) | **POST** /api/summarize/{summary_type} | Summarize |
-| [**summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost**](DefaultApi.md#summarizedocumentapiusercollectionscollectioniddocumentsdocumentidsummarypost) | **POST** /api/user_collections/{collection_id}/documents/{document_id}/summary | Summarize Document |
 | [**textUploadAvailabilityApiTextDocumentsAvailabilityGet**](DefaultApi.md#textuploadavailabilityapitextdocumentsavailabilityget) | **GET** /api/text_documents/availability | Text Upload Availability |
 | [**unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete**](DefaultApi.md#unsharecollectionapiusercollectionscollectionidshareuseriddelete) | **DELETE** /api/user_collections/{collection_id}/share/{user_id} | Unshare Collection |
 | [**updateAttributeApiUserCollectionsCollectionIdAttributesAttributeIdPatch**](DefaultApi.md#updateattributeapiusercollectionscollectionidattributesattributeidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id} | Update Attribute |
@@ -599,11 +597,11 @@ example().catch(console.error);
 
 ## chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost
 
-> chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(collectionId, documentId, contextChatRequest)
+> chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(collectionId, documentId, documentChatRequest)
 
 Chat About Document
 
-Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (&#x60;&#x60;history&#x60;&#x60;) and never source text.
+Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (&#x60;&#x60;history&#x60;&#x60;) and never source text. &#x60;&#x60;focus&#x60;&#x60;: the user\&#39;s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\&#39;s text 400. &#x60;&#x60;summarize&#x60;&#x60;: the document summary instead (#249, #651), of the first &#x60;&#x60;chunk_limit&#x60;&#x60; chunks in the collection.
 
 ### Example
 
@@ -627,8 +625,8 @@ async function example() {
     collectionId: collectionId_example,
     // string
     documentId: documentId_example,
-    // ContextChatRequest
-    contextChatRequest: ...,
+    // DocumentChatRequest
+    documentChatRequest: ...,
   } satisfies ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest;
 
   try {
@@ -650,7 +648,7 @@ example().catch(console.error);
 |------------- | ------------- | ------------- | -------------|
 | **collectionId** | `string` |  | [Defaults to `undefined`] |
 | **documentId** | `string` |  | [Defaults to `undefined`] |
-| **contextChatRequest** | [ContextChatRequest](ContextChatRequest.md) |  | |
+| **documentChatRequest** | [DocumentChatRequest](DocumentChatRequest.md) |  | |
 
 ### Return type
 
@@ -682,7 +680,7 @@ example().catch(console.error);
 
 Chat About Search Results
 
-Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the search results &#x60;&#x60;chunk_ids&#x60;&#x60; only (#245): they are read again under the search\&#39;s &#x60;&#x60;criteria&#x60;&#x60; and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text.
+Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the search results &#x60;&#x60;chunk_ids&#x60;&#x60; only (#245): the search\&#39;s ranking or the user\&#39;s selection of it. They are read again under the search\&#39;s &#x60;&#x60;criteria&#x60;&#x60; and collection, and those the search could not have returned are left out. A few results (&#x60;&#x60;SEARCH_CHAT_WHOLE_MAX_RESULTS&#x60;&#x60;) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. &#x60;&#x60;summarize&#x60;&#x60;: the results summary of the first &#x60;&#x60;MAX_SEARCH_CHAT_RESULTS&#x60;&#x60; instead (#651).
 
 ### Example
 
@@ -745,6 +743,7 @@ example().catch(console.error);
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
 | **401** | The search is in a user collection and the caller is not signed in. |  -  |
+| **400** | More results than a search returns, or an unknown search vector. |  -  |
 | **404** | None of the search results can be read any more, or the collection is not readable. |  -  |
 | **422** | A filter of the criteria is not available in this corpus database. |  -  |
 | **413** | The question and the first search result do not fit the input limit. |  -  |
@@ -2421,7 +2420,7 @@ example().catch(console.error);
 ### HTTP response details
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
-| **200** | UTF-8 CSV with a byte order mark, one row per annotation |  -  |
+| **200** | UTF-8 CSV with a byte order mark, one row per annotation, or (format json) one JSON document: manifest, annotations, completion |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -6550,164 +6549,6 @@ example().catch(console.error);
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | Stream of SuggestSpansChunkResult, one JSON object per line, ended by one SuggestSpansRunEnd line (&#x60;&#x60;event &#x3D;&#x3D; \&#39;end\&#39;&#x60;&#x60;). |  -  |
-| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
-| **422** | Validation Error |  -  |
-
-[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
-
-
-## summarizeApiSummarizeSummaryTypePost
-
-> SummaryResponse summarizeApiSummarizeSummaryTypePost(summaryType, searchResponse, length)
-
-Summarize
-
-A summary of the search results. A failed generation answers 200 with the configured fallback text and &#x60;&#x60;failed&#x60;&#x60;; a refusal by the server (e.g. 413 for an input above the feature\&#39;s limit) answers with its status and safe message.
-
-### Example
-
-```ts
-import {
-  Configuration,
-  DefaultApi,
-} from '';
-import type { SummarizeApiSummarizeSummaryTypePostRequest } from '';
-
-async function example() {
-  console.log("🚀 Testing  SDK...");
-  const config = new Configuration({ 
-    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
-    accessToken: "YOUR ACCESS TOKEN",
-  });
-  const api = new DefaultApi(config);
-
-  const body = {
-    // string
-    summaryType: summaryType_example,
-    // SearchResponse
-    searchResponse: ...,
-    // SummaryLength | Length level of the summary; the configured default when omitted. (optional)
-    length: ...,
-  } satisfies SummarizeApiSummarizeSummaryTypePostRequest;
-
-  try {
-    const data = await api.summarizeApiSummarizeSummaryTypePost(body);
-    console.log(data);
-  } catch (error) {
-    console.error(error);
-  }
-}
-
-// Run the test
-example().catch(console.error);
-```
-
-### Parameters
-
-
-| Name | Type | Description  | Notes |
-|------------- | ------------- | ------------- | -------------|
-| **summaryType** | `string` |  | [Defaults to `undefined`] |
-| **searchResponse** | [SearchResponse](SearchResponse.md) |  | |
-| **length** | `SummaryLength` | Length level of the summary; the configured default when omitted. | [Optional] [Defaults to `undefined`] [Enum: short, detailed] |
-
-### Return type
-
-[**SummaryResponse**](SummaryResponse.md)
-
-### Authorization
-
-[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
-
-### HTTP request headers
-
-- **Content-Type**: `application/json`
-- **Accept**: `application/json`
-
-
-### HTTP response details
-| Status code | Description | Response headers |
-|-------------|-------------|------------------|
-| **200** | Successful Response |  -  |
-| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
-| **422** | Validation Error |  -  |
-
-[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
-
-
-## summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost
-
-> DocumentSummaryResponse summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost(collectionId, documentId, length)
-
-Summarize Document
-
-Summarizes the current document of a collection (#249), with citations to the chunks the summary was built from. Collection-scoped (needs read access, as the matching &#x60;&#x60;GET /api/user_collections/{collection_id}/documents/{document_id}&#x60;&#x60; route does); the document must belong to the collection. A generation failure answers 502 (413 for an input above the feature\&#39;s limit), the same convention &#x60;&#x60;POST /api/question&#x60;&#x60; uses, rather than a 200 whose &#x60;&#x60;summary&#x60;&#x60; is quietly the configured fallback text.
-
-### Example
-
-```ts
-import {
-  Configuration,
-  DefaultApi,
-} from '';
-import type { SummarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequest } from '';
-
-async function example() {
-  console.log("🚀 Testing  SDK...");
-  const config = new Configuration({ 
-    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
-    accessToken: "YOUR ACCESS TOKEN",
-  });
-  const api = new DefaultApi(config);
-
-  const body = {
-    // string
-    collectionId: collectionId_example,
-    // string
-    documentId: documentId_example,
-    // SummaryLength | Length level of the summary; the configured default when omitted. (optional)
-    length: ...,
-  } satisfies SummarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequest;
-
-  try {
-    const data = await api.summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost(body);
-    console.log(data);
-  } catch (error) {
-    console.error(error);
-  }
-}
-
-// Run the test
-example().catch(console.error);
-```
-
-### Parameters
-
-
-| Name | Type | Description  | Notes |
-|------------- | ------------- | ------------- | -------------|
-| **collectionId** | `string` |  | [Defaults to `undefined`] |
-| **documentId** | `string` |  | [Defaults to `undefined`] |
-| **length** | `SummaryLength` | Length level of the summary; the configured default when omitted. | [Optional] [Defaults to `undefined`] [Enum: short, detailed] |
-
-### Return type
-
-[**DocumentSummaryResponse**](DocumentSummaryResponse.md)
-
-### Authorization
-
-[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
-
-### HTTP request headers
-
-- **Content-Type**: Not defined
-- **Accept**: `application/json`
-
-
-### HTTP response details
-| Status code | Description | Response headers |
-|-------------|-------------|------------------|
-| **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
 | **422** | Validation Error |  -  |
 

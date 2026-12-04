@@ -1171,10 +1171,10 @@ test('on a phone the Statistics panel closes to show what its actions lead to (#
   await expect(rows(page)).not.toHaveCount(0)
   await expect(rows(page).locator('.kwic__tag').filter({ hasNotText: place.name })).toHaveCount(0)
 
-  // Open statistics shows the full view of the same query. Reopened, the panel shows its previous
-  // counts until it has read them again for the narrowed query.
+  // Open statistics shows the full view of the same query.
   await toggle.click()
   await expect(page.getByTestId('statistics-sidebar-total')).toBeVisible()
+  // The reopened sidebar shows its previous count until the filtered one arrives.
   await expect(statistics).toHaveAttribute('aria-busy', 'false')
   const total = await page.getByTestId('statistics-sidebar-total').textContent()
   await page.getByTestId('statistics-sidebar-open').click()
@@ -1571,7 +1571,7 @@ test('undoing a batch approval restores the proposals not changed since; a delet
   }
 })
 
-test('the selection, outside the filters too, and the filter matches download as CSV (#719)', async ({ page }) => {
+test('the selection, outside the filters too, and the filter matches download as CSV from the sidebar (#719)', async ({ page }) => {
   await useViewport(page, 'wide')
   await openWorkspace(page)
   /** The rows of a downloaded file of simple cells (no quoted commas or line breaks in this fixture). */
@@ -1593,10 +1593,9 @@ test('the selection, outside the filters too, and the filter matches download as
   await expect(rows(page)).toHaveCount(2)
   await expect(page.getByTestId('hidden-selected')).toContainText('2 selected not shown')
 
-  await page.getByTestId('export-csv').click()
-  const dialog = page.getByTestId('export-dialog')
+  await page.getByTestId('export-open').click()
+  const dialog = page.getByTestId('export-panel')
   await expect(dialog.getByTestId('export-scope-selection')).toHaveAttribute('aria-checked', 'true')
-  await expect(dialog.getByTestId('export-hidden-selected')).toContainText('2 of them are not shown by the current filters')
   await expect(dialog.getByTestId('export-target')).toHaveText('Exports 2 selected annotations.')
   let downloading = page.waitForEvent('download')
   await dialog.getByTestId('export-download').click()
@@ -1607,14 +1606,14 @@ test('the selection, outside the filters too, and the filter matches download as
 
   // The current filters: every confirmed annotation, not the selection.
   await dialog.getByTestId('export-scope-filters').click()
-  await expect(dialog.getByTestId('export-filter-summary')).toContainText('Status: Confirmed')
   downloading = page.waitForEvent('download')
   await dialog.getByTestId('export-download').click()
   const matches = await csvRows(await downloading)
   expect(matches.map(r => r.status)).toEqual(['confirmed', 'confirmed'])
   expect((await downloading).suggestedFilename()).toMatch(/^annotations-filters-\d{4}-\d{2}-\d{2}\.csv$/)
-  await dialog.getByRole('button', { name: 'Close' }).last().click()
-  await expect(dialog).toHaveCount(0)
+  // A finished export gives way: opening a row shows its context (the review shortcuts need it).
+  await rows(page).first().click()
+  await expect(page.getByTestId('right-sidebar-title')).toHaveText('Annotation')
 })
 
 test('the collection header settles once the sidebar is open (#838)', async ({ page, request }) => {
