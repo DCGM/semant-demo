@@ -172,3 +172,14 @@ describe('breaking a distribution down in the statistics view', () => {
     expect(wrapper.emitted('breakdown')![0]).toEqual(['year', 'attribute:a1'])
   })
 })
+
+describe('the cross-tabulation view while other dimensions are counted', () => {
+  it('never labels the previous pair\'s counts with the new pair\'s values', () => {
+    const wrapper = mount(CrosstabView, {
+      props: { filters: filters(), crosstab: byYear, error: null, stale: true, rows: 'tag', columns: 'library', tags: labels.tags, documents: [], attributes: [color()] },
+      global: { plugins: [Quasar] }
+    })
+    expect(wrapper.find('[data-testid="crosstab-table"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="crosstab-loading"]').text()).toContain('Counting tag by library')
+  })
+})

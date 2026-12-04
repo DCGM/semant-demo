@@ -1,9 +1,9 @@
 <template>
   <q-btn
-    flat dense no-caps color="primary" icon="table_chart" label="Break down"
+    flat dense no-caps size="sm" color="primary" icon="table_chart" label="Break down…"
+    :aria-label="`Break ${label.toLowerCase()} down by a second dimension`"
     class="breakdown-menu" :data-testid="`statistics-breakdown-${dimension}`"
   >
-    <q-tooltip>Count these annotations by a second dimension at once, for example tag by publication year</q-tooltip>
     <q-menu anchor="bottom left" self="top left">
       <q-list dense style="min-width: 200px">
         <q-item-label header>Break {{ label.toLowerCase() }} down by</q-item-label>
@@ -24,7 +24,7 @@
  * by; choosing one opens the distribution in full, broken down by it.
  */
 import { computed } from 'vue'
-import { ClosePopup, QBtn, QItem, QItemLabel, QItemSection, QList, QMenu, QTooltip } from 'quasar'
+import { ClosePopup, QBtn, QItem, QItemLabel, QItemSection, QList, QMenu } from 'quasar'
 import type { Attribute } from 'src/generated/api'
 import { crosstabChoices, dimensionLabel, type CrosstabDimension } from './crosstab'
 

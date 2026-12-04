@@ -1,8 +1,6 @@
 <template>
   <div class="crosstab" :class="{ 'crosstab--stale': stale }" data-testid="statistics-crosstab" :aria-busy="stale ? 'true' : 'false'">
     <div class="crosstab__controls">
-      <span class="crosstab__note crosstab__lead">Rows: {{ rowsLabel }} · columns: {{ columnsLabel }}</span>
-      <q-space />
       <q-btn-toggle
         v-model="share"
         dense no-caps unelevated toggle-color="primary" color="grey-2" text-color="dark"
@@ -18,9 +16,12 @@
       {{ error }}
       <q-btn flat dense no-caps color="primary" label="Retry" @click="emit('retry')" />
     </div>
-    <template v-else-if="table && crosstab">
+    <p v-else-if="!current" class="crosstab__state text-grey-8" data-testid="crosstab-loading">
+      Counting {{ rowsLabel.toLowerCase() }} by {{ columnsLabel.toLowerCase() }}…
+    </p>
+    <template v-else-if="table && current">
       <p class="crosstab__note" data-testid="crosstab-population">
-        <strong>{{ formatCount(table.total) }}</strong> {{ populationText(crosstab, [rows, columns], attributes) }},
+        <strong>{{ formatCount(table.total) }}</strong> {{ populationText(current, [rows, columns], attributes) }},
         each counted in the cell of its {{ rowsLabel.toLowerCase() }} and its {{ columnsLabel.toLowerCase() }}.
         <template v-if="share === 'row'">Percentages are of the row's total.</template>
         <template v-else-if="share === 'column'">Percentages are of the column's total.</template>
@@ -83,11 +84,11 @@
             </tfoot>
           </table>
         </div>
-        <p v-if="crosstab.rows.truncated" class="crosstab__note" data-testid="crosstab-rows-truncated">
-          {{ formatCount(crosstab.rows.truncated) }} more {{ rowsLabel.toLowerCase() }} values with fewer annotations are not shown as rows.
+        <p v-if="current.rows.truncated" class="crosstab__note" data-testid="crosstab-rows-truncated">
+          {{ formatCount(current.rows.truncated) }} more {{ rowsLabel.toLowerCase() }} values with fewer annotations are not shown as rows.
         </p>
-        <p v-if="crosstab.columns.truncated" class="crosstab__note" data-testid="crosstab-columns-truncated">
-          {{ formatCount(crosstab.columns.truncated) }} more {{ columnsLabel.toLowerCase() }} values with fewer annotations are not shown as columns.
+        <p v-if="current.columns.truncated" class="crosstab__note" data-testid="crosstab-columns-truncated">
+          {{ formatCount(current.columns.truncated) }} more {{ columnsLabel.toLowerCase() }} values with fewer annotations are not shown as columns.
         </p>
       </template>
     </template>
@@ -103,7 +104,7 @@
  * dimensions.
  */
 import { computed, defineComponent, h, ref, type PropType } from 'vue'
-import { QBtn, QBtnToggle, QSpace } from 'quasar'
+import { QBtn, QBtnToggle } from 'quasar'
 import type { AnnotatedDocument, AnnotationCrosstab, Attribute, Tag } from 'src/generated/api'
 import type { ConcordanceFilters } from '../concordance/concordanceStore'
 import {
@@ -149,8 +150,13 @@ const share = ref<CrosstabShare>('count')
 const rowsLabel = computed(() => dimensionLabel(props.rows, props.attributes))
 const columnsLabel = computed(() => dimensionLabel(props.columns, props.attributes))
 const multiValued = computed(() => multiValuedAttributes([props.rows, props.columns], props.attributes))
-const table = computed(() => (props.crosstab
-  ? crosstabTable(props.crosstab, props.rows, props.columns, props.filters,
+/** The answer, when it is of the dimensions shown: an answer of the previous pair would label its
+ * counts with the new pair's values. (Of an earlier query it stays, dimmed as `stale`.) */
+const current = computed(() => (props.crosstab?.rows.facet === props.rows && props.crosstab.columns.facet === props.columns
+  ? props.crosstab
+  : null))
+const table = computed(() => (current.value
+  ? crosstabTable(current.value, props.rows, props.columns, props.filters,
     { tags: props.tags, documents: props.documents }, props.attributes, !props.stale)
   : null))
 
@@ -180,10 +186,6 @@ function shade (count: number | null): string | undefined {
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
-}
-
-.crosstab__lead {
-  margin: 0;
 }
 
 .crosstab__warning {
