@@ -192,47 +192,108 @@ async def _write_page(client: WeaviateAsyncClient, documents: str, planned: dict
     return errors
 
 
+class _Run:
+    """One run's resolved collections, declared properties, counts and writes."""
+
+    def __init__(self, client: WeaviateAsyncClient, report: Path, write: bool, dimensions: Sequence[str],
+                 concurrency: int, computed_at: datetime):
+        self.client, self.report, self.write, self.dimensions = client, report, write, tuple(dimensions)
+        self.concurrency, self.computed_at = concurrency, computed_at
+        self.counts = _counts()
+        self.with_values = {d: 0 for d in self.dimensions}
+        self.manifest = manifest_path(report)
+
+    async def resolve(self, names: CollectionNames) -> None:
+        """Resolve and check the collections and properties; raises ``Refused``."""
+        if self.report.exists() or self.manifest.exists():
+            raise Refused(f"The report {self.report} exists; give a new report file name")
+        self.chunks = await resolve_collection(self.client, names.chunks_collection_name)
+        self.documents = await resolve_collection(self.client, names.document_collection_name)
+        for name in (self.chunks, self.documents):
+            if not await self.client.collections.exists(name):
+                raise Refused(f"Collection {name} does not exist")
+        self.missing, self.different = property_status(
+            await store.declared_properties(self.client, self.documents), self.dimensions)
+        if self.write and (self.missing or self.different):
+            raise Refused(f"{self.documents} does not declare the chunk-value summaries as expected (missing: "
+                          f"{', '.join(self.missing) or 'none'}; declared differently: "
+                          f"{', '.join(self.different) or 'none'}). Run python -m "
+                          "semant_demo.maintenance.chunk_summary_schema --apply first; nothing was written")
+        self.declared = not self.missing and not self.different
+        chunk_properties = await store.declared_properties(self.client, self.chunks)
+        self.chunk_dimensions = [d for d in self.dimensions if d in chunk_properties]
+        self.manifest.touch()
+
+    def chunk_line(self, chunk: store.ChunkValues) -> dict[str, Any] | None:
+        """Count a chunk; the manifest line of one without exactly one document (not summarized)."""
+        self.counts["chunks"]["examined"] += 1
+        if len(chunk.document_ids) == 1:
+            return None
+        status = "no_document" if not chunk.document_ids else "several_documents"
+        self.counts["chunks"][status] += 1
+        return {"id": str(chunk.id), "kind": "chunk", "status": status,
+                "document_ids": [str(i) for i in chunk.document_ids]}
+
+    def compare(self, document: store.DocumentSummaries, values: dict[str, tuple[str, ...]]) -> None:
+        """Count the document's recomputed summaries against the stored ones."""
+        counts = self.counts["documents"]
+        counts["examined"] += 1
+        if not any(values.values()):
+            counts["without_values"] += 1
+        for dimension, dimension_values in values.items():
+            self.with_values[dimension] += bool(dimension_values)
+        if document.computed_at is None:
+            counts["never_computed"] += 1
+        elif document.values != values:
+            counts["changed"] += 1
+        else:
+            counts["unchanged"] += 1
+
+    async def write_planned(self, planned: dict[UUID, dict[str, tuple[str, ...]]]) -> None:
+        if not (self.write and planned):
+            return
+        failed = await _write_page(self.client, self.documents, planned, self.computed_at, self.dimensions,
+                                   self.concurrency)
+        self.counts["documents"]["written"] += len(planned) - len(failed)
+        self.counts["documents"]["failed"] += len(failed)
+        _append(self.manifest, [{"id": str(i), "kind": "document", "status": "failed", "reason": reason}
+                                for i, reason in failed.items()])
+
+    def result(self, endpoint: str, summaries: Summaries, seconds: dict[str, float]) -> dict[str, Any]:
+        result = {
+            "endpoint": endpoint, "chunks": self.chunks, "documents": self.documents,
+            "mode": "write" if self.write else "dry_run",
+            "computed_at": self.computed_at.isoformat(), "counts": self.counts,
+            "missing_properties": self.missing, "different_properties": self.different,
+            "chunk_dimensions_not_declared": [d for d in self.dimensions if d not in self.chunk_dimensions],
+            "documents_with_values": self.with_values, "distinct_values": summaries.distinct_values(),
+            "seconds": seconds, "report": str(self.report), "manifest": str(self.manifest)}
+        self.report.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        return result
+
+
 async def run(client: WeaviateAsyncClient, names: CollectionNames, *, report: Path, endpoint: str, write: bool,
               dimensions: Sequence[str] = DIMENSIONS, concurrency: int = CONCURRENCY,
               progress: Callable[[str], None] = _progress, now: Callable[[], datetime] = _now) -> dict[str, Any]:
     """One full recomputation (see the module docstring); returns the summary, also saved to
     ``report``. Raises ``Refused`` before reading chunks when it cannot run."""
-    if report.exists() or manifest_path(report).exists():
-        raise Refused(f"The report {report} exists; give a new report file name")
-    chunks = await resolve_collection(client, names.chunks_collection_name)
-    documents = await resolve_collection(client, names.document_collection_name)
-    for name in (chunks, documents):
-        if not await client.collections.exists(name):
-            raise Refused(f"Collection {name} does not exist")
-    missing, different = property_status(await store.declared_properties(client, documents), dimensions)
-    if write and (missing or different):
-        raise Refused(f"{documents} does not declare the chunk-value summaries as expected (missing: "
-                      f"{', '.join(missing) or 'none'}; declared differently: {', '.join(different) or 'none'}). "
-                      "Run python -m semant_demo.maintenance.chunk_summary_schema --apply first; nothing was written")
-    declared = not missing and not different
-    chunk_properties = await store.declared_properties(client, chunks)
-    chunk_dimensions = [d for d in dimensions if d in chunk_properties]
-
-    manifest = manifest_path(report)
-    manifest.touch()
-    counts = _counts()
-    computed_at = now()
+    state = _Run(client, report, write, dimensions, concurrency, now())
+    await state.resolve(names)
+    counts = state.counts
     summaries = Summaries(dimensions)
     started = time.monotonic()
     after = None
     while True:
-        page = await _retrying(lambda: store.read_chunk_page(client, chunks, after, PAGE_SIZE, chunk_dimensions))
+        page = await _retrying(lambda: store.read_chunk_page(client, state.chunks, after, PAGE_SIZE,
+                                                             state.chunk_dimensions))
         lines = []
         for chunk in page:
-            if len(chunk.document_ids) != 1:
-                status = "no_document" if not chunk.document_ids else "several_documents"
-                counts["chunks"][status] += 1
-                lines.append({"id": str(chunk.id), "kind": "chunk", "status": status,
-                              "document_ids": [str(i) for i in chunk.document_ids]})
+            line = state.chunk_line(chunk)
+            if line is not None:
+                lines.append(line)
                 continue
             summaries.add(chunk.document_ids[0], chunk.values)
-        _append(manifest, lines)
-        counts["chunks"]["examined"] += len(page)
+        _append(state.manifest, lines)
         if counts["chunks"]["examined"] % (PAGE_SIZE * 100) < len(page) or len(page) < PAGE_SIZE:
             progress(f"chunks examined {counts['chunks']['examined']}, documents {len(summaries.masks)} "
                      f"({counts['chunks']['examined'] / max(time.monotonic() - started, 1e-3):.0f}/s)")
@@ -242,33 +303,17 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, report: Pa
     chunk_seconds = time.monotonic() - started
 
     started = time.monotonic()
-    with_values = {d: 0 for d in dimensions}
     after = None
     document_counts = counts["documents"]
     while True:
-        page = await _retrying(lambda: store.read_document_page(client, documents, after, DOCUMENT_PAGE_SIZE,
-                                                                dimensions, declared))
+        page = await _retrying(lambda: store.read_document_page(client, state.documents, after, DOCUMENT_PAGE_SIZE,
+                                                                dimensions, state.declared))
         planned: dict[UUID, dict[str, tuple[str, ...]]] = {}
         for document in page:
             values = summaries.pop(document.id)
+            state.compare(document, values)
             planned[document.id] = values
-            if document.computed_at is None:
-                document_counts["never_computed"] += 1
-            elif document.values != values:
-                document_counts["changed"] += 1
-            else:
-                document_counts["unchanged"] += 1
-            if not any(values.values()):
-                document_counts["without_values"] += 1
-            for dimension, dimension_values in values.items():
-                with_values[dimension] += bool(dimension_values)
-        if write and planned:
-            failed = await _write_page(client, documents, planned, computed_at, dimensions, concurrency)
-            document_counts["written"] += len(planned) - len(failed)
-            document_counts["failed"] += len(failed)
-            _append(manifest, [{"id": str(i), "kind": "document", "status": "failed", "reason": reason}
-                               for i, reason in failed.items()])
-        document_counts["examined"] += len(page)
+        await state.write_planned(planned)
         if document_counts["examined"] % (DOCUMENT_PAGE_SIZE * 100) < len(page) or len(page) < DOCUMENT_PAGE_SIZE:
             progress(f"documents examined {document_counts['examined']}, written {document_counts['written']}, "
                      f"failed {document_counts['failed']}")
@@ -276,18 +321,10 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, report: Pa
             break
         after = page[-1].id
     document_counts["missing_documents"] = len(summaries.masks)
-    _append(manifest, [{"id": str(i), "kind": "document", "status": "missing_document"} for i in summaries.masks])
-
-    result = {
-        "endpoint": endpoint, "chunks": chunks, "documents": documents, "mode": "write" if write else "dry_run",
-        "computed_at": computed_at.isoformat(), "counts": counts,
-        "missing_properties": missing, "different_properties": different,
-        "chunk_dimensions_not_declared": [d for d in dimensions if d not in chunk_dimensions],
-        "documents_with_values": with_values, "distinct_values": summaries.distinct_values(),
-        "seconds": {"chunks": round(chunk_seconds, 1), "documents": round(time.monotonic() - started, 1)},
-        "report": str(report), "manifest": str(manifest)}
-    report.write_text(json.dumps(result, indent=2), encoding="utf-8")
-    return result
+    _append(state.manifest, [{"id": str(i), "kind": "document", "status": "missing_document"}
+                             for i in summaries.masks])
+    return state.result(endpoint, summaries, {"chunks": round(chunk_seconds, 1),
+                                              "documents": round(time.monotonic() - started, 1)})
 
 
 def exit_code(result: dict[str, Any]) -> int:
@@ -305,7 +342,8 @@ def _parser() -> argparse.ArgumentParser:
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", type=Path, metavar="REPORT",
                       help="recompute and compare with the stored summaries (read-only)")
-    mode.add_argument("--write", type=Path, metavar="REPORT", help="recompute and replace every document's summaries")
+    mode.add_argument("--write", type=Path, metavar="REPORT",
+                      help="recompute and replace every document's summaries")
     p.add_argument("--confirm-endpoint", metavar="HOST:PORT", help="with --write: the configured Weaviate endpoint")
     p.add_argument("--concurrency", type=int, default=CONCURRENCY, help=f"parallel writes (default {CONCURRENCY})")
     return p
