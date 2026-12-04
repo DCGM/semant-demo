@@ -3,8 +3,6 @@ from typing import Any
 
 from weaviate.classes.query import Filter
 
-from semant_demo.config import MAX_QUERY_RESULTS
-
 PAGE_SIZE = 100
 
 
@@ -26,8 +24,7 @@ async def fetch_all(collection, *, filters=None, page_size: int = PAGE_SIZE, **f
             return objects
 
 
-async def fetch_all_excluding(collection, *, filters, page_size: int = MAX_QUERY_RESULTS,
-                              **fetch_kwargs: Any) -> list:
+async def fetch_all_excluding(collection, *, filters, page_size: int, **fetch_kwargs: Any) -> list:
     """All objects of ``collection`` matching ``filters``, any number of them, in no particular order.
 
     Reads the first ``page_size`` matches again and again, leaving out by id
@@ -37,7 +34,10 @@ async def fetch_all_excluding(collection, *, filters, page_size: int = MAX_QUERY
     so far. Offset paging (``fetch_all``) stops at ``QUERY_MAXIMUM_RESULTS``, and keyset
     paging sorted by ``_id`` took 13 s for the 23,009 chunks of one document on a copy of
     production, against 2.2 s for this (#909). An object written to match meanwhile may be
-    included; ``fetch_kwargs`` are passed to ``fetch_objects``.
+    included; ``fetch_kwargs`` are passed to ``fetch_objects``. ``page_size`` is at most
+    ``config.MAX_QUERY_RESULTS``; it is a parameter so that this module does not import the
+    process-wide config (``tests/e2e_server.py`` imports this module before setting the environment
+    the config reads).
     """
     objects: list = []
     seen: set = set()
