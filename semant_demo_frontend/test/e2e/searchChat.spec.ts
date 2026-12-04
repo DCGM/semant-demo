@@ -92,4 +92,7 @@ test('the chat is about all the search\'s results, also those not loaded; citing
   await expect(page.getByTestId('right-sidebar-title')).toHaveText('Document')
   await expect(page.getByTestId('chunk-context')).toBeVisible()
   await expect(page.locator('.search-result')).toHaveCount(3)
+  // Its card is not loaded: Focus on result says so instead of jumping to another card.
+  await page.getByTestId('chunk-context').getByRole('button', { name: 'Focus on result' }).click()
+  await expect(page.locator('.q-notification').filter({ hasText: 'This result is not loaded yet' })).toBeVisible()
 })

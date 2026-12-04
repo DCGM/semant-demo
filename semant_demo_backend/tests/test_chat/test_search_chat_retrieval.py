@@ -234,3 +234,35 @@ async def test_a_summary_of_many_results_is_of_the_first_ones():
     assert [c.id for c in prepared.chunks] == [h.id for h in hits[:MAX_SEARCH_CHAT_RESULTS]]
     assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == (
         "part", MAX_SEARCH_CHAT_RESULTS, MAX_SEARCH_CHAT_RESULTS + 5)
+
+
+async def test_a_summary_reads_on_past_results_gone_since_the_search():
+    hits = results(MAX_SEARCH_CHAT_RESULTS + 5)
+    gone = [uuid4() for _ in range(3)]
+    request = SearchChatRequest(summarize=SummaryLength.short, chunk_ids=[*gone, *(h.id for h in hits)],
+                                criteria=SearchCriteria(text_query="kronika"))
+
+    prepared, events = await run_summary(StubLlm("Souhrn."), FakeChunks(hits), request)
+
+    assert [c.id for c in prepared.chunks] == [h.id for h in hits[:MAX_SEARCH_CHAT_RESULTS]]
+    assert (events[-1].coverage, events[-1].used_chunks) == ("part", MAX_SEARCH_CHAT_RESULTS)
+
+
+async def test_a_summary_of_results_all_gone_is_not_found():
+    request = SearchChatRequest(summarize=SummaryLength.short, chunk_ids=[uuid4() for _ in range(25)],
+                                criteria=SearchCriteria(text_query="kronika"))
+
+    with pytest.raises(NotFoundError):
+        await run_summary(StubLlm("Souhrn."), FakeChunks([]), request)
+
+
+async def test_results_and_their_neighbours_are_given_as_search_shows_them():
+    corpus = ResultsCorpus()
+    hejtman = corpus.add("Hejtman No-\nvák", before=["Roku\n1848"], after=["ode-\nšel"])
+    others = [corpus.add(f"Odstavec {i}") for i in range(2)]
+    corpus.ranked["hejtman"] = [hejtman]
+    llm = FakeLlm(plan=search("hejtman"))
+
+    await answer(llm, corpus, ask([*others, hejtman]))
+
+    assert "Before: Roku 1848\nResult: Hejtman Novák\nAfter: odešel" in prompt(llm)

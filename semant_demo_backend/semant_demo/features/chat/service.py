@@ -687,13 +687,25 @@ async def prepare_search_summary(backends: search_service.SearchBackends, user: 
                                  load_summarizer: Callable[[], TemplatedSearchResultsSummarizer]) -> PreparedChat:
     """A summary of the first ``MAX_SEARCH_CHAT_RESULTS`` of the search results ``request.chunk_ids``
     (#245, #651; the first loaded or selected ones, user decision for #931), read again as for a few
-    results' question (``prepare_search_chat``), in result order; the history is not used. Of more
-    results, the end event says the summary is of a part (``coverage: part``, of all ids sent). An
-    input above the ``search_summary`` limit is refused when the call is made (an ``error`` event)."""
+    results' question (``prepare_search_chat``), in result order; the history is not used. The ids
+    are read on until that many are readable, so results gone since the search are replaced by the
+    next ones, as the page's loaded results are. Of more results, the end event says the summary is
+    of a part (``coverage: part``, of all ids sent). Raises ``NotFoundError`` when none is readable.
+    An input above the ``search_summary`` limit is refused when the call is made (an ``error`` event)."""
     ranked = list(dict.fromkeys(request.chunk_ids))
-    hits = await _read_search_results(backends, user, request, ranked[:MAX_SEARCH_CHAT_RESULTS], filter_definitions)
+    hits: list[SearchResultChunk] = []
+    read = 0
+    while len(hits) < MAX_SEARCH_CHAT_RESULTS and read < len(ranked):
+        # Whole windows, so a run of gone results costs few reads.
+        ids = ranked[read:read + MAX_SEARCH_CHAT_RESULTS]
+        read += len(ids)
+        hits += await search_service.read_search_hits(backends, user, ids, request.criteria,
+                                                      request.user_collection_id, filter_definitions)
+    hits = hits[:MAX_SEARCH_CHAT_RESULTS]
+    if not hits:
+        raise NotFoundError("None of these search results can be read any more.")
     summary = load_summarizer().results_summary_input(request.criteria.text_query or "", hits, request.summarize)
-    return _summary(summary, list(hits), len(hits) if len(ranked) <= MAX_SEARCH_CHAT_RESULTS else len(ranked))
+    return _summary(summary, hits, len(hits) if len(ranked) <= MAX_SEARCH_CHAT_RESULTS else len(ranked))
 
 
 async def _read_search_results(backends: search_service.SearchBackends, user: Principal | None,
