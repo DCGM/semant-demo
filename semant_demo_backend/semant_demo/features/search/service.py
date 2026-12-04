@@ -309,10 +309,13 @@ async def search_document_passages(backends: SearchBackends, scope: DocumentScop
 
 @dataclass(frozen=True)
 class ResultsScope:
-    """The passages of one passage search that a caller may read (#846, #930): the search's results
-    (its ranked ids, or a selection of them) under the search's own restrictions (access,
-    collection, document and same-chunk filters). Build it only with ``results_scope``; every read
-    and search through it stays among ``chunk_ids`` and within the restrictions."""
+    """The passages of one passage search that a caller may read (#846, #930): the ids the client
+    names as the search's results (its ranked ids, or a selection of them), kept only where they
+    pass the search's own restrictions (access, collection, document and same-chunk filters). The
+    ids are not checked against the search's text query (as for Analytics of a ranked result, #619):
+    a client that sends other ids reaches only passages it may read under the same filters anyway.
+    Build it only with ``results_scope``; every search and result read through it stays among
+    ``chunk_ids`` and within the restrictions."""
     chunk_ids: frozenset[UUID]
     restrictions: ChunkQuery
     """The search's authorized query limited to ``chunk_ids``; its text, mode and limit do not apply."""
@@ -330,8 +333,9 @@ async def results_scope(backends: SearchBackends, user: Principal | None, chunk_
     ``max_results``: ``SEARCH_PASSAGES_LIMIT``; ids as text are read as UUIDs, others ignored). As for a later page of the search
     (``read_search_hits``), nothing about them is trusted: access to the collection and the criteria
     are checked again, and every search within the scope and every result read is limited to the ids
-    *and* the search's restrictions, so an id the search could not have returned is never searched or
-    read as a result. The neighbours of a result are the exception (user decision, #930): they are read
+    *and* the search's restrictions: an id outside the collection, of a passage the caller may not
+    read or one that fails the filters is never searched or read as a result. Whether an id matches
+    the search's text query is not checked (``ResultsScope``). The neighbours of a result are the exception (user decision, #930): they are read
     from the result's document scope as its context, whether or not they are results or match the
     chunk filters (``read_result_contexts``). Nothing is ranked or embedded here. Raises
     ``InvalidRequestError`` without ids or with too many, and the search's own errors (collection
@@ -351,9 +355,10 @@ async def search_result_passages(backends: SearchBackends, scope: ResultsScope, 
                                  mode: SearchType = SearchType.hybrid, limit: int = 10, alpha: float = 0.5,
                                  ) -> list[UUID]:
     """The ids of the ``limit`` passages of ``scope`` that best match ``query``, best first (#930):
-    the ranking runs only over the search's results, within its restrictions, so it never reaches
+    the ranking runs only over the scope's ids, within the search's restrictions, so it never reaches
     another passage of the corpus. No LLM call; vector and hybrid search embed the query with the
-    search's vector."""
+    search's vector. There is no keyword fallback when the embedding fails (user decision for the
+    document chat, #843): the caller reports the search as unavailable."""
     if not query.strip() or len(query) > MAX_TEXT_QUERY_LENGTH:
         raise InvalidRequestError(f"query must be 1 to {MAX_TEXT_QUERY_LENGTH} characters")
     if not 1 <= limit <= MAX_DOCUMENT_SEARCH_RESULTS:
@@ -666,6 +671,9 @@ async def _embed_scoped_query(vector: SearchVector, mode: SearchType, text: str)
     try:
         return await _embed_text(vector, mode, text)
     except (httpx.HTTPError, ValueError, KeyError) as e:
+        # The cause's type only (never the query): QueryEmbeddingUnavailable hides it from callers
+        # that log the exception's own type (the MCP tools).
+        logger.warning("Query embedding failed: %s", type(e).__name__)
         raise QueryEmbeddingUnavailable("The query could not be embedded.") from e
 
 
