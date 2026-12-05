@@ -14,13 +14,16 @@ from uuid import UUID
 from weaviate import WeaviateAsyncClient
 from weaviate.classes.query import Filter, QueryReference
 
-from semant_demo.adapters.weaviate.paging import fetch_all
+from semant_demo.adapters.weaviate.paging import fetch_all_excluding
+from semant_demo.config import MAX_QUERY_RESULTS
 
 TITLE = "title"
 LANGUAGE = "language"
 TEXT = "text"
 DOCUMENT_LINK = "document"
 PUBLIC = "public"
+DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
+"""Chunks per query of a document's read; the tests lower it to read a document in several pages."""
 
 
 @dataclass(frozen=True)
@@ -78,11 +81,12 @@ async def read_texts(client: WeaviateAsyncClient, collection: str, ids: list[UUI
 
 
 async def document_chunk_ids(client: WeaviateAsyncClient, collection: str, document_id: UUID) -> list[UUID]:
-    """The ids of the chunks referencing the document. More chunks than Weaviate's
-    ``QUERY_MAXIMUM_RESULTS`` fail instead of being truncated (``paging.fetch_all``)."""
-    objects = await fetch_all(client.collections.get(collection), page_size=1000,
-                              filters=Filter.by_ref(DOCUMENT_LINK).by_id().equal(document_id), return_properties=[])
-    return [obj.uuid for obj in objects]
+    """The ids of the chunks referencing the document, any number of them
+    (``paging.fetch_all_excluding``), sorted."""
+    objects = await fetch_all_excluding(client.collections.get(collection), page_size=DOCUMENT_CHUNK_PAGE,
+                                        filters=Filter.by_ref(DOCUMENT_LINK).by_id().equal(document_id),
+                                        return_properties=[])
+    return sorted(obj.uuid for obj in objects)
 
 
 async def read_document_titles(client: WeaviateAsyncClient, collection: str, ids: list[UUID],

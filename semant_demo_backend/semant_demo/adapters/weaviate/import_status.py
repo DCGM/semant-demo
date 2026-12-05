@@ -14,12 +14,14 @@ from uuid import UUID
 from weaviate import WeaviateAsyncClient
 from weaviate.classes.query import Filter
 
-from semant_demo.adapters.weaviate.paging import fetch_all
+from semant_demo.adapters.weaviate.paging import fetch_all_excluding
+from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.features.documents.criteria import SUMMARIES_COMPUTED_AT, summary_property
 
 DOCUMENT_LINK = "document"
 DOCUMENT_PROPERTIES = ("public", "library", "title", "yearIssued")
-CHUNK_PAGE_SIZE = 1000
+DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
+"""Chunks per query of a document's read; the tests lower it to read a document in several pages."""
 
 
 @dataclass(frozen=True)
@@ -73,12 +75,13 @@ async def read_documents(client: WeaviateAsyncClient, collection: str, ids: Sequ
 
 async def read_document_chunks(client: WeaviateAsyncClient, collection: str, document_id: UUID,
                                properties: Sequence[str]) -> list[ImportedChunk]:
-    """The chunks referencing the document, with ``properties``. More chunks than Weaviate's
-    ``QUERY_MAXIMUM_RESULTS`` fail instead of being truncated (``paging.fetch_all``)."""
-    objects = await fetch_all(client.collections.get(collection), page_size=CHUNK_PAGE_SIZE,
-                              filters=Filter.by_ref(DOCUMENT_LINK).by_id().equal(document_id),
-                              return_properties=list(properties))
-    return [ImportedChunk(obj.uuid, {p: obj.properties.get(p) for p in properties}) for obj in objects]
+    """The chunks referencing the document, any number of them (``paging.fetch_all_excluding``),
+    sorted by id, with ``properties``."""
+    objects = await fetch_all_excluding(client.collections.get(collection), page_size=DOCUMENT_CHUNK_PAGE,
+                                        filters=Filter.by_ref(DOCUMENT_LINK).by_id().equal(document_id),
+                                        return_properties=list(properties))
+    return sorted((ImportedChunk(obj.uuid, {p: obj.properties.get(p) for p in properties}) for obj in objects),
+                  key=lambda chunk: chunk.id)
 
 
 async def read_vectors(client: WeaviateAsyncClient, collection: str, ids: Sequence[UUID],
