@@ -15,15 +15,17 @@ from weaviate import WeaviateAsyncClient
 from weaviate.classes.query import Filter, QueryReference
 
 from semant_demo.adapters.weaviate.paging import fetch_all_excluding
-from semant_demo.config import MAX_QUERY_RESULTS
 
 TITLE = "title"
 LANGUAGE = "language"
 TEXT = "text"
 DOCUMENT_LINK = "document"
 PUBLIC = "public"
-DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
-"""Chunks per query of a document's read; the tests lower it to read a document in several pages."""
+DOCUMENT_CHUNK_PAGE = 10_000
+"""Chunks per query of a document's read, ``config.MAX_QUERY_RESULTS``; the tests lower it to read
+a document in several pages. Not imported from ``semant_demo.config``: importing it builds the
+process-wide config, and ``tests/e2e_server.py`` loads this module (through
+``tests.fake_providers``) before it sets the environment the config reads."""
 
 
 @dataclass(frozen=True)
