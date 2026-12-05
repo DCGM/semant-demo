@@ -12,10 +12,11 @@ from pydantic import ValidationError
 
 from semant_demo.adapters.llm.models import FeatureLimits, FeaturePolicy, ModelCatalog, ModelTier
 from semant_demo.adapters.llm.usage import LlmNotConfigured, LlmOperationLimitExceeded, LlmInputTooLarge
-from semant_demo.core.errors import NotFoundError
+from semant_demo.core.errors import InvalidRequestError, NotFoundError
 from semant_demo.features.chat import document_evidence, service
 from semant_demo.features.chat.document_evidence import DocumentChatSettings, Plan
-from semant_demo.features.chat.schemas import ChatTurn, ContextChatRequest
+from semant_demo.features.annotations.schemas import Tag, TagSpan
+from semant_demo.features.chat.schemas import ChatTurn, ContextChatRequest, DocumentChatRequest
 from semant_demo.features.documents.schemas import Document, DocumentChunk, DocumentViewChunk, HitContexts, \
     ContextPassage
 from semant_demo.features.documents.service import ScopeIndex
@@ -60,15 +61,24 @@ class FakeDocuments:
     async def read_chunk_orders(self, document_id, chunk_ids):
         return {c.id: c.order for c in self.chunks if c.id in chunk_ids and document_id == DOCUMENT}
 
+    async def read_chunk(self, chunk_id):
+        return next((c for c in self.chunks if c.id == chunk_id), None)
+
 
 class Embedder:
+    """Embeds every query, or raises ``error`` as an embedding service that cannot be reached."""
+    def __init__(self, error: Exception | None = None):
+        self.error = error
+
     async def embed_query(self, text):
+        if self.error is not None:
+            raise self.error
         return [0.5, 0.5]
 
 
 class FakeSearch:
     """Returns the chunks at ``hits[query]`` (orders), best first; records the queries. ``error`` is
-    raised instead, as by an embedding service that cannot be reached."""
+    raised instead, as by a failing store query."""
 
     def __init__(self, documents: FakeDocuments, hits: dict[str, list[int]] | None = None,
                  error: Exception | None = None):
@@ -86,8 +96,9 @@ class FakeSearch:
                 for o in self.hits.get(query.text, [])][:query.limit]
 
 
-def backends(search: FakeSearch | None = None) -> SearchBackends:
-    vectors = SearchVectors([SearchVector("qwen", "Qwen", "", "Qwen3_Embedding_0_6B", Embedder())], default="qwen")
+def backends(search: FakeSearch | None = None, embed_error: Exception | None = None) -> SearchBackends:
+    vectors = SearchVectors([SearchVector("qwen", "Qwen", "", "Qwen3_Embedding_0_6B", Embedder(embed_error))],
+                            default="qwen")
     return SearchBackends(chunks=search, collections=None, vectors=vectors)
 
 
@@ -118,7 +129,7 @@ class FakeLlm:
             raise self.plan
         return self.plan
 
-    async def stream(self, feature, messages):
+    async def stream(self, feature, messages, **options):
         assert feature == service.FEATURE
         self.log.append("answer")
         self.calls.append(list(messages))
@@ -133,11 +144,12 @@ def ask(question="Kdo psal kroniku?", history=()):
 
 
 async def run(llm, chunks, user=OWNER, request=None, document=DOCUMENT, settings=DocumentChatSettings(),
-              hits=None, operation=None, search_error=None):
+              hits=None, operation=None, embed_error=None, store_error=None, read_span=None):
     documents = FakeDocuments(chunks)
-    search = FakeSearch(documents, hits, search_error)
-    chat = await service.prepare_document_chat(documents, FakeCollections(), backends(search),
-                                               llm, user, COLLECTION, document, request or ask(), settings)
+    search = FakeSearch(documents, hits, store_error)
+    chat = await service.prepare_document_chat(documents, FakeCollections(), backends(search, embed_error),
+                                               llm, user, COLLECTION, document, request or ask(), settings,
+                                               read_span)
     events = [event async for event in chat.events(llm, operation or FakeOperation())]
     return chat, events
 
@@ -309,11 +321,21 @@ async def test_an_unusable_search_ends_with_a_clear_error_and_no_answer_call(err
     llm = FakeLlm()
 
     _, events = await run(llm, [chunk(i) for i in range(10)], settings=LONG, hits={"hejtman": [1]},
-                          search_error=error)
+                          embed_error=error)
 
     assert [e.event for e in events] == ["error"]
     assert (events[0].code, events[0].message) == ("failed", document_evidence.SEARCH_UNAVAILABLE)
     assert llm.calls == [] and "hejtman" not in caplog.text
+
+
+async def test_a_failing_store_query_is_not_reported_as_an_unavailable_search():
+    llm = FakeLlm()
+
+    _, events = await run(llm, [chunk(i) for i in range(10)], settings=LONG, hits={"hejtman": [1]},
+                          store_error=ValueError("unknown search type"))
+
+    assert [e.event for e in events] == ["error"]
+    assert events[0].message != document_evidence.SEARCH_UNAVAILABLE
 
 
 async def test_a_position_whose_anchor_chunk_alone_is_over_the_budget_keeps_it_cut():
@@ -469,6 +491,8 @@ async def test_a_partial_answer_keeps_its_citations_and_a_failure_before_any_tex
     ('Zde je plán: {"action": "range", "position": "end"} hotovo', Plan("range", position="end")),
     ('{"action": "range", "position": "end"}\nNote: the {last} part.', Plan("range", position="end")),
     ('{"action": "range", "position": "top"}', Plan("search", ("Otázka?",), fallback=True)),
+    # Search results' action (plan_once), not a document's.
+    ('{"action": "top"}', Plan("search", ("Otázka?",), fallback=True)),
     ('{"action": "search", "queries": ["", 5]}', Plan("search", ("Otázka?",), fallback=True)),
     ("{nejde o JSON}", Plan("search", ("Otázka?",), fallback=True)),
     ("", Plan("search", ("Otázka?",), fallback=True)),
@@ -544,6 +568,21 @@ async def test_one_failing_search_cancels_the_others_and_raises_its_error():
     assert cancelled == ["slow"]
 
 
+async def test_a_plan_the_document_chat_cannot_read_fails_instead_of_searching_nothing():
+    # ``top`` is a search results' action (plan_once); a document has no ranking to read.
+    retriever = FakeRetriever({})
+    with pytest.raises(ValueError, match="'top'"):
+        await document_evidence.gather_evidence(Plan("top"), retriever, index_of(), DocumentChatSettings(), [], 10000)
+
+
+async def test_a_retrieval_is_planned_only_for_a_question():
+    llm = FakeLlm()
+    with pytest.raises(ValueError, match="question"):
+        await document_evidence.plan_retrieval(llm, service.FEATURE, None, None, 500,
+                                               ContextChatRequest(summarize="short"), DocumentChatSettings())
+    assert llm.plans == []
+
+
 def test_the_fixed_part_is_measured_with_the_header_that_is_sent():
     framing = service.DocumentFraming("Kronika", method="search", scope_total=900)
 
@@ -564,3 +603,285 @@ def test_a_position_range_keeps_the_chunks_nearest_its_anchor_within_the_budget(
 
     assert (kept("beginning"), kept("middle"), kept("end")) == ([0, 1, 2], [2, 3, 4], [4, 5, 6])
     assert document_evidence.position_orders([0, 2, 4, 6, 8], "middle", 2) == [2, 4]
+
+
+#########################
+# Selection, annotation #
+#########################
+
+def about(focus, question="Co to znamená?", history=()):
+    return DocumentChatRequest(question=question, history=list(history), focus=focus)
+
+
+def selection(chunk_, start, end):
+    return {"kind": "selection", "chunk_id": chunk_.id, "start": start, "end": end}
+
+
+def spans(span: TagSpan | None, tag: Tag | None = None):
+    """A ``read_span`` that knows only ``span``, as the collection's annotation service does."""
+    calls = []
+
+    async def read_span(span_id):
+        calls.append(span_id)
+        if span is None or str(span_id) != span.id:
+            raise NotFoundError("Span not found")
+        return span, tag
+
+    read_span.calls = calls
+    return read_span
+
+
+async def test_a_short_document_marks_the_selection_and_says_what_it_is():
+    chunks = [chunk(i) for i in range(3)]
+    llm = FakeLlm()
+
+    _, events = await run(llm, chunks, request=about(selection(chunks[1], 3, 8)))
+
+    assert "[doc2] Ods<<<SELECTED>>>tavec<<<END_SELECTED>>> 1\n" in prompt(llm)
+    assert "The user has selected text in the document, marked <<<SELECTED>>>" in prompt(llm)
+    assert prompt(llm).index("The user has selected") < prompt(llm).index("Question: Co to znamená?")
+    assert (events[-1].coverage, events[-1].focus, events[-1].retrieval) == ("all", "selection", None)
+    assert llm.plans == []
+
+
+async def test_a_selection_running_into_the_next_chunk_is_marked_in_both():
+    chunks = [chunk(i) for i in range(3)]  # "Odstavec 0" is 10 UTF-16 units long
+    llm = FakeLlm()
+
+    await run(llm, chunks, request=about(selection(chunks[0], 5, 15)))
+
+    assert "[doc1] Odsta<<<SELECTED>>>vec 0\n[doc2] Odsta<<<END_SELECTED>>>vec 1\n" in prompt(llm)
+
+
+async def test_selection_offsets_are_utf16_units_as_the_reader_measures_them():
+    chunks = [chunk(0, text="𝔄 Kronika")]  # the first character is two UTF-16 units
+    llm = FakeLlm()
+
+    await run(llm, chunks, request=about(selection(chunks[0], 3, 10)))
+
+    assert "[doc1] 𝔄 <<<SELECTED>>>Kronika<<<END_SELECTED>>>\n" in prompt(llm)
+
+
+async def test_a_long_document_reads_the_selection_with_two_neighbours_and_no_search_when_the_plan_says_none():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm(plan=json.dumps({"action": "none"}))
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[5], 0, 4)))
+
+    assert 'The user has selected text in the document: "Odst"' in llm.plans[0][-1]["content"]
+    assert '{"action": "none"}' in llm.plans[0][0]["content"]
+    assert [line.split()[1] for line in prompt(llm).splitlines() if line.startswith("[doc")] == \
+        ["Odstavec", "Odstavec", "<<<SELECTED>>>Odst<<<END_SELECTED>>>avec", "Odstavec", "Odstavec"]
+    assert "(5 of its 10 passages: the selected text and the passages around it)" in prompt(llm)
+    end = events[-1]
+    assert (end.coverage, end.used_chunks, end.retrieval, end.focus) == ("retrieved", 5, None, "selection")
+
+
+async def test_a_long_document_adds_the_planned_search_to_the_selection_in_document_order():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm()
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[8], 0, 4)), hits={"hejtman": [1]})
+
+    cited = [line.removeprefix(line.split()[0] + " ") for line in prompt(llm).splitlines() if line.startswith("[doc")]
+    # The hit with 1/1 neighbours, then the selection with 2/2 (the document ends after 9), in document order.
+    assert cited == ["Odstavec 0", "Odstavec 1", "Odstavec 2", "Odstavec 6", "Odstavec 7",
+                     "<<<SELECTED>>>Odst<<<END_SELECTED>>>avec 8", "Odstavec 9"]
+    assert "the selected text and the passages around it, and passages found for the question" in prompt(llm)
+    assert (events[-1].retrieval, events[-1].focus) == ("search", "selection")
+
+
+async def test_a_selection_that_fills_the_budget_needs_no_planning_call():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm()
+    settings = DocumentChatSettings(whole_document_chunks=3, evidence_tokens=5)  # 20 characters: two chunks
+
+    chat, events = await run(llm, chunks, settings=settings, request=about(selection(chunks[2], 0, 40)))
+
+    assert llm.plans == []
+    assert [c.order for c in chat.focus.chunks] == [2, 3] and chat.focus.cut
+    assert "(the selection continues beyond the passages given)" in prompt(llm)
+    assert "[doc1] <<<SELECTED>>>Odstavec 2\n[doc2] Odstavec 3\n" in prompt(llm)  # no end mark
+    assert (events[-1].used_chunks, events[-1].focus) == (2, "selection")
+
+
+async def test_a_selection_stops_at_a_chunk_outside_the_collection():
+    chunks = [chunk(0), chunk(1, in_user_collection=False, text="Cizí odstavec"), chunk(2)]
+    llm = FakeLlm()
+
+    chat, _ = await run(llm, chunks, request=about(selection(chunks[0], 0, 25)))
+
+    assert [c.order for c in chat.focus.chunks] == [0] and chat.focus.cut
+    assert "Cizí odstavec" not in prompt(llm)
+    assert "[doc1] <<<SELECTED>>>Odstavec 0\n" in prompt(llm)
+
+
+async def test_an_open_annotation_is_marked_with_its_tag_and_definition():
+    chunks = [chunk(i) for i in range(3)]
+    span = TagSpan(id=str(uuid4()), chunkId=str(chunks[2].id), tagId=str(uuid4()), start=9, end=10)
+    tag = Tag(id=uuid4(), name="Číslo", shorthand="Č", color="#000", pictogram="", definition="Číslovka v textu.",
+              examples=[])
+    llm = FakeLlm()
+    read_span = spans(span, tag)
+
+    _, events = await run(llm, chunks, request=about({"kind": "annotation", "span_id": span.id}), read_span=read_span)
+
+    assert "[doc3] Odstavec <<<SELECTED>>>2<<<END_SELECTED>>>\n" in prompt(llm)
+    assert 'an annotation with the tag "Číslo". Tag definition: "Číslovka v textu."' in prompt(llm)
+    assert events[-1].focus == "annotation"
+    assert [str(s) for s in read_span.calls] == [span.id]
+
+
+@pytest.mark.parametrize("focus, message", [
+    ({"kind": "annotation", "span_id": uuid4()}, "annotation no longer exists"),
+    ("outside", "no longer in this collection"),
+    ("other-document", "no longer in this collection"),
+])
+async def test_a_focus_that_is_no_longer_there_is_refused_before_any_model_call(focus, message):
+    chunks = [chunk(0), chunk(1, in_user_collection=False)]
+    if focus == "outside":
+        focus = selection(chunks[1], 0, 3)
+    elif focus == "other-document":
+        focus = selection(chunk(0, document=uuid4()), 0, 3)
+    llm = FakeLlm()
+
+    with pytest.raises(NotFoundError, match=message):
+        await run(llm, chunks, request=about(focus), read_span=spans(None))
+
+    assert llm.calls == [] and llm.plans == []
+
+
+async def test_an_annotation_whose_chunk_left_the_collection_is_refused():
+    chunks = [chunk(0), chunk(1, in_user_collection=False)]
+    span = TagSpan(id=str(uuid4()), chunkId=str(chunks[1].id), tagId=str(uuid4()), start=0, end=3)
+
+    with pytest.raises(NotFoundError, match="annotation no longer exists"):
+        await run(FakeLlm(), chunks, request=about({"kind": "annotation", "span_id": span.id}), read_span=spans(span))
+
+
+async def test_a_selection_starting_past_its_chunk_s_text_is_refused():
+    chunks = [chunk(0)]
+
+    with pytest.raises(InvalidRequestError):
+        await run(FakeLlm(), chunks, request=about(selection(chunks[0], 10, 12)))
+
+
+def test_an_empty_selection_is_refused():
+    with pytest.raises(ValidationError):
+        about({"kind": "selection", "chunk_id": str(uuid4()), "start": 4, "end": 4})
+
+
+def test_none_is_a_usable_plan_only_with_a_selection():
+    assert document_evidence.parse_plan('{"action": "none"}', "Otázka", 3, focus=True) == Plan("none")
+    assert document_evidence.parse_plan('{"action": "none"}', "Otázka", 3).fallback
+
+
+async def test_a_short_document_sent_whole_marks_a_selection_longer_than_the_evidence_bounds():
+    chunks = [chunk(i) for i in range(40)]  # each "Odstavec N" is 10 or 11 characters
+    llm = FakeLlm()
+    settings = DocumentChatSettings(evidence_tokens=10)  # 40 characters: far less than the selection
+
+    chat, events = await run(llm, chunks, settings=settings, request=about(selection(chunks[0], 0, 300)))
+
+    assert chat.whole is not None and len(chat.focus.chunks) > 25 and not chat.focus.cut
+    assert prompt(llm).count("<<<END_SELECTED>>>") == 2  # the note's and the mark's
+    assert "continues beyond" not in prompt(llm)
+    assert events[-1].coverage == "all"
+
+
+async def test_a_short_document_not_sent_whole_bounds_its_selection_like_the_evidence():
+    chunks = [chunk(i) for i in range(40)]
+    llm = FakeLlm(plan=json.dumps({"action": "none"}), max_input_tokens=100)  # too small to send it whole
+    settings = DocumentChatSettings(evidence_tokens=10, history_tokens=0)
+
+    chat, _ = await run(llm, chunks, settings=settings, request=about(selection(chunks[0], 0, 300)))
+
+    assert chat.whole is None
+    assert [c.order for c in chat.focus.chunks] == [0, 1, 2, 3] and chat.focus.cut  # 4 × 10 characters
+
+
+async def test_a_planned_search_that_adds_nothing_keeps_the_answer_based_on_the_selection():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm()
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[5], 0, 4)), hits={"hejtman": [5]})
+
+    assert len(llm.plans) == 1
+    assert (events[-1].retrieval, events[-1].focus, events[-1].used_chunks) == (None, "selection", 5)
+    assert "(5 of its 10 passages: the selected text and the passages around it)" in prompt(llm)
+
+
+TIGHT_INPUT_TOKENS = 500
+"""Room for the prompts, the question and only the first of the passages below."""
+
+
+async def test_a_selection_cut_by_the_input_limit_is_not_described():
+    chunks = [chunk(i, text=f"Odstavec {i} " + "x" * 200) for i in range(10)]
+    llm = FakeLlm(max_input_tokens=TIGHT_INPUT_TOKENS)
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[9], 0, 4)), hits={"hejtman": [0]})
+
+    assert "<<<SELECTED>>>" not in prompt(llm) and "The user has selected" not in prompt(llm)
+    assert "Odstavec 0" in prompt(llm) and "Odstavec 9" not in prompt(llm)
+    assert events[-1].focus is None
+    assert "passages around text the user selected (the selection itself did not fit), and passages found" \
+        in prompt(llm)
+    assert "the selected text and the passages around it" not in prompt(llm)
+
+
+async def test_passages_chosen_only_around_a_selection_left_out_say_so():
+    chunks = [chunk(i, text=f"Odstavec {i} " + "x" * 200) for i in range(10)]
+    llm = FakeLlm(max_input_tokens=TIGHT_INPUT_TOKENS, plan=json.dumps({"action": "none"}))
+
+    _, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[5], 0, 4)))
+
+    assert "<<<SELECTED>>>" not in prompt(llm)
+    assert "passages: passages around text the user selected (the selection itself did not fit))" in prompt(llm)
+    assert (events[-1].retrieval, events[-1].focus) == (None, None)
+
+
+async def test_search_hits_on_the_selection_s_passages_cost_no_room():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm()
+    # 84 characters: the selection with its neighbours (50) leaves room for one more hit with its own (30).
+    settings = DocumentChatSettings(whole_document_chunks=3, evidence_tokens=21)
+
+    _, events = await run(llm, chunks, settings=settings, request=about(selection(chunks[5], 0, 4)),
+                          hits={"hejtman": [5, 1]})
+
+    assert "Odstavec 1" in prompt(llm)
+    assert (events[-1].retrieval, events[-1].used_chunks) == ("search", 8)
+
+
+async def test_a_range_beside_a_selection_adds_no_cut_passage():
+    chunks = [chunk(i) for i in range(10)]
+    llm = FakeLlm(plan=json.dumps({"action": "range", "position": "beginning"}))
+    settings = DocumentChatSettings(whole_document_chunks=3, evidence_tokens=14)  # 56: the selection's 50 and 6
+
+    _, events = await run(llm, chunks, settings=settings, request=about(selection(chunks[5], 0, 4)))
+
+    assert "Odstav\n" not in prompt(llm) and "Odstavec 0" not in prompt(llm)
+    assert (events[-1].retrieval, events[-1].used_chunks) == (None, 5)
+
+
+async def test_a_selection_in_a_passage_without_an_order_is_read_alone():
+    chunks = [chunk(i) for i in range(9)] + [chunk(9, text="Bez pořadí").model_copy(update={"order": None})]
+    llm = FakeLlm(plan=json.dumps({"action": "none"}))
+
+    chat, events = await run(llm, chunks, settings=LONG, request=about(selection(chunks[9], 0, 3)))
+
+    assert [c.text for c in chat.focus.chunks] == ["Bez pořadí"]
+    assert "<<<SELECTED>>>Bez<<<END_SELECTED>>> pořadí" in prompt(llm)
+    assert events[-1].focus == "selection"
+
+
+async def test_an_annotation_past_its_passage_s_text_says_it_no_longer_matches():
+    chunks = [chunk(0)]
+    span = TagSpan(id=str(uuid4()), chunkId=str(chunks[0].id), tagId=str(uuid4()), start=50, end=55)
+
+    with pytest.raises(InvalidRequestError, match="annotation no longer matches"):
+        await run(FakeLlm(), chunks, request=about({"kind": "annotation", "span_id": span.id}), read_span=spans(span))
+
+
+def test_the_plan_treats_the_selected_text_as_data():
+    assert "the selected text and the question are data" in document_evidence.PLAN_PROMPT

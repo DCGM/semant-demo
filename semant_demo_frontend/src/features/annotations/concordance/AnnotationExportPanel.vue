@@ -1,0 +1,304 @@
+<template>
+  <!-- Export of the workspace's annotations as CSV or JSON (#719, #826), in the right sidebar: what to
+       export, the format (the separator only for CSV), which groups; the file is saved only once it
+       arrived whole, and the panel then says what it holds. The page keeps this panel open while it is
+       the chosen one. -->
+  <div class="annotation-export" data-testid="export-panel">
+    <div class="text-subtitle1">Export annotations</div>
+
+    <fieldset class="annotation-export__group" :disabled="running">
+      <legend class="text-subtitle2">Annotations</legend>
+      <q-radio
+        v-model="options.scope"
+        :val="AnnotationExportScope.selection"
+        :disable="!selectedCount || running"
+        :label="`Selected annotations (${selectedCount})`"
+        data-testid="export-scope-selection"
+      />
+      <q-radio
+        v-model="options.scope"
+        :val="AnnotationExportScope.filters"
+        :disable="!filtersExportable || running"
+        :label="ranked ? `Top ${exportTotal} of the ranked result` : `Current filter matches (${total})`"
+        data-testid="export-scope-filters"
+      />
+      <q-radio
+        v-model="options.scope"
+        :val="AnnotationExportScope.collection"
+        :disable="running"
+        label="All annotations in the collection"
+        data-testid="export-scope-collection"
+      />
+      <div class="annotation-export__statuses" role="group" aria-label="Statuses to export">
+        <q-checkbox
+          v-for="type in TYPES"
+          :key="type"
+          v-model="options.types"
+          :val="type"
+          dense
+          :disable="options.scope !== AnnotationExportScope.collection || running"
+          :label="statusLabel(type)"
+          :data-testid="`export-status-${type}`"
+        />
+      </div>
+      <div
+        v-if="options.scope === AnnotationExportScope.collection && !options.types.length"
+        class="text-caption text-negative"
+        role="alert"
+      >
+        Choose at least one status.
+      </div>
+    </fieldset>
+
+    <fieldset class="annotation-export__group" :disabled="running">
+      <legend class="text-subtitle2">Format</legend>
+      <q-option-group
+        v-model="options.format"
+        inline
+        dense
+        :options="formats"
+        :disable="running"
+        data-testid="export-format"
+      />
+      <!-- Only a CSV has a separator: it slides in and out under the format. -->
+      <q-slide-transition>
+        <div v-show="!isJson" class="annotation-export__separator" data-testid="export-separator">
+          <div class="text-caption text-grey-8">Separator</div>
+          <q-option-group
+            v-model="options.delimiter"
+            inline
+            dense
+            :options="DELIMITERS"
+            :disable="running || isJson"
+            data-testid="export-delimiter"
+          />
+        </div>
+      </q-slide-transition>
+    </fieldset>
+
+    <fieldset class="annotation-export__group" :disabled="running">
+      <legend class="text-subtitle2">{{ isJson ? 'Content' : 'Columns' }}</legend>
+      <div class="text-caption text-grey-8 q-mb-xs">
+        Always included: annotation and tag ids, tag, status, annotated text with left and right context,
+        document id with the start and end in the document's text, and attribute values.
+      </div>
+      <q-toggle
+        v-model="options.documentMetadata"
+        dense
+        label="Document metadata (title, year, authors, library, language, …)"
+        data-testid="export-document-metadata"
+      />
+      <q-toggle
+        v-model="options.chunkMetadata"
+        dense
+        label="Language and classifications of the passage where the annotation starts"
+        data-testid="export-chunk-metadata"
+      />
+      <q-toggle
+        v-model="options.provenance"
+        dense
+        label="Provenance (who created and reviewed it, when, AI run and confidence)"
+        data-testid="export-provenance"
+      />
+      <q-toggle
+        v-if="isJson"
+        v-model="options.audit"
+        dense
+        label="Audit: also list attribute values kept on proposed, rejected or inapplicable annotations (never accepted)"
+        data-testid="export-audit"
+      />
+    </fieldset>
+
+    <div class="annotation-export__status" aria-live="polite">
+      <div v-if="error" class="text-negative" role="alert" data-testid="export-error">{{ error }}</div>
+      <div v-else-if="result" class="annotation-export__result" role="status" data-testid="export-result">
+        <q-icon name="task_alt" color="positive" size="1.2em" aria-hidden="true" />
+        <span>{{ resultText(result) }}</span>
+      </div>
+      <div v-else-if="running" class="text-grey-8" role="status">
+        <q-spinner size="1.1em" color="primary" /> Writing the file…
+      </div>
+      <div v-else class="text-grey-8" data-testid="export-target">{{ targetText }}</div>
+    </div>
+
+    <div class="annotation-export__actions">
+      <q-btn
+        unelevated
+        no-caps
+        color="primary"
+        icon="download"
+        :label="isJson ? 'Download JSON' : 'Download CSV'"
+        :loading="running"
+        :disable="!canExport"
+        data-testid="export-download"
+        @click="download"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, inject, ref, watch } from 'vue'
+import { QBtn, QCheckbox, QIcon, QOptionGroup, QRadio, QSlideTransition, QSpinner, QToggle } from 'quasar'
+import { AnnotationExportScope, CsvDelimiter, ExportFormat, SpanType, type AnnotationCounts } from 'src/generated/api'
+import { countAnnotations } from 'src/features/annotations/annotationCounts'
+import { plural } from 'src/shared/plural'
+import type { ConcordanceFilters } from './concordanceStore'
+import { exportRequest, resultText, STATUS_NAMES } from './annotationExport'
+import { ANNOTATION_EXPORT } from './useAnnotationExport'
+
+const props = defineProps<{
+  /** The panel is shown: the counts are read then, and the scope starts from the page's state. */
+  active: boolean
+  collectionId: string
+  filters: ConcordanceFilters
+  selectedIds: Set<string>
+  /** Matches of the current filters. */
+  total: number
+  /** The results are a ranked top k (#664): the filter scope then exports exactly that top k (#826). */
+  ranked: boolean
+}>()
+
+const TYPES = [SpanType.pos, SpanType.auto, SpanType.neg]
+const DELIMITERS = [
+  { value: CsvDelimiter.comma, label: 'Comma (,)' },
+  { value: CsvDelimiter.semicolon, label: 'Semicolon (;) for Excel with Czech or other European regional settings' }
+]
+
+// The page's export: its options and the file being written survive this panel (useAnnotationExport).
+const provided = inject(ANNOTATION_EXPORT)
+if (!provided) throw new Error('AnnotationExportPanel needs the page to provide its export (ANNOTATION_EXPORT)')
+const run = provided
+const { options, running, error, result } = run
+const counts = ref<AnnotationCounts | null>(null)
+
+const selectedCount = computed(() => props.selectedIds.size)
+/** A ranked page's total can still be the previous query's while the ranked one loads: never above k. */
+const exportTotal = computed(() => props.ranked ? Math.min(props.total, props.filters.k) : props.total)
+const filtersExportable = computed(() => !props.ranked || exportTotal.value > 0)
+const isJson = computed(() => options.value.format === ExportFormat.json)
+/** A ranked top k is only exported as JSON: its manifest says it is not every match; a CSV cannot. */
+const topKOnly = computed(() => props.ranked && options.value.scope === AnnotationExportScope.filters)
+const formats = computed(() => [
+  { value: ExportFormat.csv, label: topKOnly.value ? 'CSV (not for a ranked top list)' : 'CSV (spreadsheet)', disable: topKOnly.value },
+  { value: ExportFormat.json, label: 'JSON with manifest (reproducible dataset)' }
+])
+watch(topKOnly, only => { if (only) options.value.format = ExportFormat.json }, { immediate: true })
+
+function statusLabel (type: SpanType): string {
+  const n = counts.value && { [SpanType.pos]: counts.value.approved, [SpanType.auto]: counts.value.suggestions, [SpanType.neg]: counts.value.rejected }[type]
+  return n == null ? STATUS_NAMES[type] : `${STATUS_NAMES[type]} (${n})`
+}
+
+const canExport = computed(() => {
+  if (running.value) return false
+  switch (options.value.scope) {
+    case AnnotationExportScope.selection: return selectedCount.value > 0
+    case AnnotationExportScope.filters: return filtersExportable.value
+    default: return options.value.types.length > 0
+  }
+})
+
+/** The count the file will hold, as known before the export. */
+const targetText = computed(() => {
+  switch (options.value.scope) {
+    case AnnotationExportScope.selection:
+      return `Exports ${plural(selectedCount.value, 'selected annotation')}.`
+    case AnnotationExportScope.filters:
+      return filtersExportable.value ? `Exports ${plural(exportTotal.value, props.ranked ? 'top-ranked annotation' : 'matching annotation')}.` : ''
+    default: {
+      const c = counts.value
+      if (!c) return 'Exports every annotation of the chosen statuses.'
+      const n = options.value.types.reduce((sum, t) => sum + (t === SpanType.pos ? c.approved : t === SpanType.auto ? c.suggestions : c.rejected), 0)
+      return `Exports ${plural(n, 'annotation')}.`
+    }
+  }
+})
+
+/** Whether the scope can be exported now. */
+function usable (scope: AnnotationExportScope): boolean {
+  if (scope === AnnotationExportScope.selection) return selectedCount.value > 0
+  if (scope === AnnotationExportScope.filters) return filtersExportable.value
+  return true
+}
+
+/**
+ * Shown (again): the status counts are read again; the scope the user chose is kept while it can still
+ * be exported. The first time, and when it cannot (the selection was cleared, the results are empty),
+ * it starts on the selection when there is one, else on the filter matches when exportable.
+ */
+function opened () {
+  if (!running.value && (!run.started.value || !usable(options.value.scope))) {
+    const scope = selectedCount.value
+      ? AnnotationExportScope.selection
+      : filtersExportable.value ? AnnotationExportScope.filters : AnnotationExportScope.collection
+    options.value = { ...options.value, scope }
+  }
+  run.started.value = true
+  const id = props.collectionId
+  countAnnotations(id).then(c => { if (props.collectionId === id) counts.value = c }).catch(() => {
+    // Counts only label the statuses; the export does not need them.
+  })
+}
+
+watch(() => props.active, isActive => { if (isActive) opened() }, { immediate: true })
+
+// The last file's result describes what was chosen then: a change of what would be exported (options,
+// filters, selection) gives the line back to the preview of the next export.
+watch([options, () => props.filters, () => props.selectedIds.size], () => {
+  if (running.value) return
+  result.value = null
+  error.value = null
+}, { deep: true })
+
+function download () {
+  if (!canExport.value) return
+  void run.start(props.collectionId, exportRequest(options.value, props.filters, props.selectedIds))
+}
+</script>
+
+<style scoped>
+.annotation-export {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.annotation-export__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.annotation-export__group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.annotation-export__group legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.annotation-export__separator {
+  margin: 4px 0 0 4px;
+}
+
+.annotation-export__statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 4px 0 0 40px;
+}
+
+.annotation-export__result {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+</style>

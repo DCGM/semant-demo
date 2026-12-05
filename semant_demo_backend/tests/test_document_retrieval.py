@@ -7,14 +7,16 @@ of which only the chunks linked to that collection count (ADR 0006). Every read 
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 
-from semant_demo.core.errors import InvalidRequestError, NotFoundError
+from semant_demo.core.errors import InvalidRequestError, NotFoundError, ServiceUnavailableError
 from semant_demo.features.documents import service
 from semant_demo.features.documents.schemas import Document, DocumentChunk
 from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.search import service as search_service
-from semant_demo.features.search.schemas import Op, SearchResultChunk, SearchType
+from semant_demo.features.search.schemas import ChunkQuery, Op, SearchResultChunk, SearchType
+from semant_demo.features.search.scoped import RESULTS_SEARCH_UNAVAILABLE, ResultsRetriever
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.search.vectors import SearchVector, SearchVectors
 from semant_demo.features.user_collections.access import AuthenticationRequired
@@ -213,6 +215,54 @@ async def test_a_requested_chunk_beyond_the_budget_is_omitted():
     assert (result.omitted_chunk_ids, result.truncated) == ([c[12].id], True)
 
 
+PUBLIC_SCOPE = DocumentScope(PUBLIC_DOC)
+
+
+def with_public_document(documents, count=10):
+    """``documents`` with a public document of ``count`` chunks besides RESTRICTED_DOC (orders 0..count-1)."""
+    public = chunks_of(PUBLIC_DOC, count, text=lambda order: "y" * 10)
+    documents.chunks.extend(public)
+    return public
+
+
+async def test_hits_in_several_documents_are_grouped_by_document_never_merged_across_them():
+    documents = FakeDocuments(count=10)
+    r = documents.chunks[:]
+    p = with_public_document(documents)
+
+    result = await service.read_scoped_hit_contexts(
+        documents, [(PUBLIC_SCOPE, p[5].id), (SCOPE, r[5].id), (PUBLIC_SCOPE, p[6].id)], 1, 1)
+
+    # The same orders in two documents stay apart; documents in the order of their first hit.
+    assert [(p_.chunks[0].document, orders(p_)) for p_ in result.passages] == [
+        (PUBLIC_DOC, [4, 5, 6, 7]), (RESTRICTED_DOC, [4, 5, 6])]
+    assert result.passages[0].anchor_chunk_ids == [p[5].id, p[6].id]
+    assert (result.omitted_chunk_ids, result.truncated) == ([], False)
+
+
+async def test_the_budget_is_shared_by_the_documents_in_priority_order():
+    documents = FakeDocuments(count=10, text=lambda order: "x" * 10)
+    r = documents.chunks[:]
+    p = with_public_document(documents)
+
+    # Room for 3 chunks: both hits, then the first hit's nearest neighbour before it.
+    result = await service.read_scoped_hit_contexts(documents, [(PUBLIC_SCOPE, p[5].id), (SCOPE, r[5].id)],
+                                                    1, 1, max_chars=30)
+
+    assert [(p_.chunks[0].document, orders(p_)) for p_ in result.passages] == [
+        (PUBLIC_DOC, [4, 5]), (RESTRICTED_DOC, [5])]
+    assert result.truncated
+
+
+async def test_a_hit_paired_with_another_documents_scope_is_omitted():
+    documents = FakeDocuments(count=10)
+    p = with_public_document(documents)
+
+    result = await service.read_scoped_hit_contexts(documents, [(SCOPE, p[5].id)], 1, 1)
+
+    assert (result.passages, result.omitted_chunk_ids) == ([], [p[5].id])
+
+
 async def test_a_chunk_whose_order_changed_between_the_reads_is_omitted():
     documents = FakeDocuments(count=10)
     moved = documents.chunks[4]
@@ -340,3 +390,94 @@ async def test_searches_are_bounded(arguments):
         await search_service.search_document_passages(search_backends(chunks), SCOPE,
                                                       **{"query": "hejtman", **arguments})
     assert chunks.queries == []
+
+
+###################################
+# A search's results (#930)       #
+###################################
+
+class FailingEmbedder:
+    def __init__(self, error):
+        self.error = error
+
+    async def embed_query(self, text):
+        raise self.error
+
+
+def results_scope(ids, embedder=None):
+    vector = SearchVector("qwen", "Qwen", "", "Qwen3_Embedding_0_6B", embedder or Embedder())
+    return search_service.ResultsScope(chunk_ids=frozenset(ids),
+                                       restrictions=ChunkQuery(text="", mode=SearchType.text, limit=1,
+                                                               chunk_ids=frozenset(ids)),
+                                       vector=vector)
+
+
+class NoStore:
+    """Any store call fails the test."""
+    def __getattr__(self, name):
+        raise AssertionError(f"unexpected store call {name}")
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError("embedding service down"), ValueError("Expected 1 embedding"),
+                                   KeyError("data")])
+async def test_an_unusable_embedding_of_a_results_search_is_service_unavailable(error, caplog):
+    scope = results_scope([uuid4()], FailingEmbedder(error))
+    retriever = ResultsRetriever(NoStore(), SearchBackends(chunks=NoStore(), collections=None, vectors=None), scope)
+
+    with pytest.raises(ServiceUnavailableError) as raised:
+        await retriever.search("hejtman", 5)
+
+    assert str(raised.value) == RESULTS_SEARCH_UNAVAILABLE
+    assert "hejtman" not in caplog.text
+
+
+@pytest.mark.parametrize("arguments", [(11, 0, None), (0, -1, None), (0, 0, -1)])
+async def test_result_contexts_are_bounded_before_any_store_call(arguments):
+    scope = results_scope([uuid4()])
+
+    with pytest.raises(InvalidRequestError):
+        await search_service.read_result_contexts(NoStore(), SearchBackends(chunks=NoStore(), collections=NoStore(),
+                                                                             vectors=None),
+                                                  scope, list(scope.chunk_ids), *arguments)
+
+
+async def test_result_ids_outside_the_scope_or_not_uuids_read_nothing():
+    inside, outside = uuid4(), uuid4()
+    scope = results_scope([inside])
+
+    result = await search_service.read_result_contexts(
+        NoStore(), SearchBackends(chunks=NoStore(), collections=NoStore(), vectors=None), scope,
+        [str(outside), "garbled", 7], 1, 1)
+
+    assert (result.passages, result.omitted_chunk_ids) == ([], [outside])
+
+
+async def test_result_contexts_count_the_ids_as_given_before_parsing_them():
+    scope = results_scope([uuid4()])
+
+    with pytest.raises(InvalidRequestError):
+        await search_service.read_result_contexts(
+            NoStore(), SearchBackends(chunks=NoStore(), collections=NoStore(), vectors=None), scope,
+            ["garbled"] * (service.MAX_CONTEXT_HITS + 1), 0, 0)
+
+
+async def test_a_failing_store_query_of_a_results_search_is_not_an_unavailable_search():
+    class FailingChunks:
+        async def ranked_ids(self, query):
+            raise ValueError("unknown search type")
+
+    scope = results_scope([uuid4()])
+    retriever = ResultsRetriever(NoStore(), SearchBackends(chunks=FailingChunks(), collections=None, vectors=None),
+                                 scope)
+
+    with pytest.raises(ValueError, match="unknown search type"):
+        await retriever.search("hejtman", 5)
+
+
+async def test_one_document_in_two_scopes_is_refused():
+    documents = FakeDocuments(count=10)
+
+    with pytest.raises(ValueError):
+        await service.read_scoped_hit_contexts(documents, [(SCOPE, documents.chunks[1].id),
+                                                           (DocumentScope(RESTRICTED_DOC), documents.chunks[2].id)],
+                                               0, 0)

@@ -44,7 +44,6 @@ import type {
   CollectionPassagesRequest,
   CollectionPerson,
   CollectionStats,
-  ContextChatRequest,
   CorpusDistributions,
   CorpusDistributionsRequest,
   CorpusOverview,
@@ -57,6 +56,7 @@ import type {
   DistanceUnit,
   Document,
   DocumentBrowse,
+  DocumentChatRequest,
   DocumentChunkWindow,
   DocumentDetail,
   DocumentPages,
@@ -65,7 +65,6 @@ import type {
   DocumentSearchRequest,
   DocumentSearchResponse,
   DocumentStats,
-  DocumentSummaryResponse,
   ExplainRequest,
   FeedbackRequest,
   HTTPValidationError,
@@ -109,7 +108,6 @@ import type {
   SpanType,
   SuggestSpansRequest,
   SuggestSpansSelectionRequest,
-  SummaryLength,
   SummaryResponse,
   Tag,
   TagSpan,
@@ -181,8 +179,6 @@ import {
     CollectionPersonToJSON,
     CollectionStatsFromJSON,
     CollectionStatsToJSON,
-    ContextChatRequestFromJSON,
-    ContextChatRequestToJSON,
     CorpusDistributionsFromJSON,
     CorpusDistributionsToJSON,
     CorpusDistributionsRequestFromJSON,
@@ -207,6 +203,8 @@ import {
     DocumentToJSON,
     DocumentBrowseFromJSON,
     DocumentBrowseToJSON,
+    DocumentChatRequestFromJSON,
+    DocumentChatRequestToJSON,
     DocumentChunkWindowFromJSON,
     DocumentChunkWindowToJSON,
     DocumentDetailFromJSON,
@@ -223,8 +221,6 @@ import {
     DocumentSearchResponseToJSON,
     DocumentStatsFromJSON,
     DocumentStatsToJSON,
-    DocumentSummaryResponseFromJSON,
-    DocumentSummaryResponseToJSON,
     ExplainRequestFromJSON,
     ExplainRequestToJSON,
     FeedbackRequestFromJSON,
@@ -311,8 +307,6 @@ import {
     SuggestSpansRequestToJSON,
     SuggestSpansSelectionRequestFromJSON,
     SuggestSpansSelectionRequestToJSON,
-    SummaryLengthFromJSON,
-    SummaryLengthToJSON,
     SummaryResponseFromJSON,
     SummaryResponseToJSON,
     TagFromJSON,
@@ -384,7 +378,7 @@ export interface BulkUpdateTagSpansApiTagSpansBulkUpdatePostRequest {
 export interface ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest {
     collectionId: string;
     documentId: string;
-    contextChatRequest: ContextChatRequest;
+    documentChatRequest: DocumentChatRequest;
 }
 
 export interface ChatAboutSearchResultsApiSearchChatPostRequest {
@@ -770,18 +764,6 @@ export interface SuggestSpansThoroughApiAiSuggestSpansThoroughPostRequest {
     suggestSpansRequest: SuggestSpansRequest;
 }
 
-export interface SummarizeApiSummarizeSummaryTypePostRequest {
-    summaryType: string;
-    searchResponse: SearchResponse;
-    length?: SummaryLength | null;
-}
-
-export interface SummarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequest {
-    collectionId: string;
-    documentId: string;
-    length?: SummaryLength | null;
-}
-
 export interface UnshareCollectionApiUserCollectionsCollectionIdShareUserIdDeleteRequest {
     collectionId: string;
     userId: string;
@@ -1029,18 +1011,18 @@ export interface DefaultApiInterface {
      * Creates request options for chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost without sending the request
      * @param {string} collectionId 
      * @param {string} documentId 
-     * @param {ContextChatRequest} contextChatRequest 
+     * @param {DocumentChatRequest} documentChatRequest 
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
      */
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text. ``focus``: the user\'s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\'s text 400. ``summarize``: the document summary instead (#249, #651), of the first ``chunk_limit`` chunks in the collection.
      * @summary Chat About Document
      * @param {string} collectionId 
      * @param {string} documentId 
-     * @param {ContextChatRequest} contextChatRequest 
+     * @param {DocumentChatRequest} documentChatRequest 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
@@ -1048,7 +1030,7 @@ export interface DefaultApiInterface {
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text. ``focus``: the user\'s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\'s text 400. ``summarize``: the document summary instead (#249, #651), of the first ``chunk_limit`` chunks in the collection.
      * Chat About Document
      */
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
@@ -1062,7 +1044,7 @@ export interface DefaultApiInterface {
     chatAboutSearchResultsApiSearchChatPostRequestOpts(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): they are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text.
+     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): the search\'s ranking or the user\'s selection of it. They are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. A few results (``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS`` instead (#651).
      * @summary Chat About Search Results
      * @param {SearchChatRequest} searchChatRequest 
      * @param {*} [options] Override http request option.
@@ -1072,7 +1054,7 @@ export interface DefaultApiInterface {
     chatAboutSearchResultsApiSearchChatPostRaw(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
 
     /**
-     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): they are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text.
+     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): the search\'s ranking or the user\'s selection of it. They are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. A few results (``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS`` instead (#651).
      * Chat About Search Results
      */
     chatAboutSearchResultsApiSearchChatPost(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
@@ -3123,62 +3105,6 @@ export interface DefaultApiInterface {
     suggestSpansThoroughApiAiSuggestSpansThoroughPost(requestParameters: SuggestSpansThoroughApiAiSuggestSpansThoroughPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
-     * Creates request options for summarizeApiSummarizeSummaryTypePost without sending the request
-     * @param {string} summaryType 
-     * @param {SearchResponse} searchResponse 
-     * @param {SummaryLength} [length] Length level of the summary; the configured default when omitted.
-     * @throws {RequiredError}
-     * @memberof DefaultApiInterface
-     */
-    summarizeApiSummarizeSummaryTypePostRequestOpts(requestParameters: SummarizeApiSummarizeSummaryTypePostRequest): Promise<runtime.RequestOpts>;
-
-    /**
-     * A summary of the search results. A failed generation answers 200 with the configured fallback text and ``failed``; a refusal by the server (e.g. 413 for an input above the feature\'s limit) answers with its status and safe message.
-     * @summary Summarize
-     * @param {string} summaryType 
-     * @param {SearchResponse} searchResponse 
-     * @param {SummaryLength} [length] Length level of the summary; the configured default when omitted.
-     * @param {*} [options] Override http request option.
-     * @throws {RequiredError}
-     * @memberof DefaultApiInterface
-     */
-    summarizeApiSummarizeSummaryTypePostRaw(requestParameters: SummarizeApiSummarizeSummaryTypePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SummaryResponse>>;
-
-    /**
-     * A summary of the search results. A failed generation answers 200 with the configured fallback text and ``failed``; a refusal by the server (e.g. 413 for an input above the feature\'s limit) answers with its status and safe message.
-     * Summarize
-     */
-    summarizeApiSummarizeSummaryTypePost(requestParameters: SummarizeApiSummarizeSummaryTypePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SummaryResponse>;
-
-    /**
-     * Creates request options for summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost without sending the request
-     * @param {string} collectionId 
-     * @param {string} documentId 
-     * @param {SummaryLength} [length] Length level of the summary; the configured default when omitted.
-     * @throws {RequiredError}
-     * @memberof DefaultApiInterface
-     */
-    summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequestOpts(requestParameters: SummarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequest): Promise<runtime.RequestOpts>;
-
-    /**
-     * Summarizes the current document of a collection (#249), with citations to the chunks the summary was built from. Collection-scoped (needs read access, as the matching ``GET /api/user_collections/{collection_id}/documents/{document_id}`` route does); the document must belong to the collection. A generation failure answers 502 (413 for an input above the feature\'s limit), the same convention ``POST /api/question`` uses, rather than a 200 whose ``summary`` is quietly the configured fallback text.
-     * @summary Summarize Document
-     * @param {string} collectionId 
-     * @param {string} documentId 
-     * @param {SummaryLength} [length] Length level of the summary; the configured default when omitted.
-     * @param {*} [options] Override http request option.
-     * @throws {RequiredError}
-     * @memberof DefaultApiInterface
-     */
-    summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRaw(requestParameters: SummarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<DocumentSummaryResponse>>;
-
-    /**
-     * Summarizes the current document of a collection (#249), with citations to the chunks the summary was built from. Collection-scoped (needs read access, as the matching ``GET /api/user_collections/{collection_id}/documents/{document_id}`` route does); the document must belong to the collection. A generation failure answers 502 (413 for an input above the feature\'s limit), the same convention ``POST /api/question`` uses, rather than a 200 whose ``summary`` is quietly the configured fallback text.
-     * Summarize Document
-     */
-    summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost(requestParameters: SummarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DocumentSummaryResponse>;
-
-    /**
      * Creates request options for textUploadAvailabilityApiTextDocumentsAvailabilityGet without sending the request
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
@@ -3887,10 +3813,10 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             );
         }
 
-        if (requestParameters['contextChatRequest'] == null) {
+        if (requestParameters['documentChatRequest'] == null) {
             throw new runtime.RequiredError(
-                'contextChatRequest',
-                'Required parameter "contextChatRequest" was null or undefined when calling chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost().'
+                'documentChatRequest',
+                'Required parameter "documentChatRequest" was null or undefined when calling chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost().'
             );
         }
 
@@ -3915,12 +3841,12 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
-            body: ContextChatRequestToJSON(requestParameters['contextChatRequest']),
+            body: DocumentChatRequestToJSON(requestParameters['documentChatRequest']),
         };
     }
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text. ``focus``: the user\'s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\'s text 400. ``summarize``: the document summary instead (#249, #651), of the first ``chunk_limit`` chunks in the collection.
      * Chat About Document
      */
     async chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -3931,7 +3857,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text.
+     * Streams an answer to ``question`` about the document, from its chunks in the collection only (#248). A short document is sent whole; from a longer one, the passages a planning call chooses for the question (#843). The client sends the earlier turns (``history``) and never source text. ``focus``: the user\'s selection or open annotation in the reader, which the answer is given with its surroundings; one that is no longer there is 404, and offsets outside its passage\'s text 400. ``summarize``: the document summary instead (#249, #651), of the first ``chunk_limit`` chunks in the collection.
      * Chat About Document
      */
     async chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
@@ -3973,7 +3899,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): they are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text.
+     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): the search\'s ranking or the user\'s selection of it. They are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. A few results (``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS`` instead (#651).
      * Chat About Search Results
      */
     async chatAboutSearchResultsApiSearchChatPostRaw(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -3984,7 +3910,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): they are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text.
+     * Streams an answer to ``question`` about the search results ``chunk_ids`` only (#245): the search\'s ranking or the user\'s selection of it. They are read again under the search\'s ``criteria`` and collection, and those the search could not have returned are left out. A few results (``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are sent whole; for more, one planning call chooses a search within them or their best-ranked ones, while streaming (#931). Signed-out users may ask about public results under the daily AI allowance. The client sends the earlier turns and never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS`` instead (#651).
      * Chat About Search Results
      */
     async chatAboutSearchResultsApiSearchChatPost(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
@@ -8558,136 +8484,6 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async suggestSpansThoroughApiAiSuggestSpansThoroughPost(requestParameters: SuggestSpansThoroughApiAiSuggestSpansThoroughPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.suggestSpansThoroughApiAiSuggestSpansThoroughPostRaw(requestParameters, initOverrides);
-    }
-
-    /**
-     * Creates request options for summarizeApiSummarizeSummaryTypePost without sending the request
-     */
-    async summarizeApiSummarizeSummaryTypePostRequestOpts(requestParameters: SummarizeApiSummarizeSummaryTypePostRequest): Promise<runtime.RequestOpts> {
-        if (requestParameters['summaryType'] == null) {
-            throw new runtime.RequiredError(
-                'summaryType',
-                'Required parameter "summaryType" was null or undefined when calling summarizeApiSummarizeSummaryTypePost().'
-            );
-        }
-
-        if (requestParameters['searchResponse'] == null) {
-            throw new runtime.RequiredError(
-                'searchResponse',
-                'Required parameter "searchResponse" was null or undefined when calling summarizeApiSummarizeSummaryTypePost().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        if (requestParameters['length'] != null) {
-            queryParameters['length'] = requestParameters['length'];
-        }
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
-
-        if (this.configuration && this.configuration.accessToken) {
-            // oauth required
-            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
-        }
-
-
-        let urlPath = `/api/summarize/{summary_type}`;
-        urlPath = urlPath.replace(`{${"summary_type"}}`, encodeURIComponent(String(requestParameters['summaryType'])));
-
-        return {
-            path: urlPath,
-            method: 'POST',
-            headers: headerParameters,
-            query: queryParameters,
-            body: SearchResponseToJSON(requestParameters['searchResponse']),
-        };
-    }
-
-    /**
-     * A summary of the search results. A failed generation answers 200 with the configured fallback text and ``failed``; a refusal by the server (e.g. 413 for an input above the feature\'s limit) answers with its status and safe message.
-     * Summarize
-     */
-    async summarizeApiSummarizeSummaryTypePostRaw(requestParameters: SummarizeApiSummarizeSummaryTypePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SummaryResponse>> {
-        const requestOptions = await this.summarizeApiSummarizeSummaryTypePostRequestOpts(requestParameters);
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => SummaryResponseFromJSON(jsonValue));
-    }
-
-    /**
-     * A summary of the search results. A failed generation answers 200 with the configured fallback text and ``failed``; a refusal by the server (e.g. 413 for an input above the feature\'s limit) answers with its status and safe message.
-     * Summarize
-     */
-    async summarizeApiSummarizeSummaryTypePost(requestParameters: SummarizeApiSummarizeSummaryTypePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SummaryResponse> {
-        const response = await this.summarizeApiSummarizeSummaryTypePostRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * Creates request options for summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost without sending the request
-     */
-    async summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequestOpts(requestParameters: SummarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequest): Promise<runtime.RequestOpts> {
-        if (requestParameters['collectionId'] == null) {
-            throw new runtime.RequiredError(
-                'collectionId',
-                'Required parameter "collectionId" was null or undefined when calling summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost().'
-            );
-        }
-
-        if (requestParameters['documentId'] == null) {
-            throw new runtime.RequiredError(
-                'documentId',
-                'Required parameter "documentId" was null or undefined when calling summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        if (requestParameters['length'] != null) {
-            queryParameters['length'] = requestParameters['length'];
-        }
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            // oauth required
-            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
-        }
-
-
-        let urlPath = `/api/user_collections/{collection_id}/documents/{document_id}/summary`;
-        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
-        urlPath = urlPath.replace(`{${"document_id"}}`, encodeURIComponent(String(requestParameters['documentId'])));
-
-        return {
-            path: urlPath,
-            method: 'POST',
-            headers: headerParameters,
-            query: queryParameters,
-        };
-    }
-
-    /**
-     * Summarizes the current document of a collection (#249), with citations to the chunks the summary was built from. Collection-scoped (needs read access, as the matching ``GET /api/user_collections/{collection_id}/documents/{document_id}`` route does); the document must belong to the collection. A generation failure answers 502 (413 for an input above the feature\'s limit), the same convention ``POST /api/question`` uses, rather than a 200 whose ``summary`` is quietly the configured fallback text.
-     * Summarize Document
-     */
-    async summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRaw(requestParameters: SummarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<DocumentSummaryResponse>> {
-        const requestOptions = await this.summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequestOpts(requestParameters);
-        const response = await this.request(requestOptions, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => DocumentSummaryResponseFromJSON(jsonValue));
-    }
-
-    /**
-     * Summarizes the current document of a collection (#249), with citations to the chunks the summary was built from. Collection-scoped (needs read access, as the matching ``GET /api/user_collections/{collection_id}/documents/{document_id}`` route does); the document must belong to the collection. A generation failure answers 502 (413 for an input above the feature\'s limit), the same convention ``POST /api/question`` uses, rather than a 200 whose ``summary`` is quietly the configured fallback text.
-     * Summarize Document
-     */
-    async summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost(requestParameters: SummarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DocumentSummaryResponse> {
-        const response = await this.summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPostRaw(requestParameters, initOverrides);
-        return await response.value();
     }
 
     /**
