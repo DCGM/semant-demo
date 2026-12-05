@@ -14,7 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from semant_demo.config import MAX_PASSAGES_LIMIT, MAX_QUERY_RESULTS
 from semant_demo.features.documents.criteria import NumberRange
 from semant_demo.features.search.schemas import SearchRequest, SearchResponse, SearchResultChunk
-from semant_demo.features.summarization.schemas import SummaryRequest
+from semant_demo.features.summarization.schemas import QuestionRequest
 from semant_demo.main import create_app
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.search.vectors import SearchVector, SearchVectors
@@ -141,7 +141,6 @@ USER_COLLECTION_ROUTES = {
     ("get", "/api/user_collections/{collection_id}/documents/{document_id}"),
     ("post", "/api/user_collections/{collection_id}/documents/{document_id}"),
     ("delete", "/api/user_collections/{collection_id}/documents/{document_id}"),
-    ("post", "/api/user_collections/{collection_id}/documents/{document_id}/summary"),
     ("post", "/api/user_collections/{collection_id}/documents/{document_id}/chat"),
     ("get", "/api/user_collections/{collection_id}/documents/{document_id}/stats"),
     ("get", "/api/user_collections/{collection_id}/documents/{document_id}/chunks"),
@@ -253,8 +252,8 @@ async def test_adjacent_chunks_are_answered_anonymously_and_validated(tmp_path):
     assert (sideways.status_code, too_many.status_code) == (422, 422)
 
 
-def test_search_response_is_accepted_back_as_summary_input():
-    # The search page posts a search response to /api/summarize; both directions are one model.
+def test_search_response_is_accepted_back_as_question_input():
+    # POST /api/question takes a search response; both directions are one model.
     hit = SearchResultChunk(
         id=CHUNK, text="Milá Marie, píši Ti z Prahy.", start_page_id=PAGE, from_page=1, to_page=1,
         document=DOC, order=0, document_object=Document(id=DOC, library="mzk", **STORED))
@@ -263,7 +262,7 @@ def test_search_response_is_accepted_back_as_summary_input():
         time_spent=0.1, search_log=[])
 
     wire = response.model_dump(mode="json")
-    again = SummaryRequest.model_validate({"search_response": wire}).search_response
+    again = QuestionRequest.model_validate({"question_text": "?", "search_response": wire}).search_response
 
     assert wire["results"][0]["document_object"]["author"] == ["Karel Pisatel", "Marie Pisatelová"]
     assert again.model_dump(mode="json") == wire
