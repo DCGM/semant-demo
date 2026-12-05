@@ -88,6 +88,18 @@ class Config:
             if not low <= getattr(self, name) <= high:
                 raise ValueError(f"{name} must be from {low} to {high}.")
 
+        # Search chat (#245, #931, features/chat/results_evidence.py): at most this many results (or
+        # selected results) are sent whole; a question about more searches within them, up to the
+        # evidence budget. The history has its own budget then.
+        self.SEARCH_CHAT_WHOLE_MAX_RESULTS = int(env.get("SEARCH_CHAT_WHOLE_MAX_RESULTS", 20))
+        self.SEARCH_CHAT_EVIDENCE_TOKENS = int(env.get("SEARCH_CHAT_EVIDENCE_TOKENS", 10000))
+        self.SEARCH_CHAT_HISTORY_TOKENS = int(env.get("SEARCH_CHAT_HISTORY_TOKENS", 8000))
+        for name, low, high in (("SEARCH_CHAT_WHOLE_MAX_RESULTS", 1, 100),
+                                ("SEARCH_CHAT_EVIDENCE_TOKENS", 1000, 40000),
+                                ("SEARCH_CHAT_HISTORY_TOKENS", 0, 40000)):
+            if not low <= getattr(self, name) <= high:
+                raise ValueError(f"{name} must be from {low} to {high}.")
+
         # Public read-only MCP endpoint at /mcp (#635, docs/MCP.md); off unless enabled.
         self.MCP_ENABLED = env.get("MCP_ENABLED", str(False)).lower() in TRUE_VALUES
         # Host and Origin header values the endpoint accepts besides the loopback ones and

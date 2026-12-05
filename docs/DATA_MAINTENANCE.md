@@ -296,7 +296,7 @@ python -m semant_demo.maintenance.page_import anchors --check check_after.json -
   backup). The `assets` step writes to the asset directory only. Rehearse on a disposable
   copy first; record the results on the issue or PR.
 
-## Document year on chunks (`chunk_year`, #153, #909)
+## Document year on chunks (`chunk_year`, #153)
 
 The search filters years on `Chunks.yearIssued`, a copy of the referenced document's
 `yearIssued` ([SEARCH_FILTERS](SEARCH_FILTERS.md#4-applying-filters-in-search)). This command
@@ -477,7 +477,7 @@ python -m semant_demo.maintenance.chunk_titles --write --confirm-endpoint HOST:P
 The older export-based scripts in `weaviate_utils/generate_text_chunk_titles/` (#80) were
 retired: they rewrote `order` and changed the schema.
 
-## Document chunk-value summaries (`chunk_summary_schema`, `chunk_summaries`, #529, #909)
+## Document chunk-value summaries (`chunk_summary_schema`, `chunk_summaries`, #529)
 
 Document browsing and Analytics apply chunk filters (chunk language, classifications) per
 dimension: a document matches when, for each filter, some chunk of it has one of the values

@@ -244,7 +244,8 @@ describe('useScopedChat', () => {
       kind: 'search',
       chunkIds: chunkIds.value,
       criteria: { textQuery: 'fire', documentFilters: { languages: ['ces'] } },
-      userCollectionId: 'c1'
+      userCollectionId: 'c1',
+      vector: 'gemma'
     }), { keepOnScopeChange: true }))!
     return { chat, chunkIds, scope }
   }
@@ -304,7 +305,8 @@ describe('useScopedChat', () => {
       history: [],
       chunk_ids: ['r1', 'r2', 'r3'],
       criteria: { text_query: 'fire', document_filters: { languages: ['ces'] } },
-      user_collection_id: 'c1'
+      user_collection_id: 'c1',
+      vector: 'gemma'
     })
 
     // Other results (another search) are a new scope too.
@@ -376,7 +378,7 @@ describe('useScopedChat', () => {
     it('asks the Search route for a summary of the chat\'s results', async () => {
       const scope = effectScope()
       const chat = scope.run(() => useScopedChat(() => ({
-        kind: 'search', chunkIds: ['r2', 'r1'], criteria: { textQuery: 'fire' }, userCollectionId: null
+        kind: 'search', chunkIds: ['r2', 'r1'], criteria: { textQuery: 'fire' }, userCollectionId: null, vector: null
       })))!
 
       const summarizing = chat.summarize(SummaryLength.short)
@@ -389,7 +391,8 @@ describe('useScopedChat', () => {
         summarize: 'short',
         chunk_ids: ['r2', 'r1'],
         criteria: expect.objectContaining({ text_query: 'fire' }),
-        user_collection_id: null
+        user_collection_id: null,
+        vector: null
       })
       expect(chat.messages.value[0].text).toBe('Summarize briefly')
       scope.stop()

@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 
 Action = Literal["search", "range", "top", "none"]
 Position = Literal["beginning", "middle", "end"]
+Method = Literal["whole", "search", "beginning", "middle", "end", "top", "focus"]
+"""How the passages were chosen: the whole scope, a search, a range at a position (a document), the
+best-ranked results (search results), or only the user's selection and the passages around it."""
 
 PLAN_MAX_TOKENS = 300
 PLAN_HISTORY_EXCHANGES = 2
