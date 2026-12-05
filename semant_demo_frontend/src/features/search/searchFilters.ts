@@ -1,5 +1,6 @@
 import type { SearchFilter, SearchFilterInput } from 'src/generated/api'
 import { normalizeCriteria, type Criteria } from 'src/features/explore/criteria'
+import { effectiveNominalFilters, humanizeName } from './classifications'
 
 /** Range of an interval filter's slider, from the bounds the server reports. */
 export interface IntervalValue {
@@ -117,8 +118,9 @@ export function offeredCriteria (criteria: Criteria, filters: SearchFilter[]): {
   const languageFilter = filters.find(f => filterTarget(f)?.kind === 'chunkLanguage')
   const languages = pick('Passage language', criteria.chunkFilters.languages, languageFilter)
   const classifications: Record<string, string[]> = {}
+  const byTarget = effectiveNominalFilters(filters)
   for (const [name, chosen] of Object.entries(criteria.chunkFilters.classifications)) {
-    const filter = filters.find(f => { const t = filterTarget(f); return t?.kind === 'classification' && t.name === name })
+    const filter = byTarget.get(name)
     classifications[name] = pick(formatFilterLabel(name), chosen, filter)
   }
   return { criteria: normalizeCriteria({ ...criteria, chunkFilters: { languages, classifications } }), dropped }
@@ -196,13 +198,14 @@ export function criteriaChips (criteria: Criteria, filters: SearchFilter[]): Cri
       without: normalizeCriteria({ ...criteria, chunkFilters: { ...c, languages: c.languages.filter(v => v !== value) } })
     })
   }
+  const byTarget = effectiveNominalFilters(filters)
   for (const [name, chosen] of Object.entries(c.classifications)) {
-    const filter = filters.find(f => { const t = filterTarget(f); return t?.kind === 'classification' && t.name === name })
+    const filter = byTarget.get(name)
     for (const value of chosen) {
       chips.push({
         key: `chunk_classifications:${name}:${value}`,
         icon: 'filter_list',
-        label: `${formatFilterLabel(filter?.id ?? name)}: ${nominalLabel(filter, value)}`,
+        label: `${filter?.name || humanizeName(name)}: ${filter?.values?.find(v => v.backendForm === value)?.userForm || humanizeName(value)}`,
         without: normalizeCriteria({ ...criteria, chunkFilters: { ...c, classifications: { ...c.classifications, [name]: chosen.filter(v => v !== value) } } })
       })
     }
