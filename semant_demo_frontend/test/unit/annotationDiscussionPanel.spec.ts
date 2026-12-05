@@ -10,6 +10,7 @@ import CollectionAnnotationsPage from 'src/features/annotations/concordance/Coll
 import { useAnnotationSelectionStore } from 'src/features/annotations/annotationSelectionStore'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import type { AnnotationListRow } from 'src/generated/api'
+import { clearUserScopedState } from 'src/app/session'
 
 // The AI panel of the annotation workspace sidebar (#679): a conversation about the open
 // annotation only, sent with its collection and id; opening another annotation stops a running
@@ -91,6 +92,10 @@ describe('the AI panel of the annotations sidebar', () => {
     await flushPromises()
   }
   const reply = (i: number, delta: string) => chats[i].controller.enqueue(encoder.encode(JSON.stringify({ delta }) + '\n'))
+  /** A complete reply ends with `{"done": true}`. */
+  const finish = (i: number) => { chats[i].controller.enqueue(encoder.encode('{"done": true}\n')); chats[i].controller.close() }
+  const answers = () => Array.from(panel()!.querySelectorAll('[data-testid="span-discussion-answer"] .msg-content')).map(e => e.textContent?.trim())
+  const edited = () => panel()?.querySelector('[data-testid="span-discussion-edited"]') ?? null
 
   it('is available once an annotation is open and asks about exactly that annotation', async () => {
     const { wrapper, sidebar, selection } = await mountPage()
@@ -108,7 +113,7 @@ describe('the AI panel of the annotations sidebar', () => {
     expect(chats[0].body).toEqual({ collection_id: 'c1', span_id: 'a1', messages: [{ role: 'user', content: 'Is this a person?' }] })
     expect(sidebar.sortedPanels.find(p => p.id === 'annotation-ai')?.busy).toBe(true)
     reply(0, 'Yes.')
-    chats[0].controller.close()
+    finish(0)
     await flushPromises()
     expect(panel()?.querySelector('[data-testid="span-discussion-answer"]')?.textContent).toContain('Yes.')
     expect(sidebar.sortedPanels.find(p => p.id === 'annotation-ai')?.busy).toBe(false)
@@ -138,7 +143,6 @@ describe('the AI panel of the annotations sidebar', () => {
     selection.focus(row('a1', 'Karel Čapek'))
     await flushPromises()
     expect(chats[1].signal?.aborted).toBe(true)
-    const answers = () => Array.from(panel()!.querySelectorAll('[data-testid="span-discussion-answer"] .msg-content')).map(e => e.textContent?.trim())
     expect(answers()).toEqual(['Partial'])
     // what arrived of an answer cut off by the switch is marked as such
     expect(panel()?.querySelectorAll('[data-testid="span-discussion-stopped"]')).toHaveLength(1)
@@ -148,7 +152,7 @@ describe('the AI panel of the annotations sidebar', () => {
       messages: [{ role: 'user', content: 'About a1' }, { role: 'assistant', content: 'Partial' }, { role: 'user', content: 'And now?' }]
     })
     reply(2, 'Done.')
-    chats[2].controller.close()
+    finish(2)
     await flushPromises()
 
     // a2's question is kept too; a new conversation forgets a1's.
@@ -194,7 +198,7 @@ describe('the AI panel of the annotations sidebar', () => {
     expect(chats[0].body).toMatchObject({ messages: [{ role: 'user', content: prompt }] })
     expect(suggestions()).toHaveLength(0)
     reply(0, 'They are right.')
-    chats[0].controller.close()
+    finish(0)
     await flushPromises()
     expect(suggestions()).toHaveLength(0) // not after an answer either
     panel()!.querySelector<HTMLElement>('[data-testid="span-discussion-new"]')!.click()
@@ -211,7 +215,7 @@ describe('the AI panel of the annotations sidebar', () => {
     await flushPromises()
     await ask('Why?')
     reply(0, '**Yes**, a person.\n\n- name <img src=x onerror="alert(1)">')
-    chats[0].controller.close()
+    finish(0)
     await flushPromises()
     const answer = panel()!.querySelector('[data-testid="span-discussion-answer"]')!
     expect(answer.querySelector('strong')?.textContent).toBe('Yes')
@@ -254,9 +258,86 @@ describe('the AI panel of the annotations sidebar', () => {
     // Read again (readFocused) or opened again: its conversation continues.
     selection.focus(row('a1', 'Karel Čapek'))
     await flushPromises()
-    const answers = Array.from(panel()!.querySelectorAll('[data-testid="span-discussion-answer"] .msg-content')).map(e => e.textContent?.trim())
-    expect(answers).toEqual(['Partial'])
+    expect(answers()).toEqual(['Partial'])
     expect(panel()?.querySelectorAll('[data-testid="span-discussion-stopped"]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['retagged', { tagId: 't2' }],
+    ['given other boundaries', { start: 0, end: 5 }]
+  ])('starts a new conversation, with a notice, when the open annotation is %s', async (_, edit) => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    const original = { ...row('a1', 'Karel Čapek'), chunkId: 'ch1', start: 0, end: 11 } as AnnotationListRow
+    selection.focus(original)
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    await ask('About a1')
+    reply(0, 'Partial')
+    await flushPromises()
+
+    selection.focused = { ...original, ...edit } as AnnotationListRow
+    await flushPromises()
+    expect(chats[0].signal?.aborted).toBe(true)
+    // A late reply about the previous version is not shown either.
+    reply(0, ' late')
+    finish(0)
+    await flushPromises()
+    expect(answers()).toEqual([])
+    expect(panel()?.querySelectorAll('[data-testid="span-discussion-question"]')).toHaveLength(0)
+    expect(edited()?.textContent).toContain('The annotation was edited')
+
+    await ask('And now?')
+    expect(chats[1].body).toMatchObject({ span_id: 'a1', messages: [{ role: 'user', content: 'And now?' }] })
+    expect(edited()).toBeNull()
+    // A review decision is not a new version: the conversation stays.
+    selection.focused = { ...selection.focused!, type: 'pos' } as AnnotationListRow
+    await flushPromises()
+    expect(chats[1].signal?.aborted).toBe(false)
+    expect(panel()?.querySelectorAll('[data-testid="span-discussion-question"]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('forgets the conversations and drops late replies when the session ends', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    await ask('About a1')
+    reply(0, 'Private answer')
+    await flushPromises()
+
+    clearUserScopedState() // sign-out or another account
+    await flushPromises()
+    reply(0, ' late')
+    finish(0)
+    await flushPromises()
+
+    // The same annotation opened under the next session: nothing of the old one.
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    expect(panel()?.querySelectorAll('[data-testid="span-discussion-question"]')).toHaveLength(0)
+    expect(answers()).toEqual([])
+    expect(edited()).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('marks an answer cut off without its end as interrupted', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    await ask('Why?')
+    reply(0, 'Because')
+    chats[0].controller.close()
+    await flushPromises()
+    expect(panel()?.querySelector('[data-testid="span-discussion-interrupted"]')?.textContent).toContain('Interrupted')
+    expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain('The answer was interrupted.')
     wrapper.unmount()
   })
 })

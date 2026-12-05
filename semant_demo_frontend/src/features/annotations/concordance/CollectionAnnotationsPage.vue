@@ -489,6 +489,7 @@
         :tag-name="focusedTag?.name ?? null"
         :tag-color="focusedTag?.color ?? null"
         :span-text="selection.focused?.text ?? null"
+        :edited="discussionEdited"
         :empty-text="selection.focusedGone ? 'This annotation is no longer on this page: it was deleted, or an edit took it out of these filters or moved it to another page. Its conversation comes back if it returns.' : undefined"
       />
     </RightSidebarPanel>
@@ -755,17 +756,37 @@ const focusedTag = computed(() => tags.value.find(t => t.id === selection.focuse
 // (`focusedGone`: deleted, or an edit took it out of the filters or to another page) cannot be
 // discussed, but its conversation is kept and continues if it comes back (`readFocused`); leaving
 // the page stops the answer and forgets them all.
+// A conversation is about one version of its annotation (`revision`: tag and boundaries; a review
+// decision is not a new version). Editing them stops a running answer and starts a new conversation,
+// with a notice; the earlier one, about the previous version, is dropped. Another account (the
+// session ends) forgets every conversation, and the old session's late replies are dropped.
 const discussion = useSpanDiscussion()
 const conversations = useSpanConversations()
-watch(() => [collectionId.value, selection.focused?.id ?? null, selection.focusedGone] as const, ([cid, id, gone], old) => {
-  const [oldCid, oldId, oldGone] = old ?? [null, null, false]
-  if (cid === oldCid && id === oldId && gone === oldGone) return
-  discussion.cancel() // a running answer is kept as stopped
-  // While gone, no conversation was shown: the one kept for it stays as it was.
-  if (oldCid && oldId && !oldGone) conversations.keep(oldCid, oldId, discussion.messages.value)
-  const open = cid && id && !gone ? { collectionId: cid, spanId: id } : null
-  discussion.reset(open, open ? conversations.get(open.collectionId, open.spanId) : [])
-}, { immediate: true })
+/** The open annotation's conversation replaced one about its previous version (edited). */
+const discussionEdited = ref(false)
+let discussionSession = captureSession()
+const revisionOf = (row: { tagId?: string | null, chunkId?: string | null, start?: number | null, end?: number | null } | null) =>
+  row ? [row.tagId, row.chunkId, row.start, row.end].join('|') : ''
+watch(() => [collectionId.value, selection.focused?.id ?? null, selection.focusedGone, revisionOf(selection.focused)] as const,
+  ([cid, id, gone, revision], old) => {
+    const [oldCid, oldId, oldGone, oldRevision] = old ?? [null, null, false, '']
+    if (cid === oldCid && id === oldId && gone === oldGone && revision === oldRevision) return
+    discussion.cancel() // a running answer is kept as stopped
+    if (!discussionSession()) {
+      // Another account: nothing of the old one's conversations is kept or shown.
+      conversations.clear()
+      discussionSession = captureSession()
+    } else if (oldCid && oldId && !oldGone) {
+      // While gone, no conversation was shown: the one kept for it stays as it was.
+      conversations.keep(oldCid, oldId, oldRevision, discussion.messages.value)
+    }
+    const open = cid && id && !gone ? { collectionId: cid, spanId: id } : null
+    const kept = open ? conversations.get(open.collectionId, open.spanId, revision) : { messages: [], outdated: false }
+    // Kept through further edits of the same annotation until its new conversation starts.
+    const sameAnnotation = cid === oldCid && id === oldId && !gone
+    discussionEdited.value = kept.outdated || (sameAnnotation && discussionEdited.value && !discussion.messages.value.length)
+    discussion.reset(open, kept.messages)
+  }, { immediate: true })
 onBeforeUnmount(() => discussion.cancel())
 
 // A long annotated text shows its first lines; the whole span is also marked in the passage.

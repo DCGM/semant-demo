@@ -31,6 +31,10 @@
             <span v-if="isStreaming && i === messages.length - 1 && m.role === 'assistant'" class="cursor" aria-hidden="true">▍</span>
             <!-- Stopped by the user or by opening another annotation: what arrived, not a whole answer. -->
             <div v-if="m.stopped" class="text-caption text-grey-7 q-mt-xs" data-testid="span-discussion-stopped">Stopped.</div>
+            <!-- Failed or cut off before its end: what arrived is not a whole answer either. -->
+            <div v-else-if="m.interrupted" class="text-caption text-negative q-mt-xs" data-testid="span-discussion-interrupted">
+              Interrupted: the answer is incomplete.
+            </div>
           </div>
         </div>
         <q-banner v-if="error" dense class="bg-red-1 text-negative q-mt-sm" role="alert">
@@ -151,7 +155,7 @@ function scrollToEnd () {
 // scroll up and read. (Measured before the DOM update: the position the user left.)
 watch(() => {
   const last = messages.value[messages.value.length - 1]
-  return [props.discussion.context.value, messages.value.length, last?.content.length ?? 0, last?.stopped ?? false] as const
+  return [props.discussion.context.value, messages.value.length, last?.content.length ?? 0, last?.stopped ?? false, last?.interrupted ?? false] as const
 }, async ([context, count], [previousContext, previousCount]) => {
   const el = scrollContainer.value
   const follow = !el || isAtEnd(el) || count !== previousCount || context !== previousContext

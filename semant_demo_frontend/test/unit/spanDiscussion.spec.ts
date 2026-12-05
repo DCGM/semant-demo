@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import useSpanDiscussion from 'src/features/annotations/useSpanDiscussion'
+import useSpanDiscussion, { INTERRUPTED } from 'src/features/annotations/useSpanDiscussion'
+import { endSession } from 'src/shared/api'
 import { muteConsole } from './console'
 
 const encoder = new TextEncoder()
@@ -13,6 +14,9 @@ function replyStream () {
   return {
     body,
     delta: (text: string) => controller.enqueue(encoder.encode(JSON.stringify({ delta: text }) + '\n')),
+    line: (value: object) => controller.enqueue(encoder.encode(JSON.stringify(value) + '\n')),
+    /** The backend's end of a complete reply: `{"done": true}`, then the stream closes. */
+    done: () => { controller.enqueue(encoder.encode('{"done": true}\n')); controller.close() },
     close: () => controller.close()
   }
 }
@@ -44,12 +48,69 @@ describe('useSpanDiscussion', () => {
     await flush()
     streams[0].delta('Be')
     streams[0].delta('cause.')
-    streams[0].close()
+    streams[0].done()
     await sending
 
     expect(bodies[0]).toEqual({ collection_id: 'c1', span_id: 's1', messages: [{ role: 'user', content: 'Why?' }] })
     expect(chat.messages.value).toEqual([{ role: 'user', content: 'Why?' }, { role: 'assistant', content: 'Because.' }])
-    expect(chat.isStreaming.value).toBe(false)
+    expect([chat.isStreaming.value, chat.error.value]).toEqual([false, null])
+  })
+
+  it('marks a reply whose stream closed without its done event as interrupted', async () => {
+    const chat = useSpanDiscussion()
+    chat.reset({ collectionId: 'c1', spanId: 's1' })
+    const sending = chat.send('Why?')
+    await flush()
+    streams[0].delta('Because')
+    streams[0].close() // cut off: no {"done": true}
+    await sending
+
+    expect(chat.messages.value[1]).toEqual({ role: 'assistant', content: 'Because', interrupted: true })
+    expect([chat.isStreaming.value, chat.error.value]).toEqual([false, INTERRUPTED])
+  })
+
+  it('marks a reply that failed after it started as interrupted, with the error', async () => {
+    const chat = useSpanDiscussion()
+    chat.reset({ collectionId: 'c1', spanId: 's1' })
+    const sending = chat.send('Why?')
+    await flush()
+    streams[0].delta('Partly')
+    streams[0].line({ error: 'The assistant reply failed.' })
+    streams[0].close()
+    await sending
+
+    expect(chat.messages.value[1]).toEqual({ role: 'assistant', content: 'Partly', interrupted: true })
+    expect(chat.error.value).toBe('The assistant reply failed.')
+  })
+
+  it('reports a stream that closed before anything arrived, without an empty reply', async () => {
+    const chat = useSpanDiscussion()
+    chat.reset({ collectionId: 'c1', spanId: 's1' })
+    const sending = chat.send('Why?')
+    await flush()
+    streams[0].close()
+    await sending
+
+    expect(chat.messages.value).toEqual([{ role: 'user', content: 'Why?' }])
+    expect(chat.error.value).toBe(INTERRUPTED)
+  })
+
+  it('drops the late reply of an ended session (sign-out, another account)', async () => {
+    const chat = useSpanDiscussion()
+    chat.reset({ collectionId: 'c1', spanId: 's1' })
+    const sending = chat.send('Q')
+    await flush()
+    streams[0].delta('Before')
+    await flush()
+
+    endSession()
+    streams[0].delta(' after the session ended')
+    streams[0].done()
+    await sending
+
+    expect(chat.messages.value.map((m) => m.content)).toEqual(['Q', 'Before'])
+    expect(chat.messages.value[1].interrupted).toBeUndefined()
+    expect([chat.isStreaming.value, chat.error.value]).toEqual([false, null])
   })
 
   it('keeps a late reply of the previous span out of the new conversation', async () => {
@@ -69,7 +130,7 @@ describe('useSpanDiscussion', () => {
     expect(chat.isStreaming.value).toBe(true) // the old reply's end does not end the new one
 
     streams[1].delta('answer about s2')
-    streams[1].close()
+    streams[1].done()
     await current
     expect(chat.messages.value.map((m) => m.content)).toEqual(['About s2', 'answer about s2'])
   })
@@ -112,6 +173,7 @@ describe('useSpanDiscussion', () => {
 
     expect(chat.messages.value.map((m) => m.content)).toEqual(['Q1', 'partial', 'Q2', ''])
     expect(chat.messages.value.map((m) => m.stopped ?? false)).toEqual([false, true, false, false]) // only the stopped reply
+    expect(chat.messages.value[1].interrupted).toBeUndefined() // stopped, not interrupted
     expect(chat.isStreaming.value).toBe(true)
     streams[1].close()
     await next
