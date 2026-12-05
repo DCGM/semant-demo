@@ -148,9 +148,15 @@
       :documents="store.documents"
       :attributes="attributesStore.attributes"
       :dimension="statisticsDimension"
+      :by="statisticsBy"
+      :crosstab="crosstab"
+      :crosstab-error="crosstabError"
+      :crosstab-stale="crosstabLoading"
       @drill="drillFromStatistics"
       @dimension="showDimension"
+      @breakdown="showDimension"
       @retry="loadStatistics"
+      @retry-crosstab="loadCrosstab"
     />
     <template v-else>
 
@@ -531,12 +537,12 @@ import { useChunkContext } from 'src/features/documents/useChunkContext'
 import { useTagsStore } from 'src/features/annotations/tagsStore'
 import { MAX_SELECTION, useAnnotationSelectionStore } from 'src/features/annotations/annotationSelectionStore'
 import ConcordanceFilterChips from './ConcordanceFilterChips.vue'
-import { scrollRowIntoView } from './rowScroll'
-import { prefersReducedMotion } from 'src/features/documents/contextScroll'
 import AnnotationStatisticsPanel from '../statistics/AnnotationStatisticsPanel.vue'
 import AnnotationStatisticsSidebar from '../statistics/AnnotationStatisticsSidebar.vue'
-import { DIMENSIONS, STATUS_LABELS, STATUS_ORDER, countedAttributeIds, formatCount, summaryOf, type Dimension } from '../statistics/statistics'
+import { STATUS_LABELS, STATUS_ORDER, attributeFacetName, countedAttributeIds, formatCount, summaryOf } from '../statistics/statistics'
 import { useAnnotationStatistics } from '../statistics/useAnnotationStatistics'
+import { isCrosstabDimension, type CrosstabDimension } from '../statistics/crosstab'
+import { useAnnotationCrosstab } from '../statistics/useAnnotationCrosstab'
 import type { ConcordanceFilters } from './concordanceStore'
 import SimilarSourceBar from './SimilarSourceBar.vue'
 import SavedFiltersMenu from './SavedFiltersMenu.vue'
@@ -595,9 +601,14 @@ const collectionId = computed(() => typeof route.params.collectionId === 'string
 // distribution in full with `&dimension=`). ──
 const router = useRouter()
 const statisticsView = computed(() => route.query.view === 'statistics')
-const statisticsDimension = computed<Dimension | null>(() => {
+const statisticsDimension = computed<CrosstabDimension | null>(() => {
   const d = route.query.dimension
-  return typeof d === 'string' && (DIMENSIONS as readonly string[]).includes(d) ? d as Dimension : null
+  return isCrosstabDimension(d, attributesStore.attributes) ? d : null
+})
+/** The second dimension the shown distribution is broken down by (#820, `&by=`). */
+const statisticsBy = computed<CrosstabDimension | null>(() => {
+  const by = route.query.by
+  return statisticsDimension.value && by !== statisticsDimension.value && isCrosstabDimension(by, attributesStore.attributes) ? by : null
 })
 // Read only while the view is shown (and again on every return to it).
 const { statistics, loading: statisticsLoading, error: statisticsError, load: loadStatistics } = useAnnotationStatistics(
@@ -614,13 +625,18 @@ function countsChanged () {
   void store.loadFacets()
   statisticsRefresh.value++
   if (statisticsView.value) void loadStatistics()
+  if (statisticsView.value && statisticsBy.value) void loadCrosstab()
 }
 function showView (view: 'list' | 'statistics') {
   void router.push({ query: view === 'statistics' ? { view } : {} })
 }
-function showDimension (dimension: Dimension | null) {
-  void router.push({ query: dimension ? { view: 'statistics', dimension } : { view: 'statistics' } })
+function showDimension (dimension: CrosstabDimension | null, by: CrosstabDimension | null = null) {
+  void router.push({ query: dimension ? { view: 'statistics', dimension, ...(by ? { by } : {}) } : { view: 'statistics' } })
 }
+// A distribution broken down by a second dimension (#820): read only while shown.
+const { crosstab, loading: crosstabLoading, error: crosstabError, load: loadCrosstab } = useAnnotationCrosstab(
+  computed(() => (statisticsView.value && statisticsBy.value && collectionId.value) || null), computed(() => store.filters),
+  statisticsDimension, statisticsBy)
 /** On a narrow screen the sidebar covers the page: an action of its statistics (#680) closes it, so
  * its result (the narrowed list, the full view) is seen. Beside the page it stays open. */
 function closeCoveringSidebar () {
@@ -631,24 +647,14 @@ function drillFromSidebar (change: Partial<ConcordanceFilters>) {
   void store.setFilters(change)
   closeCoveringSidebar()
 }
-function openFromSidebar (dimension: Dimension | null) {
+function openFromSidebar (dimension: CrosstabDimension | null) {
   showDimension(dimension)
   closeCoveringSidebar()
 }
-/** The attribute whose card the full view scrolls to once it shows the statistics (#680 review). */
-const revealAttributeId = ref<string | null>(null)
+/** An attribute's *All N values* opens its distribution in full (#820 gave attributes a detail). */
 function openAttributeFromSidebar (attributeId: string) {
-  revealAttributeId.value = attributeId
-  openFromSidebar(null)
+  openFromSidebar(attributeFacetName(attributeId))
 }
-watch([revealAttributeId, statistics, statisticsLoading, statisticsView], async () => {
-  const id = revealAttributeId.value
-  if (!id || !statisticsView.value || statisticsLoading.value || !statistics.value) return
-  revealAttributeId.value = null
-  await nextTick()
-  const card = document.querySelector<HTMLElement>(`[data-testid="annotation-statistics"] [data-testid="statistics-attribute-${id}"]`)
-  if (card) scrollRowIntoView(card, prefersReducedMotion() ? 'auto' : 'smooth')
-})
 /** Lists exactly a category's annotations: the query narrowed to it, then the list. */
 function drillFromStatistics (change: Partial<ConcordanceFilters>) {
   void store.setFilters(change)

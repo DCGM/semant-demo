@@ -7,10 +7,10 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from semant_demo.features.annotations.schemas import TagSpan
-from semant_demo.features.annotations import export, facets, service
+from semant_demo.features.annotations import crosstab, export, facets, service
 from semant_demo.features.annotations.schemas import (
     MAX_NEAR_DISTANCE, DistanceUnit, NearDirection, NearRelation,
-    MAX_QUERY_TEXT_LENGTH, AnnotatedDocument, AnnotationCounts, AnnotationFacets, AnnotationFacetsRequest, AnnotationFilters, AnnotationIds, AnnotationIdsRequest,
+    MAX_QUERY_TEXT_LENGTH, AnnotatedDocument, AnnotationCounts, AnnotationCrosstab, AnnotationCrosstabRequest, AnnotationFacets, AnnotationFacetsRequest, AnnotationFilters, AnnotationIds, AnnotationIdsRequest,
     AnnotationExportRequest, ExportFormat, AnnotationPage, AnnotationRanking, AnnotationRestoreRequest, RetrievalMode, TextScope, MAX_TOP_K, DEFAULT_TOP_K,
     AnnotationReviewRequest, AnnotationReviewResult, AnnotationSort, SpanType,
     BulkUpdateSpansRequest, BulkUpdateSpansResponse, DeleteSpansForTagsRequest, DeleteSpansForTagsResponse,
@@ -389,6 +389,26 @@ async def facet_collection_annotations(
     """
     try:
         return await facets.annotation_facets(store, current_user, collection_id, body, attributes)
+    except UnavailableFilter as e:
+        raise _unavailable(e) from e
+
+
+@span_router.post("/api/user_collections/{collection_id}/annotations/crosstab", response_model=AnnotationCrosstab)
+async def crosstab_collection_annotations(
+    collection_id: str,
+    body: AnnotationCrosstabRequest,
+    store: AnnotationStore = Depends(get_annotation_store),
+    attributes: AttributeRepository = Depends(get_attribute_definitions),
+    current_user: User = Depends(current_active_user),
+) -> AnnotationCrosstab:
+    """
+    The annotations of a lexical annotation query counted by a value of ``rows`` and of ``columns``
+    at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most
+    ``MAX_CROSSTAB_VALUES`` values per axis are shown, the others reported as ``truncated``. With an
+    attribute among the dimensions the population is the query's confirmed annotations of tags it applies to.
+    """
+    try:
+        return await crosstab.annotation_crosstab(store, current_user, collection_id, body, attributes)
     except UnavailableFilter as e:
         raise _unavailable(e) from e
 
