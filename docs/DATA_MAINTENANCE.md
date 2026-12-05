@@ -310,6 +310,10 @@ text, vectors, references and other properties.
 python -m semant_demo.maintenance.chunk_year --check check.json             # read-only
 python -m semant_demo.maintenance.chunk_year --write write.json --confirm-endpoint HOST:PORT
 python -m semant_demo.maintenance.chunk_year --check check_after.json       # expect exit 0
+# one document list (chunk_ingest's CHECKPOINT.documents.txt)
+python -m semant_demo.maintenance.chunk_year --write docs.json --confirm-endpoint HOST:PORT \
+    --document-ids ids.txt
+python -m semant_demo.maintenance.chunk_year --check docs_after.json --document-ids ids.txt  # expect exit 0
 ```
 
 `--write` first declares `Chunks.yearIssued` (`int`, range index) when the collection lacks
@@ -322,10 +326,22 @@ new check or write takes a new checkpoint file name. A complete pass compares th
 that the search predicates find for several year ranges with those expected from the
 documents; a check exits 0 only when nothing is left to write and every range matches.
 
+**Document mode** (`--document-ids`, #909): reads the years of the listed documents and each
+one's chunks through the `document` reference, writes them as the full pass does, then reads
+the document's chunks again; a document is verified when nothing is left to write. The
+checkpoint also holds a hash of the list (another list is refused) and the documents finished;
+documents whose writes failed are retried first. It finds no chunks without a document and
+compares no year ranges; the full pass does both. A document may have any number of chunks:
+they are read in queries of at most `QUERY_MAXIMUM_RESULTS` (10,000), each leaving out by id
+those already read (23,009 chunks in 2.2 s on a copy of production). A listed document that
+does not exist is listed in the manifest (`missing_document`) and makes the exit code 1.
+`--limit` applies to the full pass only.
+
 Run it on every store before deploying the chunk-year search (a store without the property
 answers year-filtered searches with an error), and again after ingesting chunks or changing
 document years (for example after `metadata_sync`) until ingestion keeps the copy itself
-([#313](https://github.com/DCGM/semant-demo/issues/313)).
+([#313](https://github.com/DCGM/semant-demo/issues/313)); after an import, the document mode
+with the import's list is enough.
 
 ## Document visibility on chunks (`chunk_document_public`, #793)
 
@@ -469,7 +485,7 @@ dimension: a document matches when, for each filter, some chunk of it has one of
 `Documents`, never the chunks: `chunk_<dimension>` (`text[]`, `field` tokenization, so values
 match whole) holds the distinct values of the document's chunks for `language` and each
 classification of `TASK_CLASSES`, and `chunk_summaries_computed_at` (`date`) when they were
-last recomputed. The summaries describe the document; they do not say that values occur
+last written. The summaries describe the document; they do not say that values occur
 together on one chunk.
 
 ```bash
@@ -478,6 +494,10 @@ python -m semant_demo.maintenance.chunk_summary_schema --apply --confirm-endpoin
 python -m semant_demo.maintenance.chunk_summaries --dry-run dry.json          # read-only
 python -m semant_demo.maintenance.chunk_summaries --write write.json --confirm-endpoint HOST:PORT
 python -m semant_demo.maintenance.chunk_summaries --dry-run dry_after.json    # expect exit 0
+# one document list (chunk_ingest's CHECKPOINT.documents.txt)
+python -m semant_demo.maintenance.chunk_summaries --write docs.json --confirm-endpoint HOST:PORT \
+    --document-ids ids.txt
+python -m semant_demo.maintenance.chunk_summaries --dry-run docs_after.json --document-ids ids.txt  # exit 0
 ```
 
 - **Schema.** `chunk_summary_schema --apply` adds the missing properties to the collection
@@ -486,14 +506,23 @@ python -m semant_demo.maintenance.chunk_summaries --dry-run dry_after.json    # 
   reviewed migration.
 - **Recomputation.** `chunk_summaries` reads every chunk once (ids, the dimension values and the
   document reference; no text or vectors) and keeps one bit per (dimension, value) per
-  document, so memory grows with the documents, not the chunks. It then **replaces** every
-  document's summaries, removing values that no longer occur (a document without chunks gets
-  empty ones), sets the recomputation time to the start of the chunk pass and reads each page
-  of writes back. `--dry-run` compares without writing (`never_computed`, `changed`,
+  document, so memory grows with the documents, not the chunks. It then **replaces** the
+  summaries of every document that was never recomputed or whose summaries differ, removing
+  values that no longer occur (a document without chunks gets empty ones), sets the
+  recomputation time to the start of the run and reads each page of writes back. A document
+  whose summaries are unchanged is not written (#909), so its update time and
+  `chunk_summaries_computed_at` keep saying when it last changed; when it was last checked is
+  in the run's report. `--dry-run` compares without writing (`never_computed`, `changed`,
   `unchanged`). Chunks without exactly one document, and documents whose write failed, are
   listed in the manifest. An interrupted run is simply rerun (with a new report); a rerun over
   unchanged chunks reports every document `unchanged`. `--write` refuses a store without the
   properties.
+- **Document mode** (`--document-ids`, #909): reads only the listed documents and each one's
+  chunks through the `document` reference, and compares and writes them as the full pass does.
+  Summaries depend only on the document's own chunks, so after an import the import's list is
+  enough. It finds no chunks without a document. A document may have any number of chunks, read
+  as in `chunk_year`'s document mode. A listed document that does not exist is listed in the
+  manifest (`missing_document`) and makes the exit code 1.
 - **Staleness.** There is no write-time or incremental synchronization: after ingesting,
   deleting, editing or classifying chunks, the summaries are stale until the next run, and
   responses carry no staleness warning (accepted on #529). A document never recomputed has no
@@ -862,12 +891,12 @@ embedder, the classifier or another chunk writer.
 ```mermaid
 flowchart LR
   ingest["chunk_ingest --write"] --> meta["metadata_sync<br/>--document-ids"]
-  meta --> year["chunk_year"]
+  meta --> year["chunk_year<br/>--document-ids"]
   meta --> vis["chunk_document_public<br/>--document-ids"]
   meta --> titles["chunk_titles"]
   ingest --> emb["data_tools/embedder"]
   vis --> cls["data_tools/<br/>meta_data_enrichment"]
-  cls --> sum["chunk_summaries"]
+  cls --> sum["chunk_summaries<br/>--document-ids"]
 ```
 
 1. `metadata_sync --report REPORT --document-ids CHECKPOINT.documents.txt`, then
@@ -879,7 +908,8 @@ flowchart LR
    inferred libraries (`--inferred FILE`) before `--apply`, which refuses unresolved documents
    unless `--accept-incomplete` is given
    ([`metadata_sync`](#kramerius-metadata-sync-metadata_sync-257)).
-2. `chunk_year --write` copies their year to the chunks (a full scan); it needs the metadata.
+2. `chunk_year --write --document-ids CHECKPOINT.documents.txt` copies their year to the
+   chunks; it needs the metadata.
    `chunk_document_public --write --document-ids CHECKPOINT.documents.txt` copies their access
    (`public`) to the chunks, which the import created not public
    ([visibility](#document-visibility-on-chunks-chunk_document_public-793)); it needs the
@@ -907,10 +937,12 @@ flowchart LR
    and the import creates every new chunk not public, so a run straight after the import selects
    none of them (they stay `UNPROCESSED` for a later run). A local model, or
    `include_restricted_documents: true`, also selects the chunks of documents that are not public.
-6. `chunk_summaries --write` is the final pass, after the classification, since it summarizes
-   the chunks' classifications. Until it runs, the new documents have no summaries and match no
-   chunk filter. A run before the classification (e.g. for the language filter) is only interim:
-   the import is not complete while the classification is pending. It is a full-corpus pass.
+6. `chunk_summaries --write --document-ids CHECKPOINT.documents.txt` is the final pass, after
+   the classification, since it summarizes the chunks' classifications. Until it runs, the new
+   documents have no summaries and match no chunk filter. A run before the classification (e.g.
+   for the language filter) is only interim: the import is not complete while the classification
+   is pending. Without `--document-ids` it is a full-corpus pass, which an import does not need
+   (#909).
 7. `import_status --document-ids CHECKPOINT.documents.txt` checks, read-only, that every step
    above reached the imported documents and that the index finds their vectors
    ([Import status](#import-status-import_status-884)).

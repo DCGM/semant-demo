@@ -44,10 +44,11 @@ An arrow means that a step uses the result of the previous one (the order of
   Never reuse a checkpoint name for a different import (#641).
 - **Record as you go.** Keep every report, checkpoint and manifest, and fill in the
   [run record](#run-record) step by step.
-- **Plan the time.** The full scans take most of a run, however few documents are imported. In
-  the pilot on a copy of production (8.3 M chunks, #907), they took about 3.5 h:
-  the `haveVector` audit, `chunk_year` three times, the embedder's first check and
-  `chunk_summaries` twice. The steps limited to the import took seconds to minutes each.
+- **Plan the time.** Year propagation and document summaries now read only the listed
+  documents and their chunks (#909); do not run the full-corpus modes during an incremental
+  import. In the pilot on a copy of production (8.3 M chunks, #907), full scans took about
+  3.5 h before this change. A fresh `haveVector` audit, if needed, and the embedder's first
+  check on a sufficiently large input can still scan the whole corpus. Record actual durations.
 
 ```bash
 # From the repository root, in the same shell throughout:
@@ -145,17 +146,21 @@ python -m semant_demo.maintenance.metadata_sync --apply "$RUN_DIR/metadata.json"
 [`chunk_document_public`](DATA_MAINTENANCE.md#document-visibility-on-chunks-chunk_document_public-793).
 
 ```bash
-python -m semant_demo.maintenance.chunk_year --write "$RUN_DIR/year.json" --confirm-endpoint HOST:PORT  # full scan
+python -m semant_demo.maintenance.chunk_year --write "$RUN_DIR/year.json" --confirm-endpoint HOST:PORT \
+    --document-ids "$CHECKPOINT.documents.txt"
 python -m semant_demo.maintenance.chunk_document_public --write "$RUN_DIR/public.json" --confirm-endpoint HOST:PORT \
     --document-ids "$CHECKPOINT.documents.txt"
-python -m semant_demo.maintenance.chunk_year --check "$RUN_DIR/year_after.json"  # expect exit 0
+python -m semant_demo.maintenance.chunk_year --check "$RUN_DIR/year_after.json" \
+    --document-ids "$CHECKPOINT.documents.txt"  # expect exit 0
 ```
 
 Both after step 3. Step 3 has already made the chunks of public documents public;
 `chunk_document_public` verifies every listed document and writes only what differs. In the
 pilot it verified 100 documents and wrote nothing. Until both steps have run, a chunk may lack
-its year or visibility. The final `chunk_year --check` must exit 0. On 8.3 M chunks, each
-`chunk_year` pass took about 27 min.
+its year or visibility. Both year commands are scoped to the import's document list (#909);
+only differing chunk years are written. The final `chunk_year --check` must exit 0. On a copy
+of production, a document of 23,009 chunks took 21.6 s to write and 1.8 s to check (#936),
+compared with about 27 min for each former full-corpus pass (#907).
 
 ## 5. Chunk titles (`chunk_titles`)
 
@@ -235,14 +240,18 @@ While more than `max_excluded` chunks are to embed, the check reads the whole co
 [Summaries](DATA_MAINTENANCE.md#document-chunk-value-summaries-chunk_summary_schema-chunk_summaries-529).
 
 ```bash
-python -m semant_demo.maintenance.chunk_summaries --write "$RUN_DIR/summaries.json" --confirm-endpoint HOST:PORT
-python -m semant_demo.maintenance.chunk_summaries --dry-run "$RUN_DIR/summaries_after.json"  # expect exit 0
+python -m semant_demo.maintenance.chunk_summaries --write "$RUN_DIR/summaries.json" --confirm-endpoint HOST:PORT \
+    --document-ids "$CHECKPOINT.documents.txt"
+python -m semant_demo.maintenance.chunk_summaries --dry-run "$RUN_DIR/summaries_after.json" \
+    --document-ids "$CHECKPOINT.documents.txt"  # expect exit 0
 ```
 
-The final write, after step 7: it summarizes the chunks' classifications. A full-corpus pass
-that writes every document, not only the imported ones: each gets a new
-`chunk_summaries_computed_at` and update time, even with unchanged values. In the pilot it wrote
-59,102 documents for 94 new ones, and each command took 40–47 min on 8.3 M chunks.
+The final write, after step 7: it summarizes the classifications and other supported values
+of all chunks of each listed document, including its previously stored chunks. Only documents
+whose summaries differ or were never computed are written; unchanged summaries retain their
+`chunk_summaries_computed_at` and update time, even in a deliberate full-corpus run (#909).
+The final dry run must exit 0. On a copy of production, each scoped command took about 2.7 s
+for one document of 23,009 chunks (#936); the former full-corpus commands took 40–47 min (#907).
 
 ## 9. Final check (`import_status`)
 
@@ -326,11 +335,11 @@ Post it on the issue of the import (not in these docs), with the reports attache
 | --- | --- | --- | --- | --- |
 | 2 chunk_ingest | check / write / check | | new, append, replayed, rejected, blocked; documents listed | |
 | 3 metadata_sync | report / apply | | resolved, unresolved, libraries inferred | |
-| 4 chunk_year, chunk_document_public | write | | chunks updated | |
+| 4 chunk_year, chunk_document_public | write / check | | documents verified, chunks updated, missing documents, failures | |
 | 5 chunk_titles | write | | titled, deferred, failed | |
 | 6 embedder | check / run / check | | embedded, empty inputs | |
 | 7 classifier | check / run / check | | classified, left UNPROCESSED | |
-| 8 chunk_summaries | write / dry-run | | never computed, changed, written, failed | |
+| 8 chunk_summaries | write / dry-run | | never computed, changed, unchanged, written, failed, missing documents | |
 | 9 import_status | report | | incomplete per stage, gaps, index sampled / missed | |
 | 10 API sample | | | documents checked | |
 
@@ -347,9 +356,9 @@ file name, as the table says; `chunk_ingest` takes the same `CHECKPOINT`.
 | --- | --- |
 | 2 `chunk_ingest --write` | the same command with the same `CHECKPOINT` resumes and retries `blocked` documents |
 | 3 `metadata_sync --apply` | writes only where the stored values still equal the report's; a new `--report` plans the rest |
-| 4 `chunk_year`, `chunk_document_public` | the same command with the same file resumes the checkpoint and retries its failed writes; a finished checkpoint is refused, so a new pass takes a new name. Only differing chunks are written |
+| 4 `chunk_year`, `chunk_document_public` | the same command with the same checkpoint and document list resumes and retries failures; a finished checkpoint is refused, so a new pass takes a new name. Only differing chunks of the listed documents are written |
 | 5 `chunk_titles` | selects the chunks still untitled (no checkpoint) |
 | 6 embedder | selects the chunks still without the vector |
 | 7 classifier | selects the chunks still `UNPROCESSED` |
-| 8 `chunk_summaries` | run it again with a new report: it recomputes every document's summaries |
+| 8 `chunk_summaries` | run it again with the same document list and a new report: it recomputes only the listed documents' summaries and writes only changed or previously uncomputed summaries |
 | 9 `import_status` | read-only; a new report file name |
