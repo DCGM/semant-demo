@@ -16,7 +16,12 @@
 #   cannot switch it off per request (#585). Reasoning tokens count against
 #   max_output_tokens; thinking left in the answer is refused (invalid_output), never written;
 # * context: the server's --max-model-len must hold max_input_tokens + max_output_tokens
-#   (the context of Ollama is set per request, of vLLM only on the server).
+#   (the context of Ollama is set per request, of vLLM only on the server);
+# * sampling: the command sends no sampling parameters, so the server's defaults apply.
+#   Qwen3.5-9B ships no generation config, and with vLLM's neutral defaults some titles
+#   contained fragments in another script (#907). Give the server the model card's
+#   non-thinking values, e.g. --override-generation-config '{"temperature": 0.7,
+#   "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}'.
 # The prices are an accounting rate of zero, not a bill.
 tiers:
   tiny:

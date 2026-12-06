@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { FilterType, type SearchFilter, type SearchResultChunk } from 'src/generated/api'
+import { classificationBadges } from 'src/features/search/classifications'
 import {
   criteriaKey, effectiveMode, emptyLocation, locationQuery, normalizeCriteria, parseLocationQuery, sameCriteria,
   type ExploreLocation
@@ -152,6 +153,43 @@ describe('configured filters as criteria', () => {
       chunkFilters: { languages: ['ces'], classifications: { complexity: ['easy'] } }
     }))
     expect(dropped).toEqual(['Passage language: eng', 'Complexity: trivial', 'Mood: calm'])
+  })
+
+  it('uses the last valued classification filter for offered criteria, chips and result badges', () => {
+    const oldStyle: SearchFilter = {
+      id: 'old_style',
+      name: 'Old Style',
+      type: FilterType.nominal,
+      description: '',
+      targetProperty: 'style',
+      values: [{ backendForm: 'formal', userForm: 'Old Formal' }, { backendForm: 'legacy', userForm: 'Old Legacy' }]
+    }
+    const currentStyle: SearchFilter = {
+      ...oldStyle,
+      id: 'current_style',
+      name: 'Current Style',
+      values: [{ backendForm: 'formal', userForm: 'Current Formal' }, { backendForm: 'modern', userForm: 'Current Modern' }]
+    }
+    const repeated = [oldStyle, currentStyle,
+      { ...oldStyle, id: 'empty_style', name: 'Empty Style', values: [] },
+      { ...oldStyle, id: 'interval_style', name: 'Interval Style', type: FilterType.interval }]
+    const { criteria: offered, dropped } = offeredCriteria(criteria({
+      chunkFilters: { classifications: { style: ['FORMAL', 'MODERN', 'legacy'] } }
+    }), repeated)
+
+    expect(offered.chunkFilters.classifications).toEqual({ style: ['formal', 'modern'] })
+    expect(dropped).toEqual(['Style: legacy'])
+    const chips = criteriaChips(offered, repeated)
+    expect(chips.map(c => c.label)).toEqual(['Current Style: Current Formal', 'Current Style: Current Modern'])
+    expect(chips[0].without.chunkFilters.classifications).toEqual({ style: ['modern'] })
+    expect(chips.map(c => c.label)).toEqual(classificationBadges({ style: ['formal', 'modern'] }, repeated)
+      .map(b => `${b.category}: ${b.value}`))
+    expect(criteriaChips(criteria({ chunkFilters: { classifications: { style: ['legacy'] } } }), repeated)[0].label).toBe('Current Style: Legacy')
+
+    // Single-definition configurations keep their existing category and value labels.
+    const single = criteria({ chunkFilters: { classifications: { complexity: ['easy'] } } })
+    expect(offeredCriteria(single, FILTERS).criteria).toEqual(single)
+    expect(criteriaChips(single, FILTERS).map(c => c.label)).toEqual(['Complexity: Easy'])
   })
 
   it('convert to and from the search history form', () => {

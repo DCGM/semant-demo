@@ -219,7 +219,7 @@ def span_store(user_id: str) -> FakeStore:
     async def access(collection_id):
         return UUID(user_id), set()
 
-    store.collections = SimpleNamespace(read_access_record=access)
+    store.collections = SimpleNamespace(read_access_record=access, chunk_ids_in_collection=store._linked)
     return store
 
 

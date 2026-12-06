@@ -7,9 +7,10 @@ import { normalizeCriteria } from 'src/features/explore/criteria'
 import { chartFilters, chartsAvailability, useExploreCharts } from 'src/features/explore/useExploreCharts'
 import ExploreVisualizations from 'src/features/explore/ExploreVisualizations.vue'
 import LibraryHeatmap from 'src/features/analytics/LibraryHeatmap.vue'
-import type { CorpusDistributions } from 'src/generated/api'
+import { DefaultApi, type CorpusDistributions } from 'src/generated/api'
 import { loadEmbed } from 'src/shared/visualization/loadEmbed'
 import { muteConsole } from './console'
+import { until } from './until'
 
 // Explore Visualizations, first slice (#618): charts of every document the applied filters match,
 // for Documents without a text query, of the corpus or of a collection's documents (#768);
@@ -17,21 +18,29 @@ import { muteConsole } from './console'
 
 vi.mock('src/shared/visualization/loadEmbed', () => ({ loadEmbed: vi.fn() }))
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
-/**
- * Waits (up to a second) until the condition holds, not for a fixed number of ticks: a request
- * sent once a component has mounted was not always sent within those under load (#833).
- */
-async function until (condition: () => boolean) {
-  const deadline = Date.now() + 1000
-  while (!condition() && Date.now() < deadline) await flushPromises()
-  expect(condition()).toBe(true)
-}
-
 const requests: { path: string, body: Record<string, unknown>, signal?: AbortSignal | null, answer: (body: unknown, status?: number) => void }[] = []
 const originalFetch = globalThis.fetch
+// The composables call the generated client's method at once, before anything is awaited, but
+// the request reaches `fetch` only a few ticks later: counting the calls catches a duplicate the
+// moment it is started (#917 review).
+let started: () => number = () => 0
+/**
+ * Waits until `count` requests were sent (#833, #917) and checks that exactly that many were
+ * started: a duplicate started meanwhile, also one after an earlier check that nothing was
+ * started, fails here.
+ */
+async function sent (count: number) {
+  await until(() => requests.length >= count)
+  expect(requests).toHaveLength(count)
+  expect(started()).toBe(count)
+}
 
 beforeEach(() => {
+  const methods = [
+    vi.spyOn(DefaultApi.prototype, 'corpusDistributionsApiAnalyticsCorpusDistributionsPost'),
+    vi.spyOn(DefaultApi.prototype, 'corpusLibraryYearsApiAnalyticsCorpusLibraryYearsPost')
+  ]
+  started = () => methods.reduce((sum, method) => sum + method.mock.calls.length, 0)
   vi.mocked(loadEmbed).mockResolvedValue(async (element) => {
     (element as HTMLElement).innerHTML = '<svg></svg>'
     const view = { addSignalListener: () => view }
@@ -102,7 +111,7 @@ describe('useExploreCharts', () => {
     const scope = effectScope()
     const charts = scope.run(() => useExploreCharts())!
     charts.show(filtered(), null)
-    await flush()
+    await sent(1)
     expect(requests.map(r => r.path)).toEqual(['/api/analytics/corpus/distributions'])
     expect(requests[0].body).toEqual({
       filters: { year_min: 1900, year_max: null, title_contains: [], libraries: ['mzk'], languages: [] },
@@ -111,16 +120,14 @@ describe('useExploreCharts', () => {
     // Shown again (a view switch) while counting and once counted: no new request.
     charts.show(filtered(), null)
     requests[0].answer(distributionsBody(7))
-    await flushPromises()
+    await until(() => charts.distributions.value)
     charts.show(filtered(), null)
-    await flush()
-    expect(requests).toHaveLength(1)
+    expect(started()).toBe(1)
     expect(charts.distributions.value?.totalDocuments).toBe(7)
 
     // An explicit Search counts again.
     charts.show(filtered(), null, { force: true })
-    await flush()
-    expect(requests).toHaveLength(2)
+    await sent(2)
     scope.stop()
   })
 
@@ -128,7 +135,7 @@ describe('useExploreCharts', () => {
     const scope = effectScope()
     const charts = scope.run(() => useExploreCharts())!
     charts.show(normalizeCriteria({ documentFilters: { languages: ['ces'] } }), null)
-    await flush()
+    await sent(1)
     expect(requests[0].body).toEqual({ filters: { ...NO_DOCUMENT_FILTERS, languages: ['ces'] } })
     scope.stop()
   })
@@ -138,23 +145,22 @@ describe('useExploreCharts', () => {
     const scope = effectScope()
     const charts = scope.run(() => useExploreCharts())!
     charts.show(filtered(), null)
-    await flush()
+    await sent(1)
     charts.show(normalizeCriteria({}), null)
-    await flush()
+    await sent(2)
     expect(requests[0].signal?.aborted).toBe(true)
     requests[1].answer(distributionsBody(10))
     requests[0].answer(distributionsBody(7))
-    await flushPromises()
+    await until(() => charts.distributions.value)
     expect(charts.distributions.value?.totalDocuments).toBe(10)
 
     charts.show(filtered(), null)
-    await flush()
+    await sent(3)
     requests[2].answer({ detail: 'Weaviate unavailable' }, 503)
-    await flushPromises()
+    await until(() => charts.error.value)
     expect([charts.error.value !== null, charts.distributions.value]).toEqual([true, null])
     charts.show(filtered(), null) // the same filters, but the last count failed
-    await flush()
-    expect(requests).toHaveLength(4)
+    await sent(4)
     scope.stop()
   })
 })
@@ -166,27 +172,26 @@ describe('useExploreCharts with a collection (#768)', () => {
     const scope = effectScope()
     const charts = scope.run(() => useExploreCharts())!
     charts.show(filtered(), 'c1')
-    await flush()
+    await sent(1)
     expect(requests[0].body).toMatchObject({ user_collection_id: 'c1' })
     requests[0].answer(collectionBody(3))
-    await flushPromises()
+    await until(() => charts.distributions.value)
+    expect(charts.distributions.value?.totalDocuments).toBe(3)
     charts.show(filtered(), 'c1')
-    await flush()
-    expect(requests).toHaveLength(1)
+    expect(started()).toBe(1)
 
     // The same filters in another collection.
     charts.show(filtered(), 'c2')
-    await flush()
-    expect(requests).toHaveLength(2)
+    await sent(2)
     expect(requests[1].body).toMatchObject({ user_collection_id: 'c2' })
     // Signed out meanwhile: the collection is gone, the corpus is counted; c2's late answer is dropped.
     charts.show(filtered(), null)
-    await flush()
+    await sent(3)
     expect(requests[1].signal?.aborted).toBe(true)
     expect(requests[2].body).not.toHaveProperty('user_collection_id')
     requests[2].answer(distributionsBody(40))
     requests[1].answer(collectionBody(5, 'c2'))
-    await flushPromises()
+    await until(() => charts.distributions.value)
     expect([charts.distributions.value?.scope, charts.distributions.value?.totalDocuments]).toEqual(['searchable_corpus', 40])
     scope.stop()
   })
@@ -196,23 +201,23 @@ describe('useExploreCharts with a collection (#768)', () => {
     const scope = effectScope()
     const charts = scope.run(() => useExploreCharts())!
     charts.show(normalizeCriteria({}), 'c1')
-    await flush()
+    await sent(1)
     requests[0].answer(collectionBody(3))
-    await flushPromises()
+    await until(() => charts.distributions.value)
+    expect(charts.distributions.value?.totalDocuments).toBe(3)
 
     charts.markStale('c2') // another collection: these counts are still current
     charts.show(normalizeCriteria({}), 'c1')
-    await flush()
-    expect(requests).toHaveLength(1)
+    expect(started()).toBe(1)
     charts.markStale('c1')
     charts.show(normalizeCriteria({}), 'c1')
-    await flush()
-    expect(requests).toHaveLength(2)
+    await sent(2)
 
     requests[1].answer({ detail: 'Weaviate unavailable' }, 503)
-    await flushPromises()
+    await until(() => charts.error.value)
+    expect(charts.error.value).not.toBeNull()
     void charts.retry()
-    await flush()
+    await sent(3)
     expect(requests[2].body).toMatchObject({ user_collection_id: 'c1' })
     scope.stop()
   })
@@ -223,28 +228,31 @@ describe('useExploreCharts with a collection (#768)', () => {
     const scope = effectScope()
     const charts = scope.run(() => useExploreCharts())!
     charts.show(normalizeCriteria({}), 'c1')
-    await flush()
+    await sent(1)
     requests[0].answer(collectionBody(3))
-    await flushPromises()
+    await until(() => charts.distributions.value)
+    expect(charts.distributions.value?.totalDocuments).toBe(3)
 
     charts.show(filtered(), 'c1') // other filters, same collection: the shown counts stay meanwhile
-    await flush()
+    await sent(2)
     expect([charts.loading.value, charts.distributions.value?.userCollectionId]).toEqual([true, 'c1'])
     requests[1].answer(collectionBody(2))
-    await flushPromises()
+    await until(() => !charts.loading.value)
+    expect(charts.distributions.value?.totalDocuments).toBe(2)
 
     charts.show(filtered(), 'c2')
     expect([charts.loading.value, charts.distributions.value]).toEqual([true, null])
-    await flush()
+    await sent(3)
     requests[2].answer(collectionBody(4, 'c2'))
-    await flushPromises()
+    await until(() => charts.distributions.value)
     expect(charts.distributions.value?.userCollectionId).toBe('c2')
 
     charts.show(filtered(), null)
     expect(charts.distributions.value).toBeNull()
-    await flush()
+    await sent(4)
     requests[3].answer(distributionsBody(40))
-    await flushPromises()
+    await until(() => charts.distributions.value)
+    expect(charts.distributions.value?.totalDocuments).toBe(40)
     charts.show(filtered(), 'c2')
     expect(charts.distributions.value).toBeNull()
     scope.stop()
@@ -254,14 +262,15 @@ describe('useExploreCharts with a collection (#768)', () => {
     const scope = effectScope()
     const charts = scope.run(() => useExploreCharts())!
     charts.show(normalizeCriteria({}), 'c1')
-    await flush()
+    await sent(1)
     requests[0].answer(collectionBody(3))
-    await flushPromises()
+    await until(() => charts.distributions.value)
+    expect(charts.distributions.value?.totalDocuments).toBe(3)
     expect(charts.corpus.value).toBeNull()
     charts.show(normalizeCriteria({}), null)
-    await flush()
+    await sent(2)
     requests[1].answer(distributionsBody(40))
-    await flushPromises()
+    await until(() => charts.corpus.value)
     expect(charts.corpus.value?.totalDocuments).toBe(40)
     scope.stop()
   })
@@ -412,8 +421,9 @@ describe('ExploreVisualizations', () => {
     await flushPromises()
     await wrapper.get('[data-testid="heatmap-show"]').trigger('click')
     const heatmap = () => requests.filter(r => r.path === '/api/analytics/corpus/library-years')
-    await until(() => heatmap().length > 0)
+    await until(() => heatmap().length)
     expect(heatmap()).toHaveLength(1)
+    expect(started()).toBe(1)
     expect(heatmap()[0].body).toMatchObject({ user_collection_id: 'c1' })
   })
 })
@@ -436,33 +446,30 @@ describe('LibraryHeatmap with a collection (#768)', () => {
 
   it('drops the rows of another collection while its own are counted, and keeps them dimmed for other filters', async () => {
     const wrapper = mountHeatmap('c1')
-    await until(() => requests.length > 0)
-    expect(requests).toHaveLength(1)
+    const note = () => wrapper.find('[data-testid="heatmap-note"]').exists()
+    await sent(1)
     requests[0].answer(heatmapBody('c1', 'mzk'))
-    await flushPromises()
-    await flush()
-    expect(wrapper.find('[data-testid="heatmap-note"]').exists()).toBe(true)
+    await until(note)
+    expect(note()).toBe(true)
 
     await wrapper.setProps({ filters: { yearMin: 1900 } }) // same collection: still shown, dimmed
-    await until(() => requests.length > 1)
-    expect(requests).toHaveLength(2)
+    await sent(2)
     expect(wrapper.find('.library-heatmap--stale [data-testid="heatmap-note"]').exists()).toBe(true)
     requests[1].answer(heatmapBody('c1', 'mzk'))
-    await flushPromises()
+    await until(() => !wrapper.find('.library-heatmap--stale').exists())
+    expect(wrapper.find('.library-heatmap--stale').exists()).toBe(false)
 
     for (const [index, id] of [[2, 'c2'], [3, null]] as const) {
       await wrapper.setProps({ userCollectionId: id })
-      await until(() => requests.length > index)
-      expect(requests).toHaveLength(index + 1)
+      await sent(index + 1)
       expect(requests[index].signal?.aborted).toBe(false)
       // Pending: no row, note or table of the previous scope.
       expect(wrapper.find('[data-testid="heatmap-note"]').exists()).toBe(false)
       expect(wrapper.text()).toContain('Counting the documents per library and period…')
       expect(wrapper.text()).not.toContain('Show data table')
       requests[index].answer(heatmapBody(id, 'nkp'))
-      await flushPromises()
-      await flush()
-      expect(wrapper.find('[data-testid="heatmap-note"]').exists()).toBe(true)
+      await until(note)
+      expect(note()).toBe(true)
     }
   })
 })

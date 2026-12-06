@@ -19,12 +19,16 @@ from weaviate import WeaviateAsyncClient
 from weaviate.classes.config import DataType, Property, Tokenization
 from weaviate.classes.query import Filter, QueryReference
 
+from semant_demo.adapters.weaviate.paging import fetch_all_excluding
+from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.features.documents.criteria import SUMMARIES_COMPUTED_AT, summary_property
 
 DOCUMENT_LINK = "document"
 SUMMARY_TYPE = "text[]"
 SUMMARY_TOKENIZATION = "field"
 COMPUTED_AT_TYPE = "date"
+DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
+"""Chunks per query of a document's read; the tests lower it to read a document in several pages."""
 
 
 @dataclass(frozen=True)
@@ -90,14 +94,31 @@ def _chunk(obj, dimensions: Sequence[str]) -> ChunkValues:
                        {d: _values(obj.properties.get(d)) for d in dimensions})
 
 
+def _returned(dimensions: Sequence[str]) -> dict:
+    return dict(return_properties=list(dimensions),
+                return_references=QueryReference(link_on=DOCUMENT_LINK, return_properties=[]))
+
+
 async def read_chunk_page(client: WeaviateAsyncClient, collection: str, after: UUID | None, limit: int,
                           dimensions: Sequence[str]) -> list[ChunkValues]:
     """Up to ``limit`` chunks following ``after`` in id order (cursor paging), with the values
     of ``dimensions`` (properties the chunks declare) and the document reference."""
     response = await client.collections.get(collection).query.fetch_objects(
-        limit=limit, after=after, return_properties=list(dimensions),
-        return_references=QueryReference(link_on=DOCUMENT_LINK, return_properties=[]))
+        limit=limit, after=after, **_returned(dimensions))
     return [_chunk(obj, dimensions) for obj in response.objects]
+
+
+def _of_document(document_id: UUID) -> Filter:
+    return Filter.by_ref(DOCUMENT_LINK).by_id().equal(document_id)
+
+
+async def read_document_chunks(client: WeaviateAsyncClient, collection: str, document_id: UUID,
+                               dimensions: Sequence[str]) -> list[ChunkValues]:
+    """The chunks referencing the document, any number of them (``paging.fetch_all_excluding``),
+    with the values of ``dimensions`` and the document reference."""
+    objects = await fetch_all_excluding(client.collections.get(collection), page_size=DOCUMENT_CHUNK_PAGE,
+                                        filters=_of_document(document_id), **_returned(dimensions))
+    return [_chunk(obj, dimensions) for obj in objects]
 
 
 def _summaries(obj, dimensions: Sequence[str], declared: bool) -> DocumentSummaries:
@@ -122,14 +143,15 @@ async def read_document_page(client: WeaviateAsyncClient, collection: str, after
 
 
 async def read_documents(client: WeaviateAsyncClient, collection: str, ids: Sequence[UUID],
-                         dimensions: Sequence[str]) -> dict[UUID, DocumentSummaries]:
-    """The stored summaries of the documents with these ids that exist."""
+                         dimensions: Sequence[str], declared: bool = True) -> dict[UUID, DocumentSummaries]:
+    """The stored summaries of the documents with these ids that exist (none without
+    ``declared``)."""
     if not ids:
         return {}
     response = await client.collections.get(collection).query.fetch_objects(
         filters=Filter.by_id().contains_any(list(ids)), limit=len(ids),
-        return_properties=_summary_names(dimensions, True))
-    return {obj.uuid: _summaries(obj, dimensions, True) for obj in response.objects}
+        return_properties=_summary_names(dimensions, declared))
+    return {obj.uuid: _summaries(obj, dimensions, declared) for obj in response.objects}
 
 
 async def write_summaries(client: WeaviateAsyncClient, collection: str, document_id: UUID,
