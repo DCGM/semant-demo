@@ -16,7 +16,7 @@ the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
 | **Search summary** (#651) | *Summarize briefly / in detail* in the same panel | the same route, `summarize` | the first 20 of the Search chat's results | fixed: the summarizer's prompt | `search_summary` |
 | **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
-| **Span discussion** | *Discuss with AI* in an annotation's popover | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
+| **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
 | **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag`, `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
 | **Collection chat** (#247) | collection pages | planned | the collection | planned: model tools limited to the collection | — |
 
@@ -85,7 +85,7 @@ Rules every chat follows:
 | A search's results, searchable (#930) | the passages one passage search returned (its ranked ids as the page sends them, up to `SEARCH_PASSAGES_LIMIT`) or a selection of them, searched and read only under the search's criteria and collection (the ids are not checked against the text query, as for Analytics of a ranked result); no keyword fallback when the query cannot be embedded; a result's neighbours in its document are read as its context though they need not be results | `results_scope`, `search_result_passages`, `read_result_contexts` (`ResultsRetriever`) | Search chat with more than 20 results (#931) |
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
-| One annotation | the span, its tag and the surrounding text | `span_chat.py` (collection access, span in the collection) | span discussion |
+| One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
 | Public corpus | public documents, filtered by year, date and language | `search_service.public_retriever` | Chat assistant |
 
 ## Strategies
@@ -150,8 +150,16 @@ relabels cited chunks as `S1`, `S2`… for the whole conversation. Earlier answe
 chunk ids their citations referred to; the server renumbers them for the new request and removes
 citations of chunks it does not give the model.
 
-The span discussion streams its own format (`SpanChatDelta`, ending with `{"done": true}`), and
-the Chat assistant answers with one JSON object.
+The span discussion streams its own format (`SpanChatDelta`, ending with `{"done": true}`, or
+`{"error": …}`), and the Chat assistant answers with one JSON object. As with `end`, a span
+discussion stream without `done` was interrupted: what arrived is marked *Interrupted* and the
+error shown; an answer the user (or opening another annotation) stopped is marked *Stopped.*
+An answer stopped or interrupted before any text stays as an empty, marked reply, so its question
+does not look answered; such a question is not sent to the model again (`answeredTurns`), so the
+turns stay alternating. The server checks again, as the stream starts, that the span's chunk is
+still linked to the collection. The conversation is not a live region: a finished answer is
+announced once to screen readers, and the streamed answer's Markdown is rendered at most every
+100 ms.
 
 ## Conversations
 
@@ -159,7 +167,13 @@ the Chat assistant answers with one JSON object.
 - **Document chat:** kept in this browser per signed-in user and document of a collection (the
   20 most recently used, 30 days, removed on sign-out; `chatStorage.ts`).
 - **Span discussion and Chat assistant:** in memory, sent whole with each question; the server
-  uses the last `SPAN_CHAT_HISTORY_LIMIT` or `RAG_HISTORY_LIMIT` messages.
+  uses the last `SPAN_CHAT_HISTORY_LIMIT` or `RAG_HISTORY_LIMIT` messages. The dialog's
+  conversation ends when it closes. The annotation workspace keeps one conversation per
+  annotation while its page is open (the 20 most recently left, `spanConversations.ts`); editing
+  the annotation's tag or boundaries starts a new one (with a notice; a review decision does
+  not), and leaving the page, signing out or another signed-in user forgets them all (a late
+  answer of the old session is dropped). An annotation whose source left the collection (*Source
+  unavailable*) offers no conversation; its kept one continues if the source returns.
 
 The document chat gives the history its own budget (`DOCUMENT_CHAT_HISTORY_TOKENS`), and so does
 the Search chat about many results (`SEARCH_CHAT_HISTORY_TOKENS`); with up to 20 results it gets
@@ -181,6 +195,15 @@ the room left after them. All send the newest exchanges first.
 | Span discussion | context window, history, temperature | `SPAN_CHAT_*` ([DEPLOYMENT.md](DEPLOYMENT.md)) |
 
 ## Planned
+
+**Span discussion and contextual chat stay separate for now** (decided on #897): the annotation
+workspace's *AI Chat* reuses the span discussion (its own route, stream format, prompt and
+in-memory history) rather than the contextual chat's scopes, strategies and citations, so both
+can stabilize without blocking each other. It answers about the open annotation only, without
+citations, and proposes no edits. Consolidating the chat UI and infrastructure, questions about
+selected or all filtered annotations (#339) and workspace actions with an explicit review step
+(#336) are drafted in [#938](https://github.com/DCGM/semant-demo/issues/938); a cheap
+single-annotation discussion should stay possible.
 
 [#846](https://github.com/DCGM/semant-demo/issues/846) makes choosing the passages a shared,
 swappable *strategy* behind one contract, for the contextual chats and the Chat assistant. The
