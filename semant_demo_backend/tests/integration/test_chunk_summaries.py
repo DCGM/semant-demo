@@ -218,6 +218,62 @@ async def test_a_new_run_replaces_the_summaries_and_removes_values_that_no_longe
     assert await select(classified(style=["formal"])) == {"chronicle"}
 
 
+async def test_a_write_leaves_unchanged_documents_alone(summarized, recompute, collection_names, corpus, update):
+    first = await recompute()
+    await update("chronicle_2", style=["informal"])
+
+    second = await recompute()
+
+    assert {k: second["counts"]["documents"][k] for k in ("changed", "unchanged", "written")} == {
+        "changed": 1, "unchanged": 2, "written": 1}
+    stored = await store.read_documents(summarized, collection_names.document_collection_name,
+                                        [UUID(d["id"]) for d in corpus.documents.values()], chunk_summaries.DIMENSIONS)
+    computed = {key: stored[UUID(d["id"])].computed_at.isoformat() for key, d in corpus.documents.items()}
+    assert computed == {"chronicle": second["computed_at"], "letters": first["computed_at"],
+                        "gazette": first["computed_at"]}
+
+
+async def test_the_document_mode_reads_and_writes_only_the_listed_documents(
+        summarized, collection_names, corpus, update, tmp_path, monkeypatch):
+    d = {k: UUID(v["id"]) for k, v in corpus.documents.items()}
+    await update("chronicle_2", style=["informal"])
+    chunks = summarized.collections.get(collection_names.chunks_collection_name)
+    shared = UUID("5e3a0000-0000-4000-8000-0000000c5502")
+    inserted = await chunks.data.insert_many([DataObject(
+        uuid=shared, properties={"text": "Dva dokumenty", "language": "deu"},
+        references={"document": [str(d["chronicle"]), str(d["letters"])]}, vector={"default": fake_embedding("s")})])
+    assert not inserted.errors
+    missing = UUID("5e3a0000-0000-4000-8000-0000000c55ff")
+
+    def run(name, ids, write=True):
+        return chunk_summaries.run_documents(summarized, collection_names, ids, report=tmp_path / name,
+                                             endpoint="test", write=write, progress=quiet)
+
+    result = await run("write.json", [d["chronicle"], d["letters"], missing, d["chronicle"]])
+
+    assert result["counts"]["chunks"] == {"examined": 6, "no_document": 0, "several_documents": 1}
+    assert result["counts"]["documents"] == {"examined": 2, "never_computed": 2, "changed": 0, "unchanged": 0,
+                                             "without_values": 0, "written": 2, "failed": 0, "missing_documents": 1}
+    assert result["document_ids"] == 3 and chunk_summaries.exit_code(result) == 1
+    manifest = [json.loads(line) for line in Path(result["manifest"]).read_text(encoding="utf-8").splitlines()]
+    assert [(m["id"], m["status"]) for m in manifest] == [(str(shared), "several_documents"),
+                                                         (str(missing), "missing_document")]
+    stored = await store.read_documents(summarized, collection_names.document_collection_name, list(d.values()),
+                                        chunk_summaries.DIMENSIONS)
+    assert stored[d["chronicle"]].values["style"] == ("formal", "informal")
+    assert stored[d["chronicle"]].values["language"] == ("ces",)   # the shared chunk's "deu" is not counted
+    assert stored[d["gazette"]].computed_at is None                # not listed: not written
+
+    again = await run("again.json", [d["chronicle"], d["letters"]], write=False)
+    assert again["counts"]["documents"]["unchanged"] == 2 and chunk_summaries.exit_code(again) == 0
+
+    listed = [d["chronicle"], d["gazette"]]
+    whole = await run("whole.json", listed, write=False)
+    monkeypatch.setattr(store, "DOCUMENT_CHUNK_PAGE", 2)   # chronicle's three chunks: two queries
+    paged = await run("paged.json", listed, write=False)
+    assert paged["counts"] == whole["counts"] and paged["counts"]["documents"]["examined"] == 2
+
+
 ########
 # HTTP #
 ########

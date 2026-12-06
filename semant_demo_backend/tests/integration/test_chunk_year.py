@@ -198,3 +198,84 @@ async def test_a_year_property_without_range_index_is_refused_before_writing(wea
         assert check["counts"]["set"] == 1 and chunk_year.exit_code(check) == 1
     finally:
         await drop()
+
+
+async def test_the_document_mode_checks_and_writes_only_the_listed_documents(
+        seeded_store, collection_names, corpus, tmp_path, monkeypatch):
+    names, d = collection_names, {k: v["id"] for k, v in corpus.documents.items()}
+    documents = seeded_store.collections.get(names.document_collection_name)
+    chunks = seeded_store.collections.get(names.chunks_collection_name)
+    await documents.data.update(uuid=d["letters"], properties={"yearIssued": 1903})    # listed
+    await documents.data.update(uuid=d["chronicle"], properties={"yearIssued": 1852})  # not listed
+    inserted = await chunks.data.insert_many([DataObject(
+        uuid=TWO_DOCUMENTS, properties={"text": "Dva dokumenty"}, references={"document": [d["letters"], d["gazette"]]},
+        vector={"default": fake_embedding("two")})])
+    assert not inserted.errors
+    missing = UUID("5e3a0000-0000-4000-8000-0000000ce0ff")
+    listed = [UUID(d["letters"]), missing, UUID(d["letters"])]   # a repeated id is read once
+
+    def run(name, ids=listed, write=False):
+        return chunk_year.run_documents(seeded_store, names, ids, checkpoint=tmp_path / name, endpoint="test",
+                                        write=write, progress=quiet)
+
+    check = await run("check.json")
+    assert check["counts"] == {"examined": 3, "consistent": 0, "no_year": 0, "set": 0, "change": 2, "clear": 0,
+                               "no_document": 0, "missing_document": 0, "several_documents": 1,
+                               "invalid_year": 0, "written": 0}
+    assert check["document_counts"] == {"verified": 0, "differing": 1, "missing_document": 1}
+    assert check["document_ids"] == 2 and chunk_year.documents_exit_code(check) == 1
+    manifest = [json.loads(line) for line in (tmp_path / "check.json.manifest.jsonl").read_text().splitlines()]
+    assert [(m["id"], m["status"]) for m in manifest] == [(str(TWO_DOCUMENTS), "several_documents"),
+                                                         (str(missing), "missing_document")]
+
+    with pytest.raises(LookupError, match="document_list"):   # the checkpoint of another list
+        await run("check.json", ids=[UUID(d["letters"])])
+    monkeypatch.setattr(store, "QUERY_PAGE", 1)   # from here one chunk per query: a document and its writes in pages
+    written = await run("write.json", ids=[UUID(d["letters"])], write=True)
+    assert (written["counts"]["written"], written["to_retry"]) == (2, 0)
+    assert written["document_counts"]["verified"] == 1 and chunk_year.documents_exit_code(written) == 0
+    stored = await store.read_chunks(seeded_store, names.chunks_collection_name,
+                                     [UUID(c["id"]) for c in corpus.chunks.values()] + [TWO_DOCUMENTS])
+    years = {key: stored[UUID(c["id"])].year for key, c in corpus.chunks.items()}
+    assert years == {"chronicle_1": 1851, "chronicle_2": 1851, "chronicle_3": 1851,   # not listed: unchanged
+                     "letters_1": 1903, "letters_2": 1903, "gazette_1": None, "gazette_2": None}
+    assert stored[TWO_DOCUMENTS].year is None
+
+    after = await run("after.json", ids=[UUID(d["letters"])])
+    assert after["counts"]["consistent"] == 2 and chunk_year.documents_exit_code(after) == 0
+
+    chronicle = await run("chronicle.json", ids=[UUID(d["chronicle"])])   # three queries of one chunk, then none
+    assert chronicle["counts"]["examined"] == 3
+
+
+async def test_a_document_whose_writes_failed_is_retried_by_resuming(
+        seeded_store, collection_names, corpus, tmp_path, monkeypatch):
+    names = collection_names
+    letters = corpus.documents["letters"]["id"]
+    await seeded_store.collections.get(names.document_collection_name).data.update(
+        uuid=letters, properties={"yearIssued": 1903})
+    failing = UUID(corpus.chunks["letters_1"]["id"])
+    set_chunk_year, attempts = store.set_chunk_year, []
+
+    async def flaky(client, collection, chunk_id, year):
+        if chunk_id == failing and len(attempts) < chunk_year.ATTEMPTS:
+            attempts.append(chunk_id)
+            raise TimeoutError("uncertain")
+        await set_chunk_year(client, collection, chunk_id, year)
+    monkeypatch.setattr(store, "set_chunk_year", flaky)
+    monkeypatch.setattr(chunk_year, "BACKOFF", 0)
+    checkpoint = tmp_path / "write.json"
+
+    def run():
+        return chunk_year.run_documents(seeded_store, names, [UUID(letters)], checkpoint=checkpoint, endpoint="test",
+                                        write=True, progress=quiet)
+
+    first = await run()
+    assert (first["counts"]["written"], first["to_retry"], first["document_counts"]["verified"]) == (1, 1, 0)
+    assert chunk_year.documents_exit_code(first) == 1
+
+    resumed = await run()
+    assert (resumed["counts"]["written"], resumed["to_retry"], resumed["document_counts"]["verified"]) == (2, 0, 1)
+    assert resumed["counts"]["change"] == 2 and chunk_year.documents_exit_code(resumed) == 0   # counted once
+    with pytest.raises(LookupError, match="finished run"):
+        await run()

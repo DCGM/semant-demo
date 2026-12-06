@@ -66,13 +66,19 @@ class FakeDocuments:
 
 
 class Embedder:
+    """Embeds every query, or raises ``error`` as an embedding service that cannot be reached."""
+    def __init__(self, error: Exception | None = None):
+        self.error = error
+
     async def embed_query(self, text):
+        if self.error is not None:
+            raise self.error
         return [0.5, 0.5]
 
 
 class FakeSearch:
     """Returns the chunks at ``hits[query]`` (orders), best first; records the queries. ``error`` is
-    raised instead, as by an embedding service that cannot be reached."""
+    raised instead, as by a failing store query."""
 
     def __init__(self, documents: FakeDocuments, hits: dict[str, list[int]] | None = None,
                  error: Exception | None = None):
@@ -90,8 +96,9 @@ class FakeSearch:
                 for o in self.hits.get(query.text, [])][:query.limit]
 
 
-def backends(search: FakeSearch | None = None) -> SearchBackends:
-    vectors = SearchVectors([SearchVector("qwen", "Qwen", "", "Qwen3_Embedding_0_6B", Embedder())], default="qwen")
+def backends(search: FakeSearch | None = None, embed_error: Exception | None = None) -> SearchBackends:
+    vectors = SearchVectors([SearchVector("qwen", "Qwen", "", "Qwen3_Embedding_0_6B", Embedder(embed_error))],
+                            default="qwen")
     return SearchBackends(chunks=search, collections=None, vectors=vectors)
 
 
@@ -122,7 +129,7 @@ class FakeLlm:
             raise self.plan
         return self.plan
 
-    async def stream(self, feature, messages):
+    async def stream(self, feature, messages, **options):
         assert feature == service.FEATURE
         self.log.append("answer")
         self.calls.append(list(messages))
@@ -137,10 +144,10 @@ def ask(question="Kdo psal kroniku?", history=()):
 
 
 async def run(llm, chunks, user=OWNER, request=None, document=DOCUMENT, settings=DocumentChatSettings(),
-              hits=None, operation=None, search_error=None, read_span=None):
+              hits=None, operation=None, embed_error=None, store_error=None, read_span=None):
     documents = FakeDocuments(chunks)
-    search = FakeSearch(documents, hits, search_error)
-    chat = await service.prepare_document_chat(documents, FakeCollections(), backends(search),
+    search = FakeSearch(documents, hits, store_error)
+    chat = await service.prepare_document_chat(documents, FakeCollections(), backends(search, embed_error),
                                                llm, user, COLLECTION, document, request or ask(), settings,
                                                read_span)
     events = [event async for event in chat.events(llm, operation or FakeOperation())]
@@ -314,11 +321,21 @@ async def test_an_unusable_search_ends_with_a_clear_error_and_no_answer_call(err
     llm = FakeLlm()
 
     _, events = await run(llm, [chunk(i) for i in range(10)], settings=LONG, hits={"hejtman": [1]},
-                          search_error=error)
+                          embed_error=error)
 
     assert [e.event for e in events] == ["error"]
     assert (events[0].code, events[0].message) == ("failed", document_evidence.SEARCH_UNAVAILABLE)
     assert llm.calls == [] and "hejtman" not in caplog.text
+
+
+async def test_a_failing_store_query_is_not_reported_as_an_unavailable_search():
+    llm = FakeLlm()
+
+    _, events = await run(llm, [chunk(i) for i in range(10)], settings=LONG, hits={"hejtman": [1]},
+                          store_error=ValueError("unknown search type"))
+
+    assert [e.event for e in events] == ["error"]
+    assert events[0].message != document_evidence.SEARCH_UNAVAILABLE
 
 
 async def test_a_position_whose_anchor_chunk_alone_is_over_the_budget_keeps_it_cut():
@@ -474,6 +491,8 @@ async def test_a_partial_answer_keeps_its_citations_and_a_failure_before_any_tex
     ('Zde je plán: {"action": "range", "position": "end"} hotovo', Plan("range", position="end")),
     ('{"action": "range", "position": "end"}\nNote: the {last} part.', Plan("range", position="end")),
     ('{"action": "range", "position": "top"}', Plan("search", ("Otázka?",), fallback=True)),
+    # Search results' action (plan_once), not a document's.
+    ('{"action": "top"}', Plan("search", ("Otázka?",), fallback=True)),
     ('{"action": "search", "queries": ["", 5]}', Plan("search", ("Otázka?",), fallback=True)),
     ("{nejde o JSON}", Plan("search", ("Otázka?",), fallback=True)),
     ("", Plan("search", ("Otázka?",), fallback=True)),
@@ -547,6 +566,21 @@ async def test_one_failing_search_cancels_the_others_and_raises_its_error():
                                                 DocumentChatSettings(), [], 10000)
 
     assert cancelled == ["slow"]
+
+
+async def test_a_plan_the_document_chat_cannot_read_fails_instead_of_searching_nothing():
+    # ``top`` is a search results' action (plan_once); a document has no ranking to read.
+    retriever = FakeRetriever({})
+    with pytest.raises(ValueError, match="'top'"):
+        await document_evidence.gather_evidence(Plan("top"), retriever, index_of(), DocumentChatSettings(), [], 10000)
+
+
+async def test_a_retrieval_is_planned_only_for_a_question():
+    llm = FakeLlm()
+    with pytest.raises(ValueError, match="question"):
+        await document_evidence.plan_retrieval(llm, service.FEATURE, None, None, 500,
+                                               ContextChatRequest(summarize="short"), DocumentChatSettings())
+    assert llm.plans == []
 
 
 def test_the_fixed_part_is_measured_with_the_header_that_is_sent():
