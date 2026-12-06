@@ -83,7 +83,7 @@ describe('useSpanDiscussion', () => {
     expect(chat.error.value).toBe('The assistant reply failed.')
   })
 
-  it('reports a stream that closed before anything arrived, without an empty reply', async () => {
+  it('marks a reply that closed before anything arrived, so its question is visibly unanswered', async () => {
     const chat = useSpanDiscussion()
     chat.reset({ collectionId: 'c1', spanId: 's1' })
     const sending = chat.send('Why?')
@@ -91,8 +91,24 @@ describe('useSpanDiscussion', () => {
     streams[0].close()
     await sending
 
-    expect(chat.messages.value).toEqual([{ role: 'user', content: 'Why?' }])
+    expect(chat.messages.value).toEqual([{ role: 'user', content: 'Why?' }, { role: 'assistant', content: '', interrupted: true }])
     expect(chat.error.value).toBe(INTERRUPTED)
+  })
+
+  it('sends only answered turns: an unanswered question is left out with its empty reply', async () => {
+    const chat = useSpanDiscussion()
+    chat.reset({ collectionId: 'c1', spanId: 's1' }, [
+      { role: 'user', content: 'Stopped one' }, { role: 'assistant', content: '', stopped: true },
+      { role: 'user', content: 'Q1' }, { role: 'assistant', content: 'A1' },
+      { role: 'user', content: 'Failed one' }, { role: 'assistant', content: '', interrupted: true }
+    ])
+    const sending = chat.send('Q2')
+    await flush()
+    streams[0].done()
+    await sending
+
+    expect((bodies[0] as { messages: unknown }).messages).toEqual([
+      { role: 'user', content: 'Q1' }, { role: 'assistant', content: 'A1' }, { role: 'user', content: 'Q2' }])
   })
 
   it('drops the late reply of an ended session (sign-out, another account)', async () => {
@@ -135,7 +151,7 @@ describe('useSpanDiscussion', () => {
     expect(chat.messages.value.map((m) => m.content)).toEqual(['About s2', 'answer about s2'])
   })
 
-  it('explains a refusal for the daily AI allowance and removes the empty reply', async () => {
+  it('explains a refusal for the daily AI allowance and marks the empty reply interrupted', async () => {
     const logged = muteConsole('error')
     globalThis.fetch = vi.fn(() => Promise.resolve(new Response(JSON.stringify({
       detail: 'Insufficient remaining daily AI allowance for this operation; it resets at 2026-10-18 00:00 UTC.',
@@ -151,7 +167,7 @@ describe('useSpanDiscussion', () => {
     await chat.send('Why?')
 
     expect(chat.error.value).toMatch(/^Today's AI allowance has no room for this request, so nothing was generated\. It resets /)
-    expect(chat.messages.value).toEqual([{ role: 'user', content: 'Why?' }])
+    expect(chat.messages.value).toEqual([{ role: 'user', content: 'Why?' }, { role: 'assistant', content: '', interrupted: true }])
     expect([chat.isStreaming.value, (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length]).toEqual([false, 1])
     expect(logged).toHaveBeenCalledWith('Span discussion failed', expect.anything())
   })
@@ -175,9 +191,21 @@ describe('useSpanDiscussion', () => {
     expect(chat.messages.value.map((m) => m.stopped ?? false)).toEqual([false, true, false, false]) // only the stopped reply
     expect(chat.messages.value[1].interrupted).toBeUndefined() // stopped, not interrupted
     expect(chat.isStreaming.value).toBe(true)
+    chat.cancel()
     streams[1].close()
     await next
-    // An empty reply is removed; only the turn's own placeholder.
-    expect(chat.messages.value.map((m) => m.content)).toEqual(['Q1', 'partial', 'Q2'])
+    // Stopped before anything arrived: the empty reply stays, marked, under its question.
+    expect(chat.messages.value.slice(2)).toEqual([{ role: 'user', content: 'Q2' }, { role: 'assistant', content: '', stopped: true }])
+  })
+
+  it('removes an empty reply that ended complete', async () => {
+    const chat = useSpanDiscussion()
+    chat.reset({ collectionId: 'c1', spanId: 's1' })
+    const sending = chat.send('Q')
+    await flush()
+    streams[0].done()
+    await sending
+
+    expect(chat.messages.value).toEqual([{ role: 'user', content: 'Q' }])
   })
 })

@@ -2,7 +2,9 @@
   <div class="span-discussion-chat column no-wrap" data-testid="span-discussion">
     <!-- Conversation -->
     <div class="conversation-wrap col">
-      <div ref="scrollContainer" class="conversation q-pa-md" aria-live="polite" @scroll="measureEnd">
+      <!-- Not a live region: a streamed answer would be read again with every piece. A finished
+           answer is announced once, below. -->
+      <div ref="scrollContainer" class="conversation q-pa-md" @scroll="measureEnd">
         <!-- Suggested questions, as the messages the user could send, while the conversation is
              empty, at the bottom next to the input. Pointing at one sets it apart; a click sends it. -->
         <div v-if="messages.length === 0 && !isStreaming" class="suggested" role="group" aria-label="Suggested questions">
@@ -26,14 +28,22 @@
           <div class="msg-bubble">
             <div class="msg-role">{{ m.role === 'user' ? 'You' : 'Assistant' }}</div>
             <div v-if="m.role === 'user'" class="msg-content msg-content--plain">{{ m.content }}</div>
-            <!-- Markdown rendered safely (src/shared/markdown.ts): no raw HTML, scripts or images. -->
-            <div v-else class="msg-content msg-content--markdown" v-html="renderAnswerMarkdown(m.content)" />
-            <span v-if="isStreaming && i === messages.length - 1 && m.role === 'assistant'" class="cursor" aria-hidden="true">▍</span>
+            <!-- Markdown rendered safely (src/shared/markdown.ts): no raw HTML, scripts or images. The
+                 streamed answer ends with a cursor, drawn after its last text (CSS). -->
+            <div
+              v-else
+              class="msg-content msg-content--markdown"
+              :class="{ 'msg-content--streaming': isStreaming && i === messages.length - 1 }"
+              :aria-busy="isStreaming && i === messages.length - 1 ? 'true' : undefined"
+              v-html="answerHtml(m, isStreaming && i === messages.length - 1)"
+            />
             <!-- Stopped by the user or by opening another annotation: what arrived, not a whole answer. -->
-            <div v-if="m.stopped" class="text-caption text-grey-7 q-mt-xs" data-testid="span-discussion-stopped">Stopped.</div>
+            <div v-if="m.stopped" class="text-caption text-grey-7 q-mt-xs" data-testid="span-discussion-stopped">
+              {{ m.content ? 'Stopped.' : 'Stopped before any answer.' }}
+            </div>
             <!-- Failed or cut off before its end: what arrived is not a whole answer either. -->
             <div v-else-if="m.interrupted" class="text-caption text-negative q-mt-xs" data-testid="span-discussion-interrupted">
-              Interrupted: the answer is incomplete.
+              {{ m.content ? 'Interrupted: the answer is incomplete.' : 'Interrupted before any answer.' }}
             </div>
           </div>
         </div>
@@ -41,6 +51,8 @@
           {{ error }}
         </q-banner>
       </div>
+      <!-- A finished answer, read once by screen readers. -->
+      <div class="sr-only" role="status" aria-live="polite" data-testid="span-discussion-announcement">{{ announcement }}</div>
       <!-- Scrolled up from the end: back to the latest message. -->
       <q-btn
         v-if="awayFromEnd"
@@ -106,9 +118,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 import { renderAnswerMarkdown } from 'src/shared/markdown'
+import type { SpanChatMessage } from './useSpanDiscussion'
 import type useSpanDiscussion from './useSpanDiscussion'
 
 /**
@@ -136,6 +149,39 @@ const SUGGESTED_PROMPTS = [
   'Explain the wider context: what is the surrounding passage about, and how does the highlighted text relate to it?'
 ]
 
+// Each answer's Markdown is rendered once per content, so a streamed piece does not render the
+// earlier answers again; the streamed answer itself at most every STREAM_RENDER_MS, the pieces
+// held back then rendered by a timer (`renderTick`), and whole when it ends.
+const STREAM_RENDER_MS = 100
+const rendered = new WeakMap<SpanChatMessage, { content: string, html: string, at: number }>()
+const renderTick = ref(0)
+let renderTimer: ReturnType<typeof setTimeout> | null = null
+function answerHtml (m: SpanChatMessage, streaming: boolean): string {
+  void renderTick.value // re-rendered when held-back pieces are due
+  const cached = rendered.get(m)
+  const now = Date.now()
+  if (cached && cached.content === m.content) return cached.html
+  if (cached && streaming && now - cached.at < STREAM_RENDER_MS) {
+    renderTimer ??= setTimeout(() => { renderTimer = null; renderTick.value++ }, STREAM_RENDER_MS - (now - cached.at))
+    return cached.html
+  }
+  const html = renderAnswerMarkdown(m.content)
+  rendered.set(m, { content: m.content, html, at: now })
+  return html
+}
+onBeforeUnmount(() => { if (renderTimer) clearTimeout(renderTimer) })
+
+/** The last finished answer, for screen readers (the conversation is not a live region). */
+const announcement = ref('')
+watch(isStreaming, (streaming, was) => {
+  if (streaming || !was) return
+  const last = messages.value[messages.value.length - 1]
+  if (last?.role !== 'assistant') return
+  const end = last.stopped ? ' (stopped)' : last.interrupted ? ' (interrupted)' : ''
+  announcement.value = last.content ? `Answer${end}: ${last.content}` : ''
+})
+watch(() => props.discussion.context.value, () => { announcement.value = '' })
+
 const NEAR_END_PX = 40
 /** The conversation is scrolled up from its end (the user reads earlier messages). */
 const awayFromEnd = ref(false)
@@ -155,7 +201,7 @@ function scrollToEnd () {
 // scroll up and read. (Measured before the DOM update: the position the user left.)
 watch(() => {
   const last = messages.value[messages.value.length - 1]
-  return [props.discussion.context.value, messages.value.length, last?.content.length ?? 0, last?.stopped ?? false, last?.interrupted ?? false] as const
+  return [props.discussion.context.value, messages.value.length, last?.content.length ?? 0, last?.stopped ?? false, last?.interrupted ?? false, renderTick.value] as const
 }, async ([context, count], [previousContext, previousCount]) => {
   const el = scrollContainer.value
   const follow = !el || isAtEnd(el) || count !== previousCount || context !== previousContext
@@ -349,10 +395,29 @@ const onSuggestionClick = async (prompt: string) => {
   margin-bottom: 2px;
 }
 
-.cursor {
-  display: inline-block;
+/* The cursor after the streamed answer's last text: in its last paragraph (or list item). */
+.msg-content--streaming:empty::after,
+.msg-content--streaming :deep(> :not(ul):not(ol):last-child)::after,
+.msg-content--streaming :deep(> :is(ul, ol):last-child > li:last-child)::after {
+  content: '\258D';
   margin-left: 2px;
   animation: blink 1s steps(2, start) infinite;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-content--streaming::after,
+  .msg-content--streaming :deep(*)::after {
+    animation: none;
+  }
 }
 
 @keyframes blink {

@@ -154,6 +154,12 @@ The span discussion streams its own format (`SpanChatDelta`, ending with `{"done
 `{"error": …}`), and the Chat assistant answers with one JSON object. As with `end`, a span
 discussion stream without `done` was interrupted: what arrived is marked *Interrupted* and the
 error shown; an answer the user (or opening another annotation) stopped is marked *Stopped.*
+An answer stopped or interrupted before any text stays as an empty, marked reply, so its question
+does not look answered; such a question is not sent to the model again (`answeredTurns`), so the
+turns stay alternating. The server checks again, as the stream starts, that the span's chunk is
+still linked to the collection. The conversation is not a live region: a finished answer is
+announced once to screen readers, and the streamed answer's Markdown is rendered at most every
+100 ms.
 
 ## Conversations
 
@@ -165,8 +171,9 @@ error shown; an answer the user (or opening another annotation) stopped is marke
   conversation ends when it closes. The annotation workspace keeps one conversation per
   annotation while its page is open (the 20 most recently left, `spanConversations.ts`); editing
   the annotation's tag or boundaries starts a new one (with a notice; a review decision does
-  not), and leaving the page, signing out or another account forgets them all (a late answer of
-  the old session is dropped).
+  not), and leaving the page, signing out or another signed-in user forgets them all (a late
+  answer of the old session is dropped). An annotation whose source left the collection (*Source
+  unavailable*) offers no conversation; its kept one continues if the source returns.
 
 The document chat gives the history its own budget (`DOCUMENT_CHAT_HISTORY_TOKENS`), and so does
 the Search chat about many results (`SEARCH_CHAT_HISTORY_TOKENS`); with up to 20 results it gets

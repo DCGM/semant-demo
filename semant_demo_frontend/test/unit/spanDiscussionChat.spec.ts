@@ -55,6 +55,8 @@ describe('SpanDiscussionChat scrolling', () => {
     await flushPromises()
     return { wrapper, list, messages }
   }
+  /** A streamed answer is rendered at most every 100 ms (the pieces held back after that). */
+  const rendered = async () => { await new Promise(resolve => setTimeout(resolve, 120)); await flushPromises() }
   const end = (list: HTMLElement) => list.scrollHeight - list.clientHeight
   const toEnd = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="span-discussion-to-end"]')
 
@@ -63,7 +65,7 @@ describe('SpanDiscussionChat scrolling', () => {
     expect(list.scrollTop).toBe(end(list)) // a new message scrolled to the end
     const before = list.scrollTop
     messages.value[1].content += ' and more'
-    await flushPromises()
+    await rendered()
     expect(list.scrollTop).toBeGreaterThan(before)
     expect(list.scrollTop).toBe(end(list))
     expect(toEnd(wrapper).exists()).toBe(false)

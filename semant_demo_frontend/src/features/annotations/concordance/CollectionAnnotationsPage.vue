@@ -490,7 +490,7 @@
         :tag-color="focusedTag?.color ?? null"
         :span-text="selection.focused?.text ?? null"
         :edited="discussionEdited"
-        :empty-text="selection.focusedGone ? 'This annotation is no longer on this page: it was deleted, or an edit took it out of these filters or moved it to another page. Its conversation comes back if it returns.' : undefined"
+        :empty-text="discussionEmptyText"
       />
     </RightSidebarPanel>
 
@@ -754,12 +754,14 @@ const focusedTag = computed(() => tags.value.find(t => t.id === selection.focuse
 // running answer; its conversation (what arrived so far) is kept for this page, one per annotation,
 // and continues when the annotation is opened again. An annotation no longer on the page
 // (`focusedGone`: deleted, or an edit took it out of the filters or to another page) cannot be
-// discussed, but its conversation is kept and continues if it comes back (`readFocused`); leaving
+// discussed, but its conversation is kept and continues if it comes back (`readFocused`); so is an
+// annotation whose source left the collection (`documentAvailable`: the backend refuses it). Leaving
 // the page stops the answer and forgets them all.
 // A conversation is about one version of its annotation (`revision`: tag and boundaries; a review
 // decision is not a new version). Editing them stops a running answer and starts a new conversation,
 // with a notice; the earlier one, about the previous version, is dropped. Another account (the
-// session ends) forgets every conversation, and the old session's late replies are dropped.
+// session ends, or the signed-in user changes) forgets every conversation, and the old session's
+// late replies are dropped.
 const discussion = useSpanDiscussion()
 const conversations = useSpanConversations()
 /** The open annotation's conversation replaced one about its previous version (edited). */
@@ -767,26 +769,34 @@ const discussionEdited = ref(false)
 let discussionSession = captureSession()
 const revisionOf = (row: { tagId?: string | null, chunkId?: string | null, start?: number | null, end?: number | null } | null) =>
   row ? [row.tagId, row.chunkId, row.start, row.end].join('|') : ''
-watch(() => [collectionId.value, selection.focused?.id ?? null, selection.focusedGone, revisionOf(selection.focused)] as const,
-  ([cid, id, gone, revision], old) => {
-    const [oldCid, oldId, oldGone, oldRevision] = old ?? [null, null, false, '']
-    if (cid === oldCid && id === oldId && gone === oldGone && revision === oldRevision) return
-    discussion.cancel() // a running answer is kept as stopped
-    if (!discussionSession()) {
-      // Another account: nothing of the old one's conversations is kept or shown.
-      conversations.clear()
-      discussionSession = captureSession()
-    } else if (oldCid && oldId && !oldGone) {
-      // While gone, no conversation was shown: the one kept for it stays as it was.
-      conversations.keep(oldCid, oldId, oldRevision, discussion.messages.value)
-    }
-    const open = cid && id && !gone ? { collectionId: cid, spanId: id } : null
-    const kept = open ? conversations.get(open.collectionId, open.spanId, revision) : { messages: [], outdated: false }
-    // Kept through further edits of the same annotation until its new conversation starts.
-    const sameAnnotation = cid === oldCid && id === oldId && !gone
-    discussionEdited.value = kept.outdated || (sameAnnotation && discussionEdited.value && !discussion.messages.value.length)
-    discussion.reset(open, kept.messages)
-  }, { immediate: true })
+/** The open annotation's source can be read: not when its document left the collection (#679 review). */
+const sourceAvailable = computed(() => selection.focused?.documentAvailable !== false)
+const discussionEmptyText = computed(() => {
+  if (selection.focusedGone) return 'This annotation is no longer on this page: it was deleted, or an edit took it out of these filters or moved it to another page. Its conversation comes back if it returns.'
+  if (selection.focused && !sourceAvailable.value) return 'The source of this annotation is no longer available in this collection, so AI cannot read it. Its conversation comes back if the source returns.'
+  return undefined
+})
+watch(() => [userStore.getUserId ?? null, collectionId.value, selection.focused?.id ?? null,
+  selection.focusedGone || !sourceAvailable.value, revisionOf(selection.focused)] as const,
+([user, cid, id, gone, revision], old) => {
+  const [oldUser, oldCid, oldId, oldGone, oldRevision] = old ?? [user, null, null, false, '']
+  if (user === oldUser && cid === oldCid && id === oldId && gone === oldGone && revision === oldRevision) return
+  discussion.cancel() // a running answer is kept as stopped
+  if (!discussionSession() || user !== oldUser) {
+    // Another account: nothing of the old one's conversations is kept or shown.
+    conversations.clear()
+    discussionSession = captureSession()
+  } else if (oldCid && oldId && !oldGone) {
+    // While gone, no conversation was shown: the one kept for it stays as it was.
+    conversations.keep(oldCid, oldId, oldRevision, discussion.messages.value)
+  }
+  const open = cid && id && !gone ? { collectionId: cid, spanId: id } : null
+  const kept = open ? conversations.get(open.collectionId, open.spanId, revision) : { messages: [], outdated: false }
+  // Kept through further edits of the same annotation until its new conversation starts.
+  const sameAnnotation = cid === oldCid && id === oldId && !gone
+  discussionEdited.value = kept.outdated || (sameAnnotation && discussionEdited.value && !discussion.messages.value.length)
+  discussion.reset(open, kept.messages)
+}, { immediate: true })
 onBeforeUnmount(() => discussion.cancel())
 
 // A long annotated text shows its first lines; the whole span is also marked in the passage.
@@ -869,13 +879,12 @@ async function openContext (row: AnnotationListRow) {
   selection.focus(row)
   const opening = showContext(row)
   await nextTick() // the panel registers when the first row is opened
-  // A file being written keeps the Export panel while it is in view, and the AI Chat stays when the
-  // user chose it (#679 review): browsing annotations goes on there. Otherwise (also when the sidebar
-  // is a rail or a closed overlay) the row's context is shown, as the review shortcuts need it.
-  const exportInView = exportRun.running.value && rightSidebar.activePanelId === EXPORT_PANEL_ID &&
-    rightSidebar.open && !rightSidebar.miniState
-  if (rightSidebar.activePanelId === AI_PANEL_ID) rightSidebar.activate(AI_PANEL_ID)
-  else if (!exportInView) rightSidebar.activate(CONTEXT_PANEL_ID)
+  // A file being written keeps the Export panel while it is in view, and the AI Chat stays while
+  // the user has it in view (#679 review): browsing annotations goes on there. Otherwise (also when
+  // the sidebar is a rail or a closed overlay) the row's context is shown, as the review shortcuts
+  // need it.
+  const inView = (id: string) => rightSidebar.activePanelId === id && rightSidebar.open && !rightSidebar.miniState
+  if (!(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !inView(AI_PANEL_ID)) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
 

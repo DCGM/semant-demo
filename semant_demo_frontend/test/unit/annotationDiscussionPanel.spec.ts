@@ -11,6 +11,8 @@ import { useAnnotationSelectionStore } from 'src/features/annotations/annotation
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import type { AnnotationListRow } from 'src/generated/api'
 import { clearUserScopedState } from 'src/app/session'
+import { useUserStore } from 'src/features/auth/userStore'
+import ConcordanceFilterChips from 'src/features/annotations/concordance/ConcordanceFilterChips.vue'
 
 // The AI panel of the annotation workspace sidebar (#679): a conversation about the open
 // annotation only, sent with its collection and id; opening another annotation stops a running
@@ -338,6 +340,116 @@ describe('the AI panel of the annotations sidebar', () => {
     await flushPromises()
     expect(panel()?.querySelector('[data-testid="span-discussion-interrupted"]')?.textContent).toContain('Interrupted')
     expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain('The answer was interrupted.')
+    wrapper.unmount()
+  })
+  it('does not offer a conversation about an annotation whose source left the collection', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    await ask('About a1')
+    reply(0, 'Answer')
+    finish(0)
+    await flushPromises()
+
+    // Its document was removed from the collection: the backend would refuse every question.
+    selection.focused = { ...selection.focused!, documentAvailable: false } as AnnotationListRow
+    await flushPromises()
+    expect(panel()?.querySelector('[data-testid="span-discussion-empty"]')?.textContent)
+      .toContain('The source of this annotation is no longer available in this collection')
+    expect(panel()?.querySelector('textarea')).toBeNull()
+    expect(panel()?.querySelectorAll('[data-testid="span-discussion-suggestion"]')).toHaveLength(0)
+
+    // The source is back: its conversation continues.
+    selection.focused = { ...selection.focused!, documentAvailable: true } as AnnotationListRow
+    await flushPromises()
+    expect(answers()).toEqual(['Answer'])
+    wrapper.unmount()
+  })
+
+  it('forgets the conversations when the signed-in user changes on the same annotation', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    const user = useUserStore()
+    user.user = { id: 'u1' } as typeof user.user
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    await ask('About a1')
+    reply(0, 'Private answer')
+    finish(0)
+    await flushPromises()
+
+    user.user = { id: 'u2' } as typeof user.user
+    await flushPromises()
+    expect(panel()?.querySelectorAll('[data-testid="span-discussion-question"]')).toHaveLength(0)
+    await ask('Mine')
+    expect(chats[1].body).toMatchObject({ messages: [{ role: 'user', content: 'Mine' }] })
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['closed', { open: false, miniState: false }],
+    ['a rail', { open: true, miniState: true }]
+  ])('shows the opened row\'s Annotation, not the AI Chat, when the sidebar is %s', async (_, state) => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    const open = (r: AnnotationListRow) => wrapper.findComponent(ConcordanceFilterChips).vm.$emit('open', r)
+    open(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.open = true
+    sidebar.miniState = false
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    open(row('a2', 'Praha')) // the AI Chat in view stays
+    await flushPromises()
+    expect(sidebar.activePanelId).toBe('annotation-ai')
+
+    Object.assign(sidebar, state)
+    await flushPromises()
+    open(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    expect(selection.focused?.id).toBe('a1')
+    expect(sidebar.activePanelId).toBe('annotation-context')
+    wrapper.unmount()
+  })
+
+  it('announces a finished answer once instead of reading the conversation as it streams', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    const announcement = () => panel()!.querySelector('[data-testid="span-discussion-announcement"]')!
+    expect(panel()!.querySelector('.conversation')?.getAttribute('aria-live')).toBeNull()
+
+    await ask('Why?')
+    reply(0, 'A person')
+    await flushPromises()
+    expect(announcement().textContent).toBe('')
+    expect(panel()!.querySelector('[data-testid="span-discussion-answer"] .msg-content')?.getAttribute('aria-busy')).toBe('true')
+    reply(0, ', a writer.')
+    finish(0)
+    await flushPromises()
+    expect(announcement().textContent).toBe('Answer: A person, a writer.')
+    expect(answers()).toEqual(['A person, a writer.']) // rendered whole once it ends
+    wrapper.unmount()
+  })
+
+  it('marks a question whose answer was stopped before any text, and sends it no more', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.focus(row('a1', 'Karel Čapek'))
+    await flushPromises()
+    sidebar.activate('annotation-ai')
+    await flushPromises()
+    await ask('First')
+    panel()!.querySelector<HTMLElement>('[aria-label="Stop generating"]')!.click()
+    chats[0].controller.close()
+    await flushPromises()
+    expect(panel()?.querySelector('[data-testid="span-discussion-stopped"]')?.textContent?.trim()).toBe('Stopped before any answer.')
+
+    await ask('Second')
+    expect(chats[1].body).toMatchObject({ messages: [{ role: 'user', content: 'Second' }] })
     wrapper.unmount()
   })
 })

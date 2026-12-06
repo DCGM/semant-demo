@@ -4,7 +4,7 @@ Access and request validation happen before anything is streamed; denied request
 no context and call no provider. Real-store context reads: tests/integration/test_span_chat.py.
 """
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -138,6 +138,17 @@ async def test_span_moved_to_an_unlinked_chunk_after_the_check_calls_no_provider
                                                     context_chars=5, history_limit=20)
     store.linked.discard(CHUNKS[2].id)
     store.span = store.span.model_copy(update={"chunkId": str(CHUNKS[2].id)})
+
+    with pytest.raises(NotFoundError, match="no longer in this collection"):
+        [d async for d in discussion.deltas()]
+    assert "chunk" not in store.reads and provider.calls == []
+
+
+async def test_text_that_left_the_collection_after_the_check_calls_no_provider():
+    store, provider = FakeStore(span(0, 3)), FakeStreamingChat()
+    discussion = await span_chat.prepare_discussion(store, OWNER, request(store.span), provider,
+                                                    context_chars=5, history_limit=20)
+    store.linked.discard(UUID(store.span.chunkId))  # the document removed; the span stays
 
     with pytest.raises(NotFoundError, match="no longer in this collection"):
         [d async for d in discussion.deltas()]

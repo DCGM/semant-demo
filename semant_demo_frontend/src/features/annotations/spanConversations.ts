@@ -21,7 +21,7 @@ const copyOf = (m: SpanChatMessage): SpanChatMessage => ({
  * Conversations about annotations kept in memory while their page is open (#679), one per
  * annotation of a collection, so returning to an annotation continues its conversation. Nothing
  * is stored in the browser or on the server. An empty conversation is not kept, and an empty
- * assistant message (a reply stopped before anything arrived) is left out.
+ * assistant message is left out unless it is marked stopped or interrupted (an unanswered question).
  *
  * Each conversation is about one version of its annotation (`revision`: its tag and boundaries);
  * asked for another version, it is dropped and reported as outdated. `clear()` forgets them all
@@ -34,7 +34,7 @@ export function useSpanConversations (limit = KEPT_CONVERSATIONS) {
   function keep (collectionId: string, spanId: string, revision: string, messages: readonly SpanChatMessage[]) {
     const k = key(collectionId, spanId)
     kept.delete(k)
-    const copy = messages.filter(m => m.role === 'user' || m.content).map(copyOf)
+    const copy = messages.filter(m => m.role === 'user' || m.content || m.stopped || m.interrupted).map(copyOf)
     if (!copy.length) return
     kept.set(k, { revision, messages: copy })
     while (kept.size > limit) kept.delete(kept.keys().next().value as string)

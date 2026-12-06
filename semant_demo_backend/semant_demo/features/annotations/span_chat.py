@@ -257,8 +257,6 @@ class SpanDiscussion:
     provider: ChatProvider
     collection_id: UUID
     span_id: UUID
-    chunk_id: str
-    """The span's chunk checked to be in the collection when the discussion was authorized."""
     messages: list[SpanChatMessage]
     context_chars: int
     history_limit: int
@@ -268,8 +266,9 @@ class SpanDiscussion:
         span = await self.store.spans.read(self.collection_id, self.span_id)
         if span is None:
             raise ValueError(f"span {self.span_id} not found")
-        if span.chunkId != self.chunk_id:  # moved to another chunk since the check
-            await _require_text_in_collection(self.store, span, self.collection_id)
+        # Again as the stream starts: the document may have left the collection, or the span
+        # moved to another chunk, since the discussion was authorized.
+        await _require_text_in_collection(self.store, span, self.collection_id)
 
         context_block = await build_context_message(self.store, span=span, context_chars=self.context_chars)
         # The static system prompt and the span context form the instructions; the
@@ -299,5 +298,5 @@ async def prepare_discussion(store: AnnotationStore, user: Principal | None, req
     [(span_id, span)] = spans.items()
     await _require_text_in_collection(store, span, grant.collection_id)
     return SpanDiscussion(store=store, provider=provider, collection_id=await service.use_tenant(store, grant),
-                          span_id=span_id, chunk_id=span.chunkId, messages=list(request.messages), context_chars=context_chars,
+                          span_id=span_id, messages=list(request.messages), context_chars=context_chars,
                           history_limit=history_limit)

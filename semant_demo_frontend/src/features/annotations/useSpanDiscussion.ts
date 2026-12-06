@@ -17,6 +17,8 @@ import { captureSession, createContextGuard, isAbortError, postNdjson, quotaRefu
  * A reply ends one of three ways: complete (the stream's `done` event), `stopped` (by the user or
  * the owner: what arrived so far), or `interrupted` (an `error` event, a failed request, or a
  * stream that closed without `done`): what arrived is marked incomplete and the error is shown.
+ * A reply stopped or interrupted before any text stays, empty and marked, so its question does not
+ * look answered; such an unanswered question is not sent to the model again.
  */
 
 export type SpanChatRole = 'user' | 'assistant'
@@ -31,6 +33,18 @@ export interface SpanChatMessage {
 }
 
 export const INTERRUPTED = 'The answer was interrupted.'
+
+/**
+ * The turns sent to the model: a question left unanswered (its reply stopped or failed before any
+ * text) is left out with its empty reply, so user and assistant turns alternate.
+ */
+export function answeredTurns (messages: readonly SpanChatMessage[]): { role: SpanChatRole, content: string }[] {
+  return messages
+    .filter((m, i) => m.role === 'user'
+      ? !(messages[i + 1]?.role === 'assistant' && !messages[i + 1]?.content)
+      : !!m.content)
+    .map((m) => ({ role: m.role, content: m.content }))
+}
 
 export interface SpanChatStartArgs {
   /** The span's collection: the backend finds the span only within it. */
@@ -99,8 +113,7 @@ export function useSpanDiscussion() {
     if (isStreaming.value) return
 
     messages.value.push({ role: 'user', content: trimmed })
-    // Strip the trailing empty assistant placeholder before sending.
-    const history = messages.value.map((m) => ({ role: m.role, content: m.content }))
+    const history = answeredTurns(messages.value)
     messages.value.push({ role: 'assistant', content: '' })
     const reply = messages.value[messages.value.length - 1]
     activeReply = reply
@@ -158,7 +171,7 @@ export function useSpanDiscussion() {
           failed = true
           if (!error.value) error.value = INTERRUPTED
         }
-        if (failed && reply.content) reply.interrupted = true
+        if (failed) reply.interrupted = true
       }
       // The turn is over also when its session ended (its owner clears the conversation).
       if (turnCapture()) {
@@ -166,8 +179,9 @@ export function useSpanDiscussion() {
         activeReply = null
         isStreaming.value = false
       }
-      // Drop this turn's assistant message if nothing arrived (not another conversation's).
-      if (isCurrentConversation() && !reply.content) {
+      // Drop this turn's assistant message if nothing arrived and it is not marked (stopped or
+      // interrupted: its question stays visibly unanswered). Not another conversation's.
+      if (isCurrentConversation() && !reply.content && !reply.stopped && !reply.interrupted) {
         const index = messages.value.indexOf(reply)
         if (index !== -1) messages.value.splice(index, 1)
       }
