@@ -43,7 +43,7 @@ DEFAULT_LLM_MODELS_CONFIG = Path(__file__).parents[1] / "semant_demo" / "configs
 FAKE_ANNOTATION_VECTOR_CONFIG = Path(__file__).parents[1] / "semant_demo" / "configs" / "annotation_vector_gemma.yaml"
 
 
-FAKE_SPEECH_SECONDS_PER_CHAR = 0.01
+FAKE_SPEECH_SECONDS_PER_CHAR = 0.03
 """Length of the fake speech: short, so a browser test plays segments through quickly."""
 FAKE_SPEECH_RATE = 8000
 

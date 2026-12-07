@@ -184,6 +184,18 @@ async def test_a_public_document_is_read_whole_and_an_end_bounds_the_reading():
     assert past.text == "" and past.next_position is None  # the range is read to its end
 
 
+async def test_a_whole_document_is_read_from_the_first_chunk_of_its_scope():
+    outside, first, second = chunk(0, text="Mimo.", in_user_collection=False), chunk(1, text="První."), \
+        chunk(2, text="Druhá.")
+    whole = DocumentSource(document_id=DOCUMENT, collection_id=COLLECTION)
+
+    segment = await read(FakeDocuments([outside, first, second]), whole)
+
+    assert segment.text == "První.\nDruhá." and segment.document_range.chunk_id == first.id
+    with pytest.raises(ValidationError):
+        DocumentSource(document_id=DOCUMENT, start=3)
+
+
 async def test_whitespace_only_passages_are_skipped():
     blank, text = chunk(0, text="   "), chunk(1, text="Slovo.")
 

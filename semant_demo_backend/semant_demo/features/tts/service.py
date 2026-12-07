@@ -143,6 +143,11 @@ async def read_document_segment(documents: DocumentRepository, collections: User
     scope = await documents_service.document_scope(documents, collections, user, source.document_id,
                                                    source.collection_id)
     index = await documents_service.read_scope_index(documents, scope)
+    if source.chunk_id is None:  # the whole document: from the scope's first chunk
+        first = await documents_service.read_scope_chunks(documents, scope, index.orders[:1]) if index.orders else []
+        if not first:
+            return Segment(text="")
+        source = source.model_copy(update={"chunk_id": first[0].id})
     position = source.position or DocumentPosition(chunk_id=source.chunk_id, offset=source.start)
     ids = list(dict.fromkeys([source.chunk_id, position.chunk_id]))
     if any(chunk_id not in index.chunk_ids for chunk_id in ids):

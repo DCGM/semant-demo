@@ -41,7 +41,8 @@ class DocumentSource(BaseModel):
     kind: Literal["document"] = "document"
     document_id: UUID
     collection_id: UUID | None = None
-    chunk_id: UUID
+    chunk_id: UUID | None = None
+    """None: the whole document (or the collection's part of it) from its first chunk."""
     start: int = Field(0, ge=0)
     end: int | None = Field(None, ge=0)
     position: DocumentPosition | None = None
@@ -50,6 +51,8 @@ class DocumentSource(BaseModel):
     def _forward(self) -> DocumentSource:
         if self.end is not None and self.end < self.start:
             raise ValueError("The end of the text to read aloud lies before its start")
+        if self.chunk_id is None and (self.start or self.end is not None):
+            raise ValueError("A whole document is read from its beginning to its end")
         return self
 
 

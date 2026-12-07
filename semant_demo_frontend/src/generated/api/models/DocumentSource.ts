@@ -54,7 +54,7 @@ export interface DocumentSource {
      * @type {string}
      * @memberof DocumentSource
      */
-    chunkId: string;
+    chunkId?: string | null;
     /**
      * 
      * @type {number}
@@ -90,7 +90,6 @@ export type DocumentSourceKindEnum = typeof DocumentSourceKindEnum[keyof typeof 
  */
 export function instanceOfDocumentSource(value: object): value is DocumentSource {
     if (!('documentId' in value) || value['documentId'] === undefined) return false;
-    if (!('chunkId' in value) || value['chunkId'] === undefined) return false;
     return true;
 }
 
@@ -107,7 +106,7 @@ export function DocumentSourceFromJSONTyped(json: any, ignoreDiscriminator: bool
         'kind': json['kind'] == null ? undefined : json['kind'],
         'documentId': json['document_id'],
         'collectionId': json['collection_id'] == null ? undefined : json['collection_id'],
-        'chunkId': json['chunk_id'],
+        'chunkId': json['chunk_id'] == null ? undefined : json['chunk_id'],
         'start': json['start'] == null ? undefined : json['start'],
         'end': json['end'] == null ? undefined : json['end'],
         'position': json['position'] == null ? undefined : DocumentPositionFromJSON(json['position']),
