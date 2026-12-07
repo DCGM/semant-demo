@@ -444,8 +444,9 @@ python -m semant_demo.maintenance.chunk_titles --write --confirm-endpoint HOST:P
   document list is needed after an import ([#596](https://github.com/DCGM/semant-demo/issues/596)).
   On a store with older untitled chunks (the backlog,
   [#87](https://github.com/DCGM/semant-demo/issues/87)) the default covers them too: read the
-  selection size from `--check` first. `--documents`/`--documents-from FILE` (one id per line)
-  and `--chunks`/`--chunks-from` optionally narrow the selection; `--regenerate` (explicit
+  selection size from `--check` first. `--documents`/`--documents-from FILE` (one id per line;
+  a document of any number of chunks, #937) and `--chunks`/`--chunks-from` optionally narrow the
+  selection; `--regenerate` (explicit
   selection only) also replaces existing titles. Chunks that have a title are otherwise skipped,
   so a rerun makes no model calls. If a per-chunk marker of completed stages is introduced
   ([#590](https://github.com/DCGM/semant-demo/issues/590)), the default may select by it
@@ -1040,8 +1041,9 @@ python -m semant_demo.maintenance.import_status --report status.json --document-
   `--coverage-sample` below 0 or `--coverage-k` below 1.
 - It reads the listed documents in batches of 100 and the chunks of each document through the
   `document` reference (ids and the properties above, never text; vectors only of the sampled
-  chunks). A document with more chunks than `QUERY_MAXIMUM_RESULTS` fails instead of being
-  truncated. Run it while nothing writes the imported documents.
+  chunks). A document may have any number of chunks: they are read in queries of at most
+  `QUERY_MAXIMUM_RESULTS` (10,000), each leaving out by id those already read (#937). Run it
+  while nothing writes the imported documents.
 
 `semant_demo_backend/tests/integration/test_import_status.py` runs it after the order of
 *Afterwards* on the [append test's](#chunk-import-chunk_ingest-313) data and after leaving out
