@@ -61,11 +61,13 @@ Collection+document requests also require the document to be linked to that coll
 (the document's collection reference, not chunk membership, since the Document view
 shows non-member chunks of member documents).
 Corpus reads without a collection (document metadata, corpus browse, chunk counts,
-search without a collection or tags) cover public documents only; see "Corpus document
-rights" below (#279). Search tag filters (#205): every
-requested tag must belong to a collection the user can read, and to the searched
-collection when one is given; unknown, malformed and inaccessible tags all get the same
-"Tag not found" (anonymous users: 401). This is checked before any embedding or
+search without a collection) cover public documents only; see "Corpus document
+rights" below (#279). Historical: search tag filters (#205) were removed by
+[ADR 0013](0013-no-chunk-tag-references.md), and a request with an active tag filter is now
+refused (422) by request validation. While they existed, every
+requested tag had to belong to a collection the user can read, and to the searched
+collection when one is given; unknown, malformed and inaccessible tags all got the same
+"Tag not found" (anonymous users: 401). This was checked before any embedding or
 retrieval, also for tags sent without a selected tag kind.
 
 ## Corpus document rights (#279, decided 2026-11-18)

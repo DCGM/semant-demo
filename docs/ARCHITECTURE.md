@@ -310,7 +310,7 @@ sequenceDiagram
     participant LLM as LLM
 
     FE->>BE: POST /api/search {query, type, vector?, filters...}
-    Note over BE: resolve the search vector (default if none), check collection and tag access, validate filters
+    Note over BE: resolve the search vector (default if none), check collection access, validate filters
     alt hybrid or vector search
         BE->>EMB: embed the query with the vector's model
         EMB-->>BE: embedding vector
