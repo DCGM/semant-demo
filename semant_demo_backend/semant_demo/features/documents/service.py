@@ -319,19 +319,6 @@ async def read_scope_chunks(documents: DocumentRepository, scope: DocumentScope,
     return await documents.read_chunks_at_orders(scope.document_id, orders, scope.collection_id)
 
 
-async def read_scope_chunk(documents: DocumentRepository, scope: DocumentScope, chunk_id: UUID) -> DocumentChunk | None:
-    """The scope's chunk ``chunk_id`` read by its order, or None when it is not the document's. A
-    chunk without an order (a damaged import) is read by id, also outside a collection scope: the
-    caller checks it against ``ScopeIndex.chunk_ids``."""
-    orders = await documents.read_chunk_orders(scope.document_id, [chunk_id])
-    if chunk_id not in orders:
-        return None
-    order = orders[chunk_id]
-    if order is None:
-        return await documents.read_chunk(chunk_id)
-    return next((chunk for chunk in await read_scope_chunks(documents, scope, [order]) if chunk.id == chunk_id), None)
-
-
 MAX_SCOPE_READ = 200
 """Most orders one ``read_scope_chunks`` call lists."""
 

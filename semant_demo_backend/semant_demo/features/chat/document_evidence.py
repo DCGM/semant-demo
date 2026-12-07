@@ -23,7 +23,6 @@ from semant_demo.features.chat import plan_once
 from semant_demo.features.chat.plan_once import Action, Method, Plan, PlanOnceSettings, Position
 from semant_demo.features.chat.schemas import ContextChatRequest
 from semant_demo.features.documents import service as documents_service
-from semant_demo.features.documents.selection import ChunkReader
 from semant_demo.features.documents.schemas import DocumentChunk, HitContexts
 from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.search import service as search_service
@@ -42,9 +41,18 @@ class DocumentChatSettings(PlanOnceSettings):
     """Chunks read on either side of the user's selection or open annotation."""
 
 
-class DocumentRetriever(PassageRetriever, ChunkReader, Protocol):
+class DocumentRetriever(PassageRetriever, Protocol):
     """Read-only access to one checked document scope: the shared ``search`` and ``contexts``
-    (``features/search/scoped.py``, #930) and reads by order and by id (``documents/selection.py``)."""
+    (``features/search/scoped.py``, #930) and reads by order and by id."""
+
+    async def chunks(self, orders: Sequence[int]) -> list[DocumentChunk]:
+        """The scope's chunks at ``orders``, in document order."""
+        ...
+
+    async def chunk(self, chunk_id: UUID) -> DocumentChunk | None:
+        """The scope's chunk ``chunk_id``, or None when it is not one. A chunk without an order is
+        read as the document's: the caller checks it against ``ScopeIndex.chunk_ids``."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -70,7 +78,15 @@ class ScopedRetriever:
         return await documents_service.read_scope_chunks(self.documents, self.scope, orders)
 
     async def chunk(self, chunk_id: UUID) -> DocumentChunk | None:
-        return await documents_service.read_scope_chunk(self.documents, self.scope, chunk_id)
+        orders = await self.documents.read_chunk_orders(self.scope.document_id, [chunk_id])
+        if chunk_id not in orders:
+            return None
+        order = orders[chunk_id]
+        if order is None:
+            # Not readable by order (a damaged import): read by id; the caller checked it is the
+            # scope's (``ScopeIndex.chunk_ids``), as the collection is not checked here.
+            return await self.documents.read_chunk(chunk_id)
+        return next((chunk for chunk in await self.chunks([order]) if chunk.id == chunk_id), None)
 
 
 ##################
