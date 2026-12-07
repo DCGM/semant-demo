@@ -228,7 +228,8 @@ A tool works on an explicit context its page passes in, never on a wider one it 
 itself. On Search, AI Chat's scope is the selected results, or all the search's results (its
 ranking, also those not loaded) when none is selected (`SearchPage.vue`, `searchChatScope`;
 a question about more than 20 searches only within them, a summary is of the first 20, #931): it
-never reruns the query or adds unselected results. Hits keep their
+never reruns the query or adds unselected results (a found result's neighbouring chunks may be
+read as that result's context, never as results: [CHAT.md](CHAT.md#search-chat-results-evidence-context-and-citations)). Hits keep their
 source references (chunk id, document id, page ids); their text is display text, not the
 canonical text annotation offsets refer to. The page sends only their ids and the search; the
 server reads them again for questions and summaries alike (#651). The scope, history and

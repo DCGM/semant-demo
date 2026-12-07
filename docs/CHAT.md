@@ -89,6 +89,33 @@ Rules every chat follows:
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
 | Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant |
 
+### Search chat: results, evidence, context and citations
+
+Five things are kept apart in the Search chat ([ADR 0006](adr/0006-context-and-text.md#search-chat---confirmed),
+[ADR 0012](adr/0012-contextual-chat.md) decision 3):
+
+1. **Allowed result set** (the scope): the selected results, or, with none selected, all the
+   search's results (its whole ranking, also those not loaded). The server reads them again
+   under the search's criteria and collection; it never reruns the query or adds other results.
+2. **Evidence**: the results an answer is given and may cite. Up to 20 results: all of them, the
+   first that fit. More: the results a planning call finds within the set, or its best-ranked
+   ones (*plan once*, below). A summary: the first 20.
+3. **Context neighbours**: when the plan searched, each found result comes with one neighbouring
+   chunk on each side from its document, shown as its `Before:` / `After:` text (user decision,
+   #930). A neighbour need not be a result nor match the search's filters, but is read only from
+   the document's scope for the search (the collection's chunks of the document, or a public
+   document's). It is not numbered, so a fact from it cites its result; it never joins the
+   result set or the selection. Up to 20 results and the `top` action read no neighbours.
+4. **Citation target**: always a result of the set (`S1`, `S2`… in the panel).
+5. **UI selection and focus**: clicking a citation scrolls to and highlights its result (on wide
+   screens) and opens it in the Document panel; a result not loaded only opens there. It never
+   checks or unchecks a result: only the user changes the selection, and that is a scope change.
+
+Example: a search filtered to Hungarian with one selected result. A question that searches
+within it may give the model the Czech chunk that follows that result in its document, as
+context. The answer cites the Hungarian result for a fact from the Czech text; the Czech chunk
+does not become a result, a source of its own or part of the selection.
+
 ## Strategies
 
 How a chat chooses the passages it answers from.

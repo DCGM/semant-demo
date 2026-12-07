@@ -1,6 +1,7 @@
 # ADR 0006 - Shared context, source text, and optional image alignment
 
-Status: search-chat scope agreed; line-level text/scan correspondence implemented and
+Status: search-chat scope agreed and implemented (#245, #931), amended 2026-12 to read a
+result's neighbouring chunks as its context (#930, below); line-level text/scan correspondence implemented and
 validated on real material (#351, #546); detailed context contracts and polygon fields
 remain proposals.
 Date: 2026-10-07; line-level correspondence updated 2026-11-04 (#546). Q3 and Q5
@@ -33,14 +34,23 @@ token. Loading state and caches must also be scoped to the user and active conte
 
 Chat operates on **the retrieved results, or an explicitly selected subset of those
 results**. It does not mean the whole matching query/filter scope.
-[ADR 0012](0012-contextual-chat.md) (proposed) applies this to the sidebar chats without
-changing it: which set a question uses, and what a selection change does.
+[ADR 0012](0012-contextual-chat.md) applies this to the sidebar chats without
+changing it: which set a question uses, and what a selection change does. The current
+contract, with an example, is in [CHAT.md](../CHAT.md#search-chat-results-evidence-context-and-citations).
 
 Represent the chosen result set explicitly, using existing hit/chunk identifiers and
 ranges where applicable. Resolve and re-authorize those sources on use. Do not rerun
 the original query and silently substitute a larger or changed result set; do not add
 unselected chunks, full documents, or old-conversation sources as evidence. Adjacent
 context outside the chosen scope needs an explicit scope change, not a hidden fallback.
+
+*Amended (user decision, #930/#931):* when a question searches within the results, a found
+result may be shown to the model with one neighbouring chunk on each side from its document,
+as **context of that result**, even when the neighbour is not itself a result or does not match
+the search's filters. A neighbour is read only from the document's scope for the search
+(the collection's chunks of the document, or a public document's chunks), is never numbered or
+cited on its own (a fact from it cites its result), and does not change the result set or the
+selection. No other adjacent context is added.
 
 An empty or unavailable selected scope is reported, not expanded to the corpus. A new
 search or selection creates a new context; late responses cannot overwrite it. Separate
@@ -111,8 +121,9 @@ access to sources. Recheck access when loading history or citations after sharin
 ## Verification
 
 When changing text/context features, preserve stored offset behavior and test navigation races and
-collection-subset isolation. When search chat is added, test full retrieved set, selected
-subset, empty selection, missing/revoked sources, and no fallback to broader retrieval.
+collection-subset isolation. For search chat, test full retrieved set, selected
+subset, empty selection, missing/revoked sources, no fallback to broader retrieval, and that
+neighbouring context is cited as its result.
 
 When alignment is implemented, test real or synthetic ALTO fixtures: line breaks,
 hyphenation, repeated text, Unicode, cross-page/multi-polygon locations, missing/ambiguous
