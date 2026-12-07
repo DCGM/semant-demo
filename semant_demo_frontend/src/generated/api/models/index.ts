@@ -174,6 +174,8 @@ export * from './TextUploadAvailability';
 export * from './TextUploadFileResult';
 export * from './TextUploadResponse';
 export * from './TopicerConfigsResponse';
+export * from './TranslationRequest';
+export * from './TranslationResponse';
 export * from './Url';
 export * from './UserCreate';
 export * from './UserRead';

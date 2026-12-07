@@ -178,6 +178,8 @@ docs/TextUploadAvailability.md
 docs/TextUploadFileResult.md
 docs/TextUploadResponse.md
 docs/TopicerConfigsResponse.md
+docs/TranslationRequest.md
+docs/TranslationResponse.md
 docs/Url.md
 docs/UserCreate.md
 docs/UserRead.md
@@ -368,6 +370,8 @@ models/TextUploadAvailability.ts
 models/TextUploadFileResult.ts
 models/TextUploadResponse.ts
 models/TopicerConfigsResponse.ts
+models/TranslationRequest.ts
+models/TranslationResponse.ts
 models/Url.ts
 models/UserCreate.ts
 models/UserRead.ts

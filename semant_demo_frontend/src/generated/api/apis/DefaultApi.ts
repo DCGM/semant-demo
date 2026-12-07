@@ -117,6 +117,8 @@ import type {
   TextUploadAvailability,
   TextUploadResponse,
   TopicerConfigsResponse,
+  TranslationRequest,
+  TranslationResponse,
   UserSearchResult,
   WriteResult,
 } from '../models/index';
@@ -325,6 +327,10 @@ import {
     TextUploadResponseToJSON,
     TopicerConfigsResponseFromJSON,
     TopicerConfigsResponseToJSON,
+    TranslationRequestFromJSON,
+    TranslationRequestToJSON,
+    TranslationResponseFromJSON,
+    TranslationResponseToJSON,
     UserSearchResultFromJSON,
     UserSearchResultToJSON,
     WriteResultFromJSON,
@@ -762,6 +768,10 @@ export interface SuggestSpansSelectionApiAiSuggestSpansSelectionPostRequest {
 
 export interface SuggestSpansThoroughApiAiSuggestSpansThoroughPostRequest {
     suggestSpansRequest: SuggestSpansRequest;
+}
+
+export interface TranslateApiTranslationPostRequest {
+    translationRequest: TranslationRequest;
 }
 
 export interface UnshareCollectionApiUserCollectionsCollectionIdShareUserIdDeleteRequest {
@@ -3126,6 +3136,30 @@ export interface DefaultApiInterface {
      * Text Upload Availability
      */
     textUploadAvailabilityApiTextDocumentsAvailabilityGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TextUploadAvailability>;
+
+    /**
+     * Creates request options for translateApiTranslationPost without sending the request
+     * @param {TranslationRequest} translationRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    translateApiTranslationPostRequestOpts(requestParameters: TranslateApiTranslationPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through ``collection_id``: only the collection\'s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\'s text, running on beyond the collection\'s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * @summary Translate
+     * @param {TranslationRequest} translationRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    translateApiTranslationPostRaw(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TranslationResponse>>;
+
+    /**
+     * Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through ``collection_id``: only the collection\'s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\'s text, running on beyond the collection\'s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translate
+     */
+    translateApiTranslationPost(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TranslationResponse>;
 
     /**
      * Creates request options for unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete without sending the request
@@ -8520,6 +8554,60 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async textUploadAvailabilityApiTextDocumentsAvailabilityGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TextUploadAvailability> {
         const response = await this.textUploadAvailabilityApiTextDocumentsAvailabilityGetRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for translateApiTranslationPost without sending the request
+     */
+    async translateApiTranslationPostRequestOpts(requestParameters: TranslateApiTranslationPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['translationRequest'] == null) {
+            throw new runtime.RequiredError(
+                'translationRequest',
+                'Required parameter "translationRequest" was null or undefined when calling translateApiTranslationPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/translation`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: TranslationRequestToJSON(requestParameters['translationRequest']),
+        };
+    }
+
+    /**
+     * Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through ``collection_id``: only the collection\'s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\'s text, running on beyond the collection\'s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translate
+     */
+    async translateApiTranslationPostRaw(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TranslationResponse>> {
+        const requestOptions = await this.translateApiTranslationPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => TranslationResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through ``collection_id``: only the collection\'s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\'s text, running on beyond the collection\'s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translate
+     */
+    async translateApiTranslationPost(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TranslationResponse> {
+        const response = await this.translateApiTranslationPostRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

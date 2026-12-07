@@ -109,6 +109,19 @@ features:
       max_input_tokens: 32000
       max_calls: 1
       reserve_usd: 0.005
+  translation:
+    # Contextual translation of a reader selection (#349): one call per request, of at most
+    # MAX_TRANSLATION_CHARS (4000) characters of source text.
+    default: small
+    allowed: [small]
+    limits:
+      # A translation is about as long as its source: 4000 characters, ~1500 tokens, more
+      # for some languages, plus the small tier's (excluded) reasoning.
+      max_output_tokens: 3072
+      max_input_tokens: 3000
+      max_calls: 1
+      # About one call of the full input and output at the small tier's list prices.
+      reserve_usd: 0.003
   span_chat:
     default: medium
     allowed: [medium]
