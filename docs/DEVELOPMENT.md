@@ -368,7 +368,7 @@ enabled mode that fits every changed path is used; there are three reduced modes
 
 - `docs`: a PR that changes nothing but root-level Markdown, Markdown under `docs/`,
   `deploy/README.md` and the `.github` PR/issue templates runs `Documentation checks`
-  (`make check-docs`: relative Markdown links resolve) and skips the application suites
+  (`make check-docs`: relative Markdown links and their `#heading` fragments resolve; `make check-docs ARGS=--untracked` also checks Markdown files not yet added to git) and skips the application suites
   and the PR preview. Package READMEs, generated client docs and other files are not
   documentation for this purpose.
 - `frontend`: a PR that changes only `semant_demo_frontend/src/`, `test/`, `public/`,
