@@ -28,6 +28,7 @@ from uuid import UUID
 
 from semant_demo.features.chat.schemas import ChatFact, ChatTurn, ContextChatRequest
 from semant_demo.features.documents.criteria import MAX_TITLE_WORDS, MIN_WORD_LENGTH, TITLE_WORD
+from semant_demo.features.user_collections import language_codes
 from semant_demo.features.search.scoped import PassageRetriever
 
 logger = logging.getLogger(__name__)
@@ -68,15 +69,17 @@ class PlanOnceSettings:
 
 @dataclass(frozen=True)
 class DocumentFilter:
-    """Which documents a ``documents`` fact lists (#247): ``title`` words that must all occur in the
-    title (as the title filter of ``DocumentFilters``), a word occurring in an ``author`` (the
-    longest word of the name the model gave: the store matches one word of a list of authors), a
-    publication year range (in order), a language code. Nothing set: all."""
+    """Which documents a ``documents`` fact lists (#247), and in which order: ``title`` words that
+    must all occur in the title (as the title filter of ``DocumentFilters``), ``author`` words that
+    must each occur in the authors (the name the model gave, word by word), a publication year
+    range (in order), ``languages`` (ISO 639-2/T codes, any of them), ``newest`` first instead of
+    oldest first. Nothing set: all, oldest first."""
     title: str | None = None
     author: str | None = None
     year_min: int | None = None
     year_max: int | None = None
-    language: str | None = None
+    languages: tuple[str, ...] = ()
+    newest: bool = False
 
 
 @dataclass(frozen=True)
@@ -156,13 +159,18 @@ def _document_filter(value: object) -> DocumentFilter | None:
         return item if valid else None
 
     title = list(dict.fromkeys(words("title")))[:MAX_TITLE_WORDS]
-    author = max(words("author"), key=len, default=None)
+    author = list(dict.fromkeys(words("author")))[:MAX_TITLE_WORDS]
     first, last = year("year_min"), year("year_max")
     if first is not None and last is not None and first > last:
         first, last = last, first
-    language = text("language")
-    found = DocumentFilter(title=" ".join(title) or None, author=author, year_min=first, year_max=last,
-                           language="".join(TITLE_WORD.findall(language)) or None if language else None)
+    # One code or several ("ces, deu", or a list); each known one as its canonical code.
+    given = value.get("language")
+    given = " ".join(item for item in given if isinstance(item, str)) if isinstance(given, list) else given
+    languages = [language_codes.canonical(code) for code in TITLE_WORD.findall(given)] \
+        if isinstance(given, str) else []
+    found = DocumentFilter(title=" ".join(title) or None, author=" ".join(author) or None, year_min=first,
+                           year_max=last, languages=tuple(dict.fromkeys(code for code in languages if code)),
+                           newest=value.get("order") == "newest")
     return None if found == DocumentFilter() else found
 
 

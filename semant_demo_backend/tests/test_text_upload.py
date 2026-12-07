@@ -12,6 +12,7 @@ import pytest
 from semant_demo.adapters.weaviate.text_upload import StoredUploadChunk, UploadSchema
 from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.documents.positions import chunk_positions
+from semant_demo.features.user_collections import language_codes
 from semant_demo.features.search.vectors import SearchVector, SearchVectors
 from semant_demo.features.user_collections import text_upload
 from semant_demo.features.user_collections.access import AccessDenied, AuthenticationRequired, ResourceNotFound
@@ -532,3 +533,11 @@ async def test_concurrent_uploads_are_bounded_and_refused_before_reading():
     # The slot is free again, also after a refused or failed upload.
     result, _, _ = await upload([("c.txt", b"text")], limits=limits)
     assert result.files[0].status == "completed"
+
+
+@pytest.mark.parametrize("code, expected", [
+    ("ces", ("ces", "cze", "cs")), ("CZE", ("ces", "cze", "cs")), ("cs", ("ces", "cze", "cs")),
+    ("eng", ("eng", "en")), ("Czech", ())])
+def test_every_code_of_a_language_is_found_from_any_of_them(code, expected):
+    # The collection chat's documents fact matches a language by all its codes (#247).
+    assert language_codes.codes(code) == expected
