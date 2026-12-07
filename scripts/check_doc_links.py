@@ -14,8 +14,10 @@ than letters, digits, marks, spaces, ``-`` and ``_`` removed, spaces turned into
 attributes. Fragments are compared case-insensitively after URL decoding; ``#top`` and an
 empty fragment are always valid. Not checked: external URLs, fragments of non-Markdown
 targets (``script.py#L10``), and setext (underlined) headings, which the project does not use.
-Links and headings inside fenced code blocks and inline code are ignored. Exits 1 listing
-each broken link.
+Links, headings and anchors inside fenced code blocks (indented up to 3 spaces, closed by
+a fence of the same character and at least the same length) and code spans are ignored;
+a heading keeps the text of its code spans. Tracked files deleted in the working tree are
+skipped; links to them are reported. Exits 1 listing each broken link.
 """
 
 from __future__ import annotations
@@ -31,10 +33,13 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 EXCLUDED = ("semant_demo_frontend/src/generated/",)
-FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
-INLINE_CODE = re.compile(r"`[^`\n]*`")
-# [text](target) and ![alt](target "title"); reference definitions "[id]: target".
-LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)|^\s*\[[^\]]+\]:\s*(\S+)", re.M)
+# A fenced code block opens with 3+ backticks or tildes indented by at most 3 spaces and closes
+# with the same character, at least as many, and nothing else on the line (or at the end).
+FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+# A code span: a run of backticks, its content and a closing run of the same length (one line).
+INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+# [text](target) and ![alt](target "title"); reference definitions "[id]: target" or "<target>".
+LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)|^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?", re.M)
 ATX_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$", re.M)
 HTML_ANCHOR = re.compile(r"<[a-zA-Z][^>]*?\s(?:id|name)\s*=\s*[\"']([^\"']+)[\"']", re.I)
 FRONT_MATTER = re.compile(r"\A---\n.*?\n---\n", re.S)
@@ -55,8 +60,31 @@ def markdown_files(untracked: bool = False) -> list[str]:
     return sorted(files)
 
 
+def _without_fences(text: str) -> str:
+    """``text`` with its fenced code blocks (fences included) blanked out."""
+    kept: list[str] = []
+    fence: tuple[str, int] | None = None
+    for line in text.split("\n"):
+        if fence is None:
+            opening = FENCE_OPEN.match(line)
+            if opening:
+                run = opening.group(1)
+                fence = (run[0], len(run))
+                kept.append("")
+            else:
+                kept.append(line)
+            continue
+        stripped = line.strip()
+        char, length = fence
+        if stripped and len(stripped) >= length and stripped == char * len(stripped) \
+                and len(line) - len(line.lstrip(" ")) <= 3:
+            fence = None
+        kept.append("")
+    return "\n".join(kept)
+
+
 def _without_code(text: str) -> str:
-    return INLINE_CODE.sub("", FENCE.sub("", text))
+    return INLINE_CODE.sub("", _without_fences(text))
 
 
 def heading_text(raw: str) -> str:
@@ -81,16 +109,18 @@ def slug(text: str) -> str:
 @lru_cache(maxsize=None)
 def anchors(path: Path) -> frozenset[str]:
     """Lowercased ids a Markdown file defines: its headings' and its explicit HTML anchors."""
-    text = FRONT_MATTER.sub("", path.read_text(encoding="utf-8"))
-    code_free = FENCE.sub("", text)
-    ids: set[str] = set()
-    seen: dict[str, int] = {}
-    for match in ATX_HEADING.finditer(code_free):
-        base = slug(heading_text(match.group(1)))
-        count = seen.get(base, 0)
-        seen[base] = count + 1
-        ids.add(base if count == 0 else f"{base}-{count}")
-    ids.update(a.lower() for a in HTML_ANCHOR.findall(code_free))
+    text = _without_fences(FRONT_MATTER.sub("", path.read_text(encoding="utf-8")))
+    # As github-slugger: a repeated id gets the first free "-N", also past literal "x-1" headings.
+    occurrences: dict[str, int] = {}
+    for match in ATX_HEADING.finditer(text):
+        base = result = slug(heading_text(match.group(1)))
+        while result in occurrences:
+            occurrences[base] += 1
+            result = f"{base}-{occurrences[base]}"
+        occurrences[result] = 0
+    ids = set(occurrences)
+    # Inline code keeps its text in headings, but an anchor shown as code is no anchor.
+    ids.update(a.lower() for a in HTML_ANCHOR.findall(INLINE_CODE.sub("", text)))
     return frozenset(ids)
 
 
@@ -130,8 +160,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.files:
         files = sorted({str(Path(f).resolve().relative_to(ROOT)) for f in args.files})
+        missing = [f for f in files if not (ROOT / f).is_file()]
+        if missing:
+            for f in missing:
+                print(f"{f}: file not found")
+            return 1
     else:
-        files = markdown_files(untracked=args.untracked)
+        # A tracked file deleted in the working tree is not checked; links to it from the
+        # remaining files are still reported as broken.
+        files = [f for f in markdown_files(untracked=args.untracked) if (ROOT / f).is_file()]
     failures = [(f, target) for f in files for target in broken_links(f)]
     for f, target in failures:
         print(f"{f}: broken link {target}")
