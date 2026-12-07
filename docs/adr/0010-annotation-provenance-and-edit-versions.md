@@ -52,7 +52,8 @@ who started it, the document, mode, Topicer configuration, requested tags, outco
 `Annotation.aiRunId` refers to it logically (no foreign key); the row outlives reviewing or
 deleting the run's suggestions. This is **persistent history** of request-scoped runs, not a
 durable job: a run still executes within its request and stops with it ([ADR 0003](0003-request-scoped-ai.md));
-a row left `running` is shown as interrupted. Suggestions from before #801 keep unknown run
+a run still marked `running` after 24 hours is displayed as interrupted using a best-effort
+heuristic; its stored status is unchanged. Suggestions from before #801 keep unknown run
 metadata; nothing is inferred.
 
 ## Consequences
