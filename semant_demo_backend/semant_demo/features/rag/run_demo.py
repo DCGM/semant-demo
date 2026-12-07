@@ -27,12 +27,11 @@ async def main():
     client = await connect_weaviate(config)
     names = config.collectionNames
     spans = SpanRepository(client, names)
-    vectors = load_search_vectors(config)
-    retrieve = PublicCorpusRetriever(SearchBackends(
+    retrieve = PublicCorpusRetriever.of(SearchBackends(
         chunks=ChunkSearchRepository(client, names),
         collections=UserCollectionRepository(client, names, spans),
-        vectors=vectors,
-    ), vectors.resolve(None).id)
+        vectors=load_search_vectors(config),
+    ), None)
     # question/query
     question = "Vyskytly se v Praze neštovice po roce 1800?"
     print(f"Question: {question}\n")

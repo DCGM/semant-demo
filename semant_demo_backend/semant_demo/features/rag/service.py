@@ -62,13 +62,13 @@ async def answer(registry: RagRegistry, backends: SearchBackends, request: RagRe
     ``budget`` (``QuotaExhausted``) propagates before any retrieval or model call.
     """
     pipeline = _pipeline(registry, request.rag_id)
-    vector = backends.vectors.resolve(request.vector)
+    retriever = PublicCorpusRetriever.of(backends, request.vector)
     rag_request = request.rag_request.model_copy(
         update={"history": _recent(request.rag_request.history, history_limit)})
-    logger.info("RAG request", extra={"rag.id": request.rag_id, "rag.vector": vector.id,
+    logger.info("RAG request", extra={"rag.id": request.rag_id, "rag.vector": retriever.vector,
                                       "rag.history_messages": len(request.rag_request.history or [])})
     async with _operation(pipeline, budget):
-        response = await pipeline.rag_request(request=rag_request, retrieve=PublicCorpusRetriever(backends, vector.id))
+        response = await pipeline.rag_request(request=rag_request, retrieve=retriever)
     return finished(response, request.rag_id)
 
 

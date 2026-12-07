@@ -223,7 +223,7 @@ async def test_text_search_uses_no_vector(vector):
 
 async def test_the_public_corpus_retriever_searches_with_its_vector_every_time():
     second, chunks = FakeEmbeddings(10.0), FakeChunks()
-    retrieve = PublicCorpusRetriever(backends(chunks, second=second), "second")
+    retrieve = PublicCorpusRetriever.of(backends(chunks, second=second), "second")
 
     found = await retrieve.search("Novák", limit=5, mode=SearchType.hybrid, alpha=0.3)
     await retrieve.search("Novák", limit=5, mode=SearchType.vector, hyde=True)
@@ -402,7 +402,7 @@ async def test_unreadable_collection_is_refused_before_retrieval(user, collectio
 
 async def test_the_public_corpus_retriever_reads_only_public_documents_and_narrows_by_its_filters():
     chunks = FakeChunks()
-    retrieve = PublicCorpusRetriever(backends(chunks), "main")
+    retrieve = PublicCorpusRetriever.of(backends(chunks), "main")
 
     await retrieve.search("Novák", limit=5, narrowing=Narrowing(min_year=1800, max_year=1900, language="ces"))
 
@@ -417,7 +417,7 @@ async def test_the_public_corpus_retriever_reads_by_id_only_public_chunks_in_the
     chunks = FakeChunks([first, second, hidden])
     chunks.out_of_scope = {hidden.id}
 
-    found = await PublicCorpusRetriever(backends(chunks), "main").chunks(
+    found = await PublicCorpusRetriever.of(backends(chunks), "main").chunks(
         [str(second.id), "not an id", hidden.id, first.id, second.id, uuid4()])
 
     assert [h.id for h in found] == [second.id, first.id] and found[0].text == "BC"
@@ -426,10 +426,16 @@ async def test_the_public_corpus_retriever_reads_by_id_only_public_chunks_in_the
     assert len(ids) == 4   # each id once; not a UUID dropped before the store
 
 
+def test_the_public_corpus_retriever_refuses_an_unknown_vector_and_resolves_the_default():
+    with pytest.raises(InvalidRequestError):
+        PublicCorpusRetriever.of(backends(), "missing")
+    assert PublicCorpusRetriever.of(backends(), None).vector == "main"
+
+
 async def test_the_public_corpus_retriever_reads_nothing_for_no_ids():
     chunks = FakeChunks()
 
-    assert await PublicCorpusRetriever(backends(chunks), "main").chunks(["x"]) == []
+    assert await PublicCorpusRetriever.of(backends(chunks), "main").chunks(["x"]) == []
     assert chunks.read == []
 
 
