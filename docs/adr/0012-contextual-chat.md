@@ -25,8 +25,9 @@ the backend. Already in place:
 - ADR 0006 (confirmed): search chat uses the retrieved results or an explicitly selected
   subset, never a wider set; a new search or selection is a new context; chat history
   persistence (Q6) is deferred.
-- Backend: `POST /api/rag` (corpus Chat assistant; it takes source text from the client,
-  which ADR 0006 does not allow for new chats), `POST /api/summarize/{type}` and the
+- Backend: `POST /api/rag` (corpus Chat assistant; it took source text from the client,
+  which ADR 0006 does not allow for new chats; replaced by the streamed `POST /api/rag/chat`
+  with sources by id in #932/#554), `POST /api/summarize/{type}` and the
   document summary route (#249; both removed in #651, when the chat routes took over the
   summaries), the streamed span discussion `POST /api/ai/discuss_span`,
   the agentic RAG pipeline with tool calls, `count_annotations`, and the daily AI allowance
@@ -117,6 +118,12 @@ the backend. Already in place:
    - Members are not given to the model.
    - #339 stays the tool for explicit annotation-set analysis and inconsistency review; the
      passages tool returns a bounded sample, not a whole annotation set.
+   - *Changed 2026-12-07 (user, #247):* no model tools. One planning call (*plan once*, as the
+     other sidebar chats since #843/#931) chooses a search within the collection and the facts to
+     read: statistics, tags with their definitions, and documents with their metadata (at most 50,
+     optionally filtered). Two calls per question on the small tier instead of a tool loop on a
+     tools-capable one. Members stay excluded. Annotations as facts come later; on the Annotations
+     tab the collection chat is to take the open annotation as focus (a later PR of #247).
 
 ## Technical contract (proposed)
 
@@ -220,7 +227,8 @@ the backend. Already in place:
 - Each child issue implements its route, page wiring and tests on top of the shared
   service and panel; the first one (planned: #248) also adds them.
 - The existing Chat assistant (`/api/rag`) is not changed by this ADR. Its client-supplied
-  source text and history stay as they are until it is aligned in a separate issue.
+  source text and history stay as they are until it is aligned in a separate issue
+  (done in #932/#554: `POST /api/rag/chat` with the common events and sources by id).
 - Persistent or shared history, passage scope in document chat, and annotation-set analysis
   (#339) are separate decisions.
 

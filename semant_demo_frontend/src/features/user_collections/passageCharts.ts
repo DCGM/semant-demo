@@ -1,6 +1,6 @@
 import { CollectionPassagesRequestDimensionEnum, type CollectionPassages, type PassageClassification, type SearchFilter } from 'src/generated/api'
 import { categoryRows, languageLabel, type CategoryRow } from 'src/features/analytics/corpusOverview'
-import { humanizeName } from 'src/features/search/classifications'
+import { effectiveNominalFilters, humanizeName } from 'src/features/search/classifications'
 import type { PassageDimension } from './useUserCollectionsRepository'
 
 // The charts of a collection's included passages on its Overview tab (#807, 622c of #622): rows
@@ -25,9 +25,8 @@ export interface DimensionOption {
  */
 export function classificationFilters (filters: readonly SearchFilter[]): Map<PassageDimension, SearchFilter> {
   const byDimension = new Map<PassageDimension, SearchFilter>()
-  for (const filter of filters) {
-    if (filter.type !== 'nominal' || !filter.values?.length || !DIMENSIONS.has(filter.targetProperty)) continue
-    byDimension.set(filter.targetProperty as PassageDimension, filter)
+  for (const [targetProperty, filter] of effectiveNominalFilters(filters)) {
+    if (DIMENSIONS.has(targetProperty)) byDimension.set(targetProperty as PassageDimension, filter)
   }
   return byDimension
 }

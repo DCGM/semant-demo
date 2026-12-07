@@ -10,6 +10,7 @@ All URIs are relative to *http://localhost*
 | [**assignAttributeValuesApiUserCollectionsCollectionIdAnnotationsAttributesAssignPost**](DefaultApi.md#assignattributevaluesapiusercollectionscollectionidannotationsattributesassignpost) | **POST** /api/user_collections/{collection_id}/annotations/attributes/assign | Assign Attribute Values |
 | [**browseDocumentsApiDocumentsBrowseGet**](DefaultApi.md#browsedocumentsapidocumentsbrowseget) | **GET** /api/documents/browse | Browse Documents |
 | [**bulkUpdateTagSpansApiTagSpansBulkUpdatePost**](DefaultApi.md#bulkupdatetagspansapitagspansbulkupdatepost) | **POST** /api/tag_spans/bulk_update | Bulk Update Tag Spans |
+| [**chatAboutCollectionApiUserCollectionsCollectionIdChatPost**](DefaultApi.md#chataboutcollectionapiusercollectionscollectionidchatpost) | **POST** /api/user_collections/{collection_id}/chat | Chat About Collection |
 | [**chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost**](DefaultApi.md#chataboutdocumentapiusercollectionscollectioniddocumentsdocumentidchatpost) | **POST** /api/user_collections/{collection_id}/documents/{document_id}/chat | Chat About Document |
 | [**chatAboutSearchResultsApiSearchChatPost**](DefaultApi.md#chataboutsearchresultsapisearchchatpost) | **POST** /api/search/chat | Chat About Search Results |
 | [**collectionPassagesApiAnalyticsCollectionPassagesPost**](DefaultApi.md#collectionpassagesapianalyticscollectionpassagespost) | **POST** /api/analytics/collection/passages | Collection Passages |
@@ -63,7 +64,7 @@ All URIs are relative to *http://localhost*
 | [**listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet**](DefaultApi.md#listsavedselectionsapiusercollectionscollectionidsavedselectionsget) | **GET** /api/user_collections/{collection_id}/saved-selections | List Saved Selections |
 | [**listSuggestionRunsApiAiSuggestionRunsGet**](DefaultApi.md#listsuggestionrunsapiaisuggestionrunsget) | **GET** /api/ai/suggestion_runs | List Suggestion Runs |
 | [**questionApiQuestionPost**](DefaultApi.md#questionapiquestionpost) | **POST** /api/question | Question |
-| [**ragApiRagPost**](DefaultApi.md#ragapiragpost) | **POST** /api/rag | Rag |
+| [**ragChatApiRagChatPost**](DefaultApi.md#ragchatapiragchatpost) | **POST** /api/rag/chat | Rag Chat |
 | [**rankedResultsDistributionsApiAnalyticsResultsDistributionsPost**](DefaultApi.md#rankedresultsdistributionsapianalyticsresultsdistributionspost) | **POST** /api/analytics/results/distributions | Ranked Results Distributions |
 | [**readDocumentAdjacentChunksApiDocumentsDocumentIdChunksChunkIdAdjacentGet**](DefaultApi.md#readdocumentadjacentchunksapidocumentsdocumentidchunkschunkidadjacentget) | **GET** /api/documents/{document_id}/chunks/{chunk_id}/adjacent | Read Document Adjacent Chunks |
 | [**readDocumentChunkWindowApiDocumentsDocumentIdChunksChunkIdWindowGet**](DefaultApi.md#readdocumentchunkwindowapidocumentsdocumentidchunkschunkidwindowget) | **GET** /api/documents/{document_id}/chunks/{chunk_id}/window | Read Document Chunk Window |
@@ -590,6 +591,84 @@ example().catch(console.error);
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## chatAboutCollectionApiUserCollectionsCollectionIdChatPost
+
+> chatAboutCollectionApiUserCollectionsCollectionIdChatPost(collectionId, collectionChatRequest)
+
+Chat About Collection
+
+Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\&#39;s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\&#39;s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // CollectionChatRequest
+    collectionChatRequest: ...,
+  } satisfies ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest;
+
+  try {
+    const data = await api.chatAboutCollectionApiUserCollectionsCollectionIdChatPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **collectionChatRequest** | [CollectionChatRequest](CollectionChatRequest.md) |  | |
+
+### Return type
+
+`void` (Empty response body)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **400** | An unknown search vector. |  -  |
+| **404** | The collection is not readable. |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -2282,7 +2361,7 @@ No authorization required
 
 ## explainSelectionApiRagExplainPost
 
-> any explainSelectionApiRagExplainPost(explainRequest)
+> Explanation explainSelectionApiRagExplainPost(explainSelectionRequest)
 
 Explain Selection
 
@@ -2304,8 +2383,8 @@ async function example() {
   const api = new DefaultApi(config);
 
   const body = {
-    // ExplainRequest
-    explainRequest: ...,
+    // ExplainSelectionRequest
+    explainSelectionRequest: ...,
   } satisfies ExplainSelectionApiRagExplainPostRequest;
 
   try {
@@ -2325,11 +2404,11 @@ example().catch(console.error);
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **explainRequest** | [ExplainRequest](ExplainRequest.md) |  | |
+| **explainSelectionRequest** | [ExplainSelectionRequest](ExplainSelectionRequest.md) |  | |
 
 ### Return type
 
-**any**
+[**Explanation**](Explanation.md)
 
 ### Authorization
 
@@ -4553,11 +4632,13 @@ example().catch(console.error);
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
-## ragApiRagPost
+## ragChatApiRagChatPost
 
-> RagResponse ragApiRagPost(ragRequestMain)
+> ragChatApiRagChatPost(ragChatRequest)
 
-Rag
+Rag Chat
+
+Streams the answer of the Chat assistant\&#39;s configuration &#x60;&#x60;rag_id&#x60;&#x60; to &#x60;&#x60;question&#x60;&#x60; (#932) as NDJSON chat events (&#x60;&#x60;features/chat/schemas.ChatEvent&#x60;&#x60;), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the &#x60;&#x60;rag&#x60;&#x60; feature before the stream (429).
 
 ### Example
 
@@ -4566,7 +4647,7 @@ import {
   Configuration,
   DefaultApi,
 } from '';
-import type { RagApiRagPostRequest } from '';
+import type { RagChatApiRagChatPostRequest } from '';
 
 async function example() {
   console.log("🚀 Testing  SDK...");
@@ -4577,12 +4658,12 @@ async function example() {
   const api = new DefaultApi(config);
 
   const body = {
-    // RagRequestMain
-    ragRequestMain: ...,
-  } satisfies RagApiRagPostRequest;
+    // RagChatRequest
+    ragChatRequest: ...,
+  } satisfies RagChatApiRagChatPostRequest;
 
   try {
-    const data = await api.ragApiRagPost(body);
+    const data = await api.ragChatApiRagChatPost(body);
     console.log(data);
   } catch (error) {
     console.error(error);
@@ -4598,11 +4679,11 @@ example().catch(console.error);
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **ragRequestMain** | [RagRequestMain](RagRequestMain.md) |  | |
+| **ragChatRequest** | [RagChatRequest](RagChatRequest.md) |  | |
 
 ### Return type
 
-[**RagResponse**](RagResponse.md)
+`void` (Empty response body)
 
 ### Authorization
 
@@ -4619,6 +4700,7 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **400** | An unknown configuration or search vector. |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)

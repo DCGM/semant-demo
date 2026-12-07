@@ -42,7 +42,7 @@ class RecordingInstrument:
 
 
 def test_feature_for_request_tracks_user_actions_only():
-    assert feature_for_request("/api/rag", "POST") == "rag"
+    assert feature_for_request("/api/rag/chat", "POST") == "rag"
     assert feature_for_request("/api/search", "POST") == "search"
     assert feature_for_request("/api/ai/suggest_spans/optimized", "POST") == "ai_assistance"
     assert feature_for_request("/api/question", "POST") == "summarize"

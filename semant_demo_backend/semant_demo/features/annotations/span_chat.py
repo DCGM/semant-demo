@@ -9,6 +9,13 @@ re-sends the full history each turn, so nothing is stored.
 ``prepare_discussion`` validates the request and checks collection read access before
 anything is streamed, so a denied request makes no provider call. Context reads go
 through the repositories; the provider is injected (``adapters/llm/gateway.FeatureChat``).
+
+Source access (ADR 0007, #279): the collection is the route to the annotated text. The span's
+chunk must still be linked to the collection, so a span left on a document (or chunk) removed
+from it reads nothing of that document. Evidence scope: the context is the linked document's
+metadata and its text around the span, neighbouring chunks included even when the collection
+links only some of the document's chunks (a linked chunk links its document). This is wider
+than contextual chat's evidence, which is the collection's included chunks (ADR 0012).
 """
 from __future__ import annotations
 
@@ -25,7 +32,7 @@ from semant_demo.features.annotations.schemas import DiscussSpanRequest, SpanCha
 from semant_demo.features.annotations import service
 from semant_demo.features.annotations.service import AnnotationStore
 from semant_demo.features.user_collections import access
-from semant_demo.features.user_collections.access import Principal
+from semant_demo.features.user_collections.access import Principal, ResourceNotFound
 from semant_demo.features.documents.schemas import Document
 
 logger = logging.getLogger(__name__)
@@ -233,6 +240,16 @@ def _truncate_history(messages: list[SpanChatMessage], history_limit: int) -> li
     return list(messages[-limit:])
 
 
+NOT_IN_COLLECTION = "The annotated text is no longer in this collection."
+
+
+async def _require_text_in_collection(store: AnnotationStore, span: TagSpan, collection_id: UUID) -> None:
+    """The span's chunk is linked to the collection (removing a document unlinks its chunks)."""
+    chunk = access.parse_id(span.chunkId, "Chunk")
+    if not await store.collections.chunk_ids_in_collection([chunk], collection_id):
+        raise ResourceNotFound(NOT_IN_COLLECTION)
+
+
 @dataclass
 class SpanDiscussion:
     """An authorized span discussion; ``deltas()`` reads its context and streams the reply."""
@@ -249,6 +266,9 @@ class SpanDiscussion:
         span = await self.store.spans.read(self.collection_id, self.span_id)
         if span is None:
             raise ValueError(f"span {self.span_id} not found")
+        # Again as the stream starts: the document may have left the collection, or the span
+        # moved to another chunk, since the discussion was authorized.
+        await _require_text_in_collection(self.store, span, self.collection_id)
 
         context_block = await build_context_message(self.store, span=span, context_chars=self.context_chars)
         # The static system prompt and the span context form the instructions; the
@@ -265,15 +285,18 @@ async def prepare_discussion(store: AnnotationStore, user: Principal | None, req
                              provider: ChatProvider, *, context_chars: int,
                              history_limit: int) -> SpanDiscussion:
     """
-    Validate the request and check that the user may read the collection and that the
-    span is one of its spans (404/401 otherwise) before anything is streamed.
+    Validate the request and check that the user may read the collection, that the span
+    is one of its spans and that its text is still in the collection (404/401 otherwise)
+    before anything is streamed.
     """
     if not request.messages:
         raise InvalidRequestError("messages must not be empty")
     if request.messages[-1].role != "user":
         raise InvalidRequestError("last message must be from the user")
     grant = await access.require_collection_read(store.collections, user, request.collection_id)
-    [span_id] = await access.require_spans_in_collection(store.spans, [request.span_id], grant.collection_id)
+    spans = await access.require_spans_in_collection(store.spans, [request.span_id], grant.collection_id)
+    [(span_id, span)] = spans.items()
+    await _require_text_in_collection(store, span, grant.collection_id)
     return SpanDiscussion(store=store, provider=provider, collection_id=await service.use_tenant(store, grant),
                           span_id=span_id, messages=list(request.messages), context_chars=context_chars,
                           history_limit=history_limit)

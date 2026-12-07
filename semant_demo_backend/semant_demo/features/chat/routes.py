@@ -2,13 +2,15 @@
 
 ``POST /api/user_collections/{collection_id}/documents/{document_id}/chat`` streams an
 answer about a document of the collection, ``POST /api/search/chat`` one about search
-results, as NDJSON (``schemas.ChatEvent``); with ``summarize`` instead of a question, the page's
+results, ``POST /api/user_collections/{collection_id}/chat`` one about a collection (#247), as
+NDJSON (``schemas.ChatEvent``); with ``summarize`` instead of a question, the page's
 summary of the same scope (#651), as one operation of the summary's own feature. Access is
 checked before the stream starts, then the answer is admitted as one AI operation against the
 caller's daily allowance: a denial is 401/404 and a refusal 429, before the stream. Search chat
 results sent whole (up to ``SEARCH_CHAT_WHOLE_MAX_RESULTS``) are also fitted before the stream,
 so an input that cannot fit is 413. Otherwise the passages are chosen inside the
-operation, while streaming (a long document, #843; more Search chat results, #931), and an input
+operation, while streaming (a long document, #843; more Search chat results, #931; a collection,
+#247), and an input
 that cannot fit arrives as an ``error`` event. The operation is settled when the stream ends, also
 when the client disconnects during it or before it starts (#563).
 """
@@ -22,14 +24,17 @@ from semant_demo.adapters.llm.gateway import LlmGateway
 from semant_demo.adapters.llm.usage import LlmInputTooLarge
 from semant_demo.adapters.weaviate.criteria import UnavailableFilter
 from semant_demo.adapters.weaviate.documents import DocumentRepository
+from semant_demo.adapters.weaviate.tags import TagRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.config import Config
 from semant_demo.features.chat import service
+from semant_demo.features.chat.collection_evidence import CollectionChatSettings
 from semant_demo.features.chat.document_evidence import DocumentChatSettings
 from semant_demo.features.chat.results_evidence import SearchChatSettings
 from semant_demo.features.annotations import service as annotations_service
 from semant_demo.features.annotations.service import AnnotationStore
-from semant_demo.features.chat.schemas import ChatEvent, DocumentChatRequest, SearchChatRequest
+from semant_demo.features.chat.schemas import ChatEvent, CollectionChatRequest, DocumentChatRequest, \
+    SearchChatRequest
 from semant_demo.features.chat.strategy import ChatStrategy
 from semant_demo.features.quota.principal import get_allowance_budget
 from semant_demo.features.quota.schemas import QUOTA_EXHAUSTED_RESPONSES
@@ -39,7 +44,8 @@ from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
 from semant_demo.features.summarization.templated import TemplatedSearchResultsSummarizer
 from semant_demo.routes.dependencies import get_annotation_store, get_config, get_document_summarizer_loader, \
-    get_documents, get_llm, get_search_backends, get_search_filters, get_summarizer_loader, get_user_collections
+    get_documents, get_llm, get_search_backends, get_search_filters, get_summarizer_loader, get_tags, \
+    get_user_collections
 from semant_demo.routes.streaming import OperationStreamingResponse
 from semant_demo.users.auth import current_active_optional_user, current_active_user
 from semant_demo.users.models import User
@@ -58,10 +64,16 @@ def search_chat_settings(config: Config) -> SearchChatSettings:
                               evidence_tokens=config.SEARCH_CHAT_EVIDENCE_TOKENS,
                               history_tokens=config.SEARCH_CHAT_HISTORY_TOKENS)
 
-_NDJSON_MEDIA_TYPE = "application/x-ndjson"
+
+def collection_chat_settings(config: Config) -> CollectionChatSettings:
+    return CollectionChatSettings(evidence_tokens=config.COLLECTION_CHAT_EVIDENCE_TOKENS,
+                                  history_tokens=config.COLLECTION_CHAT_HISTORY_TOKENS)
 
 
-async def _ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[bytes, None]:
+NDJSON_MEDIA_TYPE = "application/x-ndjson"
+
+
+async def ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[bytes, None]:
     async with aclosing(events):
         async for event in events:
             yield (event.model_dump_json() + "\n").encode("utf-8")
@@ -106,7 +118,7 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
                                                    read_span)
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)
+    return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)
 
 
 @exp_router.post(
@@ -155,4 +167,34 @@ async def chat_about_search_results(body: SearchChatRequest,
         raise HTTPException(status_code=413, detail=str(e))
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)
+    return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)
+
+
+@exp_router.post(
+    "/api/user_collections/{collection_id}/chat",
+    response_class=StreamingResponse,
+    responses={**QUOTA_EXHAUSTED_RESPONSES,
+               400: {"description": "An unknown search vector."},
+               404: {"description": "The collection is not readable."}},
+)
+async def chat_about_collection(collection_id: str, body: CollectionChatRequest,
+                                documents: DocumentRepository = Depends(get_documents),
+                                collections: UserCollectionRepository = Depends(get_user_collections),
+                                tags: TagRepository = Depends(get_tags),
+                                backends: SearchBackends = Depends(get_search_backends),
+                                config: Config = Depends(get_config),
+                                llm: LlmGateway = Depends(get_llm),
+                                current_user: User = Depends(current_active_user),
+                                budget: AllowanceBudget = Depends(get_allowance_budget)):
+    """
+    Streams an answer to ``question`` about the collection (#247), from its passages and facts only:
+    one planning call chooses a search within the collection's passages (never other passages of the
+    corpus) and the facts to read: its statistics, its tags with their definitions, a list of its
+    documents with their metadata. The collection's members are not given to the model. The client
+    sends the earlier turns and never source text; there is no summary of a collection.
+    """
+    chat = await service.prepare_collection_chat(documents, collections, tags, backends, llm, current_user,
+                                                 collection_id, body, collection_chat_settings(config))
+    operation = llm.operation(chat.feature, budget)
+    await operation.admit()
+    return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)

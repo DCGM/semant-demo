@@ -8,7 +8,13 @@ other ids. The scope is checked before the retriever is built:
   by order, ``features/chat/document_evidence.DocumentRetriever``);
 * a search's results: ``search.service.ResultsScope``, the passages one passage search returned
   (its ranked ids, as the client names them) or a selection of them, under the search's access and
-  filters, never other passages of the corpus (:class:`ResultsRetriever`).
+  filters, never other passages of the corpus (:class:`ResultsRetriever`);
+* a user collection: ``search.service.CollectionScope``, the collection's chunks after a read
+  check, never other passages of the corpus (:class:`CollectionRetriever`, collection chat, #247);
+* the public corpus with one search vector (the Chat assistant's pipelines, #932):
+  :class:`PublicCorpusRetriever`, a :class:`ChunkRetriever`. It returns the chunks' text, which
+  those pipelines number and show the model themselves, and it can only be narrowed
+  (:class:`Narrowing`), never widened to a collection, another vector or a user's rights.
 
 A chat strategy (``features/chat/strategy.py``, #931) is built with such a retriever.
 """
@@ -16,6 +22,7 @@ import logging
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -23,11 +30,12 @@ from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.documents.schemas import HitContexts
 from semant_demo.features.search import service as search_service
-from semant_demo.features.search.schemas import SearchType
+from semant_demo.features.search.schemas import SearchRequest, SearchResultChunk, SearchType
 
 logger = logging.getLogger(__name__)
 
 RESULTS_SEARCH_UNAVAILABLE = "The search within the results is not available right now. Please try again later."
+COLLECTION_SEARCH_UNAVAILABLE = "The search in the collection is not available right now. Please try again later."
 
 
 @contextmanager
@@ -75,3 +83,74 @@ class ResultsRetriever:
     async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
         return await search_service.read_result_contexts(self.documents, self.backends, self.scope, chunk_ids,
                                                          before, after, max_chars)
+
+
+@dataclass(frozen=True)
+class CollectionRetriever:
+    """:class:`PassageRetriever` over a user collection's chunks (``search.service.CollectionScope``,
+    #247). A hit's neighbours are the collection's chunks of its document."""
+    documents: DocumentRepository
+    backends: search_service.SearchBackends
+    scope: search_service.CollectionScope
+
+    async def search(self, query: str, limit: int) -> list[UUID]:
+        """Hybrid search; an embedding failure is ``ServiceUnavailableError`` (``search_unavailable``)."""
+        with search_unavailable(COLLECTION_SEARCH_UNAVAILABLE, "Collection"):
+            return await search_service.search_collection_passages(self.backends, self.scope, query,
+                                                                   mode=SearchType.hybrid, limit=limit)
+
+    async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
+        return await search_service.read_collection_contexts(self.documents, self.backends, self.scope, chunk_ids,
+                                                             before, after, max_chars)
+
+
+@dataclass(frozen=True)
+class Narrowing:
+    """Filters a :class:`ChunkRetriever` search may add inside its scope: each one only removes
+    chunks. ``language``: a library code (``ces``, ``eng``)."""
+    min_year: int | None = None
+    max_year: int | None = None
+    min_date: datetime | None = None
+    max_date: datetime | None = None
+    language: str | None = None
+
+
+class ChunkRetriever(Protocol):
+    """Read-only access to one checked scope, returning chunks with their (display) text."""
+
+    async def search(self, query: str, *, limit: int, mode: SearchType = SearchType.hybrid, alpha: float = 0.5,
+                     narrowing: Narrowing | None = None, hyde: bool = False) -> list[SearchResultChunk]:
+        """The scope's chunks that best match ``query``, best first. ``hyde``: ``query`` is a
+        hypothetical passage, embedded as a document."""
+        ...
+
+    async def chunks(self, chunk_ids: Sequence[UUID | str]) -> list[SearchResultChunk]:
+        """The scope's chunks among ``chunk_ids``, each once, in that order; others are left out."""
+        ...
+
+
+@dataclass(frozen=True)
+class PublicCorpusRetriever:
+    """:class:`ChunkRetriever` over the public documents, every search with ``vector``. Built with
+    :meth:`of`, which refuses an unknown vector before any work. No user, no collection: a
+    signed-in caller reads the same chunks as a guest."""
+    backends: search_service.SearchBackends
+    vector: str
+
+    @classmethod
+    def of(cls, backends: search_service.SearchBackends, vector: str | None) -> "PublicCorpusRetriever":
+        """The retriever with the vector ``vector`` (None: the default); an unknown one raises
+        ``InvalidRequestError``."""
+        return cls(backends, backends.vectors.resolve(vector).id)
+
+    async def search(self, query: str, *, limit: int, mode: SearchType = SearchType.hybrid, alpha: float = 0.5,
+                     narrowing: Narrowing | None = None, hyde: bool = False) -> list[SearchResultChunk]:
+        narrowing = narrowing or Narrowing()
+        request = SearchRequest(query=query, type=mode, hybrid_search_alpha=alpha, limit=limit, vector=self.vector,
+                                is_hyde=hyde, min_year=narrowing.min_year, max_year=narrowing.max_year,
+                                min_date=narrowing.min_date, max_date=narrowing.max_date,
+                                language=narrowing.language)
+        return (await search_service.retrieve(self.backends, None, request)).results
+
+    async def chunks(self, chunk_ids: Sequence[UUID | str]) -> list[SearchResultChunk]:
+        return await search_service.read_public_chunks(self.backends, chunk_ids)

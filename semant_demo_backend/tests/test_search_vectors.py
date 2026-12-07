@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 
 import httpx
+from contextlib import nullcontext
+
 import pytest
 import yaml
 from asgi_lifespan import LifespanManager
@@ -20,8 +22,7 @@ from semant_demo.config import SCRIPT_PATH, Config
 from semant_demo.core.errors import InvalidRequestError
 from semant_demo.features.rag import service as rag_service
 from semant_demo.features.rag.registry import BaseRag, RagRegistry
-from semant_demo.features.rag.schemas import RagRequest, RagRequestMain, RagResponse, RagSearch
-from semant_demo.features.search.schemas import SearchRequest
+from semant_demo.features.rag.schemas import RagChatRequest, RagRequest, RagResponse
 from semant_demo.features.search.vectors import EmbeddingSettings, SearchVectorsSettings, load_search_vectors_settings
 from semant_demo.main import create_app
 from tests.app_support import make_test_config, offline_weaviate
@@ -221,8 +222,8 @@ class SearchingRag(BaseRag):
 
     async def rag_request(self, request: RagRequest, retrieve) -> RagResponse:
         self.calls += 1
-        for is_hyde in (False, True):
-            await retrieve(SearchRequest(query=request.question, type="hybrid", is_hyde=is_hyde))
+        for hyde in (False, True):
+            await retrieve.search(request.question, limit=5, hyde=hyde)
         return RagResponse(rag_answer="answer", time_spent=0.0, response_id="r", sources=[])
 
 
@@ -230,15 +231,21 @@ def rag_registry(pipeline: BaseRag) -> RagRegistry:
     return RagRegistry(instances={"searching": pipeline})
 
 
-def rag_request(**fields) -> RagRequestMain:
-    return RagRequestMain(rag_id="searching", rag_request=RagRequest(question="Novák", rag_search=RagSearch()), **fields)
+def rag_request(**fields) -> RagChatRequest:
+    return RagChatRequest(rag_id="searching", question="Novák", **fields)
+
+
+async def answer(registry: RagRegistry, backends, request: RagChatRequest) -> list:
+    """The answer's events (the operation is a no-op here)."""
+    chat = await rag_service.prepare_chat(registry, backends, request)
+    return [event async for event in chat.events(None, nullcontext())]
 
 
 @pytest.mark.parametrize("selected, target", [(None, "default"), ("main", "default"), ("second", "second_target")])
 async def test_rag_retrieves_with_the_selected_or_default_vector(selected, target):
     main, second, chunks = FakeEmbeddings(), FakeEmbeddings(10.0), FakeChunks()
 
-    await rag_service.answer(rag_registry(SearchingRag()), backends(chunks, main, second), rag_request(vector=selected))
+    await answer(rag_registry(SearchingRag()), backends(chunks, main, second), rag_request(vector=selected))
 
     assert [q.target_vector for q in chunks.queries] == [target, target]
     used, unused = (second, main) if selected == "second" else (main, second)
@@ -249,5 +256,5 @@ async def test_rag_with_an_unknown_vector_is_refused_before_the_pipeline_runs():
     pipeline, chunks = SearchingRag(), FakeChunks()
 
     with pytest.raises(InvalidRequestError, match="Unknown search vector: missing"):
-        await rag_service.answer(rag_registry(pipeline), backends(chunks), rag_request(vector="missing"))
+        await rag_service.prepare_chat(rag_registry(pipeline), backends(chunks), rag_request(vector="missing"))
     assert pipeline.calls == 0 and chunks.queries == []

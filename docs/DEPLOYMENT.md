@@ -206,6 +206,8 @@ If unset, `quasar.config.js` uses `http://localhost:8000`, which only suits loca
 | `SEARCH_CHAT_WHOLE_MAX_RESULTS` | `20` | Search chat (#931): at most this many results (or selected results) are sent to the model whole, the first that fit; a question about more searches within them; 1 to 100 |
 | `SEARCH_CHAT_EVIDENCE_TOKENS` | `10000` | Search chat: most tokens of results chosen for a question (hits with their neighbours, or the best-ranked results) when they are not sent whole; 1000 to 40000 |
 | `SEARCH_CHAT_HISTORY_TOKENS` | `8000` | Search chat: most tokens of earlier turns sent with a question about many results, newest exchanges first; 0 to 40000 |
+| `COLLECTION_CHAT_EVIDENCE_TOKENS` | `10000` | Collection chat (#247): most tokens of passages and collection facts chosen for a question (the facts at most half beside a search); 1000 to 40000 |
+| `COLLECTION_CHAT_HISTORY_TOKENS` | `8000` | Collection chat: most tokens of earlier turns sent with a question, newest exchanges first; 0 to 40000 |
 | `SEARCH_VECTORS_CONFIG` | `configs/search_vectors_qwen.yaml` | Weaviate named vectors Search and RAG may query, their query embedding and the default ([ARCHITECTURE.md](ARCHITECTURE.md#search-pipeline)); validated at startup. List a vector only after it is populated in the chunk collection |
 | `ANNOTATION_VECTOR_CONFIG` | `configs/annotation_vector_qwen.yaml` | Contextual vector of span annotations (#328): its `id`, Weaviate `target_vector`, input template and embedding ([ARCHITECTURE.md](ARCHITECTURE.md#annotation-derived-data-328)); validated at startup; empty configures none. Used only once the annotation collection has the vector ([DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#annotation-derived-data-annotation_enrichment-328)) |
 | `EMBEDDING_API_KEY` | (empty) | Bearer key sent to the OpenAI-compatible embedding endpoints of search vectors; empty sends none |
@@ -254,7 +256,7 @@ Compose only ([deploy/README.md](../deploy/README.md#environment-variables)).
 
 ### RAG Debugging
 
-- Each RAG config can be tested independently by sending requests to `POST /api/rag` with the config's `id`
+- Each RAG config can be tested independently by sending requests to `POST /api/rag/chat` (`{"rag_id": …, "question": …}`; the answer streams as NDJSON) with the config's `id`
 - `python -m semant_demo.features.rag.run_demo` runs one configuration without the application (it calls the configured Weaviate, embedding service and providers)
 - Route tests use the `TestRag` class (a fixed answer, no retrieval or model calls)
 

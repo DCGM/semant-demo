@@ -9,6 +9,7 @@ their calls, also streamed span chat.
 import asyncio
 import json
 import sqlite3
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -23,7 +24,8 @@ from semant_demo.features.quota import service
 from semant_demo.features.quota.principal import GUEST_COOKIE, guest_principal
 from semant_demo.features.quota.schemas import QuotaExhaustedResponse
 from semant_demo.features.quota.service import QuotaPrincipal
-from semant_demo.features.search.service import SUMMARY_QUOTA_WARNING
+from semant_demo.features.search.service import SUMMARY_QUOTA_WARNING, SearchBackends
+from semant_demo.features.user_collections.schemas import Collection, CollectionStats
 from semant_demo.main import create_app
 from semant_demo.opentelemetry import UnhandledRequestError
 from semant_demo.routes.dependencies import get_annotation_store, get_document_summarizer_loader, get_documents, \
@@ -42,10 +44,13 @@ from tests import test_suggestions as suggestion_fakes
 
 PASSWORD = "StrongPassw0rd!"
 SEARCH_RESPONSE = {"results": [], "search_request": {"query": "Novák", }, "time_spent": 0.1, "search_log": []}
+STORED = hit("Jan Novák byl kronikář.")
+"""The public chunk the store holds (``ai``'s search backends): what the Chat assistant finds and
+reads again by id."""
 GUEST_ROUTES = {
-    "rag": ("/api/rag", {"rag_id": "agent", "rag_request": {"question": "Kdo byl Novák?", "rag_search": {}}}),
-    "explain": ("/api/rag/explain", {"rag_id": "adaptive", "selected_text": "Novák", "full_answer": "Novák [doc1]",
-                                     "sources": [hit("Jan Novák byl kronikář.").model_dump(mode="json")]}),
+    "rag": ("/api/rag/chat", {"rag_id": "agent", "question": "Kdo byl Novák?"}),
+    "explain": ("/api/rag/explain", {"rag_id": "adaptive", "selected_text": "Novák", "answer": "Novák [doc1]",
+                                     "chunk_ids": [str(STORED.id)]}),
     "question": ("/api/question", {"question_text": "Kdo byl Novák?", "search_response": SEARCH_RESPONSE}),
 }
 
@@ -96,7 +101,7 @@ async def ai(tmp_path):
         "id": "adaptive", "name": "Adaptive", "description": "test", "class_name": "IncrementalAdaptiveRagGenerator",
         "params": {"search_type": "hybrid", "tier": "medium", "web_search_enabled": False}}))
     app = create_app(config, weaviate_connector=offline_weaviate, llm_transport=provider)
-    app.dependency_overrides[get_search_backends] = search_backends
+    app.dependency_overrides[get_search_backends] = lambda: search_backends(FakeChunks([STORED]))
     async with LifespanManager(app):
         ai = Ai(app, provider, tmp_path / "test.db")
         async with ai.client:
@@ -219,7 +224,7 @@ def span_store(user_id: str) -> FakeStore:
     async def access(collection_id):
         return UUID(user_id), set()
 
-    store.collections = SimpleNamespace(read_access_record=access)
+    store.collections = SimpleNamespace(read_access_record=access, chunk_ids_in_collection=store._linked)
     return store
 
 
@@ -317,13 +322,61 @@ async def test_document_chat_streams_an_answer_admitted_after_authorization_and_
     assert events[-2]["event"] == "sources"
     assert [(s["citation"], s["chunk_id"]) for s in events[-2]["sources"]] == [(2, str(chunks._chunks[1].id))]
     assert events[-1] == {"event": "end", "coverage": "all", "used_chunks": 2, "total_chunks": 2, "retrieval": None,
-                          "focus": None}
+                          "focus": None, "facts": [], "strategy": None}
     assert (anonymous.status_code, other.status_code) == (401, 404)
     assert_refused(refused, "account")
     assert len(ai.provider.paths) == 1
     # The answer and the exhausting operation; the denied requests reserved nothing.
     assert ai.rows("SELECT feature FROM llm_quota_operation ORDER BY started_at") == [("context_chat",), ("test",)]
     assert ai.rows("SELECT status FROM llm_quota_operation WHERE feature = 'context_chat'") == [("settled",)]
+
+
+def collection_stores(user_id: str):
+    """Collections readable by ``user_id`` only (``documents.COLLECTION``) with a name and statistics,
+    and search backends over them without passages (#247)."""
+    class Collections(documents.FakeCollections):
+        async def read_access_record(self, collection_id):
+            return (UUID(user_id), set()) if collection_id == documents.COLLECTION else None
+
+        async def read(self, collection_id):
+            now = datetime.now(UTC)
+            return Collection(id=collection_id, name="Kroniky", owner="Owner", created_at=now, updated_at=now,
+                              color="#000")
+
+        async def read_collection_stats(self, collection_id):
+            return CollectionStats(collection_id=collection_id, documents_count=2, chunks_count=5,
+                                   annotations_count=0, tags_count=0)
+
+    collections = Collections()
+    found = search_backends(FakeChunks([]))
+    return collections, SearchBackends(chunks=found.chunks, collections=collections, vectors=found.vectors)
+
+
+async def test_collection_chat_streams_an_answer_admitted_after_authorization_and_settled(ai):
+    account, headers = await ai.account()
+    collections, backends = collection_stores(account.id)
+    ai.app.dependency_overrides[get_user_collections] = lambda: collections
+    ai.app.dependency_overrides[get_search_backends] = lambda: backends
+    path, body = f"/api/user_collections/{documents.COLLECTION}/chat", {"question": "O čem to je?", "history": []}
+
+    answered = await ai.client.post(path, json=body, headers=headers)
+    anonymous = await ai.client.post(path, json=body)
+    other = await ai.client.post(f"/api/user_collections/{documents.DOCUMENT}/chat", json=body, headers=headers)
+    summary = await ai.client.post(path, json={"summarize": "short"}, headers=headers)
+    await ai.exhaust(account)
+    refused = await ai.client.post(path, json=body, headers=headers)
+
+    assert answered.status_code == 200, answered.text
+    events = [json.loads(line) for line in answered.text.splitlines()]
+    # The fake provider's planning reply is no plan: the question is searched, which finds nothing.
+    assert events[-1] == {"event": "end", "coverage": "retrieved", "used_chunks": 0, "total_chunks": 5,
+                          "retrieval": "search", "focus": None, "facts": [], "strategy": None}
+    assert (anonymous.status_code, other.status_code, summary.status_code) == (401, 404, 422)
+    assert_refused(refused, "account")
+    # The planning call and the answer, in one operation; the denied requests reserved nothing.
+    assert len(ai.provider.paths) == 2
+    assert ai.rows("SELECT feature, status FROM llm_quota_operation ORDER BY started_at") \
+        == [("context_chat", "settled"), ("test", "settled")]
 
 
 async def post_and_leave(app, path: str, body: dict, headers: dict, *, spec_version: str = "2.3",
@@ -369,7 +422,7 @@ async def post_and_leave(app, path: str, body: dict, headers: dict, *, spec_vers
 
 
 async def chat_request(ai, route: str) -> tuple[str, dict, dict]:
-    """Path, body and headers of a span, document or search chat request of a new account."""
+    """Path, body and headers of a span, document, search or collection chat request of a new account."""
     account, headers = await ai.account()
     if route == "search_chat":
         hits = [hit("Jan Novák byl kronikář."), hit("Obec měla školu.")]
@@ -377,6 +430,11 @@ async def chat_request(ai, route: str) -> tuple[str, dict, dict]:
         return ("/api/search/chat", {"question": "Kdo psal kroniku?", "history": [],
                                      "chunk_ids": [str(h.id) for h in hits], "criteria": {"text_query": "kronika"}},
                 headers)
+    if route == "collection_chat":
+        collections, backends = collection_stores(account.id)
+        ai.app.dependency_overrides[get_user_collections] = lambda: collections
+        ai.app.dependency_overrides[get_search_backends] = lambda: backends
+        return f"/api/user_collections/{documents.COLLECTION}/chat", {"question": "O čem to je?"}, headers
     if route == "span_chat":
         store = span_store(account.id)
         ai.app.dependency_overrides[get_annotation_store] = lambda: store
@@ -391,7 +449,8 @@ async def chat_request(ai, route: str) -> tuple[str, dict, dict]:
 ASGI_SPECS = pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 # The route and the feature of its operation.
 CHATS = pytest.mark.parametrize(("route", "feature"), [
-    ("span_chat", "span_chat"), ("document_chat", "context_chat"), ("search_chat", "context_chat")])
+    ("span_chat", "span_chat"), ("document_chat", "context_chat"), ("search_chat", "context_chat"),
+    ("collection_chat", "context_chat")])
 
 
 @ASGI_SPECS
@@ -418,8 +477,10 @@ async def test_a_chat_left_mid_stream_closes_the_provider_stream_and_settles(ai,
 
     assert any(m["type"] == "http.response.body" and m.get("body") for m in sent)
     assert ai.rows("SELECT feature, status FROM llm_quota_operation") == [(feature, "settled")]
-    # The provider stream was closed before the settlement, which counts its call as cancelled.
-    assert ai.rows("SELECT outcome FROM llm_quota_call") == [("cancelled",)]
+    # The provider stream was closed before the settlement, which counts its call as cancelled; the
+    # collection chat's planning call (#247) had finished before the answer streamed.
+    planned = [("success",)] if route == "collection_chat" else []
+    assert sorted(ai.rows("SELECT outcome FROM llm_quota_call")) == sorted([("cancelled",), *planned])
     status = await ai.status(headers)
     assert status["reserved_usd"] == 0 and status["charged_usd"] > 0
 async def test_search_chat_streams_for_a_guest_about_the_chosen_results_and_is_settled(ai):
@@ -446,7 +507,7 @@ async def test_search_chat_streams_for_a_guest_about_the_chosen_results_and_is_s
     assert "".join(e["text"] for e in events if e["event"] == "delta") == "Fake summary of 2 passage(s); last [doc2]."
     assert [(s["citation"], s["chunk_id"]) for s in events[-2]["sources"]] == [(2, str(hits[0].id))]
     assert events[-1] == {"event": "end", "coverage": "all", "used_chunks": 2, "total_chunks": 2, "retrieval": None,
-                          "focus": None}
+                          "focus": None, "facts": [], "strategy": None}
     assert (gone.status_code, private.status_code) == (404, 401)
     assert_refused(refused, "guest")
     assert len(ai.provider.paths) == 1
@@ -478,7 +539,7 @@ async def test_a_search_summary_streams_for_a_guest_as_its_own_operation(ai):
 def test_ai_routes_declare_the_429_and_search_does_not(openapi_schema):
     paths = openapi_schema["paths"]
 
-    for path in ("/api/rag", "/api/rag/explain", "/api/question",
+    for path in ("/api/rag/chat", "/api/rag/explain", "/api/question",
                  "/api/ai/discuss_span", "/api/ai/suggest_spans/thorough", "/api/ai/suggest_spans/optimized",
                  "/api/ai/suggest_spans/selection",
                  "/api/user_collections/{collection_id}/documents/{document_id}/chat", "/api/search/chat"):
@@ -635,9 +696,9 @@ async def test_a_suggestion_request_naming_an_unknown_configuration_is_400(ai, m
 @pytest.mark.parametrize("quota_exhausted", [False, True],
                          ids=["available-quota", "exhausted-quota"])
 @pytest.mark.parametrize(("field", "empty", "expected"), [
-    ("sources", [], "Cannot explain this selection because no sources are available."),
+    ("chunk_ids", [], "Cannot explain this selection because no sources are available."),
     ("selected_text", "", "Cannot explain because no text was selected."),
-    ("full_answer", "", "Cannot explain this selection because the answer is empty."),
+    ("answer", "", "Cannot explain this selection because the answer is empty."),
 ])
 async def test_empty_adaptive_explanation_succeeds_without_using_daily_allowance(
         ai, quota_exhausted, field, empty, expected):
@@ -655,9 +716,7 @@ async def test_empty_adaptive_explanation_succeeds_without_using_daily_allowance
     path, request = GUEST_ROUTES["explain"]
     response = await ai.client.post(path, json={**request, field: empty})
 
-    assert (response.status_code, response.json()) == (
-        200, {"explanation": expected}
-    )
+    assert (response.status_code, response.json()["explanation"]) == (200, expected)
     assert ai.provider.paths == []
     assert ai.rows(
         "SELECT feature, status FROM llm_quota_operation"

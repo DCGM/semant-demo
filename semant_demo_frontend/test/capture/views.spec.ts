@@ -1,6 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import {
-  annotation, answerChat, apiToken, deleteAddedAttributes, deleteAddedSpans, answerGuestQuota, askChat, chatSource, ensureLoggedIn, fixture, search, selectText,
+  annotation, answerChat, offerChatConfiguration, apiToken, deleteAddedAttributes, deleteAddedSpans, answerGuestQuota, askChat, chatSource, ensureLoggedIn, fixture, search, selectText,
   sidebarPanelButton
 } from '../e2e/support'
 
@@ -198,7 +198,7 @@ test('document view - popover, bulk bar and create-tag dialog (#379)', async ({ 
   // The chunk gutter starts hidden; its checkboxes select chunks for the bulk bar.
   await page.locator('button[title="Show/hide chunk gutter"]').click()
   await page.locator('.chunk-checkbox-item').first().click()
-  await expect(page.locator('.bulk-action-bar')).toBeVisible()
+  await expect(page.locator('[data-testid="selection-action-bar"]')).toBeVisible()
   const start = fixture.chunk('chronicle_1').text.indexOf('hostinci')
   await selectText(page, 'chronicle_1', start, 'chronicle_1', start + 'hostinci'.length)
   await expect(page.locator('.annotation-popover').getByText('Create new tag')).toBeVisible()
@@ -865,7 +865,8 @@ test('ai allowance near the limit', async ({ page }, testInfo) => {
 
 test('ai allowance used up', async ({ page }, testInfo) => {
   const reset = await answerGuestQuota(page, 0.25)
-  await page.route('**/api/rag', (route) => route.fulfill({
+  await offerChatConfiguration(page)
+  await page.route('**/api/rag/chat', (route) => route.fulfill({
     status: 429,
     json: {
       detail: 'Insufficient remaining daily AI allowance for this operation.',
