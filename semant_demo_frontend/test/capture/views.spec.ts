@@ -1,6 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import {
-  annotation, answerChat, apiToken, deleteAddedAttributes, deleteAddedSpans, answerGuestQuota, askChat, chatSource, ensureLoggedIn, fixture, search, selectText,
+  annotation, answerChat, offerChatConfiguration, apiToken, deleteAddedAttributes, deleteAddedSpans, answerGuestQuota, askChat, chatSource, ensureLoggedIn, fixture, search, selectText,
   sidebarPanelButton
 } from '../e2e/support'
 
@@ -865,7 +865,8 @@ test('ai allowance near the limit', async ({ page }, testInfo) => {
 
 test('ai allowance used up', async ({ page }, testInfo) => {
   const reset = await answerGuestQuota(page, 0.25)
-  await page.route('**/api/rag', (route) => route.fulfill({
+  await offerChatConfiguration(page)
+  await page.route('**/api/rag/chat', (route) => route.fulfill({
     status: 429,
     json: {
       detail: 'Insufficient remaining daily AI allowance for this operation.',

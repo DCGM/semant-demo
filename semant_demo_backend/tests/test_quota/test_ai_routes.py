@@ -10,7 +10,7 @@ import asyncio
 import json
 import sqlite3
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import yaml
@@ -42,10 +42,13 @@ from tests import test_suggestions as suggestion_fakes
 
 PASSWORD = "StrongPassw0rd!"
 SEARCH_RESPONSE = {"results": [], "search_request": {"query": "Novák", }, "time_spent": 0.1, "search_log": []}
+STORED = hit("Jan Novák byl kronikář.")
+"""The public chunk the store holds (``ai``'s search backends): what the Chat assistant finds and
+reads again by id."""
 GUEST_ROUTES = {
-    "rag": ("/api/rag", {"rag_id": "agent", "rag_request": {"question": "Kdo byl Novák?", "rag_search": {}}}),
-    "explain": ("/api/rag/explain", {"rag_id": "adaptive", "selected_text": "Novák", "full_answer": "Novák [doc1]",
-                                     "sources": [hit("Jan Novák byl kronikář.").model_dump(mode="json")]}),
+    "rag": ("/api/rag/chat", {"rag_id": "agent", "question": "Kdo byl Novák?"}),
+    "explain": ("/api/rag/explain", {"rag_id": "adaptive", "selected_text": "Novák", "answer": "Novák [doc1]",
+                                     "chunk_ids": [str(STORED.id)]}),
     "question": ("/api/question", {"question_text": "Kdo byl Novák?", "search_response": SEARCH_RESPONSE}),
 }
 
@@ -96,7 +99,7 @@ async def ai(tmp_path):
         "id": "adaptive", "name": "Adaptive", "description": "test", "class_name": "IncrementalAdaptiveRagGenerator",
         "params": {"search_type": "hybrid", "tier": "medium", "web_search_enabled": False}}))
     app = create_app(config, weaviate_connector=offline_weaviate, llm_transport=provider)
-    app.dependency_overrides[get_search_backends] = search_backends
+    app.dependency_overrides[get_search_backends] = lambda: search_backends(FakeChunks([STORED]))
     async with LifespanManager(app):
         ai = Ai(app, provider, tmp_path / "test.db")
         async with ai.client:
@@ -478,7 +481,7 @@ async def test_a_search_summary_streams_for_a_guest_as_its_own_operation(ai):
 def test_ai_routes_declare_the_429_and_search_does_not(openapi_schema):
     paths = openapi_schema["paths"]
 
-    for path in ("/api/rag", "/api/rag/explain", "/api/question",
+    for path in ("/api/rag/chat", "/api/rag/explain", "/api/question",
                  "/api/ai/discuss_span", "/api/ai/suggest_spans/thorough", "/api/ai/suggest_spans/optimized",
                  "/api/ai/suggest_spans/selection",
                  "/api/user_collections/{collection_id}/documents/{document_id}/chat", "/api/search/chat"):
@@ -635,9 +638,10 @@ async def test_a_suggestion_request_naming_an_unknown_configuration_is_400(ai, m
 @pytest.mark.parametrize("quota_exhausted", [False, True],
                          ids=["available-quota", "exhausted-quota"])
 @pytest.mark.parametrize(("field", "empty", "expected"), [
-    ("sources", [], "Cannot explain this selection because no sources are available."),
+    ("chunk_ids", [], "Cannot explain this selection because no sources are available."),
+    ("chunk_ids", [str(uuid4())], "Cannot explain this selection because no sources are available."),
     ("selected_text", "", "Cannot explain because no text was selected."),
-    ("full_answer", "", "Cannot explain this selection because the answer is empty."),
+    ("answer", "", "Cannot explain this selection because the answer is empty."),
 ])
 async def test_empty_adaptive_explanation_succeeds_without_using_daily_allowance(
         ai, quota_exhausted, field, empty, expected):
@@ -655,9 +659,7 @@ async def test_empty_adaptive_explanation_succeeds_without_using_daily_allowance
     path, request = GUEST_ROUTES["explain"]
     response = await ai.client.post(path, json={**request, field: empty})
 
-    assert (response.status_code, response.json()) == (
-        200, {"explanation": expected}
-    )
+    assert (response.status_code, response.json()["explanation"]) == (200, expected)
     assert ai.provider.paths == []
     assert ai.rows(
         "SELECT feature, status FROM llm_quota_operation"

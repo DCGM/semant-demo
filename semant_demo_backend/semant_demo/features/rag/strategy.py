@@ -40,10 +40,11 @@ def finished(response: RagResponse, rag_id: str) -> RagResponse:
 
 def rag_sources(answer: str, sources: Sequence[SearchResultChunk]) -> list[ChatSource]:
     """The sources ``answer`` cites (``[docN]``: ``sources[N - 1]``), in the order of their first
-    citation, web results with their address."""
+    citation, each with its passage, web results with their address."""
     cited = []
     for source in cited_sources(answer, sources):
         chunk = sources[source.citation - 1]
+        source = source.model_copy(update={"passage": chunk})
         if chunk.origin == "web":
             source = source.model_copy(update={"origin": "web", "url": chunk.document_object.url,
                                                "title": chunk.document_object.title})

@@ -6,6 +6,7 @@ import { defineComponent, h } from 'vue'
 
 import { onAiOperation } from 'src/shared/api'
 import RagPage from 'src/features/rag/RagPage.vue'
+import { RAG_CONFIGURATIONS, ragAnswer } from './ragStream'
 
 // #234 review: Explain in the Chat Assistant is an AI operation like an answer. A refusal for
 // the daily allowance says why and when it resets, and every Explain reads the allowance again.
@@ -23,8 +24,8 @@ beforeEach(() => {
   setActivePinia(createPinia())
   sent = []
   answers = {
-    '/api/rag/configurations': () => json([{ id: 'r1', name: 'RAG', description: '' }]),
-    '/api/rag': () => json({ rag_answer: 'Answer that can be explained [doc 1]', sources: [source], response_id: 'x', time_spent: 1 })
+    '/api/rag/configurations': () => json(RAG_CONFIGURATIONS),
+    '/api/rag/chat': () => ragAnswer('Answer that can be explained [doc1]', [source])
   }
   globalThis.fetch = vi.fn((input: Parameters<typeof fetch>[0]) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -97,12 +98,40 @@ describe('Explain and the daily AI allowance', () => {
   })
 
   it('reads the allowance again after a successful explanation', async () => {
-    answers['/api/rag/explain'] = () => json({ explanation: 'Because of [doc 1]' })
+    answers['/api/rag/explain'] = () => json({ explanation: 'Because of [doc1]', chunk_ids: ['ch1'] })
 
     const { operations, unmount } = await explainAnswer()
 
     expect(document.body.textContent).toContain('Because of')
     expect(operations).toHaveBeenCalledTimes(1)
     unmount()
+  })
+
+  it('sends the answer and its sources by id, never their text (#554)', async () => {
+    let body: Record<string, unknown> = {}
+    const explain = vi.fn(() => json({ explanation: 'Because of [doc1]', chunk_ids: ['ch1'] }))
+    answers['/api/rag/explain'] = explain
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.endsWith('/api/rag/explain')) body = JSON.parse(String(init?.body))
+      return answer(input, init)
+    })
+
+    const { unmount } = await explainAnswer()
+
+    expect(body).toMatchObject({ rag_id: 'r1', answer: 'Answer that can be explained [doc1]', chunk_ids: ['ch1'] })
+    expect(JSON.stringify(body)).not.toContain('Source text')
+    // The explanation's citation links the explained answer's source.
+    expect(document.querySelector('.q-dialog a.source-link')?.textContent).toBe('[S1]')
+    unmount()
+  })
+
+  it('offers no Explain for a configuration that does not explain', async () => {
+    answers['/api/rag/configurations'] = () => json([{ ...RAG_CONFIGURATIONS[0], explain: false }])
+
+    await expect(explainAnswer()).rejects.toThrow()
+    expect(sent).not.toContain('/api/rag/explain')
   })
 })

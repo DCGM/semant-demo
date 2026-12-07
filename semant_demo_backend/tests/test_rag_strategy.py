@@ -85,9 +85,11 @@ async def test_the_strategy_emits_the_answer_its_cited_sources_and_its_identity(
     assert [(s["citation"], s["chunk_id"], s["origin"], s["url"]) for s in sent[1]["sources"]] == [
         (2, str(second.id), "corpus", None), (4, str(web.id), "web", "https://example.org/a"),
         (1, str(first.id), "corpus", None)]
-    assert sent[1]["sources"][0] | {"chunk_id": None, "document_id": None} == {
+    assert sent[1]["sources"][0] | {"chunk_id": None, "document_id": None, "passage": None} == {
         "citation": 2, "chunk_id": None, "document_id": None, "order": 4, "from_page": 2, "to_page": 3,
-        "origin": "corpus", "url": None, "title": None}
+        "origin": "corpus", "url": None, "title": None, "passage": None}
+    # The passage as the server read it, for the page's source list.
+    assert [s["passage"]["text"] for s in sent[1]["sources"]] == ["B", "Web", "A"]
     assert sent[1]["sources"][1]["title"] == "Stránka"
     assert sent[2] == {"event": "end", "coverage": "retrieved", "used_chunks": 4, "total_chunks": 4,
                        "retrieval": None, "focus": None, "strategy": "basic"}

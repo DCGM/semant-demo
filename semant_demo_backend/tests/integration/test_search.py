@@ -26,7 +26,6 @@ from semant_demo.adapters.embeddings.gemma import GemmaEmbeddings
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
 from semant_demo.bootstrap import load_search_vectors
 from semant_demo.config import Config
-from semant_demo.features.rag import service as rag_service
 from semant_demo.features.rag.registry import RagRegistry
 from semant_demo.features.search import service
 from semant_demo.features.search.schemas import ChunkQuery, FieldCondition, Op, SearchType
@@ -34,7 +33,7 @@ from semant_demo.features.search.service import SearchBackends
 from tests.fake_providers import create_fake_provider_app
 from tests.fakes import SECOND_VECTOR, fake_embedding, second_embedding
 from tests.integration.conftest import RecordingTransport
-from tests.test_search_vectors import SearchingRag, rag_request
+from tests.test_search_vectors import SearchingRag, answer, rag_request
 
 pytestmark = pytest.mark.integration
 
@@ -476,8 +475,7 @@ async def test_rag_retrieves_from_the_selected_vector(api_app, vector_calls, ret
     backends = SearchBackends(chunks=resources.weaviate.search, collections=resources.weaviate.user_collections,
                               vectors=resources.search_vectors)
 
-    await rag_service.answer(RagRegistry(instances={"searching": SearchingRag()}), backends,
-                             rag_request(vector=selected))
+    await answer(RagRegistry(instances={"searching": SearchingRag()}), backends, rag_request(vector=selected))
 
     used = selected or "gemma"
     target = {"gemma": "default", "small": SECOND_VECTOR}[used]

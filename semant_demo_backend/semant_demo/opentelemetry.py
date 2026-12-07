@@ -66,7 +66,7 @@ def feature_for_request(path: str, method: str) -> str | None:
     if method != "POST":
         return None
 
-    if path in {"/api/rag", "/api/rag/explain"}:
+    if path in {"/api/rag/chat", "/api/rag/explain"}:
         return "rag"
     if path == "/api/search":
         return "search"

@@ -65,7 +65,8 @@ import type {
   DocumentSearchRequest,
   DocumentSearchResponse,
   DocumentStats,
-  ExplainRequest,
+  ExplainSelectionRequest,
+  Explanation,
   FeedbackRequest,
   HTTPValidationError,
   LibraryYearDistribution,
@@ -92,8 +93,7 @@ import type {
   QuestionRequest,
   QuotaExhaustedResponse,
   QuotaStatusResponse,
-  RagRequestMain,
-  RagResponse,
+  RagChatRequest,
   RagRouteConfig,
   RankedResultsDistributions,
   RankedResultsDistributionsRequest,
@@ -221,8 +221,10 @@ import {
     DocumentSearchResponseToJSON,
     DocumentStatsFromJSON,
     DocumentStatsToJSON,
-    ExplainRequestFromJSON,
-    ExplainRequestToJSON,
+    ExplainSelectionRequestFromJSON,
+    ExplainSelectionRequestToJSON,
+    ExplanationFromJSON,
+    ExplanationToJSON,
     FeedbackRequestFromJSON,
     FeedbackRequestToJSON,
     HTTPValidationErrorFromJSON,
@@ -275,10 +277,8 @@ import {
     QuotaExhaustedResponseToJSON,
     QuotaStatusResponseFromJSON,
     QuotaStatusResponseToJSON,
-    RagRequestMainFromJSON,
-    RagRequestMainToJSON,
-    RagResponseFromJSON,
-    RagResponseToJSON,
+    RagChatRequestFromJSON,
+    RagChatRequestToJSON,
     RagRouteConfigFromJSON,
     RagRouteConfigToJSON,
     RankedResultsDistributionsFromJSON,
@@ -477,7 +477,7 @@ export interface DownloadCollectionExportApiExportsCollectionsTokenGetRequest {
 }
 
 export interface ExplainSelectionApiRagExplainPostRequest {
-    explainRequest: ExplainRequest;
+    explainSelectionRequest: ExplainSelectionRequest;
 }
 
 export interface ExportCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsExportPostRequest {
@@ -634,8 +634,8 @@ export interface QuestionApiQuestionPostRequest {
     questionRequest: QuestionRequest;
 }
 
-export interface RagApiRagPostRequest {
-    ragRequestMain: RagRequestMain;
+export interface RagChatApiRagChatPostRequest {
+    ragChatRequest: RagChatRequest;
 }
 
 export interface RankedResultsDistributionsApiAnalyticsResultsDistributionsPostRequest {
@@ -1585,7 +1585,7 @@ export interface DefaultApiInterface {
 
     /**
      * Creates request options for explainSelectionApiRagExplainPost without sending the request
-     * @param {ExplainRequest} explainRequest 
+     * @param {ExplainSelectionRequest} explainSelectionRequest 
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
      */
@@ -1594,17 +1594,17 @@ export interface DefaultApiInterface {
     /**
      * 
      * @summary Explain Selection
-     * @param {ExplainRequest} explainRequest 
+     * @param {ExplainSelectionRequest} explainSelectionRequest 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
      */
-    explainSelectionApiRagExplainPostRaw(requestParameters: ExplainSelectionApiRagExplainPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<any>>;
+    explainSelectionApiRagExplainPostRaw(requestParameters: ExplainSelectionApiRagExplainPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Explanation>>;
 
     /**
      * Explain Selection
      */
-    explainSelectionApiRagExplainPost(requestParameters: ExplainSelectionApiRagExplainPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<any>;
+    explainSelectionApiRagExplainPost(requestParameters: ExplainSelectionApiRagExplainPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Explanation>;
 
     /**
      * Creates request options for exportCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsExportPost without sending the request
@@ -2416,27 +2416,28 @@ export interface DefaultApiInterface {
     questionApiQuestionPost(requestParameters: QuestionApiQuestionPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SummaryResponse>;
 
     /**
-     * Creates request options for ragApiRagPost without sending the request
-     * @param {RagRequestMain} ragRequestMain 
+     * Creates request options for ragChatApiRagChatPost without sending the request
+     * @param {RagChatRequest} ragChatRequest 
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
      */
-    ragApiRagPostRequestOpts(requestParameters: RagApiRagPostRequest): Promise<runtime.RequestOpts>;
+    ragChatApiRagChatPostRequestOpts(requestParameters: RagChatApiRagChatPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * 
-     * @summary Rag
-     * @param {RagRequestMain} ragRequestMain 
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * @summary Rag Chat
+     * @param {RagChatRequest} ragChatRequest 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
      */
-    ragApiRagPostRaw(requestParameters: RagApiRagPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RagResponse>>;
+    ragChatApiRagChatPostRaw(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
 
     /**
-     * Rag
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Rag Chat
      */
-    ragApiRagPost(requestParameters: RagApiRagPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RagResponse>;
+    ragChatApiRagChatPost(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
      * Creates request options for rankedResultsDistributionsApiAnalyticsResultsDistributionsPost without sending the request
@@ -5097,10 +5098,10 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      * Creates request options for explainSelectionApiRagExplainPost without sending the request
      */
     async explainSelectionApiRagExplainPostRequestOpts(requestParameters: ExplainSelectionApiRagExplainPostRequest): Promise<runtime.RequestOpts> {
-        if (requestParameters['explainRequest'] == null) {
+        if (requestParameters['explainSelectionRequest'] == null) {
             throw new runtime.RequiredError(
-                'explainRequest',
-                'Required parameter "explainRequest" was null or undefined when calling explainSelectionApiRagExplainPost().'
+                'explainSelectionRequest',
+                'Required parameter "explainSelectionRequest" was null or undefined when calling explainSelectionApiRagExplainPost().'
             );
         }
 
@@ -5123,28 +5124,24 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
-            body: ExplainRequestToJSON(requestParameters['explainRequest']),
+            body: ExplainSelectionRequestToJSON(requestParameters['explainSelectionRequest']),
         };
     }
 
     /**
      * Explain Selection
      */
-    async explainSelectionApiRagExplainPostRaw(requestParameters: ExplainSelectionApiRagExplainPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<any>> {
+    async explainSelectionApiRagExplainPostRaw(requestParameters: ExplainSelectionApiRagExplainPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Explanation>> {
         const requestOptions = await this.explainSelectionApiRagExplainPostRequestOpts(requestParameters);
         const response = await this.request(requestOptions, initOverrides);
 
-        if (this.isJsonMime(response.headers.get('content-type'))) {
-            return new runtime.JSONApiResponse<any>(response);
-        } else {
-            return new runtime.TextApiResponse(response) as any;
-        }
+        return new runtime.JSONApiResponse(response, (jsonValue) => ExplanationFromJSON(jsonValue));
     }
 
     /**
      * Explain Selection
      */
-    async explainSelectionApiRagExplainPost(requestParameters: ExplainSelectionApiRagExplainPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<any> {
+    async explainSelectionApiRagExplainPost(requestParameters: ExplainSelectionApiRagExplainPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Explanation> {
         const response = await this.explainSelectionApiRagExplainPostRaw(requestParameters, initOverrides);
         return await response.value();
     }
@@ -6911,13 +6908,13 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Creates request options for ragApiRagPost without sending the request
+     * Creates request options for ragChatApiRagChatPost without sending the request
      */
-    async ragApiRagPostRequestOpts(requestParameters: RagApiRagPostRequest): Promise<runtime.RequestOpts> {
-        if (requestParameters['ragRequestMain'] == null) {
+    async ragChatApiRagChatPostRequestOpts(requestParameters: RagChatApiRagChatPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['ragChatRequest'] == null) {
             throw new runtime.RequiredError(
-                'ragRequestMain',
-                'Required parameter "ragRequestMain" was null or undefined when calling ragApiRagPost().'
+                'ragChatRequest',
+                'Required parameter "ragChatRequest" was null or undefined when calling ragChatApiRagChatPost().'
             );
         }
 
@@ -6933,33 +6930,34 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
         }
 
 
-        let urlPath = `/api/rag`;
+        let urlPath = `/api/rag/chat`;
 
         return {
             path: urlPath,
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
-            body: RagRequestMainToJSON(requestParameters['ragRequestMain']),
+            body: RagChatRequestToJSON(requestParameters['ragChatRequest']),
         };
     }
 
     /**
-     * Rag
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Rag Chat
      */
-    async ragApiRagPostRaw(requestParameters: RagApiRagPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RagResponse>> {
-        const requestOptions = await this.ragApiRagPostRequestOpts(requestParameters);
+    async ragChatApiRagChatPostRaw(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.ragChatApiRagChatPostRequestOpts(requestParameters);
         const response = await this.request(requestOptions, initOverrides);
 
-        return new runtime.JSONApiResponse(response, (jsonValue) => RagResponseFromJSON(jsonValue));
+        return new runtime.VoidApiResponse(response);
     }
 
     /**
-     * Rag
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Rag Chat
      */
-    async ragApiRagPost(requestParameters: RagApiRagPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RagResponse> {
-        const response = await this.ragApiRagPostRaw(requestParameters, initOverrides);
-        return await response.value();
+    async ragChatApiRagChatPost(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.ragChatApiRagChatPostRaw(requestParameters, initOverrides);
     }
 
     /**
