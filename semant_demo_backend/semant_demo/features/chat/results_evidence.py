@@ -101,17 +101,17 @@ async def gather_results(plan: Plan, retriever: PassageRetriever, documents: Doc
     if plan.action == "top":
         ids = list(ranked[:min(settings.top_results, documents_service.MAX_CONTEXT_HITS)])
         found = await retriever.contexts(ids, 0, 0, max_chars) if ids else None
-        return ResultsEvidence(await _hits(found, ids, documents), "top")
+        return ResultsEvidence(await result_hits(found, ids, documents), "top")
     if plan.action != "search":
         raise ValueError(f"The Search chat cannot read a {plan.action!r} plan.")
     ids = await plan_once.search_hits(plan.queries, retriever, settings, remembered, frozenset(ranked),
                                       documents_service.MAX_CONTEXT_HITS)
     side = settings.hit_neighbours
     found = await retriever.contexts(ids, side, side, max_chars) if ids else None
-    return ResultsEvidence(await _hits(found, ids, documents), "search", plan.queries)
+    return ResultsEvidence(await result_hits(found, ids, documents), "search", plan.queries)
 
 
-async def _hits(found: HitContexts | None, priority: Sequence[UUID], documents: DocumentRepository
+async def result_hits(found: HitContexts | None, priority: Sequence[UUID], documents: DocumentRepository
                 ) -> list[ResultHit]:
     """The results of ``found`` in ``priority`` order, each with the neighbours nearest to it in its
     passage (between two results, a neighbour goes to the nearer one, the earlier one on a tie), and

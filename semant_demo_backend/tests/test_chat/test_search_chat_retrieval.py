@@ -173,7 +173,7 @@ async def test_between_two_results_a_neighbour_is_the_context_of_the_nearer_one(
                         omitted_chunk_ids=[], truncated=False)
     corpus = ResultsCorpus()
 
-    hits = await results_evidence._hits(found, [b.id, a.id], corpus)
+    hits = await results_evidence.result_hits(found, [b.id, a.id], corpus)
 
     assert [(h.text, h.before, h.after) for h in hits] == [("B", "n3", ""), ("A", "", "n1 n2")]
 

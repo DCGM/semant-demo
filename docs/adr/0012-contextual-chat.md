@@ -118,6 +118,12 @@ the backend. Already in place:
    - Members are not given to the model.
    - #339 stays the tool for explicit annotation-set analysis and inconsistency review; the
      passages tool returns a bounded sample, not a whole annotation set.
+   - *Changed 2026-12-07 (user, #247):* no model tools. One planning call (*plan once*, as the
+     other sidebar chats since #843/#931) chooses a search within the collection and the facts to
+     read: statistics, tags with their definitions, and documents with their metadata (at most 50,
+     optionally filtered). Two calls per question on the small tier instead of a tool loop on a
+     tools-capable one. Members stay excluded. Annotations as facts come later; on the Annotations
+     tab the collection chat is to take the open annotation as focus (a later PR of #247).
 
 ## Technical contract (proposed)
 
