@@ -1,30 +1,27 @@
 
-# RagResponse
+# FeedbackSource
 
+A source of the rated answer: a corpus chunk, or a web page (``url``; a longer address is cut to ``MAX_URL_CHARS``, so the rating is kept).
 
 ## Properties
 
 Name | Type
 ------------ | -------------
-`ragAnswer` | string
-`timeSpent` | number
-`responseId` | string
-`sources` | [Array&lt;SearchResultChunk&gt;](SearchResultChunk.md)
-`strategyId` | string
+`chunkId` | string
+`origin` | string
+`url` | string
 
 ## Example
 
 ```typescript
-import type { RagResponse } from ''
+import type { FeedbackSource } from ''
 
 // TODO: Update the object below with actual values
 const example = {
-  "ragAnswer": null,
-  "timeSpent": null,
-  "responseId": null,
-  "sources": null,
-  "strategyId": null,
-} satisfies RagResponse
+  "chunkId": null,
+  "origin": null,
+  "url": null,
+} satisfies FeedbackSource
 
 console.log(example)
 
@@ -33,7 +30,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as RagResponse
+const exampleParsed = JSON.parse(exampleJSON) as FeedbackSource
 console.log(exampleParsed)
 ```
 

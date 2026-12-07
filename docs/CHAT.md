@@ -17,7 +17,7 @@ the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
 | **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
-| **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag`, `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
+| **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
 | **Collection chat** (#247) | collection pages | planned | the collection | planned: model tools limited to the collection | — |
 
 Not chats, but related:
@@ -51,8 +51,9 @@ Rules every chat follows:
 
 - **The server reads every source.** The client sends ids, positions and the earlier
   conversation, never source text (ADR 0006). An id outside the scope is left out, never replaced.
-  The Chat assistant still takes source text from the client for follow-ups and explanations
-  (#554).
+  The Chat assistant too (#554, #932): a follow-up, an explanation and a rating name an answer's
+  sources by chunk id; the server reads public chunks again, and web results (no stored chunk)
+  are not carried over.
 - **The scope never widens silently.** A changed scope (a new search, another selection or
   document) stops a running answer and starts a new conversation; the panel says what the next
   question is about (ADR 0012 decision 1).
@@ -132,13 +133,20 @@ How a chat chooses the passages it answers from.
   that gave it.
 
   They search only through the `ChunkRetriever` the service gives each request (#932) and never
-  keep it. Until #554 (the second PR of #932) two inputs still come from the client unchecked: the
-  previous answer's sources (with their text), which the Adaptive pipeline starts a follow-up
-  from, and the sources Explain is given. They answer whole (not streamed) and return their
-  sources' text. The answer leaves with `[docN]` citations (`citations.normalize_citations`) and the configuration's id
+  keep it. A follow-up's history names each answer's sources by chunk id. For the Adaptive
+  pipeline, which starts a follow-up from the last answer that had sources, the service reads
+  them again (`ChunkRetriever.chunks`, at most 200 per request) and keeps that answer's
+  citations, renumbered to them; other citations in the history are removed, so the model never
+  sees a citation of a passage it is not given. Explain gets the explained answer's sources the
+  same way (#554). Both read inside the admitted operation (a refused request reads nothing; a
+  store failure is an `error` event, or 503 for Explain). An earlier turn longer than 20,000
+  characters is cut, not refused. The pipelines answer
+  whole (not streamed). The answer leaves with `[docN]` citations (`citations.normalize_citations`) and the configuration's id
   (`strategy_id`); each configuration says whether it reads the history and explains
-  (`/api/rag/configurations`: `history`, `explain`). `features/rag/strategy.RagStrategy` runs a
-  pipeline as a `ChatStrategy`: the whole answer as one `delta`, its cited sources (web results
+  (`/api/rag/configurations`: `history`, `explain`; the page hides Explain and says when the
+  history is not used). `POST /api/rag/chat` streams a `features/rag/strategy.RagStrategy`, which
+  runs a pipeline as a `ChatStrategy`: the whole answer as one `delta`, all the passages it was
+  answered from (each with the `passage` the server read, for the page's source list; web results
   with their address) and `end` with the configuration as `strategy`. See ARCHITECTURE.md,
   *RAG System*.
 
@@ -148,8 +156,10 @@ A contextual chat streams one JSON object per line (`features/chat/schemas.py`):
 
 - `delta`: a piece of the answer's text;
 - `sources`: the cited chunks (`citation`, `chunk_id`, `document_id`, `order`, pages), sent also
-  before an error, so a partial answer keeps its citations; a web result a RAG pipeline used has
-  `origin: web`, `url` and `title`;
+  before an error, so a partial answer keeps its citations. The Chat assistant sends every
+  passage its pipeline answered from, cited or not (each with its `passage`), so the page lists
+  them all and a follow-up starts from them all; a web result has `origin: web`, `url` and
+  `title`;
 - `end`: `coverage` (`all`, `part`, `retrieved`), `used_chunks`, `total_chunks`, how the
   passages were chosen (`retrieval`, `focus`) and, for a RAG pipeline, its configuration
   (`strategy`);
@@ -161,7 +171,7 @@ chunk ids their citations referred to; the server renumbers them for the new req
 citations of chunks it does not give the model.
 
 The span discussion streams its own format (`SpanChatDelta`, ending with `{"done": true}`, or
-`{"error": …}`), and the Chat assistant answers with one JSON object. As with `end`, a span
+`{"error": …}`). As with `end`, a span
 discussion stream without `done` was interrupted: what arrived is marked *Interrupted* and the
 error shown; an answer the user (or opening another annotation) stopped is marked *Stopped.*
 An answer stopped or interrupted before any text stays as an empty, marked reply, so its question
@@ -230,11 +240,11 @@ direction agreed so far (2026-12-03):
    The Search chat exists only in Passages mode; what a chat reads in Documents mode (a ranked
    list of documents, not passages) is left for later (user decision for #931).
 3. The Chat assistant's pipelines behind the same contract, its page kept working meanwhile
-   (#932). Decided 2026-12-07: the Chat assistant keeps the public corpus (checked, through
-   `PublicCorpusRetriever`); two PRs: first the pipelines on the scoped retriever with a common
-   answer (`[docN]`, configuration id, capabilities) and `RagStrategy` (done), then the page on
-   the streamed events with sources read by id (#554), replacing `POST /api/rag`. The sidebar
-   chats offer no strategy choice yet (planned later).
+   (#932, done). Decided 2026-12-07: the Chat assistant keeps the public corpus (checked, through
+   `PublicCorpusRetriever`); the pipelines on the scoped retriever with a common answer
+   (`[docN]`, configuration id, capabilities) and `RagStrategy`, then the page on the streamed
+   events with sources read by id (#554), replacing `POST /api/rag`. The sidebar chats offer no
+   strategy choice yet (planned later).
 
-Related: the collection chat (#247), the annotation workspace chat (#679), the Chat assistant's
-sources read on the server (#554), authenticated MCP (#845), summaries research (#357).
+Related: the collection chat (#247), the annotation workspace chat (#679), authenticated MCP
+(#845), summaries research (#357).

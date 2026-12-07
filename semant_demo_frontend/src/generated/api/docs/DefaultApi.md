@@ -63,7 +63,7 @@ All URIs are relative to *http://localhost*
 | [**listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet**](DefaultApi.md#listsavedselectionsapiusercollectionscollectionidsavedselectionsget) | **GET** /api/user_collections/{collection_id}/saved-selections | List Saved Selections |
 | [**listSuggestionRunsApiAiSuggestionRunsGet**](DefaultApi.md#listsuggestionrunsapiaisuggestionrunsget) | **GET** /api/ai/suggestion_runs | List Suggestion Runs |
 | [**questionApiQuestionPost**](DefaultApi.md#questionapiquestionpost) | **POST** /api/question | Question |
-| [**ragApiRagPost**](DefaultApi.md#ragapiragpost) | **POST** /api/rag | Rag |
+| [**ragChatApiRagChatPost**](DefaultApi.md#ragchatapiragchatpost) | **POST** /api/rag/chat | Rag Chat |
 | [**rankedResultsDistributionsApiAnalyticsResultsDistributionsPost**](DefaultApi.md#rankedresultsdistributionsapianalyticsresultsdistributionspost) | **POST** /api/analytics/results/distributions | Ranked Results Distributions |
 | [**readDocumentAdjacentChunksApiDocumentsDocumentIdChunksChunkIdAdjacentGet**](DefaultApi.md#readdocumentadjacentchunksapidocumentsdocumentidchunkschunkidadjacentget) | **GET** /api/documents/{document_id}/chunks/{chunk_id}/adjacent | Read Document Adjacent Chunks |
 | [**readDocumentChunkWindowApiDocumentsDocumentIdChunksChunkIdWindowGet**](DefaultApi.md#readdocumentchunkwindowapidocumentsdocumentidchunkschunkidwindowget) | **GET** /api/documents/{document_id}/chunks/{chunk_id}/window | Read Document Chunk Window |
@@ -2282,7 +2282,7 @@ No authorization required
 
 ## explainSelectionApiRagExplainPost
 
-> any explainSelectionApiRagExplainPost(explainRequest)
+> Explanation explainSelectionApiRagExplainPost(explainSelectionRequest)
 
 Explain Selection
 
@@ -2304,8 +2304,8 @@ async function example() {
   const api = new DefaultApi(config);
 
   const body = {
-    // ExplainRequest
-    explainRequest: ...,
+    // ExplainSelectionRequest
+    explainSelectionRequest: ...,
   } satisfies ExplainSelectionApiRagExplainPostRequest;
 
   try {
@@ -2325,11 +2325,11 @@ example().catch(console.error);
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **explainRequest** | [ExplainRequest](ExplainRequest.md) |  | |
+| **explainSelectionRequest** | [ExplainSelectionRequest](ExplainSelectionRequest.md) |  | |
 
 ### Return type
 
-**any**
+[**Explanation**](Explanation.md)
 
 ### Authorization
 
@@ -4553,11 +4553,13 @@ example().catch(console.error);
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
-## ragApiRagPost
+## ragChatApiRagChatPost
 
-> RagResponse ragApiRagPost(ragRequestMain)
+> ragChatApiRagChatPost(ragChatRequest)
 
-Rag
+Rag Chat
+
+Streams the answer of the Chat assistant\&#39;s configuration &#x60;&#x60;rag_id&#x60;&#x60; to &#x60;&#x60;question&#x60;&#x60; (#932) as NDJSON chat events (&#x60;&#x60;features/chat/schemas.ChatEvent&#x60;&#x60;), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the &#x60;&#x60;rag&#x60;&#x60; feature before the stream (429).
 
 ### Example
 
@@ -4566,7 +4568,7 @@ import {
   Configuration,
   DefaultApi,
 } from '';
-import type { RagApiRagPostRequest } from '';
+import type { RagChatApiRagChatPostRequest } from '';
 
 async function example() {
   console.log("🚀 Testing  SDK...");
@@ -4577,12 +4579,12 @@ async function example() {
   const api = new DefaultApi(config);
 
   const body = {
-    // RagRequestMain
-    ragRequestMain: ...,
-  } satisfies RagApiRagPostRequest;
+    // RagChatRequest
+    ragChatRequest: ...,
+  } satisfies RagChatApiRagChatPostRequest;
 
   try {
-    const data = await api.ragApiRagPost(body);
+    const data = await api.ragChatApiRagChatPost(body);
     console.log(data);
   } catch (error) {
     console.error(error);
@@ -4598,11 +4600,11 @@ example().catch(console.error);
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
-| **ragRequestMain** | [RagRequestMain](RagRequestMain.md) |  | |
+| **ragChatRequest** | [RagChatRequest](RagChatRequest.md) |  | |
 
 ### Return type
 
-[**RagResponse**](RagResponse.md)
+`void` (Empty response body)
 
 ### Authorization
 
@@ -4619,6 +4621,7 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **400** | An unknown configuration or search vector. |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)

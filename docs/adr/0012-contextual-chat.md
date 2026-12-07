@@ -25,8 +25,9 @@ the backend. Already in place:
 - ADR 0006 (confirmed): search chat uses the retrieved results or an explicitly selected
   subset, never a wider set; a new search or selection is a new context; chat history
   persistence (Q6) is deferred.
-- Backend: `POST /api/rag` (corpus Chat assistant; it takes source text from the client,
-  which ADR 0006 does not allow for new chats), `POST /api/summarize/{type}` and the
+- Backend: `POST /api/rag` (corpus Chat assistant; it took source text from the client,
+  which ADR 0006 does not allow for new chats; replaced by the streamed `POST /api/rag/chat`
+  with sources by id in #932/#554), `POST /api/summarize/{type}` and the
   document summary route (#249; both removed in #651, when the chat routes took over the
   summaries), the streamed span discussion `POST /api/ai/discuss_span`,
   the agentic RAG pipeline with tool calls, `count_annotations`, and the daily AI allowance
@@ -220,7 +221,8 @@ the backend. Already in place:
 - Each child issue implements its route, page wiring and tests on top of the shared
   service and panel; the first one (planned: #248) also adds them.
 - The existing Chat assistant (`/api/rag`) is not changed by this ADR. Its client-supplied
-  source text and history stay as they are until it is aligned in a separate issue.
+  source text and history stay as they are until it is aligned in a separate issue
+  (done in #932/#554: `POST /api/rag/chat` with the common events and sources by id).
 - Persistent or shared history, passage scope in document chat, and annotation-set analysis
   (#339) are separate decisions.
 

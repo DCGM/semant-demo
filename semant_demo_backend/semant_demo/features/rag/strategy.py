@@ -4,11 +4,11 @@ A configured pipeline (``registry.BaseRag``: Basic, Adaptive, Agentic) answers t
 :class:`RagStrategy`, which fits it to the chat contract (``features/chat/strategy.ChatStrategy``):
 built with the request and a retriever bound to the request's checked scope
 (``features/search/scoped.ChunkRetriever``; today ``PublicCorpusRetriever``), it emits the common
-chat events. The pipelines do not stream: the whole answer is one ``delta``, followed by its cited
-sources (web results included) and the ``end`` event with the configuration's id as ``strategy``.
+chat events. The pipelines do not stream: the whole answer is one ``delta``, followed by all the
+passages it was answered from (web results included; cited or not) and the ``end`` event with the configuration's id as ``strategy``.
 """
 import logging
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from fastapi import HTTPException
@@ -18,7 +18,7 @@ from semant_demo.adapters.llm.usage import LlmInputTooLarge, LlmOperationLimitEx
 from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.chat.schemas import ChatDeltaEvent, ChatEndEvent, ChatErrorEvent, ChatEvent, ChatSource, \
     ChatSourcesEvent
-from semant_demo.features.chat.service import FAILED_MESSAGE, cited_sources
+from semant_demo.features.chat.service import FAILED_MESSAGE
 from semant_demo.features.chat.strategy import StreamingLlm
 from semant_demo.features.rag.citations import normalize_citations
 from semant_demo.features.rag.registry import BaseRag
@@ -38,27 +38,29 @@ def finished(response: RagResponse, rag_id: str) -> RagResponse:
                                        "strategy_id": rag_id})
 
 
-def rag_sources(answer: str, sources: Sequence[SearchResultChunk]) -> list[ChatSource]:
-    """The sources ``answer`` cites (``[docN]``: ``sources[N - 1]``), in the order of their first
-    citation, web results with their address."""
-    cited = []
-    for source in cited_sources(answer, sources):
-        chunk = sources[source.citation - 1]
-        if chunk.origin == "web":
-            source = source.model_copy(update={"origin": "web", "url": chunk.document_object.url,
-                                               "title": chunk.document_object.title})
-        cited.append(source)
-    return cited
+def rag_sources(sources: Sequence[SearchResultChunk]) -> list[ChatSource]:
+    """All the passages the pipeline answered from, ``[docN]`` citing the N-th, each with its
+    passage (web results with their address). Unlike the contextual chats, which send only the
+    cited chunks, the Chat assistant lists them all, and a follow-up starts from them all."""
+    listed = []
+    for number, chunk in enumerate(sources, start=1):
+        web = chunk.origin == "web"
+        listed.append(ChatSource(citation=number, chunk_id=chunk.id, document_id=chunk.document, order=chunk.order,
+                                 from_page=chunk.from_page, to_page=chunk.to_page, passage=chunk,
+                                 origin="web" if web else "corpus", url=chunk.document_object.url if web else None,
+                                 title=chunk.document_object.title if web else None))
+    return listed
 
 
 @dataclass(frozen=True)
 class RagStrategy:
-    """A ``ChatStrategy``: ``pipeline`` (the configuration ``rag_id``) answers ``request``, reading
-    only through ``retriever``. Its model calls are made inside the operation the caller admitted
-    under the ``rag`` feature."""
+    """A ``ChatStrategy``: ``pipeline`` (the configuration ``rag_id``) answers the request
+    ``prepare`` builds, reading only through ``retriever``. ``prepare`` (e.g. reading the previous
+    answer's sources) and the model calls run inside the operation the caller admitted under the
+    ``rag`` feature, so a refused operation reads nothing."""
     rag_id: str
     pipeline: BaseRag
-    request: RagRequest
+    prepare: Callable[[], Awaitable[RagRequest]]
     retriever: ChunkRetriever
 
     @property
@@ -73,7 +75,8 @@ class RagStrategy:
         response: RagResponse | None = None
         try:
             async with operation:
-                response = finished(await self.pipeline.rag_request(self.request, self.retriever), self.rag_id)
+                request = await self.prepare()
+                response = finished(await self.pipeline.rag_request(request, self.retriever), self.rag_id)
         except LlmInputTooLarge as e:
             logger.warning("RAG input too large", extra={"rag.id": self.rag_id})
             error = ChatErrorEvent(code="too_large", message=str(e))
@@ -93,6 +96,6 @@ class RagStrategy:
         assert response is not None
         if response.rag_answer:
             yield ChatDeltaEvent(text=response.rag_answer)
-        yield ChatSourcesEvent(sources=rag_sources(response.rag_answer, response.sources))
+        yield ChatSourcesEvent(sources=rag_sources(response.sources))
         yield ChatEndEvent(coverage="retrieved", used_chunks=len(response.sources),
                            total_chunks=len(response.sources), strategy=self.rag_id)

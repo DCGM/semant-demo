@@ -586,10 +586,17 @@ async def _passage_query(backends: SearchBackends, user: Principal | None, crite
     ), filter_definitions)
 
 
+MAX_PUBLIC_CHUNK_IDS = 200
+"""Most ids one :func:`read_public_chunks` call reads (the sources a Chat assistant request names)."""
+
+
 async def read_public_chunks(backends: SearchBackends, chunk_ids: Sequence[UUID | str]) -> list[SearchResultChunk]:
     """The chunks of public documents among ``chunk_ids`` (as a client sends them; ids that are not
     UUIDs are dropped) as search hits with display text, each once, in the order of ``chunk_ids``.
-    Unknown chunks and chunks of documents that are not public are left out (#554)."""
+    Unknown chunks and chunks of documents that are not public are left out (#554). More than
+    ``MAX_PUBLIC_CHUNK_IDS`` ids are refused (``InvalidRequestError``) before the store is asked."""
+    if len(chunk_ids) > MAX_PUBLIC_CHUNK_IDS:
+        raise InvalidRequestError(f"At most {MAX_PUBLIC_CHUNK_IDS} sources can be read at once.")
     ids = list(dict.fromkeys(i for i in map(document_service.uuid_or_none, chunk_ids) if i is not None))
     if not ids:
         return []

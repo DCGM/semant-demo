@@ -51,7 +51,10 @@ class Answering(BaseRag):
 
 
 async def events(pipeline: BaseRag, operation=None) -> list[dict]:
-    strategy = RagStrategy("basic", pipeline, RagRequest(question="Q", rag_search=RagSearch()), retriever="scoped")
+    async def prepare() -> RagRequest:
+        return RagRequest(question="Q", rag_search=RagSearch())
+
+    strategy = RagStrategy("basic", pipeline, prepare, retriever="scoped")
     return [event.model_dump(mode="json") async for event in strategy.events(None, operation or Operation())]
 
 
@@ -72,7 +75,7 @@ def test_a_finished_answer_names_its_configuration():
     assert (response.rag_answer, response.strategy_id) == ("Ano [doc1].", "basic")
 
 
-async def test_the_strategy_emits_the_answer_its_cited_sources_and_its_identity():
+async def test_the_strategy_emits_the_answer_all_its_passages_and_its_identity():
     first, second, uncited = chunk("A"), chunk("B"), chunk("C")
     web = web_source({"body": "Web", "title": "Stránka", "href": "https://example.org/a"})
     operation = Operation()
@@ -82,13 +85,16 @@ async def test_the_strategy_emits_the_answer_its_cited_sources_and_its_identity(
 
     assert [e["event"] for e in sent] == ["delta", "sources", "end"]
     assert sent[0]["text"] == "Ano [doc2], [doc4]; [doc1]. [doc9]"
+    # Every passage the answer was written from, cited or not, numbered as the model saw them.
     assert [(s["citation"], s["chunk_id"], s["origin"], s["url"]) for s in sent[1]["sources"]] == [
-        (2, str(second.id), "corpus", None), (4, str(web.id), "web", "https://example.org/a"),
-        (1, str(first.id), "corpus", None)]
-    assert sent[1]["sources"][0] | {"chunk_id": None, "document_id": None} == {
+        (1, str(first.id), "corpus", None), (2, str(second.id), "corpus", None),
+        (3, str(uncited.id), "corpus", None), (4, str(web.id), "web", "https://example.org/a")]
+    assert sent[1]["sources"][1] | {"chunk_id": None, "document_id": None, "passage": None} == {
         "citation": 2, "chunk_id": None, "document_id": None, "order": 4, "from_page": 2, "to_page": 3,
-        "origin": "corpus", "url": None, "title": None}
-    assert sent[1]["sources"][1]["title"] == "Stránka"
+        "origin": "corpus", "url": None, "title": None, "passage": None}
+    # The passage as the server read it, for the page's source list.
+    assert [s["passage"]["text"] for s in sent[1]["sources"]] == ["A", "B", "C", "Web"]
+    assert sent[1]["sources"][3]["title"] == "Stránka"
     assert sent[2] == {"event": "end", "coverage": "retrieved", "used_chunks": 4, "total_chunks": 4,
                        "retrieval": None, "focus": None, "strategy": "basic"}
     assert operation.entered and operation.exited and pipeline.retrievers == ["scoped"]

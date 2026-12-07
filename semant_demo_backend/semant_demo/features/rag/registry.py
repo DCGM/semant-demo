@@ -21,6 +21,9 @@ class BaseRag:
    # conversation's earlier turns, and whether it explains a part of an answer.
    supports_history = False
    supports_explain = False
+   # Whether a follow-up starts from the previous answer's sources (``RagRequest.previous_documents``);
+   # only then are they read again and the previous answer's citations kept for the model.
+   uses_previous_sources = False
 
    def __init__(self, global_config, param_config, llm: LlmGateway | None = None):
        self.global_config = global_config

@@ -13,6 +13,7 @@ import { getAuthToken, setAuthToken, tokenSubject } from 'src/shared/api'
 import { documentChatKey, loadConversation, saveConversation } from 'src/features/chat/chatStorage'
 import MainLayout from 'src/app/MainLayout.vue'
 import RagPage from 'src/features/rag/RagPage.vue'
+import { RAG_CONFIGURATIONS, ragAnswer } from './ragStream'
 import RightSidebar from 'src/app/sidebar/RightSidebar.vue'
 
 // #267: session teardown on sign-out, expiry and account switch, also from another tab.
@@ -502,7 +503,7 @@ describe('Chat Assistant on sign-out', () => {
   const source = { id: 'ch1', text: 'Source text of the old conversation', document: 'd1', document_object: { id: 'd1' } }
 
   async function mountRag (onError?: (err: unknown) => void) {
-    answers['/api/rag/configurations'] = () => json([{ id: 'r1', name: 'RAG', description: '' }])
+    answers['/api/rag/configurations'] = () => json(RAG_CONFIGURATIONS)
     const pinia = createPinia()
     setActivePinia(pinia)
     const store = useUserStore()
@@ -529,8 +530,8 @@ describe('Chat Assistant on sign-out', () => {
   it('drops the conversation and an answer still on its way', async () => {
     const { wrapper, store, unmount } = await mountRag()
     let answer!: () => void
-    answers['/api/rag'] = () => new Promise((resolve) => {
-      answer = () => resolve(json({ rag_answer: 'Private answer [doc 1]', sources: [source], response_id: 'x', time_spent: 1 }))
+    answers['/api/rag/chat'] = () => new Promise((resolve) => {
+      answer = () => resolve(ragAnswer('Private answer [doc1]', [source]))
     })
 
     await ask(wrapper, 'My private question')
@@ -549,7 +550,7 @@ describe('Chat Assistant on sign-out', () => {
 
   it('closes the open sources of the old conversation', async () => {
     const { wrapper, store, unmount } = await mountRag()
-    answers['/api/rag'] = () => json({ rag_answer: 'Answer', sources: [source], response_id: 'x', time_spent: 1 })
+    answers['/api/rag/chat'] = () => ragAnswer('Answer [doc1]', [source])
     await ask(wrapper, 'Question')
     await wrapper.find('a.source-link').trigger('click')
     await flushPromises()
@@ -567,8 +568,8 @@ describe('Chat Assistant on sign-out', () => {
   it('ends the session while the explanation dialog is open without a render error', async () => {
     const errors: unknown[] = []
     const { wrapper, store, unmount } = await mountRag((err) => { errors.push(err) })
-    answers['/api/rag'] = () => json({ rag_answer: 'Answer that can be explained [doc 1]', sources: [source], response_id: 'x', time_spent: 1 })
-    answers['/api/rag/explain'] = () => json({ explanation: 'Because of [doc 1]' })
+    answers['/api/rag/chat'] = () => ragAnswer('Answer that can be explained [doc1]', [source])
+    answers['/api/rag/explain'] = () => json({ explanation: 'Because of [doc1]', chunk_ids: ['ch1'] })
     await ask(wrapper, 'Question')
 
     // Select the answer's text and ask for an explanation, as a user does.
@@ -600,7 +601,7 @@ describe('Chat Assistant on sign-out', () => {
     const { wrapper, store, unmount } = await mountRag()
     store.forgetSession()
     await flushPromises()
-    answers['/api/rag'] = () => json({ rag_answer: 'Public answer', sources: [source], response_id: 'x', time_spent: 1 })
+    answers['/api/rag/chat'] = () => ragAnswer('Public answer', [source])
     await ask(wrapper, 'Anonymous question')
 
     store.token = jwt('uA')

@@ -26,7 +26,8 @@
                 <a href="#" class="source-link" @click.prevent="showSources(message)">Sources</a>
               </div>
               <!-- like and dislike -->
-              <div v-if="message.sender === 'AI' && index > 0" class="row items-center q-gutter-x-xs">
+              <!-- Only answers are rated: an error or a stopped answer has no response to rate. -->
+              <div v-if="message.sender === 'AI' && message.responseId" class="row items-center q-gutter-x-xs">
                 <q-btn
                   flat round dense
                   size="sm"
@@ -87,6 +88,13 @@
                   </q-item>
                 </template>
               </q-select>
+              <div v-if="selectedRAG && !selectedRAG.history" class="text-caption text-grey-8" data-testid="rag-no-history">
+                Answers each question on its own, without the earlier conversation.
+              </div>
+              <!-- Explain is offered only by configurations that explain. -->
+              <div v-if="selectedRAG?.explain" class="text-caption text-grey-8" data-testid="rag-explain-tip">
+                <b>Tip:</b> Označte část odpovědi a klikněte na <b>Explain</b> pro ověření tvrzení.
+              </div>
           </div>
           <!-- input box with send button -->
           <div class="col">
@@ -97,18 +105,34 @@
               rounded
               dense
               class="q-px-md"
-              :disable="isAiThinking"
+              :maxlength="MAX_QUESTION_CHARS"
+              :readonly="isAiThinking"
+              :disable="!selectedRAG"
               @keyup.enter="sendMessage"
             >
+              <!-- Read-only, not disabled, while an answer comes: a disabled field takes no clicks,
+                   also not on its Stop button. -->
               <template v-slot:append>
                 <!-- Button call send directly - doesnt work with submit -->
                 <q-btn
+                  v-if="isAiThinking"
+                  icon="stop"
+                  round
+                  dense
+                  flat
+                  color="primary"
+                  aria-label="Stop the answer"
+                  title="Stop the answer"
+                  @click="stopAnswer"
+                />
+                <q-btn
+                  v-else
                   icon="send"
                   round
                   dense
                   flat
                   color="primary"
-                  :loading="isAiThinking"
+                  aria-label="Send"
                   @click="sendMessage"
                 />
               </template>
@@ -171,7 +195,7 @@
           <div
             v-else
             ref="explanationEl"
-            v-html="convertToMarkdown(convertLinks(explanationDialog.text, messages[selectionData.msgIndex]))"
+            v-html="convertToMarkdown(convertLinks(explanationDialog.text, explanationDialog.cited))"
             class="markdown-body"
             @click.capture="singleSourceClicks"
             @dblclick.capture="doubleSourceClicks">
@@ -218,9 +242,9 @@
 <script setup lang="ts">
 import { ref, nextTick, onMounted, onUpdated, watch } from 'vue'
 import { marked } from 'marked'
-import { useQuasar } from 'quasar'
-import { SearchType, type RagChatMessage, type RagRouteConfig, type SearchResultChunk } from 'src/generated/api'
-import { createContextGuard, errorStatus, quotaRefusalMessage, quotaRefusalOf, reportAiOperation, useApi } from 'src/shared/api'
+import { uid, useQuasar } from 'quasar'
+import { RagChatRequestToJSON, type FeedbackSource, type RagRouteConfig, type SearchResultChunk } from 'src/generated/api'
+import { aiErrorMessage, createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quotaRefusalOf, reportAiOperation, useApi } from 'src/shared/api'
 import { useUserStore } from 'src/features/auth/userStore'
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
@@ -228,7 +252,9 @@ import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
 import { whileShown } from 'src/shared/whileShown'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
 import ChatSourcesPanel from './ChatSourcesPanel.vue'
-import { citedChunkId, useChatSources } from './useChatSources'
+import { citedChunkId, useChatSources, webPageUrl, type MessageWithSources } from './useChatSources'
+import { citedAnswer, ragHistory, type RagEvent } from './ragChat'
+import { MAX_QUESTION_CHARS } from 'src/features/chat/useScopedChat'
 const $q = useQuasar() // notifications
 const api = useApi().default
 // ---------------------------------------------------
@@ -251,7 +277,7 @@ const nextMessageId = () => ++lastMessageId
 const greeting = (): Message => ({
   id: nextMessageId(),
   sender: 'AI',
-  text: 'Ahoj, máte na mě nějakou otázku?\n\n**Tip:** Označte část odpovědi a klikněte na **Explain** pro ověření tvrzení.'
+  text: 'Ahoj, máte na mě nějakou otázku?'
 })
 const messages = ref<Message[]>([greeting()])
 
@@ -271,11 +297,11 @@ const rags = ref<RagRouteConfig[]>([])
 const isLoadingRagConfigs = ref(true)
 const selectedRAG = ref<RagRouteConfig | null>(null)
 
-const chunkNumber = ref<number>(5)
-
 const explainButttonnRef = ref<{ $el: HTMLElement } | null>(null)
 const selectionData = ref({ show: false, x: 0, y: 0, text: '', msgIndex: -1 })
-const explanationDialog = ref({ show: false, text: '', loading: false })
+/** The explanation and the sources its `[docK]` cite (those of the explained answer that could still be read). */
+const explanationDialog = ref<{ show: boolean, text: string, loading: boolean, cited: MessageWithSources }>(
+  { show: false, text: '', loading: false, cited: {} })
 
 // message feedback
 const showFeedbackDialog = ref(false)
@@ -293,15 +319,20 @@ const selectedErrorTypes = ref<string[]>([])
 
 // ----------------------Load RAGs----------------------
 
+const NO_CONFIGURATION = 'No assistant configuration is available.'
+
 async function loadRagConfigs () {
   try {
     isLoadingRagConfigs.value = true
     rags.value = await api.getAvalaibleRagConfigurationsApiRagConfigurationsGet()
     if (rags.value.length > 0) {
       selectedRAG.value = rags.value[0]
+    } else {
+      // Without a configuration nothing can be asked (the question box is disabled).
+      messages.value.push({ id: nextMessageId(), sender: 'AI', text: NO_CONFIGURATION })
     }
   } catch (error) {
-    messages.value.push({ id: nextMessageId(), sender: 'AI', text: 'None RAG model is avalaible.' })
+    messages.value.push({ id: nextMessageId(), sender: 'AI', text: NO_CONFIGURATION })
   } finally {
     isLoadingRagConfigs.value = false
   }
@@ -345,13 +376,23 @@ const scrollToBottom = () => {
   })
 }
 
+const NO_INFORMATION = 'Sorry we have no information about this topick.'
+const FAILED = 'Sorry, error occurred while genereting response.'
+const INTERRUPTED = 'The answer was interrupted.'
+const STOPPED = 'Stopped.'
+
+type SourceEvent = Extract<RagEvent, { event: 'sources' }>
+
+// The answer being streamed; stopping it aborts the request.
+let answerRequest: AbortController | null = null
+
+const stopAnswer = () => answerRequest?.abort()
+
 const sendMessage = async () => {
   const userQuery = newMessage.value.trim()
-  if (userQuery === '' || isAiThinking.value) return
+  if (userQuery === '' || isAiThinking.value || !selectedRAG.value) return
 
-  const lastAImessage = [...messages.value].reverse().find(m => m.sender === 'AI' && m.sources && m.sources.length > 0)
-  const previousDocuments = lastAImessage ? lastAImessage.sources : []
-
+  const history = ragHistory(messages.value)
   messages.value.push({ id: nextMessageId(), sender: 'me', text: userQuery })
   newMessage.value = ''
   scrollToBottom()
@@ -359,76 +400,53 @@ const sendMessage = async () => {
   // waiting
   isAiThinking.value = true
   const isCurrent = conversation.capture()
+  const controller = new AbortController()
+  answerRequest = controller
+  // What the stream brought.
+  const got: { text: string, sources: SourceEvent['sources'], usedChunks: number | null, failed: string | null } =
+    { text: '', sources: [], usedChunks: null, failed: null }
 
   try {
-    // get history
-    const allRelevantMsg = messages.value.slice(0, -1).filter(msg => msg.sources !== undefined || msg.sender === 'me') // remove messages without any informations
-
-    // history for RAG
-    const context = toChatHistory(allRelevantMsg)
-
-    const ragResponse = await api.ragApiRagPost({
-      ragRequestMain: {
-        ragId: selectedRAG.value?.id ?? '',
-        ragRequest: {
-          question: userQuery,
-          history: context,
-          ragSearch: {
-            searchQuery: userQuery, // is change in rag generator anyway (bcs it have to be refrased based on history context)
-            limit: chunkNumber.value,
-            searchType: SearchType.hybrid,
-            alpha: 0.5, // vector search
-            minYear: null, // year/date/language filters do not work now
-            maxYear: null,
-            minDate: null,
-            maxDate: null,
-            language: null
-          },
-          previousDocuments
-        }
-      }
+    // The previous answers go back with the chunk ids they cite, never their text (#554).
+    await postNdjson('/rag/chat', RagChatRequestToJSON({ ragId: selectedRAG.value.id, question: userQuery, history }), {
+      signal: controller.signal,
+      onValue: (value) => {
+        const event = value as RagEvent
+        if (event.event === 'delta') got.text += event.text
+        else if (event.event === 'sources') got.sources = event.sources
+        else if (event.event === 'end') got.usedChunks = event.used_chunks
+        else if (event.event === 'error') got.failed = event.message || FAILED
+      },
+      onInvalid: (line, e) => console.warn('RagPage: malformed NDJSON line', line, e)
     })
     if (!isCurrent()) return
-    const ragAnswer = ragResponse.ragAnswer
-    const sources = ragResponse.sources
-
-    // sources
-    if (!sources || sources.length === 0) {
-      messages.value.push({
-        id: nextMessageId(),
-        sender: 'AI',
-        text: 'Sorry we have no information about this topick.',
-        sources: [],
-        responseId: crypto.randomUUID()
-      })
+    if (got.failed !== null || got.usedChunks === null) {
+      messages.value.push({ id: nextMessageId(), sender: 'AI', text: got.failed ?? INTERRUPTED })
       return
     }
-    // const sourcesForAnswer: Source[] = sources.map((res: SearchResult) => ({
-    //   text: res.text
-    // }))
-
+    const answer = citedAnswer(got.text, got.sources)
+    // A pipeline that found nothing to answer from.
+    const nothingFound = got.usedChunks === 0
     messages.value.push({
       id: nextMessageId(),
       sender: 'AI',
-      text: ragAnswer,
-      sources,
-      responseId: ragResponse.responseId
+      text: nothingFound ? NO_INFORMATION : answer.text,
+      sources: nothingFound ? [] : answer.sources,
+      responseId: uid()
     })
   } catch (error) {
     if (!isCurrent()) return
-    console.error('RAG error:', error)
-    // Refused for the daily AI allowance: nothing was generated and nothing is retried.
-    const refusal = await quotaRefusalOf(error)
-    if (!isCurrent()) return
-    if (refusal) {
-      messages.value.push({ id: nextMessageId(), sender: 'AI', text: quotaRefusalMessage(refusal) })
-    } else if (errorStatus(error) === 401) {
-      messages.value.push({ id: nextMessageId(), sender: 'AI', text: 'You have entered invalid API key.' })
-    } else {
-      messages.value.push({ id: nextMessageId(), sender: 'AI', text: 'Sorry, error occurred while genereting response.' })
+    if (isAbortError(error)) {
+      messages.value.push({ id: nextMessageId(), sender: 'AI', text: STOPPED })
+      return
     }
+    console.error('RAG error:', error)
+    // Refused for the daily AI allowance (429) or an invalid request: nothing was generated.
+    const message = await aiErrorMessage(error, FAILED)
+    if (isCurrent()) messages.value.push({ id: nextMessageId(), sender: 'AI', text: message })
   } finally {
     reportAiOperation()
+    if (answerRequest === controller) answerRequest = null
     if (isCurrent()) {
       isAiThinking.value = false
       scrollToBottom()
@@ -437,10 +455,6 @@ const sendMessage = async () => {
 }
 
 // ----------------------Other functions-----------------------------
-
-// chat history for the RAG backend
-const toChatHistory = (msgs: Message[]): RagChatMessage[] =>
-  msgs.map(msg => ({ role: msg.sender === 'me' ? 'user' : 'assistant', content: msg.text }))
 
 // Markdown converter
 const convertToMarkdown = (markdownText: string) => {
@@ -455,7 +469,7 @@ const convertToMarkdown = (markdownText: string) => {
 // does not replace the clicked link and a double click still reaches it.
 const escapeAttribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
-const convertLinks = (text: string, msg: Message | undefined) => {
+const convertLinks = (text: string, msg: MessageWithSources | undefined) => {
   return text.replace(/\[([^[\]]+)\]/g, (match, content: string) => {
     let linked = false
     const replaced = content.replace(/\b(?:doc|dokument)\s*(\d+)\b/gi, (docMatch: string, strIndex: string) => {
@@ -540,15 +554,17 @@ const doubleSourceClicks = (event: Event) => {
 }
 
 // put chat into starting state: no messages, sources, explanation or feedback of the old
-// conversation stay open, and its pending answers are ignored
+// conversation stay open, and its pending answers are ignored (and stopped)
 const resetChat = () => {
   conversation.enter()
+  answerRequest?.abort()
+  answerRequest = null
   messages.value = [greeting()]
   newMessage.value = ''
   isAiThinking.value = false
   chatSources.clear()
   selectionData.value = { show: false, x: 0, y: 0, text: '', msgIndex: -1 }
-  explanationDialog.value = { show: false, text: '', loading: false }
+  explanationDialog.value = { show: false, text: '', loading: false, cited: {} }
   showFeedbackDialog.value = false
   feedbackComment.value = ''
   selectedErrorTypes.value = []
@@ -570,7 +586,7 @@ const handleMouseUp = (index: number) => {
   const selection = window.getSelection()
   const selectedText = selection ? selection.toString().trim() : ''
 
-  if (selectedText.length > 5 && messages.value[index].sender === 'AI') {
+  if (selectedText.length > 5 && messages.value[index].sender === 'AI' && selectedRAG.value?.explain) {
     if (!selection || selection.rangeCount === 0) return
     const range = selection!.getRangeAt(0)
     const rect = range.getClientRects()
@@ -595,29 +611,30 @@ const explainSelection = async () => {
   const aiMsg = messages.value[msgIndex]
   if (!aiMsg) return
 
-  // get history
-  const allRelevantMsg = messages.value.slice(0, msgIndex).filter(msg => msg.sources !== undefined) // remove messages without any informations
-
-  // history for RAG
-  const context = toChatHistory(allRelevantMsg)
-
-  explanationDialog.value.show = true
-  explanationDialog.value.loading = true
-  explanationDialog.value.text = ''
+  explanationDialog.value = { show: true, loading: true, text: '', cited: {} }
   selectionData.value.show = false
   const isCurrent = conversation.capture()
 
   try {
+    // The answer's sources go by id; the server reads them again (#554).
     const response = await api.explainSelectionApiRagExplainPost({
-      explainRequest: {
+      explainSelectionRequest: {
         ragId: selectedRAG.value?.id ?? '',
         selectedText: selectionData.value.text,
-        sources: aiMsg.sources ?? [],
-        history: context,
-        fullAnswer: aiMsg.text
+        answer: aiMsg.text,
+        // Up to and including the explained answer, so the question it replied to is kept.
+        history: ragHistory(messages.value.slice(0, msgIndex + 1)),
+        // Web results cannot be read again: an answer with only those has no sources to send,
+        // and the server says so without an AI operation.
+        chunkIds: (aiMsg.sources ?? []).every(source => source.origin === 'web') ? [] : (aiMsg.sources ?? []).map(source => source.id)
       }
-    }) as { explanation?: string }
-    if (isCurrent()) explanationDialog.value.text = response.explanation ?? ''
+    })
+    if (!isCurrent()) return
+    const byId = new Map((aiMsg.sources ?? []).map(source => [source.id, source]))
+    explanationDialog.value.cited = {
+      sources: (response.chunkIds ?? []).flatMap(id => byId.get(id) ?? [])
+    }
+    explanationDialog.value.text = response.explanation
   } catch (error) {
     if (!isCurrent()) return
     // Refused for the daily AI allowance: say why and when it resets; nothing is retried.
@@ -646,6 +663,11 @@ const handleFeedback = (index: number, rating: number) => {
   }
 }
 
+// A rated answer's source: its chunk id, and a web result's address (never its text).
+const feedbackSource = (source: Source): FeedbackSource => source.origin === 'web'
+  ? { chunkId: source.id, origin: 'web', url: webPageUrl(source) }
+  : { chunkId: source.id, origin: 'corpus' }
+
 const submitFeedback = async () => {
   const index = currentFeedbackIndex.value
   const msg = messages.value[index]
@@ -659,7 +681,7 @@ const submitFeedback = async () => {
         responseId: msg.responseId ?? '',
         question,
         answer: msg.text,
-        sources: msg.sources ?? [],
+        sources: (msg.sources ?? []).map(feedbackSource),
         rating: currentRating.value,
         comment: feedbackComment.value,
         errorTypes: selectedErrorTypes.value

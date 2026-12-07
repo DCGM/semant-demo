@@ -2,9 +2,13 @@
 users rate the answers.
 
 Every retrieval goes through a ``scoped.PublicCorpusRetriever`` built here (#932): the pipelines
-can narrow it (years, language) but not widen it. Answers leave with ``[docN]`` citations and
-their configuration's id (``strategy.finished``); ``strategy.RagStrategy`` runs a pipeline as
-a chat strategy.
+can narrow it (years, language) but not widen it. A question becomes a
+``strategy.RagStrategy`` (:func:`prepare_chat`), streamed as the common chat events; answers
+leave with ``[docN]`` citations and their configuration's id.
+
+Sources are read on the server (#554): the client names an earlier answer's sources by chunk id,
+and only public chunks that still exist are read again; text it sends is never a source. Web
+results have no stored chunk, so they are not carried into a follow-up or an explanation.
 
 Pipelines are loaded at startup into a :class:`RagRegistry` (``registry.py``); their model
 calls go through the LLM gateway. One answer or explanation is one LLM operation, admitted
@@ -13,23 +17,31 @@ calls the ``rag`` feature's ``max_calls`` caps. Logs carry the configuration id,
 never questions, answers or retrieved text.
 """
 import logging
+from collections.abc import Sequence
 from contextlib import nullcontext
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from semant_demo.adapters.llm.usage import OperationBudget
 from semant_demo.adapters.sql import feedback as feedback_store
-from semant_demo.core.errors import InvalidRequestError
+from semant_demo.core.errors import InvalidRequestError, ServiceUnavailableError
+from semant_demo.features.chat.schemas import ChatTurn
+from semant_demo.features.chat.service import rewrite_citations
 from semant_demo.features.rag.citations import normalize_citations
 from semant_demo.features.rag.registry import BaseRag, RagRegistry
-from semant_demo.features.rag.strategy import finished
+from semant_demo.features.rag.strategy import RagStrategy
 from semant_demo.features.rag.schemas import (
-    ExplainRequest, FeedbackRequest, RagChatMessage, RagRequestMain, RagResponse, RagRouteConfig,
+    ExplainRequest, ExplainSelectionRequest, Explanation, FeedbackRequest, RagChatMessage, RagChatRequest,
+    RagRequest, RagRouteConfig, RagSearch,
 )
+from semant_demo.features.search.schemas import SearchResultChunk
 from semant_demo.features.search.scoped import PublicCorpusRetriever
 from semant_demo.features.search.service import SearchBackends
 
 logger = logging.getLogger(__name__)
+
+UNSUPPORTED_EXPLANATION = "This configuration does not explain its answers; try another."
 
 
 def configurations(registry: RagRegistry) -> list[RagRouteConfig]:
@@ -46,52 +58,102 @@ def _operation(pipeline: BaseRag, budget: OperationBudget | None):
     return pipeline.llm.operation("rag", budget) if pipeline.llm is not None else nullcontext()
 
 
-def _recent(history: list[RagChatMessage] | None, limit: int) -> list[RagChatMessage] | None:
-    """The last ``limit`` messages of ``history``; the earlier turns are not sent to the model."""
-    return history[-max(1, limit):] if history else history
+def _numbering(sources: Sequence[SearchResultChunk]) -> dict[UUID, int]:
+    return {source.id: number for number, source in enumerate(sources, start=1)}
 
 
-async def answer(registry: RagRegistry, backends: SearchBackends, request: RagRequestMain,
-                 history_limit: int = 20, budget: OperationBudget | None = None) -> RagResponse:
-    """The answer of the chosen configuration, with its sources.
+def _messages(turns: Sequence[ChatTurn], cited: ChatTurn | None = None,
+              numbering: dict[UUID, int] | None = None) -> list[RagChatMessage]:
+    """``turns`` as the pipelines' history. The citations of ``cited`` are renumbered to
+    ``numbering`` (the sources read again for it); every other citation is removed, as its
+    source is not given to the model."""
+    return [RagChatMessage(role=turn.role, content=turn.text if turn.role == "user" else rewrite_citations(
+        turn.text, turn.chunk_ids, numbering if turn is cited and numbering else {})) for turn in turns]
 
-    RAG requests carry no collection or tags: retrieval covers the public corpus. Every
-    retrieval uses the requested search vector (default: the configured default), the
-    same way a direct search does; an unknown vector is refused before the pipeline runs.
-    Only the last ``history_limit`` history messages reach the pipeline. A refusal of
-    ``budget`` (``QuotaExhausted``) propagates before any retrieval or model call.
+
+async def prepare_chat(registry: RagRegistry, backends: SearchBackends, body: RagChatRequest,
+                       history_limit: int = 20) -> RagStrategy:
+    """The answer of the configuration ``body.rag_id`` to ``body.question``, ready to stream.
+
+    An unknown configuration or search vector is refused (400) before anything else. Only the
+    last ``history_limit`` turns are kept, and none for a configuration without history. For a
+    pipeline that starts a follow-up from the previous answer's sources (``uses_previous_sources``),
+    the last answer with sources among them has them read again by id (public chunks that still
+    exist, in its citation order, #554), inside the admitted operation, and keeps its citations,
+    renumbered to them; every other citation in the history is removed, as its source is not
+    given to the model.
     """
-    pipeline = _pipeline(registry, request.rag_id)
-    retriever = PublicCorpusRetriever.of(backends, request.vector)
-    rag_request = request.rag_request.model_copy(
-        update={"history": _recent(request.rag_request.history, history_limit)})
-    logger.info("RAG request", extra={"rag.id": request.rag_id, "rag.vector": retriever.vector,
-                                      "rag.history_messages": len(request.rag_request.history or [])})
-    async with _operation(pipeline, budget):
-        response = await pipeline.rag_request(request=rag_request, retrieve=retriever)
-    return finished(response, request.rag_id)
+    pipeline = _pipeline(registry, body.rag_id)
+    retriever = PublicCorpusRetriever.of(backends, body.vector)
+    turns = body.history[-max(1, history_limit):] if pipeline.supports_history else []
+    cited = next((turn for turn in reversed(turns) if turn.role == "assistant" and turn.chunk_ids), None)
+    if not pipeline.uses_previous_sources:
+        cited = None
+
+    async def prepare() -> RagRequest:
+        previous = await _read_sources(retriever, cited.chunk_ids) if cited is not None else []
+        logger.info("RAG request", extra={"rag.id": body.rag_id, "rag.vector": retriever.vector,
+                                          "rag.history_messages": len(turns), "rag.previous_sources": len(previous)})
+        return RagRequest(question=body.question, history=_messages(turns, cited, _numbering(previous)),
+                          rag_search=RagSearch(search_query=body.question), previous_documents=previous)
+
+    return RagStrategy(body.rag_id, pipeline, prepare, retriever)
 
 
-async def explain(registry: RagRegistry, request: ExplainRequest, history_limit: int = 20,
-                  budget: OperationBudget | None = None):
+SOURCES_UNAVAILABLE = "The answer's sources could not be read right now. Please try again later."
+
+
+async def _read_sources(retriever: PublicCorpusRetriever, chunk_ids: Sequence[UUID]) -> list[SearchResultChunk]:
+    """The chunks ``chunk_ids`` read again; a store failure is ``ServiceUnavailableError`` (a
+    content-free log line), which a chat shows as its error and Explain answers with 503."""
+    try:
+        return await retriever.chunks(chunk_ids)
+    except InvalidRequestError:
+        raise
+    except Exception as e:
+        logger.error("RAG sources could not be read: %s", type(e).__name__)
+        raise ServiceUnavailableError(SOURCES_UNAVAILABLE) from e
+
+
+async def explain(registry: RagRegistry, backends: SearchBackends, body: ExplainSelectionRequest,
+                  history_limit: int = 20, budget: OperationBudget | None = None) -> Explanation:
     """An explanation of a selected part of an answer, by the configuration that gave it.
 
-    Only the last ``history_limit`` history messages reach the pipeline; ``budget`` as in
-    :func:`answer`.
+    A configuration without explanations, and a request without a selection, an answer or
+    sources, gets the pipeline's reason without an operation. Otherwise the operation is admitted
+    (``budget``) first; inside it the answer's sources are read again by id (#554), its citations
+    renumbered to those that could be read (none left: the reason, without a model call), and the
+    explanation's ``[docK]`` cite ``chunk_ids[K - 1]`` of the result. Only the last
+    ``history_limit`` turns reach the pipeline.
     """
-    pipeline = _pipeline(registry, request.rag_id, " used for explaining")
-    logger.info("RAG explain request", extra={"rag.id": request.rag_id})
+    pipeline = _pipeline(registry, body.rag_id, " used for explaining")
+    logger.info("RAG explain request", extra={"rag.id": body.rag_id})
+    if not pipeline.supports_explain:
+        return Explanation(explanation=UNSUPPORTED_EXPLANATION)
 
-    reason = pipeline.explanation_unavailable(request)
-    if reason is not None:
-        return {"explanation": reason}
+    def explain_request(sources: Sequence[SearchResultChunk]) -> ExplainRequest:
+        return ExplainRequest(rag_id=body.rag_id, selected_text=body.selected_text,
+                              full_answer=rewrite_citations(body.answer, body.chunk_ids, _numbering(sources)),
+                              history=_messages(body.history[-max(1, history_limit):]), sources=list(sources))
+
+    if not body.selected_text.strip() or not body.answer.strip() or not body.chunk_ids:
+        reason = pipeline.explanation_unavailable(explain_request([]))
+        if reason is not None:
+            return Explanation(explanation=reason)
 
     async with _operation(pipeline, budget):
-        result = await pipeline.explain_selection(
-            request=request.model_copy(update={"history": _recent(request.history, history_limit)}))
-    if isinstance(result, dict) and isinstance(result.get("explanation"), str):
-        result = {**result, "explanation": normalize_citations(result["explanation"])}
-    return result
+        sources = await _read_sources(PublicCorpusRetriever.of(backends, None), body.chunk_ids)
+        request = explain_request(sources)
+        chunk_ids = [source.id for source in sources]
+        reason = pipeline.explanation_unavailable(request)
+        if reason is not None:
+            return Explanation(explanation=reason, chunk_ids=chunk_ids)
+        result = await pipeline.explain_selection(request=request)
+    text = result.get("explanation") if isinstance(result, dict) else None
+    if not isinstance(text, str):
+        logger.error("RAG explanation has no text", extra={"rag.id": body.rag_id})
+        raise ServiceUnavailableError("The explanation could not be made.")
+    return Explanation(explanation=normalize_citations(text), chunk_ids=chunk_ids)
 
 
 async def save_feedback(session: AsyncSession, request: FeedbackRequest) -> None:
@@ -101,4 +163,4 @@ async def save_feedback(session: AsyncSession, request: FeedbackRequest) -> None
         answer=request.answer, rating=request.rating,
         error_types=",".join(request.error_types) if request.rating == -1 else None,
         comment=request.comment,
-        sources=[doc.model_dump(mode="json") for doc in request.sources] if request.sources else [])
+        sources=[source.model_dump(mode="json") for source in request.sources])
