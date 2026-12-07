@@ -10,7 +10,7 @@ import asyncio
 import json
 import sqlite3
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 import yaml
@@ -639,7 +639,6 @@ async def test_a_suggestion_request_naming_an_unknown_configuration_is_400(ai, m
                          ids=["available-quota", "exhausted-quota"])
 @pytest.mark.parametrize(("field", "empty", "expected"), [
     ("chunk_ids", [], "Cannot explain this selection because no sources are available."),
-    ("chunk_ids", [str(uuid4())], "Cannot explain this selection because no sources are available."),
     ("selected_text", "", "Cannot explain because no text was selected."),
     ("answer", "", "Cannot explain this selection because the answer is empty."),
 ])

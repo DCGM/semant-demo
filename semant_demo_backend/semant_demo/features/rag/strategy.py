@@ -8,7 +8,7 @@ chat events. The pipelines do not stream: the whole answer is one ``delta``, fol
 sources (web results included) and the ``end`` event with the configuration's id as ``strategy``.
 """
 import logging
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from fastapi import HTTPException
@@ -54,12 +54,13 @@ def rag_sources(answer: str, sources: Sequence[SearchResultChunk]) -> list[ChatS
 
 @dataclass(frozen=True)
 class RagStrategy:
-    """A ``ChatStrategy``: ``pipeline`` (the configuration ``rag_id``) answers ``request``, reading
-    only through ``retriever``. Its model calls are made inside the operation the caller admitted
-    under the ``rag`` feature."""
+    """A ``ChatStrategy``: ``pipeline`` (the configuration ``rag_id``) answers the request
+    ``prepare`` builds, reading only through ``retriever``. ``prepare`` (e.g. reading the previous
+    answer's sources) and the model calls run inside the operation the caller admitted under the
+    ``rag`` feature, so a refused operation reads nothing."""
     rag_id: str
     pipeline: BaseRag
-    request: RagRequest
+    prepare: Callable[[], Awaitable[RagRequest]]
     retriever: ChunkRetriever
 
     @property
@@ -74,7 +75,8 @@ class RagStrategy:
         response: RagResponse | None = None
         try:
             async with operation:
-                response = finished(await self.pipeline.rag_request(self.request, self.retriever), self.rag_id)
+                request = await self.prepare()
+                response = finished(await self.pipeline.rag_request(request, self.retriever), self.rag_id)
         except LlmInputTooLarge as e:
             logger.warning("RAG input too large", extra={"rag.id": self.rag_id})
             error = ChatErrorEvent(code="too_large", message=str(e))

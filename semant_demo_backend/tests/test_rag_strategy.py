@@ -51,7 +51,10 @@ class Answering(BaseRag):
 
 
 async def events(pipeline: BaseRag, operation=None) -> list[dict]:
-    strategy = RagStrategy("basic", pipeline, RagRequest(question="Q", rag_search=RagSearch()), retriever="scoped")
+    async def prepare() -> RagRequest:
+        return RagRequest(question="Q", rag_search=RagSearch())
+
+    strategy = RagStrategy("basic", pipeline, prepare, retriever="scoped")
     return [event.model_dump(mode="json") async for event in strategy.events(None, operation or Operation())]
 
 

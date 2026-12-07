@@ -15,6 +15,8 @@ const source = { id: 'ch1', text: 'Source text', document: 'd1', document_object
 
 let answers: Record<string, () => Response>
 let sent: string[]
+/** The body of the last request to each path. */
+let bodies: Record<string, unknown>
 const originalFetch = globalThis.fetch
 
 const json = (body: unknown, status = 200) =>
@@ -23,14 +25,16 @@ const json = (body: unknown, status = 200) =>
 beforeEach(() => {
   setActivePinia(createPinia())
   sent = []
+  bodies = {}
   answers = {
     '/api/rag/configurations': () => json(RAG_CONFIGURATIONS),
     '/api/rag/chat': () => ragAnswer('Answer that can be explained [doc1]', [source])
   }
-  globalThis.fetch = vi.fn((input: Parameters<typeof fetch>[0]) => {
+  globalThis.fetch = vi.fn((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const path = new URL(url, 'http://localhost').pathname
     sent.push(path)
+    if (typeof init?.body === 'string') bodies[path] = JSON.parse(init.body)
     const answer = answers[path]
     return answer ? Promise.resolve(answer()) : new Promise<Response>(() => undefined)
   }) as typeof fetch
@@ -108,18 +112,11 @@ describe('Explain and the daily AI allowance', () => {
   })
 
   it('sends the answer and its sources by id, never their text (#554)', async () => {
-    let body: Record<string, unknown> = {}
-    const explain = vi.fn(() => json({ explanation: 'Because of [doc1]', chunk_ids: ['ch1'] }))
-    answers['/api/rag/explain'] = explain
-    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
-    const answer = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      if (url.endsWith('/api/rag/explain')) body = JSON.parse(String(init?.body))
-      return answer(input, init)
-    })
+    answers['/api/rag/explain'] = () => json({ explanation: 'Because of [doc1]', chunk_ids: ['ch1'] })
 
     const { unmount } = await explainAnswer()
+
+    const body = bodies['/api/rag/explain'] as Record<string, unknown>
 
     expect(body).toMatchObject({ rag_id: 'r1', answer: 'Answer that can be explained [doc1]', chunk_ids: ['ch1'] })
     expect(JSON.stringify(body)).not.toContain('Source text')

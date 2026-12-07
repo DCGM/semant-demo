@@ -1,7 +1,7 @@
 """RAG HTTP models and the pipelines' inputs. The internal state of the adaptive RAG lives with
 its implementation (``pipelines/incremental_rag.py``)."""
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -11,6 +11,19 @@ from semant_demo.features.search.schemas import SearchResultChunk, SearchType
 
 MAX_SOURCE_IDS = 200
 """Most sources one request may name by id (an Explain or a rating), as ``ChatTurn.chunk_ids``."""
+
+
+def _clipped(value: Any) -> Any:
+    """Text longer than ``MAX_TURN_CHARS`` cut to it: an earlier answer of the Chat assistant may be
+    that long, and the conversation must go on (the old route took any length)."""
+    return value[:MAX_TURN_CHARS] if isinstance(value, str) else value
+
+
+def _clipped_turns(turns: Any) -> Any:
+    """Earlier turns (as sent) with their text cut by :func:`_clipped`."""
+    if not isinstance(turns, list):
+        return turns
+    return [{**turn, "text": _clipped(turn.get("text"))} if isinstance(turn, dict) else turn for turn in turns]
 
 
 class RagRouteConfig(BaseModel):
@@ -65,6 +78,11 @@ class RagChatRequest(BaseModel):
     history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
     vector: str | None = None
 
+    @field_validator("history", mode="before")
+    @classmethod
+    def _clip_history(cls, turns: Any) -> Any:
+        return _clipped_turns(turns)
+
     @field_validator("question")
     @classmethod
     def _not_blank(cls, question: str) -> str:
@@ -106,6 +124,16 @@ class ExplainSelectionRequest(BaseModel):
     answer: str = Field(max_length=MAX_TURN_CHARS)
     history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
     chunk_ids: list[UUID] = Field(default_factory=list, max_length=MAX_SOURCE_IDS)
+
+    @field_validator("selected_text", "answer", mode="before")
+    @classmethod
+    def _clip_text(cls, text: Any) -> Any:
+        return _clipped(text)
+
+    @field_validator("history", mode="before")
+    @classmethod
+    def _clip_history(cls, turns: Any) -> Any:
+        return _clipped_turns(turns)
 
 
 class Explanation(BaseModel):

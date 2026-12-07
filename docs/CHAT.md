@@ -133,9 +133,14 @@ How a chat chooses the passages it answers from.
   that gave it.
 
   They search only through the `ChunkRetriever` the service gives each request (#932) and never
-  keep it. A follow-up's history names the last answer's sources by chunk id; the service reads
-  them again (`ChunkRetriever.chunks`, at most 200 per request) and the Adaptive pipeline starts
-  from them; Explain gets the explained answer's sources the same way (#554). The pipelines answer
+  keep it. A follow-up's history names each answer's sources by chunk id. For the Adaptive
+  pipeline, which starts a follow-up from the last answer that had sources, the service reads
+  them again (`ChunkRetriever.chunks`, at most 200 per request) and keeps that answer's
+  citations, renumbered to them; other citations in the history are removed, so the model never
+  sees a citation of a passage it is not given. Explain gets the explained answer's sources the
+  same way (#554). Both read inside the admitted operation (a refused request reads nothing; a
+  store failure is an `error` event, or 503 for Explain). An earlier turn longer than 20,000
+  characters is cut, not refused. The pipelines answer
   whole (not streamed). The answer leaves with `[docN]` citations (`citations.normalize_citations`) and the configuration's id
   (`strategy_id`); each configuration says whether it reads the history and explains
   (`/api/rag/configurations`: `history`, `explain`; the page hides Explain and says when the
