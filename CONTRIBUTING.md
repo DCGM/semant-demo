@@ -133,7 +133,8 @@ product decision ([ADRs 0004](docs/adr/0004-storage-and-annotation-search.md),
 [0013](docs/adr/0013-no-chunk-tag-references.md)).
 
 Schema changes need a reviewed migration/compatibility plan; never mutate schema during
-requests. Never delete/recreate `tasks.db` as cleanup: it holds accounts and RAG feedback.
+requests. Never delete/recreate `tasks.db` as cleanup: it holds accounts, feedback, AI run history,
+attribute definitions and saved filters ([DATABASE](docs/DATABASE.md#sqlite-schema)).
 Shared/production access and `local_data/` snapshots require explicit task authorization.
 Destructive work needs separate review, a verified endpoint/ownership, dry run and backup;
 "test" in a name is not proof of safety. See [data maintenance](docs/DATA_MAINTENANCE.md).

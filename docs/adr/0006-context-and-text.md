@@ -65,10 +65,15 @@ Keep source text separate from display transformations, translations, TTS normal
 and alignment-normalized strings. Preserve existing cross-chunk semantics until deliberately changed.
 Use shared Python/TypeScript fixtures for Unicode, chunk boundaries, and gaps.
 
-An explicit half-open coordinate convention is the proposed target. Unicode code points
-are a possible backend convention with conversion at browser boundaries. First characterize
-current stored/manual/AI values and provider behavior; do not relabel existing offsets.
-A coordinate change needs a compatibility or migration plan, not an incidental schema edit.
+Span and text offsets are **half-open UTF-16 code-unit offsets** into the canonical stored
+chunk text (and, for derived positions, the document's concatenated chunk text; see
+[DATABASE.md](../DATABASE.md#collection-annotation-multi-tenant-327)). This is the settled
+contract, used by the browser, the backend and every stored offset. Providers that count
+otherwise are converted at their boundary (Topicer proposals are read as code points and
+stored as UTF-16, [TODO](../TODO.md#correctness-and-behavior)). *(Earlier wording called a
+half-open convention the proposed target and offered Unicode code points as a backend
+alternative; that choice is closed.)* A coordinate change needs a compatibility or migration
+plan, not an incidental schema edit.
 
 ## Line-level text-image correspondence - confirmed roadmap
 

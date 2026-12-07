@@ -21,7 +21,7 @@
 
 | Layer | Technology |
 |---|---|
-| Database | Weaviate 1.40 (Docker) + SQLite (user accounts, RAG answer feedback) |
+| Database | Weaviate 1.40 (Docker) + SQLite (accounts, feedback, AI allowances and run history, attributes, saved filters; [details](docs/DATABASE.md)) |
 | Embeddings | Deployed: `Qwen/Qwen3-Embedding-0.6B` on vLLM, queried as an OpenAI-compatible search vector (`configs/search_vectors_qwen.yaml`, the default). `configs/search_vectors_gemma.yaml` targets the former `BAAI/bge-multilingual-gemma2` service (`embedding_service/`); local development uses fakes |
 | Backend | Python 3.12 · FastAPI · LangChain / LangGraph · LLM tiers on OpenAI-compatible APIs (OpenRouter by default), Ollama or Google Gemini |
 | Frontend | Vue 3 · Quasar 2 · TypeScript · Pinia · OpenAPI-generated client |
@@ -76,9 +76,9 @@ flowchart LR
         AD["adapters/<br/>(weaviate, sql, providers)"]
     end
 
-    EMB[Embedding Service :8001]
+    EMB["Embedder (Qwen3 on vLLM)"]
     WV[(Weaviate :8080)]
-    SQL[(SQLite: users, RAG feedback)]
+    SQL[(SQLite: accounts, allowances, AI runs, attributes)]
     LLM[Ollama / OpenAI / Gemini]
     TOP[Topicer]
 

@@ -17,9 +17,9 @@ work in [TODO.md](../TODO.md), and historical design evidence, including the pre
 | [0006 - Context and text](0006-context-and-text.md) | Search context agreed and implemented (neighbouring context amended, #930); line-level correspondence implemented as frontend mapping from stored chunk-start anchors (#351, validated in #546). |
 | [0007 - Access and collaboration](0007-access-and-collaboration.md) | Implemented shared annotation editing, owner-only membership and local progressive UI. |
 | [0008 - Multi-tenant annotation storage](0008-multi-tenant-annotation-storage.md) | Implemented one annotation tenant per collection; deployed stores migrated 2026-10-18; idle deactivation pending. |
-| [0009 - Derived annotation data](0009-derived-annotation-data.md) | Proposed with #328: annotation text, context, absolute document positions (#463) and a revision-guarded contextual vector; store rollout pending. |
-| [0010 - Annotation provenance and edit versions](0010-annotation-provenance-and-edit-versions.md) | Proposed with #460: current-state provenance on annotations and `editVersion` conflicts for single and batch writes; store rollout pending. |
-| [0011 - Collection attributes](0011-collection-attributes.md) | Proposed with #331: SQL definitions, exact `attributeValues` assignments on approved annotations, `attributeVersion` conflicts and change records; workspace UI follows; store rollout pending. |
+| [0009 - Derived annotation data](0009-derived-annotation-data.md) | Implemented (#328, #463): annotation text, context, absolute document positions and a revision-guarded contextual vector; on production and the shared test store since 2026-10-25. |
+| [0010 - Annotation provenance and edit versions](0010-annotation-provenance-and-edit-versions.md) | Implemented (#460): current-state provenance on annotations and `editVersion` conflicts for single and batch writes; recorded on production since `v0.1.29` (2026-10-24). Suggestion run history in SQL added by #801. |
+| [0011 - Collection attributes](0011-collection-attributes.md) | Implemented (#331): SQL definitions, exact `attributeValues` assignments on approved annotations, `attributeVersion` conflicts and change records, edited and assigned in the collection's workspace; schema on production and the shared test store since 2026-10-25. |
 | [0012 - Contextual chat](0012-contextual-chat.md) | Accepted; document and Search chat implemented, collection chat backend only (#247): chats in the right sidebar with in-memory or browser-kept history per scope and scoped server routes that load sources by ID. Current behaviour: [CHAT.md](../CHAT.md). |
 | [0013 - No chunk tag references](0013-no-chunk-tag-references.md) | Implemented with #733: chunks hold no tag references, tag-filtered chunk search removed (active legacy filters refused, 422); existing stores keep inert references. |
 
@@ -48,8 +48,8 @@ work. Validate external provider data permissions when enabling new integrations
 are implementation safeguards, not requests to reopen agreed lifecycle or storage choices.
 
 Testing/tool choices (pytest, Vitest/Vue Test Utils, Playwright, blocking deterministic CI)
-are now implemented in the development toolchain. See [CONTRIBUTING](../../CONTRIBUTING.md)
-and [#212](https://github.com/DCGM/semant-demo/issues/212) for the remaining browser CI decision.
+are implemented in the development toolchain, including the browser smoke suite in CI
+([#212](https://github.com/DCGM/semant-demo/issues/212)). See [CONTRIBUTING](../../CONTRIBUTING.md).
 
 ## Updating decisions
 
