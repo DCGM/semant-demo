@@ -23,7 +23,7 @@ test('the reader keeps the session\'s translations, shows each one\'s source and
   const entries = panel.getByTestId('translation-entry')
   await expect(entries.first().getByTestId('translation-result')).toHaveText(`Fake translation (eng): ${acrossPassages}`)
   await expect(entries.first().getByTestId('translation-original')).toHaveText(acrossPassages)
-  await expect(entries.first().getByTestId('translation-reference')).toHaveText('Passages 1–2 → English')
+  await expect(entries.first().getByTestId('translation-reference')).toHaveText('English translation')
   // The popover closes for the sidebar; the selection stays, and a click on it opens the popover again.
   await expect(popover).toHaveCount(0)
   await page.locator('.chunk-annotator .is-selected').first().click()
@@ -36,7 +36,7 @@ test('the reader keeps the session\'s translations, shows each one\'s source and
   await popover.getByTestId('popover-translate').click()
   await expect(entries).toHaveCount(2)
   await expect(entries.first().getByTestId('translation-result')).toHaveText('Fake translation (ces): Kronikář')
-  await expect(entries.first().getByTestId('translation-reference')).toHaveText('Passage 2 → Czech')
+  await expect(entries.first().getByTestId('translation-reference')).toHaveText('Czech translation')
   await expect(entries.nth(1).getByTestId('translation-result')).toHaveText(`Fake translation (eng): ${acrossPassages}`)
   // The earlier one again, into Czech.
   await entries.nth(1).getByTestId('translation-retranslate').click()
@@ -71,7 +71,7 @@ test('anyone can translate a selection of a public document and return to its so
   const panel = page.getByTestId('translation-panel')
   const entry = panel.getByTestId('translation-entry')
   await expect(entry.getByTestId('translation-result')).toHaveText(`Fake translation (eng): ${words}`)
-  await expect(entry.getByTestId('translation-reference')).toHaveText('Passage 1 → English')
+  await expect(entry.getByTestId('translation-reference')).toHaveText('English translation')
   await expect(page.getByTestId('selection-translate')).toHaveCount(0)
 
   // After a click elsewhere in the text, Show source marks the translated words again.

@@ -99,7 +99,7 @@
 import { computed } from 'vue'
 import { citeInReader } from 'src/features/documents/readerCitation'
 import {
-  TARGET_LANGUAGES, languageName, passageLabel, sameSource, useTranslationStore,
+  TARGET_LANGUAGES, languageName, sameSource, useTranslationStore,
   type TargetLanguage, type TranslationEntry, type TranslationSource
 } from './translationStore'
 
@@ -129,11 +129,9 @@ function translated (source: TranslationSource, language: TargetLanguage): boole
   return entries.value.some(e => sameSource(e.source, source) && e.target === language && !e.error)
 }
 
-/** Where the source is and what it became: "Passage 3 → Czech". */
+/** What the entry is: "Czech translation". Its source is shown by *Show source*, not described. */
 function reference (entry: TranslationEntry): string {
-  const into = `→ ${languageName(entry.target)}`
-  const where = passageLabel(entry.source)
-  return where ? `${where} ${into}` : `Selected text ${into}`
+  return `${languageName(entry.target)} translation`
 }
 
 /** The page shows the exact source range again, loading its passages if needed. */

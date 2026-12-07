@@ -233,7 +233,7 @@ describe('translation', () => {
       expect(store.entries[0].error).toBe('The selection holds no text to translate.')
     })
 
-    it('labels a source by the passages it starts and ends in', () => {
+    it('knows the passages a source starts and ends in, to load them for Show source', () => {
       const chunks = [
         { id: 'a', order: 4, text: 'Erste ' },
         { id: 'b', order: 5, text: 'zweite.' },
@@ -268,7 +268,7 @@ describe('translation', () => {
       expect(wrapper.get('[data-testid="translation-loading"]').text()).toContain('Translating into Czech')
 
       await answer(json(answerFor(SOURCE)))
-      expect(wrapper.get('[data-testid="translation-reference"]').text()).toBe('Passages 1–2 → Czech')
+      expect(wrapper.get('[data-testid="translation-reference"]').text()).toBe('Czech translation')
       expect(wrapper.get('[data-testid="translation-original"]').text()).toBe('Pfarrer schrieb die Chronik')
       expect(wrapper.get('[data-testid="translation-result"]').text()).toBe('Translation of Pfarrer schrieb die Chronik into ces')
       expect(wrapper.text()).not.toMatch(/characters/)
@@ -280,7 +280,7 @@ describe('translation', () => {
       expect(wrapper.findAll('[data-testid="translation-result"]').map(r => r.text())).toEqual([
         'Translation of Ende. into ces', 'Translation of Pfarrer schrieb die Chronik into ces'
       ])
-      expect(wrapper.findAll('[data-testid="translation-reference"]')[0].text()).toBe('Passage 3 → Czech')
+      expect(wrapper.findAll('[data-testid="translation-reference"]')[0].text()).toBe('Czech translation')
     })
 
     it('shows only this document\'s translations, and the exact source of one on request', async () => {

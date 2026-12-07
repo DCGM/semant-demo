@@ -66,7 +66,8 @@ export function languageName (code: string | null | undefined): string | null {
  * translation API reads no document. The rest stays with the entry, to label the source and show it
  * again (`citeInReader`): the document (read through `collectionId`, or the public document when
  * null), the chunk the text starts in and UTF-16 offsets from that chunk's start (`end` may run
- * into later chunks), and the orders of the chunks it starts and ends in, as the page knew them.
+ * into later chunks), and the orders of the chunks it starts and ends in, as the page knew them
+ * (so the reader can load them to show the source).
  */
 export interface TranslationSource {
   documentId: string
@@ -85,14 +86,6 @@ export function sameSource (a: TranslationSource | null, b: TranslationSource | 
   if (!a || !b) return a === b
   return a.documentId === b.documentId && a.collectionId === b.collectionId && a.chunkId === b.chunkId &&
     a.start === b.start && a.end === b.end
-}
-
-/** "Passage 3" or "Passages 3–4" (1-based chunk orders), or null when the page did not know them. */
-export function passageLabel (source: TranslationSource): string | null {
-  if (source.order == null) return null
-  const first = source.order + 1
-  const last = (source.endOrder ?? source.order) + 1
-  return last > first ? `Passages ${first}–${last}` : `Passage ${first}`
 }
 
 /** The longest text one request translates, in UTF-16 code units (`MAX_TRANSLATION_CHARS` of the backend). */
