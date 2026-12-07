@@ -92,6 +92,7 @@ All URIs are relative to *http://localhost*
 | [**suggestSpansSelectionApiAiSuggestSpansSelectionPost**](DefaultApi.md#suggestspansselectionapiaisuggestspansselectionpost) | **POST** /api/ai/suggest_spans/selection | Suggest Spans Selection |
 | [**suggestSpansThoroughApiAiSuggestSpansThoroughPost**](DefaultApi.md#suggestspansthoroughapiaisuggestspansthoroughpost) | **POST** /api/ai/suggest_spans/thorough | Suggest Spans Thorough |
 | [**textUploadAvailabilityApiTextDocumentsAvailabilityGet**](DefaultApi.md#textuploadavailabilityapitextdocumentsavailabilityget) | **GET** /api/text_documents/availability | Text Upload Availability |
+| [**translateApiTranslationPost**](DefaultApi.md#translateapitranslationpost) | **POST** /api/translation | Translate |
 | [**unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete**](DefaultApi.md#unsharecollectionapiusercollectionscollectionidshareuseriddelete) | **DELETE** /api/user_collections/{collection_id}/share/{user_id} | Unshare Collection |
 | [**updateAttributeApiUserCollectionsCollectionIdAttributesAttributeIdPatch**](DefaultApi.md#updateattributeapiusercollectionscollectionidattributesattributeidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id} | Update Attribute |
 | [**updateAttributeValueApiUserCollectionsCollectionIdAttributesAttributeIdValuesValueIdPatch**](DefaultApi.md#updateattributevalueapiusercollectionscollectionidattributesattributeidvaluesvalueidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id}/values/{value_id} | Update Attribute Value |
@@ -6692,6 +6693,79 @@ No authorization required
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## translateApiTranslationPost
+
+> TranslationResponse translateApiTranslationPost(translationRequest)
+
+Translate
+
+Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through &#x60;&#x60;collection_id&#x60;&#x60;: only the collection\&#39;s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\&#39;s text, running on beyond the collection\&#39;s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\&#39;s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TranslateApiTranslationPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // TranslationRequest
+    translationRequest: ...,
+  } satisfies TranslateApiTranslationPostRequest;
+
+  try {
+    const data = await api.translateApiTranslationPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **translationRequest** | [TranslationRequest](TranslationRequest.md) |  | |
+
+### Return type
+
+[**TranslationResponse**](TranslationResponse.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 

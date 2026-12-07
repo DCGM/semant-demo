@@ -72,6 +72,8 @@ def feature_for_request(path: str, method: str) -> str | None:
         return "search"
     if path == "/api/question":
         return "summarize"
+    if path == "/api/translation":
+        return "translation"
     if _CHAT_ROUTE.fullmatch(path):
         # The contextual chats, their questions and their summaries alike (#651).
         return "chat"

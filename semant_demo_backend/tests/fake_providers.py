@@ -28,6 +28,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from semant_demo.benchmarks.search_relevance import prompts as benchmark_prompts
+from semant_demo.features.translation.service import TRANSLATION_REQUEST
 from semant_demo.maintenance.chunk_titles import EXCERPT_BLOCK, LANGUAGE_BLOCK
 from tests.corpus import Corpus
 from tests.fakes import SECOND_VECTOR, fake_embedding, second_embedding
@@ -124,6 +125,13 @@ def fake_translation(prompt: str) -> str:
     return json.dumps({"translation": f"{query} {FAKE_TRANSLATION_MARK.get(code, code)}"}, ensure_ascii=False)
 
 
+def fake_reader_translation(prompt: str) -> str:
+    """A contextual translation (#349): ``Fake translation (<target code>): <source text>``, so a test
+    can tell the target language and the source the server read."""
+    code = re.search(re.escape(TRANSLATION_REQUEST) + r" \w+ \((\w{3})\)\.", prompt).group(1)
+    return f"Fake translation ({code}): {_between(prompt)}"
+
+
 def fake_judgement(prompt: str) -> str:
     """2 when every query word is in the passage, 1 when some are, else 0 (FAKE-IRRELEVANT: 0)."""
     passage = _between(prompt)
@@ -138,12 +146,15 @@ def fake_chat_answer(messages: list[dict[str, Any]]) -> str:
     """Names how many ``[docN]`` passages the last user message holds and cites the last
     one, so a test can tell which subset of results was sent (citations are numbered per
     prompt). The system prompt is ignored: it shows example labels. A chunk title request
-    gets ``fake_title`` of its excerpt; the search benchmark generator's requests get
-    ``fake_intent``, ``fake_translation`` and ``fake_judgement``."""
+    gets ``fake_title`` of its excerpt, a contextual translation ``fake_reader_translation``; the
+    search benchmark generator's requests get ``fake_intent``, ``fake_translation`` and
+    ``fake_judgement``."""
     user_messages = [m for m in messages if m.get("role") == "user"]
     prompt = str(user_messages[-1].get("content", "")) if user_messages else ""
     if TITLE_EXCERPT in prompt:
         return fake_title(prompt.split(TITLE_EXCERPT, 1)[1].rsplit(TITLE_INSTRUCTION, 1)[0])
+    if prompt.startswith(TRANSLATION_REQUEST):
+        return fake_reader_translation(prompt)
     if benchmark_prompts.INTENT_REQUEST in prompt:
         return fake_intent(prompt)
     if benchmark_prompts.TRANSLATION_REQUEST in prompt:

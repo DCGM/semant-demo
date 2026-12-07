@@ -46,6 +46,7 @@ def test_feature_for_request_tracks_user_actions_only():
     assert feature_for_request("/api/search", "POST") == "search"
     assert feature_for_request("/api/ai/suggest_spans/optimized", "POST") == "ai_assistance"
     assert feature_for_request("/api/question", "POST") == "summarize"
+    assert feature_for_request("/api/translation", "POST") == "translation"
     # The contextual chats, questions and summaries alike (#651).
     assert feature_for_request("/api/search/chat", "POST") == "chat"
     assert feature_for_request("/api/user_collections/c1/documents/d1/chat", "POST") == "chat"
@@ -73,7 +74,7 @@ def test_classified_feature_paths_exist_in_the_api(openapi_schema):
     schema = openapi_schema
     post_paths = [path for path, operations in schema["paths"].items() if "post" in operations]
     classified = {feature_for_request(path, "POST") for path in post_paths}
-    assert {"rag", "search", "summarize", "ai_assistance", "tagging"} <= classified
+    assert {"rag", "search", "summarize", "translation", "ai_assistance", "tagging"} <= classified
 
 
 def _recording_telemetry(counter=None, duration=None) -> OpenTelemetry:
