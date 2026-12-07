@@ -101,9 +101,11 @@
               dense
               class="q-px-md"
               :maxlength="MAX_QUESTION_CHARS"
-              :disable="isAiThinking"
+              :readonly="isAiThinking"
               @keyup.enter="sendMessage"
             >
+              <!-- Read-only, not disabled, while an answer comes: a disabled field takes no clicks,
+                   also not on its Stop button. -->
               <template v-slot:append>
                 <!-- Button call send directly - doesnt work with submit -->
                 <q-btn
@@ -234,7 +236,7 @@
 <script setup lang="ts">
 import { ref, nextTick, onMounted, onUpdated, watch } from 'vue'
 import { marked } from 'marked'
-import { useQuasar } from 'quasar'
+import { uid, useQuasar } from 'quasar'
 import { RagChatRequestToJSON, type FeedbackSource, type RagRouteConfig, type SearchResultChunk } from 'src/generated/api'
 import { aiErrorMessage, createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quotaRefusalOf, reportAiOperation, useApi } from 'src/shared/api'
 import { useUserStore } from 'src/features/auth/userStore'
@@ -419,7 +421,7 @@ const sendMessage = async () => {
       sender: 'AI',
       text: nothingFound ? NO_INFORMATION : answer.text,
       sources: nothingFound ? [] : answer.sources,
-      responseId: crypto.randomUUID()
+      responseId: uid()
     })
   } catch (error) {
     if (!isCurrent()) return

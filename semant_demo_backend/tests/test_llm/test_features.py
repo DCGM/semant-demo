@@ -342,6 +342,7 @@ def limited_llm(tmp_path, metrics, feature: str, **limits) -> LlmGateway:
 class RecordingRag(BaseRag):
     supports_history = True
     supports_explain = True
+    uses_previous_sources = True
 
     def __init__(self, llm=None, error: Exception | None = None):
         super().__init__(None, {}, llm)
@@ -504,6 +505,73 @@ async def test_a_follow_up_reads_the_last_answers_sources_again_by_id():
     assert len(backends.chunks.read) == 1   # only the last answer's sources
 
 
+async def test_a_follow_up_after_an_answer_without_sources_reads_the_last_one_with_sources():
+    stored = hit("Stored")
+    pipeline = RecordingRag()
+    turns = [{"role": "user", "text": "q1"},
+             {"role": "assistant", "text": "A [doc1].", "chunk_ids": [str(stored.id)]},
+             {"role": "user", "text": "q2"},
+             {"role": "assistant", "text": "No information."}]
+
+    await answer_events(RagRegistry(instances={"r": pipeline}), rag_backends(stored), FakeLlm(), history=turns)
+
+    [request] = pipeline.requests
+    assert [d.id for d in request.previous_documents] == [stored.id]
+    assert request.history[1].content == "A [doc1]."
+
+
+async def test_a_pipeline_that_does_not_start_from_previous_sources_gets_no_old_citations():
+    # Basic: the previous answer's [doc1] would name a different passage of the new context.
+    stored = hit("Stored")
+    backends = rag_backends(stored)
+    pipeline = RecordingRag()
+    pipeline.uses_previous_sources = False
+
+    await answer_events(RagRegistry(instances={"r": pipeline}), backends, FakeLlm(), history=[
+        {"role": "user", "text": "q1"}, {"role": "assistant", "text": "A [doc1].", "chunk_ids": [str(stored.id)]}])
+
+    [request] = pipeline.requests
+    assert ([m.content for m in request.history], request.previous_documents) == (["q1", "A ."], [])
+    assert backends.chunks.read == []
+
+
+async def test_previous_sources_are_read_only_inside_the_admitted_operation():
+    stored = hit("Stored")
+    backends = rag_backends(stored)
+    turns = [{"role": "user", "text": "q1"}, {"role": "assistant", "text": "A [doc1].", "chunk_ids": [str(stored.id)]}]
+
+    chat = await rag_service.prepare_chat(RagRegistry(instances={"r": RecordingRag()}), backends,
+                                          RagChatRequest(rag_id="r", question=QUESTION, history=turns))
+
+    assert backends.chunks.read == []   # nothing read before the allowance admits the answer
+    [e async for e in chat.events(FakeLlm(), FakeLlm().operation(chat.feature))]
+    assert len(backends.chunks.read) == 1
+
+
+async def test_a_store_failure_reading_the_sources_is_a_safe_error_event(caplog):
+    class FailingChunks(StoredChunks):
+        async def read_hits(self, ids, scope):
+            raise RuntimeError("store down; query text")
+
+    backends = rag_backends()
+    backends.chunks = FailingChunks([])
+    turns = [{"role": "user", "text": "q1"}, {"role": "assistant", "text": "A [doc1].", "chunk_ids": [str(uuid4())]}]
+
+    events = await answer_events(RagRegistry(instances={"r": RecordingRag()}), backends, FakeLlm(), history=turns)
+
+    assert events == [{"event": "error", "code": "failed", "message": rag_service.SOURCES_UNAVAILABLE}]
+    assert "query text" not in caplog.text
+
+
+def test_an_overlong_earlier_turn_is_cut_not_refused():
+    request = RagChatRequest(rag_id="r", question=QUESTION, history=[{"role": "assistant", "text": "x" * 30_000}])
+    explain = ExplainSelectionRequest(rag_id="r", selected_text="y" * 30_000, answer="z" * 30_000,
+                                      history=[{"role": "user", "text": "w" * 30_000}])
+
+    assert len(request.history[0].text) == 20_000
+    assert (len(explain.selected_text), len(explain.answer), len(explain.history[0].text)) == (20_000,) * 3
+
+
 async def test_an_explanation_reads_its_sources_by_id_and_cites_those_it_could_read():
     kept = hit("Stored")
     backends = rag_backends(kept)
@@ -581,8 +649,6 @@ async def test_search_summaries_run_as_one_capped_operation_through_the_gateway(
 
 @pytest.mark.parametrize(("fields", "expected"), [
     ({"chunk_ids": []}, "Cannot explain this selection because no sources are available."),
-    # A source that cannot be read again (unknown, a web result) is no source.
-    ({"chunk_ids": "unknown"}, "Cannot explain this selection because no sources are available."),
     ({"selected_text": ""}, "Cannot explain because no text was selected."),
     ({"answer": ""}, "Cannot explain this selection because the answer is empty."),
     ({"selected_text": "   "}, "Cannot explain because no text was selected."),
@@ -593,8 +659,6 @@ async def test_adaptive_explanation_without_inputs_uses_no_llm_operation(
     pipeline = load_rag(tmp_path, llm, "IncrementalAdaptiveRagGenerator", tier="medium", web_search_enabled=False)
     registry = RagRegistry(instances={"r": pipeline})
     stored = hit(PASSAGES[0])
-    if fields.get("chunk_ids") == "unknown":
-        fields = {"chunk_ids": [uuid4()]}
     body = ExplainSelectionRequest(**{"rag_id": "r", "selected_text": "Novák", "answer": "Novák [doc1]",
                                       "chunk_ids": [stored.id], **fields})
 
@@ -604,4 +668,17 @@ async def test_adaptive_explanation_without_inputs_uses_no_llm_operation(
     monkeypatch.setattr(llm, "operation", unexpected_operation)
 
     assert (await rag_service.explain(registry, rag_backends(stored), body)).explanation == expected
+    assert metrics.calls == []
+
+
+
+async def test_an_explanation_whose_sources_are_gone_says_so_without_a_model_call(tmp_path, llm, metrics):
+    # A source that cannot be read again (unknown, a web result) is no source. The sources are
+    # read inside the admitted operation; no model call is made.
+    pipeline = load_rag(tmp_path, llm, "IncrementalAdaptiveRagGenerator", tier="medium", web_search_enabled=False)
+    body = ExplainSelectionRequest(rag_id="r", selected_text="Novák", answer="Novák [doc1]", chunk_ids=[uuid4()])
+
+    explanation = await rag_service.explain(RagRegistry(instances={"r": pipeline}), rag_backends(), body)
+
+    assert explanation == Explanation(explanation="Cannot explain this selection because no sources are available.")
     assert metrics.calls == []
