@@ -16,6 +16,15 @@ describe('citeInReader', () => {
     expect(requestedCitation.value?.token).not.toBe(firstToken)
   })
 
+  it('cites a whole chunk by default, or an exact range running on into a later chunk', () => {
+    citeInReader('chunk-a', 3, 'document-1', 'collection-1')
+    expect(requestedCitation.value?.range).toBeNull()
+    citeInReader('chunk-a', 3, 'document-1', null, { start: 5, end: 40, endOrder: 4 })
+    expect(requestedCitation.value).toMatchObject({
+      chunkId: 'chunk-a', order: 3, collectionId: null, range: { start: 5, end: 40, endOrder: 4 }
+    })
+  })
+
   it('can clear the request without retaining a stale chunk', () => {
     citeInReader('chunk-b', null, 'document-2', null)
     clearReaderCitation()

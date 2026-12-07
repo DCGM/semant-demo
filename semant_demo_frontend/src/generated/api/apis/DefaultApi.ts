@@ -3146,7 +3146,7 @@ export interface DefaultApiInterface {
     translateApiTranslationPostRequestOpts(requestParameters: TranslateApiTranslationPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through ``collection_id``: only the collection\'s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\'s text, running on beyond the collection\'s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translates a text the page shows the user (#349) into ``target_language``; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
      * @summary Translate
      * @param {TranslationRequest} translationRequest 
      * @param {*} [options] Override http request option.
@@ -3156,7 +3156,7 @@ export interface DefaultApiInterface {
     translateApiTranslationPostRaw(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TranslationResponse>>;
 
     /**
-     * Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through ``collection_id``: only the collection\'s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\'s text, running on beyond the collection\'s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translates a text the page shows the user (#349) into ``target_language``; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
      * Translate
      */
     translateApiTranslationPost(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TranslationResponse>;
@@ -8592,7 +8592,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through ``collection_id``: only the collection\'s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\'s text, running on beyond the collection\'s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translates a text the page shows the user (#349) into ``target_language``; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
      * Translate
      */
     async translateApiTranslationPostRaw(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TranslationResponse>> {
@@ -8603,7 +8603,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through ``collection_id``: only the collection\'s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\'s text, running on beyond the collection\'s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translates a text the page shows the user (#349) into ``target_language``; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
      * Translate
      */
     async translateApiTranslationPost(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TranslationResponse> {

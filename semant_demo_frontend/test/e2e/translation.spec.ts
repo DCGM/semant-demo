@@ -3,39 +3,79 @@ import { ensureLoggedIn, fixture, openDocument, selectText, sidebarPanelButton }
 
 // Contextual translation in the right sidebar (#349). The e2e profile's fake LLM answers
 // "Fake translation (<target code>): <source text>" with the text the server read
-// (tests/fake_providers.py::fake_reader_translation). The fixture "chronicle" document has
-// chronicle_1 and chronicle_2 in "chronicles".
+// (tests/fake_providers.py::fake_reader_translation). The fixture "chronicle" document (public)
+// has chronicle_1 (order 0) and chronicle_2 (order 1) in "chronicles". The browser's language is
+// en-US, so the target starts as English.
 
-test('a selection across passages is translated in the sidebar, into Czech and then English, and forgotten in another document', async ({ page }) => {
+const first = fixture.chunk('chronicle_1').text
+// From "hejtman" to the end of "Kronikář" in the next passage.
+const start = first.indexOf('hejtman')
+const acrossPassages = `${first.slice(start)}Kronikář`
+
+test('the reader keeps the session\'s translations, shows each one\'s source and reopens the popover on the selection', async ({ page }) => {
   await ensureLoggedIn(page, 'owner')
   await openDocument(page, 'chronicles', 'chronicle')
-  const first = fixture.chunk('chronicle_1').text
-  // From "hejtman" to the end of "Kronikář" in the next passage.
-  const start = first.indexOf('hejtman')
+  const popover = page.locator('.annotation-popover')
   await selectText(page, 'chronicle_1', start, 'chronicle_2', 'Kronikář'.length)
-  const source = `${first.slice(start)}Kronikář`
-
-  await page.locator('.annotation-popover').getByTestId('popover-translate').click()
+  await popover.getByTestId('popover-translate').click()
 
   const panel = page.getByTestId('translation-panel')
-  await expect(panel).toBeVisible()
-  await expect(panel.getByTestId('translation-result')).toHaveText(`Fake translation (ces): ${source}`)
-  await expect(panel.getByTestId('translation-original')).toHaveText(source)
-  await expect(panel.getByTestId('translation-scope')).toContainText('across 2 passages')
-  // The popover closes; the reader keeps the selection.
-  await expect(page.locator('.annotation-popover')).toHaveCount(0)
-  await expect(page.locator('.chunk-annotator .is-selected').first()).toBeVisible()
+  const entries = panel.getByTestId('translation-entry')
+  await expect(entries.first().getByTestId('translation-result')).toHaveText(`Fake translation (eng): ${acrossPassages}`)
+  await expect(entries.first().getByTestId('translation-original')).toHaveText(acrossPassages)
+  await expect(entries.first().getByTestId('translation-reference')).toHaveText('Passages 1–2 → English')
+  // The popover closes for the sidebar; the selection stays, and a click on it opens the popover again.
+  await expect(popover).toHaveCount(0)
+  await page.locator('.chunk-annotator .is-selected').first().click()
+  await expect(popover.getByTestId('popover-translate')).toBeVisible()
 
+  // Another selection, into Czech: the first translation stays below it.
   await panel.getByTestId('translation-target').click()
-  await page.getByRole('option', { name: 'English', exact: true }).click()
-  await expect(panel.getByTestId('translation-result')).toHaveText(`Fake translation (ces): ${source}`)
-  await panel.getByTestId('translation-retranslate').click()
-  await expect(panel.getByTestId('translation-result')).toHaveText(`Fake translation (eng): ${source}`)
+  await page.getByRole('option', { name: 'Czech', exact: true }).click()
+  await selectText(page, 'chronicle_2', 0, 'chronicle_2', 'Kronikář'.length)
+  await popover.getByTestId('popover-translate').click()
+  await expect(entries).toHaveCount(2)
+  await expect(entries.first().getByTestId('translation-result')).toHaveText('Fake translation (ces): Kronikář')
+  await expect(entries.first().getByTestId('translation-reference')).toHaveText('Passage 2 → Czech')
+  await expect(entries.nth(1).getByTestId('translation-result')).toHaveText(`Fake translation (eng): ${acrossPassages}`)
+  // The earlier one again, into Czech.
+  await entries.nth(1).getByTestId('translation-retranslate').click()
+  await expect(entries).toHaveCount(3)
+  await expect(entries.first().getByTestId('translation-result')).toHaveText(`Fake translation (ces): ${acrossPassages}`)
 
-  // Another document does not show this document's translation.
+  // Its source, exactly: marked in the reader, from "hejtman" on into the next passage.
+  await page.keyboard.press('Escape')
+  await entries.nth(2).getByTestId('translation-show-source').click()
+  const marked = page.locator('.chunk-annotator .is-active-passage')
+  await expect(marked.first()).toBeVisible()
+  expect((await marked.allTextContents()).join('')).toBe(acrossPassages)
+
+  // Another document has none of these; back on this one, they are still there.
   await page.locator('.doc-header').getByRole('link', { name: 'Back to collection documents' }).click()
   await page.getByText(fixture.document('letters').properties.title, { exact: true }).click()
   await sidebarPanelButton(page, 'Translate').click()
   await expect(panel.getByTestId('translation-empty')).toBeVisible()
-  await expect(panel.getByTestId('translation-result')).toHaveCount(0)
+  // Back through the collection's documents to this one, in the same tab.
+  await page.goBack()
+  await page.goBack()
+  await sidebarPanelButton(page, 'Translate').click()
+  await expect(entries).toHaveCount(3)
+})
+
+test('anyone can translate a selection of a public document and return to its source', async ({ page }) => {
+  await page.goto(`/#/documents/${fixture.document('chronicle').id}`)
+  const words = first.slice(0, first.indexOf(' přijel'))
+  await selectText(page, 'chronicle_1', 0, 'chronicle_1', words.length)
+  await page.getByTestId('selection-translate').click()
+
+  const panel = page.getByTestId('translation-panel')
+  const entry = panel.getByTestId('translation-entry')
+  await expect(entry.getByTestId('translation-result')).toHaveText(`Fake translation (eng): ${words}`)
+  await expect(entry.getByTestId('translation-reference')).toHaveText('Passage 1 → English')
+  await expect(page.getByTestId('selection-translate')).toHaveCount(0)
+
+  // After a click elsewhere in the text, Show source marks the translated words again.
+  await page.locator(`.chunk-annotator[data-chunk-id="${fixture.chunk('chronicle_2').id}"] .text-segment`).first().click()
+  await entry.getByTestId('translation-show-source').click()
+  await expect(page.locator('.chunk-annotator .is-active-passage')).toHaveText(words)
 })

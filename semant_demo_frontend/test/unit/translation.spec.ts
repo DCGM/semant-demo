@@ -4,37 +4,38 @@ import { createPinia, setActivePinia } from 'pinia'
 import { Quasar } from 'quasar'
 
 import AnnotationPopover from 'src/features/annotations/AnnotationPopover.vue'
+import { useUserStore } from 'src/features/auth/userStore'
+import { clearReaderCitation, requestedCitation } from 'src/features/documents/readerCitation'
+import { rangeOrders } from 'src/features/documents/viewer/readerOffsets'
 import TranslationPanel from 'src/features/translation/TranslationPanel.vue'
 import {
-  MAX_TRANSLATION_CHARS, useTranslationStore, type TranslationSource
+  MAX_TRANSLATION_CHARS, TARGET_STORAGE_KEY, initialTarget, useTranslationStore, type TranslationSource
 } from 'src/features/translation/translationStore'
+import type { UserRead } from 'src/generated/api'
 import { onAiOperation } from 'src/shared/api'
 
-// #349: contextual translation in the right sidebar.
+// #349: contextual translation in the right sidebar, with the translations of the reading session.
 
 const SOURCE: TranslationSource = {
-  documentId: 'd1', collectionId: 'c1', chunkId: 'k1', start: 4, end: 31, text: 'Pfarrer schrieb die Chronik'
+  documentId: 'd1',
+  collectionId: 'c1',
+  chunkId: 'k1',
+  start: 4,
+  end: 31,
+  order: 0,
+  endOrder: 1,
+  text: 'Pfarrer schrieb die Chronik',
+  languageHint: 'deu'
 }
-const OTHER: TranslationSource = { ...SOURCE, chunkId: 'k2', start: 0, end: 5, text: 'Ende.' }
+const OTHER: TranslationSource = { ...SOURCE, chunkId: 'k2', start: 0, end: 5, order: 2, endOrder: 2, text: 'Ende.' }
+const ELSEWHERE: TranslationSource = { ...SOURCE, documentId: 'd2', text: 'In einem anderen Dokument' }
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 /** The `TranslationResponse` body for `source` translated into `target`. */
 function answerFor (source: TranslationSource, target = 'ces', overrides: Record<string, unknown> = {}) {
-  return {
-    document_id: source.documentId,
-    collection_id: source.collectionId,
-    chunk_id: source.chunkId,
-    start: source.start,
-    end: source.end,
-    chunk_ids: [source.chunkId],
-    source_text: `${source.text} (read by the server)`,
-    source_language: 'deu',
-    target_language: target,
-    translation: `Translation of ${source.text} into ${target}`,
-    ...overrides
-  }
+  return { target_language: target, translation: `Translation of ${source.text} into ${target}`, ...overrides }
 }
 
 interface Pending { body: Record<string, unknown>, signal: AbortSignal | null | undefined, answer: (r: Response) => void }
@@ -54,6 +55,8 @@ describe('translation', () => {
 
   beforeEach(() => {
     setActivePinia(createPinia())
+    localStorage.clear()
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['cs-CZ', 'en-US'])
     pending = []
     globalThis.fetch = vi.fn((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       expect(String(input)).toMatch(/\/api\/translation$/)
@@ -65,11 +68,37 @@ describe('translation', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch
+    vi.restoreAllMocks()
+    clearReaderCitation()
+    localStorage.clear()
     document.body.innerHTML = ''
   })
 
+  describe('target language', () => {
+    it('is the one chosen in this browser, else the first supported browser language, else Czech', () => {
+      vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['ja-JP', 'de-AT', 'en-US'])
+      expect(initialTarget()).toBe('deu')
+      localStorage.setItem(TARGET_STORAGE_KEY, 'pol')
+      expect(initialTarget()).toBe('pol')
+      localStorage.setItem(TARGET_STORAGE_KEY, 'xxx')
+      vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['ja-JP'])
+      expect(initialTarget()).toBe('ces')
+    })
+
+    it('is remembered in this browser when chosen, without a request', async () => {
+      const store = useTranslationStore()
+      store.setTarget('fra')
+      await flushPromises()
+
+      expect(pending).toHaveLength(0)
+      expect(localStorage.getItem(TARGET_STORAGE_KEY)).toBe('fra')
+      setActivePinia(createPinia())
+      expect(useTranslationStore().target).toBe('fra')
+    })
+  })
+
   describe('store', () => {
-    it('sends only the position, into Czech by default, and shows the answer with its source', async () => {
+    it('sends the text with the language hint, into the browser\'s language, and keeps the answer with its source', async () => {
       const store = useTranslationStore()
       const ended = vi.fn()
       const stop = onAiOperation(ended)
@@ -78,69 +107,101 @@ describe('translation', () => {
       await flushPromises()
       expect(store.loading).toBe(true)
       expect(pending[0].body).toEqual({
-        document_id: 'd1', collection_id: 'c1', chunk_id: 'k1', start: 4, end: 31, target_language: 'ces'
+        text: 'Pfarrer schrieb die Chronik', target_language: 'ces', source_language_hint: 'deu'
       })
       await answer(json(answerFor(SOURCE)))
       await done
       stop()
 
       expect(store.loading).toBe(false)
-      expect(store.result?.translation).toBe('Translation of Pfarrer schrieb die Chronik into ces')
-      expect(store.source).toEqual(SOURCE)
+      const [entry] = store.entries
+      expect(entry.result?.translation).toBe('Translation of Pfarrer schrieb die Chronik into ces')
+      expect(entry.source).toEqual(SOURCE)
       expect(ended).toHaveBeenCalledTimes(1)
     })
 
-    it('changes the target without a request and retranslates the same source on request', async () => {
+    it('keeps earlier translations, newest first, and asks for the same one again only after a failure', async () => {
       const store = useTranslationStore()
       void store.translate(SOURCE)
       await answer(json(answerFor(SOURCE)))
+      void store.translate(SOURCE, 'eng')
+      await answer(json(answerFor(SOURCE, 'eng')))
+      void store.translate(OTHER)
+      await answer(json({ detail: 'Busy.' }, 502))
 
-      store.setTarget('eng')
+      expect(store.entries.map(e => [e.source.chunkId, e.target])).toEqual([['k2', 'ces'], ['k1', 'eng'], ['k1', 'ces']])
+      // Already translated: brought to the top, not asked for again.
+      void store.translate(SOURCE)
       await flushPromises()
       expect(pending).toHaveLength(0)
-      expect(store.result?.targetLanguage).toBe('ces')
-
-      void store.translate()
-      await flushPromises()
-      expect(pending[0].body).toMatchObject({ chunk_id: 'k1', start: 4, end: 31, target_language: 'eng' })
-      await answer(json(answerFor(SOURCE, 'eng')))
-      expect(store.result?.targetLanguage).toBe('eng')
+      expect(store.entries.map(e => [e.source.chunkId, e.target])).toEqual([['k1', 'ces'], ['k2', 'ces'], ['k1', 'eng']])
+      // Failed: asked for again, in place of the failed entry.
+      void store.translate(OTHER)
+      await answer(json(answerFor(OTHER)))
+      expect(store.entries).toHaveLength(3)
+      expect(store.entries[0].result?.translation).toBe('Translation of Ende. into ces')
     })
 
-    it('drops the late answer of an earlier source and of a reset context', async () => {
+    it('gives a late answer to the entry it was asked for, whatever was asked since', async () => {
       const store = useTranslationStore()
       void store.translate(SOURCE)
       await flushPromises()
-      const first = pending[0]
+      const first = pending.shift()!
       void store.translate(OTHER)
-      await flushPromises()
+      await answer(json(answerFor(OTHER)))
 
-      expect(first.signal?.aborted).toBe(true)
+      expect(first.signal?.aborted).toBe(false)
       first.answer(json(answerFor(SOURCE)))
       await flushPromises()
-      pending.shift()
-      expect(store.result).toBeNull()
-      expect(store.loading).toBe(true)
+      const [newest, older] = store.entries
+      expect(newest.result?.translation).toBe('Translation of Ende. into ces')
+      expect(older.source).toEqual(SOURCE)
+      expect(older.result?.translation).toBe('Translation of Pfarrer schrieb die Chronik into ces')
+    })
 
-      await answer(json(answerFor(OTHER)))
-      expect(store.result?.chunkId).toBe('k2')
+    it('lists a document\'s translations in the context they were made in', async () => {
+      const store = useTranslationStore()
+      void store.translate(SOURCE)
+      void store.translate(ELSEWHERE)
+      void store.translate({ ...SOURCE, collectionId: null })
+      await flushPromises()
 
+      expect(store.entriesFor('d1', 'c1').map(e => e.source)).toEqual([SOURCE])
+      expect(store.entriesFor('d2', 'c1').map(e => e.source)).toEqual([ELSEWHERE])
+      expect(store.entriesFor('d1', null)).toHaveLength(1)
+    })
+
+    it('forgets every translation for another account, and drops their late answers', async () => {
+      const store = useTranslationStore()
       void store.translate(SOURCE)
       await flushPromises()
-      store.reset()
+      const signal = pending[0].signal
+
+      useUserStore().user = { id: 'u2' } as UserRead
+      await flushPromises()
+      expect(signal?.aborted).toBe(true)
       await answer(json(answerFor(SOURCE)))
-      expect(store.source).toBeNull()
-      expect(store.result).toBeNull()
+      expect(store.entries).toEqual([])
       expect(store.loading).toBe(false)
     })
 
-    it('never shows an answer that names another range than the one asked for', async () => {
+    it('removes one translation and abandons its request', async () => {
       const store = useTranslationStore()
       void store.translate(SOURCE)
-      await answer(json(answerFor(SOURCE, 'ces', { start: 0 })))
+      await flushPromises()
+      store.remove(store.entries[0].id)
 
-      expect(store.result).toBeNull()
-      expect(store.error).toBe('The text could not be translated.')
+      expect(pending[0].signal?.aborted).toBe(true)
+      expect(store.entries).toEqual([])
+    })
+
+    it('never shows an answer in another language than the one asked for', async () => {
+      const store = useTranslationStore()
+      void store.translate(SOURCE)
+      await answer(json(answerFor(SOURCE, 'eng')))
+
+      expect(store.entries[0].result).toBeNull()
+      expect(store.entries[0].error).toBe('The text could not be translated.')
     })
 
     it('shows a refusal for the daily allowance and the server\'s message for other failures', async () => {
@@ -154,27 +215,40 @@ describe('translation', () => {
         limit_usd: 1,
         used_usd: 1
       }, 429))
-      expect(store.error).toMatch(/^Today's AI allowance has no room for this request, so nothing was generated\./)
+      expect(store.entries[0].error).toMatch(/^Today's AI allowance has no room for this request, so nothing was generated\./)
 
-      void store.translate(SOURCE)
+      void store.translate(OTHER)
       await answer(json({ detail: 'The selected text is no longer in this collection\'s part of the document.' }, 404))
-      expect(store.error).toBe('The selected text is no longer in this collection\'s part of the document.')
-      expect(store.result).toBeNull()
+      expect(store.entries[0].error).toBe('The selected text is no longer in this collection\'s part of the document.')
+      expect(store.entries[0].result).toBeNull()
     })
 
-    it('refuses a selection longer than the limit without a request', async () => {
+    it('refuses a selection longer than the limit, or blank, without a request', async () => {
       const store = useTranslationStore()
-      await store.translate({ ...SOURCE, start: 0, end: MAX_TRANSLATION_CHARS + 1 })
+      await store.translate({ ...SOURCE, text: 'x'.repeat(MAX_TRANSLATION_CHARS + 1) })
+      await store.translate({ ...OTHER, text: ' \n ' })
 
       expect(pending).toHaveLength(0)
-      expect(store.error).toMatch(/too long to translate/)
+      expect(store.entries[1].error).toMatch(/too long to translate/)
+      expect(store.entries[0].error).toBe('The selection holds no text to translate.')
+    })
+
+    it('labels a source by the passages it starts and ends in', () => {
+      const chunks = [
+        { id: 'a', order: 4, text: 'Erste ' },
+        { id: 'b', order: 5, text: 'zweite.' },
+        { id: 'c', order: 7, text: 'Nach der Lücke.' }
+      ]
+      expect(rangeOrders({ chunkId: 'a', start: 1, end: 8 }, chunks)).toEqual({ order: 4, endOrder: 5 })
+      expect(rangeOrders({ chunkId: 'a', start: 0, end: 3 }, chunks)).toEqual({ order: 4, endOrder: 4 })
+      expect(rangeOrders({ chunkId: 'x', start: 0, end: 3 }, chunks)).toBeNull()
     })
   })
 
   describe('panel', () => {
-    function mountPanel (selection: TranslationSource | null = null) {
+    function mountPanel (selection: TranslationSource | null = null, documentId = 'd1') {
       return mount(TranslationPanel, {
-        props: { selection, scopeLabel: 'this document', emptyText: 'Select text first.' },
+        props: { documentId, collectionId: 'c1', selection, emptyText: 'Select text first.' },
         global: { plugins: [[Quasar, {}]] }
       })
     }
@@ -194,18 +268,36 @@ describe('translation', () => {
       expect(wrapper.get('[data-testid="translation-loading"]').text()).toContain('Translating into Czech')
 
       await answer(json(answerFor(SOURCE)))
-      expect(wrapper.get('[data-testid="translation-original"]').text()).toBe('Pfarrer schrieb die Chronik (read by the server)')
-      expect(wrapper.get('[data-testid="translation-scope"]').text()).toBe('Selected text of this document: 27 characters')
-      expect(wrapper.get('[data-testid="translation-source-language"]').text()).toBe('Document language: German')
+      expect(wrapper.get('[data-testid="translation-reference"]').text()).toBe('Passages 1–2 → Czech')
+      expect(wrapper.get('[data-testid="translation-original"]').text()).toBe('Pfarrer schrieb die Chronik')
       expect(wrapper.get('[data-testid="translation-result"]').text()).toBe('Translation of Pfarrer schrieb die Chronik into ces')
-      // The translated selection is not offered again; another one is.
+      expect(wrapper.text()).not.toMatch(/characters/)
+      // The translated selection is not offered again; another one is, and the first translation stays.
       expect(wrapper.find('[data-testid="translation-translate-selection"]').exists()).toBe(false)
       await wrapper.setProps({ selection: OTHER })
-      expect(wrapper.get('[data-testid="translation-translate-selection"]').text()).toContain('Translate the new selection')
-      expect(pending).toHaveLength(0)
+      await wrapper.get('[data-testid="translation-translate-selection"]').trigger('click')
+      await answer(json(answerFor(OTHER)))
+      expect(wrapper.findAll('[data-testid="translation-result"]').map(r => r.text())).toEqual([
+        'Translation of Ende. into ces', 'Translation of Pfarrer schrieb die Chronik into ces'
+      ])
+      expect(wrapper.findAll('[data-testid="translation-reference"]')[0].text()).toBe('Passage 3 → Czech')
     })
 
-    it('offers to retranslate once another target language is chosen', async () => {
+    it('shows only this document\'s translations, and the exact source of one on request', async () => {
+      const store = useTranslationStore()
+      void store.translate(ELSEWHERE)
+      void store.translate(SOURCE)
+      const wrapper = mountPanel()
+      await flushPromises()
+
+      expect(wrapper.findAll('[data-testid="translation-entry"]')).toHaveLength(1)
+      await wrapper.get('[data-testid="translation-show-source"]').trigger('click')
+      expect(requestedCitation.value).toMatchObject({
+        documentId: 'd1', collectionId: 'c1', chunkId: 'k1', order: 0, range: { start: 4, end: 31, endOrder: 1 }
+      })
+    })
+
+    it('offers each translation in another target language once one is chosen', async () => {
       const store = useTranslationStore()
       const wrapper = mountPanel()
       void store.translate(SOURCE)
@@ -218,7 +310,8 @@ describe('translation', () => {
       expect(retranslate.text()).toContain('Translate into German')
       await retranslate.trigger('click')
       await flushPromises()
-      expect(pending[0].body).toMatchObject({ target_language: 'deu' })
+      expect(pending[0].body).toMatchObject({ text: 'Pfarrer schrieb die Chronik', target_language: 'deu' })
+      expect(wrapper.findAll('[data-testid="translation-entry"]')).toHaveLength(2)
     })
   })
 

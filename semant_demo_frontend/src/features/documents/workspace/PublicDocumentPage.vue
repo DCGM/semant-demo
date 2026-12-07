@@ -43,8 +43,8 @@
         class="public-document__text"
         aria-label="Document text"
         data-testid="text-scroll"
-        @wheel.passive="sync.cancel()"
-        @touchstart.passive="sync.cancel()"
+        @wheel.passive="onTextScroll"
+        @touchstart.passive="onTextScroll"
       >
         <div v-if="text.error.value" class="text-negative q-mb-md" role="alert">{{ text.error.value }}</div>
         <q-btn
@@ -87,7 +87,35 @@
       </section>
     </DocumentWorkspace>
 
-    <!-- The general right sidebar; the public view is read-only and has no collection tools. -->
+    <!-- Translate (#349): a text selection's action, beside it until the reader clicks or scrolls. -->
+    <Teleport to="body">
+      <q-btn
+        v-if="selected"
+        class="public-document__translate"
+        :style="{ left: `${selected.x}px`, top: `${selected.y}px` }"
+        no-caps unelevated dense color="primary" icon="translate" label="Translate"
+        data-testid="selection-translate"
+        @mousedown.prevent
+        @click="translateSelection"
+      />
+    </Teleport>
+
+    <!-- The general right sidebar; the public view is read-only and has no collection tools. The
+         document's metadata stays the default panel (the lowest order); Translate opens on request. -->
+    <RightSidebarPanel
+      :id="DOCUMENT_SIDEBAR_PANELS.translation"
+      label="Translate"
+      icon="translate"
+      :order="3"
+      :busy="translation.loading"
+    >
+      <TranslationPanel
+        :document-id="documentId"
+        :collection-id="collectionId"
+        :selection="selected?.source ?? null"
+        empty-text="Select text in the document, then choose Translate beside it. Only the selected text is translated."
+      />
+    </RightSidebarPanel>
     <RightSidebarPanel :id="DOCUMENT_SIDEBAR_PANELS.metadata" label="Document" icon="description" :order="2">
       <DocumentMetadataPanel v-if="documentData" :document="documentData" />
       <div v-else class="text-caption text-grey-7">{{ documentError || 'Loading the document…' }}</div>
@@ -101,6 +129,9 @@ import { useRoute, useRouter } from 'vue-router'
 import type { Document, DocumentPage } from 'src/generated/api'
 import { errorStatus } from 'src/shared/api'
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
+import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
+import TranslationPanel from 'src/features/translation/TranslationPanel.vue'
+import { useTranslationStore, type TranslationSource } from 'src/features/translation/translationStore'
 import { useDocumentsRepository } from 'src/features/documents/useDocumentsRepository'
 import DocumentMetadataPanel from '../DocumentMetadataPanel.vue'
 import { createLayoutCache } from '../scan/pageAssets'
@@ -113,7 +144,7 @@ import { DOCUMENT_SIDEBAR_PANELS } from '../viewer/documentSidebar'
 import DocumentTextPane from '../viewer/DocumentTextPane.vue'
 import WhitespaceToggle from '../viewer/WhitespaceToggle.vue'
 import type { DocumentTextPaneApi, TextSelection } from '../viewer/documentTextPane'
-import { gapSize, missingChunksText, type ChunkRange, type TextPoint } from '../viewer/readerOffsets'
+import { gapSize, missingChunksText, rangeByChunk, rangeOrders, type ChunkRange, type TextPoint } from '../viewer/readerOffsets'
 import DocumentHeader from './DocumentHeader.vue'
 import DocumentWorkspace from './DocumentWorkspace.vue'
 import { fillHeight } from './fillHeight'
@@ -152,6 +183,8 @@ const preserveWhitespace = ref(true)
 const layouts = shallowRef(createLayoutCache())
 /** Whole-chunk evidence from a citation or a chunk-only deep link; not a selection. */
 const citedChunkId = ref<string | null>(null)
+/** `linkedRange` is a cited range (a translation's source, #349): shown over the text focus, dismissed by Escape. */
+const citedRange = ref(false)
 let citationGeneration = 0
 /** A passage opened by a deep link, until another interaction. */
 const linkedRange = shallowRef<ChunkRange | null>(null)
@@ -194,7 +227,8 @@ const sync = useTextScanSync({
 const back = computed(() => returnLink(route.query.from))
 const pageId = computed(() => typeof route.query.page === 'string' ? route.query.page : null)
 const firstOrder = computed(() => text.chunks.value[0]?.order ?? 0)
-const activeRange = computed(() => sync.textFocus.value?.range ?? linkedRange.value)
+const activeRange = computed(() =>
+  citedRange.value && linkedRange.value ? linkedRange.value : sync.textFocus.value?.range ?? linkedRange.value)
 /** The subtitle and byline, after the title in the header. */
 const detail = computed(() => {
   const d = documentData.value
@@ -247,6 +281,7 @@ function showInteractionOnScan (range: ChunkRange, options?: { markLine: boolean
   ++readerInteractions
   followPageOnceOpen = false
   linkedRange.value = null
+  citedRange.value = false
   void manifest.then(() => sync.showTextOnScan(range, options))
 }
 
@@ -257,21 +292,74 @@ function onLine (target: ScanTarget) {
 }
 
 function onTextClick (point: TextPoint | null) {
+  selected.value = null
   if (!point) return
   showInteractionOnScan({ chunkId: point.chunkId, start: point.charOffset, end: point.charOffset }, { markLine: true })
 }
 
-function onTextSelect ({ start, end }: TextSelection) {
+function onTextSelect ({ start, end }: TextSelection, e: MouseEvent) {
   const range = selectionRange(start, end, text.chunks.value)
-  if (range) showInteractionOnScan(range)
+  selected.value = null
+  if (!range) return
+  showInteractionOnScan(range)
+  if (range.end > range.start) selected.value = { source: translationSource(range), ...buttonPlace(e) }
+}
+
+// ── Translate (#349) ──
+// A selection can be translated, by anyone (the public document needs no sign-in; the anonymous
+// daily AI allowance applies), as in the collection reader: the server reads the text itself.
+const translation = useTranslationStore()
+const rightSidebar = useRightSidebarStore()
+/** The current text selection, as a translation source, and where its Translate button is. */
+const selected = shallowRef<{ source: TranslationSource, x: number, y: number } | null>(null)
+
+function translationSource (range: ChunkRange): TranslationSource {
+  const chunks = text.chunks.value
+  const parts = rangeByChunk(range, chunks)
+  const shown = chunks.filter(c => parts[c.id]).map(c => c.text.slice(parts[c.id]!.start, parts[c.id]!.end)).join('')
+  const orders = rangeOrders(range, chunks)
+  return {
+    documentId: props.documentId,
+    collectionId: collectionId.value,
+    ...range,
+    order: orders?.order ?? null,
+    endOrder: orders?.endOrder ?? null,
+    text: shown,
+    languageHint: documentData.value?.language ?? null
+  }
+}
+
+/** Below the pointer where the selection ended, kept inside the window. */
+function buttonPlace (e: MouseEvent): { x: number, y: number } {
+  return {
+    x: Math.max(8, Math.min(e.clientX - 40, window.innerWidth - 120)),
+    y: Math.max(8, Math.min(e.clientY + 14, window.innerHeight - 48))
+  }
+}
+
+function translateSelection () {
+  const source = selected.value?.source
+  if (!source) return
+  selected.value = null
+  void translation.translate(source)
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.translation)
+}
+
+/** The wheel or a touch scrolls the text: a focus still on its way is cancelled, and the button left behind goes. */
+function onTextScroll () {
+  sync.cancel()
+  selected.value = null
 }
 
 /** Keys that scroll the page cancel a focus still on its way, like the wheel (not in the scan viewer or a field). */
 function onKeydown (e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
-  if (e.key === 'Escape' && citedChunkId.value && !target?.closest?.('input, textarea, [contenteditable]')) {
+  if (e.key === 'Escape' && selected.value) selected.value = null
+  if (e.key === 'Escape' && (citedChunkId.value || citedRange.value) && !target?.closest?.('input, textarea, [contenteditable]')) {
     ++citationGeneration
     citedChunkId.value = null
+    if (citedRange.value) linkedRange.value = null
+    citedRange.value = false
     sync.clearCitationScan()
     clearReaderCitation()
     return
@@ -283,6 +371,8 @@ function onKeydown (e: KeyboardEvent) {
 
 async function open (documentId: string) {
   ++citationGeneration
+  selected.value = null
+  citedRange.value = false
   following = false
   followPageOnceOpen = false
   linkedRange.value = null
@@ -397,6 +487,16 @@ watch(requestedCitation, async (citation) => {
   if (generation !== citationGeneration || !chunk || citation.documentId !== props.documentId) return
   await nextTick()
   if (generation !== citationGeneration) return
+  if (citation.range) {
+    // An exact range (a translation's source, #349): marked as a linked passage is, outlined on the scan.
+    const range = { chunkId: chunk.id, start: citation.range.start, end: citation.range.end }
+    const untouched = mark === interactionMark()
+    linkedRange.value = range
+    citedRange.value = true
+    if (untouched) textPane.value?.revealRange(range)
+    void sync.showCitationOnScan(range, { focus: untouched })
+    return
+  }
   citedChunkId.value = chunk.id
   // As for a link: a click or selection made meanwhile wins, and the outline is still drawn.
   const untouched = mark === interactionMark()
@@ -424,6 +524,7 @@ watch(() => route.query.view, (view) => {
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => {
   ++citationGeneration
+  selected.value = null
   window.removeEventListener('keydown', onKeydown)
   sync.cancel()
   sync.clearCitationScan()
@@ -442,6 +543,11 @@ onBeforeUnmount(() => {
   position: relative;
   min-height: 100%;
   padding: 16px 20px 24px;
+}
+
+.public-document__translate {
+  position: fixed;
+  z-index: 3000;
 }
 
 .public-document__gap {
