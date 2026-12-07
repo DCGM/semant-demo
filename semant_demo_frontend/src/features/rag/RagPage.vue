@@ -90,6 +90,10 @@
               <div v-if="selectedRAG && !selectedRAG.history" class="text-caption text-grey-8" data-testid="rag-no-history">
                 Answers each question on its own, without the earlier conversation.
               </div>
+              <!-- Explain is offered only by configurations that explain. -->
+              <div v-if="selectedRAG?.explain" class="text-caption text-grey-8" data-testid="rag-explain-tip">
+                <b>Tip:</b> Označte část odpovědi a klikněte na <b>Explain</b> pro ověření tvrzení.
+              </div>
           </div>
           <!-- input box with send button -->
           <div class="col">
@@ -271,7 +275,7 @@ const nextMessageId = () => ++lastMessageId
 const greeting = (): Message => ({
   id: nextMessageId(),
   sender: 'AI',
-  text: 'Ahoj, máte na mě nějakou otázku?\n\n**Tip:** Označte část odpovědi a klikněte na **Explain** pro ověření tvrzení.'
+  text: 'Ahoj, máte na mě nějakou otázku?'
 })
 const messages = ref<Message[]>([greeting()])
 
@@ -612,7 +616,9 @@ const explainSelection = async () => {
         selectedText: selectionData.value.text,
         answer: aiMsg.text,
         history: ragHistory(messages.value.slice(0, msgIndex)),
-        chunkIds: (aiMsg.sources ?? []).map(source => source.id)
+        // Web results cannot be read again: an answer with only those has no sources to send,
+        // and the server says so without an AI operation.
+        chunkIds: (aiMsg.sources ?? []).every(source => source.origin === 'web') ? [] : (aiMsg.sources ?? []).map(source => source.id)
       }
     })
     if (!isCurrent()) return

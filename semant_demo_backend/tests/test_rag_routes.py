@@ -165,6 +165,14 @@ async def test_feedback_stores_its_sources_by_id_and_web_address(app_client, tmp
                                         [{"chunk_id": str(chunk), "origin": "corpus", "url": None}]]
 
 
+async def test_a_rating_with_a_long_web_address_is_kept_with_the_address_cut(app_client, tmp_path):
+    response = await app_client.post("/api/rag/feedback", json=feedback(1, sources=[
+        {"chunk_id": str(uuid4()), "origin": "web", "url": "https://example.org/" + "a" * 3000}]))
+
+    assert response.status_code == 200
+    assert len(stored_sources(tmp_path)[0][0]["url"]) == 2000
+
+
 async def test_failed_feedback_write_is_a_content_free_server_error(app_client, tmp_path, monkeypatch, caplog):
     async def failing(session, **values):
         raise RuntimeError(f"INSERT failed for {values['question']}")

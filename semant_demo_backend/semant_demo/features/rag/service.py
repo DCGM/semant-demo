@@ -149,7 +149,11 @@ async def explain(registry: RagRegistry, backends: SearchBackends, body: Explain
         if reason is not None:
             return Explanation(explanation=reason, chunk_ids=chunk_ids)
         result = await pipeline.explain_selection(request=request)
-    return Explanation(explanation=normalize_citations(str(result.get("explanation", ""))), chunk_ids=chunk_ids)
+    text = result.get("explanation") if isinstance(result, dict) else None
+    if not isinstance(text, str):
+        logger.error("RAG explanation has no text", extra={"rag.id": body.rag_id})
+        raise ServiceUnavailableError("The explanation could not be made.")
+    return Explanation(explanation=normalize_citations(text), chunk_ids=chunk_ids)
 
 
 async def save_feedback(session: AsyncSession, request: FeedbackRequest) -> None:

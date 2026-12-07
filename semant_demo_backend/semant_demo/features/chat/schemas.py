@@ -120,7 +120,9 @@ class SearchChatRequest(ContextChatRequest):
 
 
 class ChatSource(BaseModel):
-    """A chunk cited as ``[doc{citation}]`` in this answer. ``origin`` ``web``: a web search result
+    """A chunk cited as ``[doc{citation}]`` in this answer (the Chat assistant lists every passage
+    its answer was written from, cited or not, numbered as the model saw them, #932). ``origin``
+    ``web``: a web search result
     a Chat assistant pipeline used (#370, #932), with its ``url`` and ``title``; its ids are made up
     for this answer and name no corpus chunk or document."""
     citation: int

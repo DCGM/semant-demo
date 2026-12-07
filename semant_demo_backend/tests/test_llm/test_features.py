@@ -20,7 +20,7 @@ from semant_demo.adapters.llm.usage import LlmInputTooLarge, LlmOperationLimitEx
 from semant_demo.config import SCRIPT_PATH, Config
 from semant_demo.features.documents.schemas import Document
 from semant_demo.features.rag import service as rag_service
-from semant_demo.core.errors import InvalidRequestError
+from semant_demo.core.errors import InvalidRequestError, ServiceUnavailableError
 from semant_demo.features.rag.schemas import ExplainSelectionRequest, Explanation, RagChatRequest, RagRequest, \
     RagResponse, RagSearch
 from semant_demo.features.search.scoped import PublicCorpusRetriever
@@ -561,6 +561,18 @@ async def test_a_store_failure_reading_the_sources_is_a_safe_error_event(caplog)
 
     assert events == [{"event": "error", "code": "failed", "message": rag_service.SOURCES_UNAVAILABLE}]
     assert "query text" not in caplog.text
+
+
+@pytest.mark.parametrize("result", ["text", None, {"other": 1}, {"explanation": None}])
+async def test_an_explanation_without_text_is_a_safe_503(result):
+    class Odd(RecordingRag):
+        async def explain_selection(self, request):
+            return result
+
+    stored = hit("Stored")
+    with pytest.raises(ServiceUnavailableError, match="could not be made"):
+        await rag_service.explain(RagRegistry(instances={"r": Odd()}), rag_backends(stored), ExplainSelectionRequest(
+            rag_id="r", selected_text="A", answer="A [doc1]", chunk_ids=[stored.id]))
 
 
 def test_an_overlong_earlier_turn_is_cut_not_refused():
