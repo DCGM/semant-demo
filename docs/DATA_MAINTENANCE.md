@@ -199,8 +199,9 @@ python -m semant_demo.maintenance.page_import anchors --check check_after.json -
   A document that was not exported (ambiguous, conflicting) is reported as `not_exported`.
   The chunking parameters default to the legacy 0.6/768/1152; they are recorded in the
   manifest and every plan line.
-- **`assets`** writes only files, and reads the chunks read-only from the configured Weaviate.
-  Per document, in input order, it runs the converter (#540) against the stored chunks, then
+- **`assets`** writes only files, and reads the chunks read-only from the configured Weaviate
+  (a document may have any number of chunks, read in queries of at most `QUERY_MAXIMUM_RESULTS`,
+  #939). Per document, in input order, it runs the converter (#540) against the stored chunks, then
   per page:
   - makes the stored scan, a **derived viewing JPEG**, from the original source JPEG with the
     fixed import profile v1 (below). The originals stay in source storage, and a stored scan
