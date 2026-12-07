@@ -34,7 +34,6 @@ Logs never carry the question, the history, document text or the answer.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from collections.abc import AsyncGenerator, Sequence
@@ -52,8 +51,8 @@ from semant_demo.adapters.weaviate.tags import TagRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.core.errors import NotFoundError, ServiceUnavailableError
 from semant_demo.features.chat import collection_evidence, results_evidence
-from semant_demo.features.chat.collection_evidence import CollectionChatSettings, CollectionFacts, StoreFacts, \
-    gather_collection
+from semant_demo.features.chat.collection_evidence import CollectionChatSettings, CollectionFacts, CollectionInfo, \
+    StoreFacts, gather_collection
 from semant_demo.features.chat.document_evidence import PLAN_FOCUS_CHARS, DocumentChatSettings, DocumentRetriever, \
     ScopedRetriever, gather_evidence, plan_retrieval
 from semant_demo.features.chat.document_focus import Focus, SpanReader, resolve_focus
@@ -70,9 +69,7 @@ from semant_demo.features.search.schemas import SearchFiltersResponse, SearchRes
 from semant_demo.features.search.scoped import CollectionRetriever, PassageRetriever, ResultsRetriever
 from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
 from semant_demo.features.summarization.templated import SummaryInput, TemplatedSearchResultsSummarizer
-from semant_demo.features.user_collections import service as collections_service
 from semant_demo.features.user_collections.access import Principal
-from semant_demo.features.user_collections.schemas import CollectionStats
 
 logger = logging.getLogger(__name__)
 
@@ -783,14 +780,12 @@ async def _read_search_results(backends: search_service.SearchBackends, user: Pr
 @dataclass(frozen=True)
 class CollectionChat:
     """An authorized collection chat question (#247): the collection's passages are readable only
-    through ``retriever`` (``CollectionRetriever``) and its facts through ``facts``; ``stats`` were
-    read when the request was checked. While the answer is streamed, inside its operation
-    (``answer_events``), one planning call chooses a search within the collection (or none) and the
-    facts to read (``collection_evidence``)."""
+    through ``retriever`` (``CollectionRetriever``) and its facts through ``facts``. While the answer
+    is streamed, inside its operation (``answer_events``, so after the allowance admitted it), the
+    collection's name, description and statistics are read (``read_info``), then one planning call
+    chooses a search within the collection (or none) and the facts to read (``collection_evidence``)."""
     request: CollectionChatRequest
-    name: str
-    description: str | None
-    stats: CollectionStats
+    read_info: Callable[[], Awaitable[CollectionInfo]]
     retriever: PassageRetriever
     facts: CollectionFacts
     documents: DocumentRepository
@@ -802,13 +797,14 @@ class CollectionChat:
         return answer_events(llm, operation, lambda: self.prepare(llm))
 
     async def prepare(self, llm: StreamingLlm) -> PreparedChat:
-        scope = collection_evidence.scope_line(self.name, self.description, self.stats.documents_count)
+        info = await self.read_info()
+        scope = collection_evidence.scope_line(info.name, info.description, info.stats.documents_count)
         plan = await collection_evidence.plan_retrieval(llm, FEATURE, scope, self.request, self.settings)
         last_answer = next((turn for turn in reversed(self.request.history) if turn.role == "assistant"), None)
-        evidence = await gather_collection(plan, self.retriever, self.documents, self.facts, self.stats,
+        evidence = await gather_collection(plan, self.retriever, self.documents, self.facts, info.stats,
                                            self.settings, last_answer.chunk_ids if last_answer else [],
                                            self.settings.evidence_tokens * CHARS_PER_TOKEN)
-        total = self.stats.chunks_count
+        total = info.stats.chunks_count
         framing = CollectionFraming(scope, evidence.facts_text, evidence.method is not None, total)
         prepared = fit_request(framing, evidence.hits, self.request, self.max_input_tokens,
                                self.settings.history_tokens * CHARS_PER_TOKEN)
@@ -823,15 +819,13 @@ async def prepare_collection_chat(documents: DocumentRepository, collections: Us
                                   settings: CollectionChatSettings = CollectionChatSettings()) -> CollectionChat:
     """A question about the collection ``collection_id``, checked before anything is streamed:
     collection read access (``AuthenticationRequired`` without a user, ``NotFoundError`` for an
-    outsider, before anything else is read) and the search vector (``InvalidRequestError``). The
-    collection's name, description and statistics are read now; its passages and other facts while
-    streaming (:class:`CollectionChat`)."""
+    outsider) and the search vector (``InvalidRequestError``). Nothing else is read before the
+    answer's operation is admitted: the collection's name, description, statistics, passages and
+    facts are read while streaming (:class:`CollectionChat`)."""
     scope = await search_service.collection_scope(backends, user, collection_id, request.vector)
-    collection, stats = await asyncio.gather(collections_service.get_collection(collections, user, collection_id),
-                                             collections_service.get_collection_stats(collections, user,
-                                                                                      collection_id))
+    facts = StoreFacts(collections, tags, documents, user, collection_id)
     limits = llm.catalog.policy(FEATURE).limits
-    return CollectionChat(request=request, name=collection.name, description=collection.description, stats=stats,
-                          retriever=CollectionRetriever(documents, backends, scope),
-                          facts=StoreFacts(collections, tags, documents, user, collection_id), documents=documents,
-                          settings=settings, max_input_tokens=limits.max_input_tokens)
+    return CollectionChat(request=request, read_info=facts.info, retriever=CollectionRetriever(documents, backends,
+                                                                                               scope),
+                          facts=facts, documents=documents, settings=settings,
+                          max_input_tokens=limits.max_input_tokens)

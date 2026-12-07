@@ -362,8 +362,9 @@ class DocumentRepository:
         )
 
     async def browse_by_year(self, collection_id: UUID | None = None, limit: int = 50, offset: int = 0,
-                             conditions: Sequence[Condition] = ()) -> DocumentBrowse:
-        """One page of the documents of ``browse`` (without its substring filters) in a stable
+                             conditions: Sequence[Condition] = (), author: str | None = None) -> DocumentBrowse:
+        """One page of the documents of ``browse`` (of its substring filters only ``author``, a text
+        one of the authors' words contains) in a stable
         order: publication year, oldest first, then id; the documents without a year follow all
         dated ones, by id.
 
@@ -376,7 +377,7 @@ class DocumentRepository:
         caller to ensure. A document whose year changes between those reads may be missed or
         repeated on that page, never shown as undated."""
         documents = self.client.collections.get(self.collectionNames.document_collection_name)
-        filters = await self._browse_filter(collection_id, conditions)
+        filters = await self._browse_filter(collection_id, conditions, author=author)
         dated = Filter.by_property(YEAR).greater_or_equal(_LOWEST_YEAR)
         dated_filters = dated if filters is None else Filter.all_of([filters, dated])
         total = (await documents.aggregate.over_all(filters=filters, total_count=True)).total_count or 0

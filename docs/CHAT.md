@@ -121,12 +121,14 @@ How a chat chooses the passages it answers from.
   (queries within the collection, the last answer's cited chunks first, checked when read, one
   neighbour on each side) or `none`, and besides `facts` (user decision, 2026-12-07, instead of
   ADR 0012's model tools): `stats` (the collection's counts), `tags` (at most 100, by name, each
-  definition cut to 300 characters) and `documents` (at most 50 with title, authors, year, language,
-  publisher and type, and how many match; optionally filtered by title, author, years or language).
-  The answer is told the collection's name, description and document count always; the facts come
-  as one uncited block before the passages, at most half of `COLLECTION_CHAT_EVIDENCE_TOKENS` beside
-  a search, so only passages are cited. The `end` event lists the facts (`facts`); `retrieval` is
-  null when no passages were read. The members are never given to the model (ADR 0012).
+  definition cut to 300 characters) and `documents` (the 50 oldest with title, authors, year,
+  language, publisher and type, and how many match; optionally filtered by title words, an author's
+  name, years or language). The answer is told the collection's name, description and document count
+  always (read after the allowance admitted the question); the facts come as one uncited block before
+  the passages (statistics, documents, then tags), at most half of `COLLECTION_CHAT_EVIDENCE_TOKENS`
+  when the search found passages, so only passages are cited. The `end` event lists the facts given
+  (`facts`; a section left out for room is not listed); `retrieval` is null when no passages were
+  read. The members are never given to the model (ADR 0012).
 - **Selection first.** With a selection or open annotation, its chunks and two neighbours on each
   side are read first; the plan fills the rest of the budget.
 - **Summary.** The summarizer's configured prompt over a fixed set (Search: the chat's first 20

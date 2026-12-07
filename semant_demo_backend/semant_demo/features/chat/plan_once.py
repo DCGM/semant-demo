@@ -27,6 +27,7 @@ from typing import Literal
 from uuid import UUID
 
 from semant_demo.features.chat.schemas import ChatFact, ChatTurn, ContextChatRequest
+from semant_demo.features.documents.criteria import MAX_TITLE_WORDS, MIN_WORD_LENGTH, TITLE_WORD
 from semant_demo.features.search.scoped import PassageRetriever
 
 logger = logging.getLogger(__name__)
@@ -67,8 +68,10 @@ class PlanOnceSettings:
 
 @dataclass(frozen=True)
 class DocumentFilter:
-    """Which documents a ``documents`` fact lists (#247): a title or an author containing the text,
-    a publication year range, a language code. Nothing set: all."""
+    """Which documents a ``documents`` fact lists (#247): ``title`` words that must all occur in the
+    title (as the title filter of ``DocumentFilters``), a word occurring in an ``author`` (the
+    longest word of the name the model gave: the store matches one word of a list of authors), a
+    publication year range (in order), a language code. Nothing set: all."""
     title: str | None = None
     author: str | None = None
     year_min: int | None = None
@@ -138,10 +141,13 @@ def _document_filter(value: object) -> DocumentFilter | None:
         return None
 
     def text(key: str) -> str | None:
-        # The store matches the text as a wildcard pattern; the model's text holds no wildcards.
         item = value.get(key)
-        return item.replace("*", "").replace("?", "").strip()[:MAX_FILTER_CHARS] or None \
-            if isinstance(item, str) else None
+        return item.strip()[:MAX_FILTER_CHARS] or None if isinstance(item, str) else None
+
+    def words(key: str) -> list[str]:
+        # Words as the title filter splits them; the store's wildcards (* ?) are never part of one.
+        found = text(key)
+        return [word for word in TITLE_WORD.findall(found) if len(word) >= MIN_WORD_LENGTH] if found else []
 
     def year(key: str) -> int | None:
         item = value.get(key)
@@ -149,8 +155,14 @@ def _document_filter(value: object) -> DocumentFilter | None:
         valid = isinstance(item, int) and not isinstance(item, bool) and 1 <= item <= datetime.now(UTC).year
         return item if valid else None
 
-    found = DocumentFilter(title=text("title"), author=text("author"), year_min=year("year_min"),
-                           year_max=year("year_max"), language=text("language"))
+    title = list(dict.fromkeys(words("title")))[:MAX_TITLE_WORDS]
+    author = max(words("author"), key=len, default=None)
+    first, last = year("year_min"), year("year_max")
+    if first is not None and last is not None and first > last:
+        first, last = last, first
+    language = text("language")
+    found = DocumentFilter(title=" ".join(title) or None, author=author, year_min=first, year_max=last,
+                           language="".join(TITLE_WORD.findall(language)) or None if language else None)
     return None if found == DocumentFilter() else found
 
 

@@ -6,10 +6,13 @@ Fixture: see tests/integration/test_results_scope.py. "chronicles" (owner, share
 holds chronicle_1, chronicle_2 and the letters' chunks; "newspapers" (owner only) holds chronicle_3
 and the gazette's.
 """
+import json
 from uuid import UUID
 
 import pytest
 
+from semant_demo.features.chat.collection_evidence import StoreFacts
+from semant_demo.features.chat.plan_once import parse_plan
 from semant_demo.features.search import service
 from semant_demo.features.search.schemas import SearchType
 from semant_demo.features.search.scoped import CollectionRetriever
@@ -78,3 +81,40 @@ async def test_restricted_documents_are_read_in_their_collection_and_public_ones
     assert keys_of(ids, await chronicles.search("hejtman Jan Novák", 5))[0] == "chronicle_1"
     # No public fallback: the public chronicle_1 is not in "newspapers".
     assert "chronicle_1" not in keys_of(ids, await newspapers.search("hejtman Jan Novák", 5))
+
+
+###########################
+# Facts: documents listed #
+###########################
+
+def listed(browse):
+    return [document.title for document in browse.items], browse.total_count
+
+
+@pytest.fixture
+def facts(collections, documents, corpus, ids):
+    """The facts of ``collection`` read for the owner (#247)."""
+    def build(collection):
+        return StoreFacts(collections, None, documents, user(corpus, "owner"), ids.col[collection])
+    return build
+
+
+async def test_documents_are_listed_oldest_first_with_the_undated_last(facts):
+    assert listed(await facts("newspapers").documents(None, 50)) == (["Kronika obce Lhota", "Pražský věstník"], 2)
+    assert listed(await facts("chronicles").documents(None, 1)) == (["Kronika obce Lhota"], 2)
+
+
+@pytest.mark.parametrize("given, expected", [
+    ({"author": "Václav Kronikář"}, ["Kronika obce Lhota"]),
+    ({"author": "Marie Pisatelová"}, ["Dopisy z Prahy"]),
+    ({"title": "Dopisy Prahy"}, ["Dopisy z Prahy"]),
+    ({"title": "Dopisy Brna"}, []),
+    ({"year_min": 1900, "year_max": 1850}, ["Kronika obce Lhota"]),
+    ({"language": "ces", "year_min": 1900}, ["Dopisy z Prahy"]),
+])
+async def test_documents_are_filtered_as_the_plan_asks_with_whole_names(facts, given, expected):
+    # The model's filter as the plan parses it: a whole name, several title words, a reversed range.
+    plan = parse_plan(json.dumps({"action": "none", "facts": ["documents"], "documents": given}), "q", 3,
+                      ("none",), ("documents",))
+
+    assert listed(await facts("chronicles").documents(plan.document_filter, 50)) == (expected, len(expected))

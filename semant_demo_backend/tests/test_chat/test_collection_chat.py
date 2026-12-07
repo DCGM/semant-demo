@@ -1,6 +1,7 @@
 """Collection chat (#247; features/chat/collection_evidence.py, service.CollectionChat): one planning
 call chooses a search within the collection (or none) and the collection facts to read; facts are
 an uncited block, only passages are numbered; access is checked before anything is read."""
+import asyncio
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -9,10 +10,10 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from semant_demo.core.errors import NotFoundError
+from semant_demo.core.errors import NotFoundError, ServiceUnavailableError
 from semant_demo.features.annotations.schemas import Tag
 from semant_demo.features.chat import collection_evidence, service
-from semant_demo.features.chat.collection_evidence import CollectionChatSettings
+from semant_demo.features.chat.collection_evidence import CollectionChatSettings, CollectionInfo
 from semant_demo.features.chat.plan_once import DocumentFilter, Plan, parse_plan
 from semant_demo.features.chat.schemas import ChatTurn, CollectionChatRequest
 from semant_demo.features.documents.schemas import Document, DocumentBrowse
@@ -64,9 +65,11 @@ def ask(question="Kdo byl hejtman?", history=()) -> CollectionChatRequest:
 
 async def answer(llm, corpus: ResultsCorpus, facts: FakeFacts, request: CollectionChatRequest | None = None,
                  settings=CollectionChatSettings(), description: str | None = "Kroniky obcí"):
-    chat = service.CollectionChat(request=request or ask(), name="Kroniky", description=description, stats=STATS,
-                                  retriever=corpus, facts=facts, documents=corpus, settings=settings,
-                                  max_input_tokens=48000)
+    async def read_info():
+        return CollectionInfo("Kroniky", description, STATS)
+
+    chat = service.CollectionChat(request=request or ask(), read_info=read_info, retriever=corpus, facts=facts,
+                                  documents=corpus, settings=settings, max_input_tokens=48000)
     return [event async for event in chat.events(llm, FakeOperation())]
 
 
@@ -76,12 +79,22 @@ def prompt(llm) -> str:
 
 def test_the_plan_takes_only_allowed_facts_and_a_usable_document_filter():
     reply = plan(facts=["documents", "members", "stats", "stats"],
-                 documents={"title": " Kron*ika? ", "year_min": 1800, "year_max": 3000, "author": 5, "language": "ces"})
+                 documents={"title": " Kron*ika? obce a", "year_min": 1800, "year_max": 3000, "author": 5,
+                            "language": "ces"})
 
     parsed = parse_plan(reply, "q", 3, ("search", "none"), ("stats", "tags", "documents"))
 
     assert parsed.facts == ("stats", "documents")
-    assert parsed.document_filter == DocumentFilter(title="Kronika", year_min=1800, language="ces")
+    # Title words as the title filter splits them (wildcards split words, one-letter words dropped).
+    assert parsed.document_filter == DocumentFilter(title="Kron ika obce", year_min=1800, language="ces")
+
+
+def test_a_reversed_year_range_is_put_in_order_and_an_author_is_matched_by_its_longest_word():
+    reply = plan(facts=["documents"], documents={"year_min": 1900, "year_max": 1850, "author": "Jan Novák"})
+
+    parsed = parse_plan(reply, "q", 3, ("search",), ("documents",))
+
+    assert parsed.document_filter == DocumentFilter(author="Novák", year_min=1850, year_max=1900)
 
 
 def test_facts_are_ignored_where_a_chat_allows_none_and_an_unusable_reply_reads_no_facts():
@@ -159,8 +172,65 @@ async def test_documents_are_listed_with_metadata_under_the_planned_filter():
     await answer(llm, ResultsCorpus(), facts, settings=CollectionChatSettings(max_documents=2))
 
     assert facts.listings == [(DocumentFilter(author="Novák", year_min=1900), 2)]
-    assert ('Documents matching author containing "Novák", year 1900–… (the first 2 of 30):\n'
-            "- Kronika 0; Jan Novák; 1900; ces\n- Kronika 1; Jan Novák; 1901; ces") in prompt(llm)
+    assert ('Documents matching an author\'s name containing "Novák", year 1900–… (the 2 oldest of 30; undated ones '
+            "last):\n- Kronika 0; Jan Novák; 1900; ces\n- Kronika 1; Jan Novák; 1901; ces") in prompt(llm)
+
+
+async def test_short_facts_come_before_the_tags_and_only_the_facts_given_are_reported():
+    corpus = ResultsCorpus()
+    hit = corpus.add("Hejtman")
+    corpus.ranked["hejtman"] = [hit]
+    documents = [Document(id=uuid4(), library="mzk", title="Kronika")]
+    facts = FakeFacts(tags=[tag(f"Štítek {i}", "d" * 280) for i in range(100)], documents=documents)
+    llm = FakeLlm(plan=plan(facts=["tags", "documents", "stats"]))
+
+    events = await answer(llm, corpus, facts, settings=CollectionChatSettings(evidence_tokens=2000))
+
+    block = prompt(llm).split("Facts about the collection:\n")[1]
+    assert block.index("Statistics:") < block.index("Documents (1, oldest first):") < block.index("Tags (")
+    assert events[-1].facts == ["stats", "documents", "tags"]
+
+    # A first section too long to cut a line of: neither it nor the later ones are given or reported.
+    llm = FakeLlm(plan=plan(facts=["tags", "documents"]))
+    events = await answer(llm, corpus, FakeFacts(tags=[tag("x" * 9000)], documents=documents),
+                          settings=CollectionChatSettings(evidence_tokens=1000, tag_definition_chars=10))
+    assert "Tags" not in prompt(llm) and events[-1].facts == ["documents"]
+
+
+async def test_without_passages_found_the_facts_get_the_whole_budget():
+    facts = FakeFacts(tags=[tag(f"Štítek {i}", "d" * 280) for i in range(100)])
+    llm = FakeLlm(plan=plan(facts=["tags"]))
+
+    await answer(llm, ResultsCorpus(), facts, settings=CollectionChatSettings(evidence_tokens=2000))
+
+    block = prompt(llm).split("Facts about the collection:\n")[1].split("\n\nNone of the")[0]
+    assert 2000 * 4 // 2 < len(block) <= 2000 * 4
+
+
+class FailingFacts(FakeFacts):
+    def __init__(self, started: list[str]):
+        super().__init__()
+        self.started = started
+
+    async def tags(self):
+        self.started.append("tags")
+        await asyncio.sleep(0)
+        raise ServiceUnavailableError("store down")
+
+
+async def test_a_failing_fact_cancels_the_search_and_ends_the_answer():
+    started: list[str] = []
+
+    class SlowCorpus(ResultsCorpus):
+        async def search(self, query, limit):
+            started.append("search")
+            await asyncio.sleep(10)
+            return []
+
+    events = await answer(FakeLlm(plan=plan(facts=["tags"])), SlowCorpus(), FailingFacts(started))
+
+    assert sorted(started) == ["search", "tags"]
+    assert (events[-1].event, events[-1].code) == ("error", "failed")
 
 
 async def test_with_a_search_the_facts_get_at_most_half_of_the_budget():
@@ -196,6 +266,23 @@ def test_a_collection_is_not_summarized_and_takes_no_other_fields():
         CollectionChatRequest(question="Q", chunk_ids=[])
 
 
+async def test_the_collection_is_read_inside_the_answers_operation():
+    log: list[str] = []
+
+    async def read_info():
+        log.append("info")
+        return CollectionInfo("Kroniky", None, STATS)
+
+    chat = service.CollectionChat(request=ask(), read_info=read_info, retriever=ResultsCorpus(), facts=FakeFacts(),
+                                  documents=ResultsCorpus(), settings=CollectionChatSettings(), max_input_tokens=48000)
+    operation = FakeOperation()
+    operation.events = log
+    events = [event async for event in chat.events(FakeLlm(plan=plan("none"), log=log), operation)]
+
+    assert events[-1].event == "end"
+    assert log.index("enter") < log.index("info") < log.index("plan")
+
+
 class ReadableCollections(FakeCollections):
     """Also reads a collection and its statistics; records reads."""
 
@@ -219,7 +306,7 @@ def collection_backends():
     return SimpleNamespace(**{**built.__dict__, "collections": ReadableCollections()}), chunks
 
 
-async def test_a_readable_collection_is_checked_and_scoped_before_streaming():
+async def test_a_readable_collection_is_checked_and_scoped_before_streaming_and_read_after():
     found, chunks = collection_backends()
     llm = FakeLlm()
 
@@ -227,10 +314,13 @@ async def test_a_readable_collection_is_checked_and_scoped_before_streaming():
                                                  str(COLLECTION), ask())
 
     assert isinstance(chat, service.CollectionChat)
-    assert (chat.name, chat.stats) == ("Kroniky", STATS)
     restrictions = chat.retriever.scope.restrictions
     assert restrictions.collection_id == restrictions.readable_collection_id == COLLECTION
     assert restrictions.chunk_ids is None and chunks.queries == [] and llm.plans == []
+    # Only the access check before the allowance admits the answer; the collection is read in it.
+    assert found.collections.reads == []
+    info = await chat.read_info()
+    assert (info.name, info.stats) == ("Kroniky", STATS) and sorted(found.collections.reads) == ["collection", "stats"]
 
 
 @pytest.mark.parametrize(("user", "error"), [(None, AuthenticationRequired), (OTHER, NotFoundError)])
