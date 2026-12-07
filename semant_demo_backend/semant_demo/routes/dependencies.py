@@ -27,7 +27,7 @@ from semant_demo.features.search.vectors import SearchVectors
 from semant_demo.features.rag.registry import RagRegistry
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Callable
 
 #summarizer
 from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
@@ -137,8 +137,15 @@ def get_llm(connection: HTTPConnection) -> LlmGateway:
 async def get_summarizer(connection: HTTPConnection) -> TemplatedSearchResultsSummarizer:
     return get_resources(connection).get_summarizer()
 
-async def get_document_summarizer(connection: HTTPConnection) -> TemplatedDocumentSummarizer:
-    return get_resources(connection).get_document_summarizer()
+def get_summarizer_loader(connection: HTTPConnection) -> Callable[[], TemplatedSearchResultsSummarizer]:
+    """Loads the search summarizer when called: in Search chat only a summary request needs it
+    (#651), after its access checks, so its configuration cannot fail a question or a denial."""
+    return get_resources(connection).get_summarizer
+
+def get_document_summarizer_loader(connection: HTTPConnection) -> Callable[[], TemplatedDocumentSummarizer]:
+    """Loads the document summarizer when called: only a summary request needs it (#651), after its
+    access checks, so its configuration cannot fail a document chat question or a denial."""
+    return get_resources(connection).get_document_summarizer
 
 def get_rag_registry(connection: HTTPConnection) -> RagRegistry:
     return get_resources(connection).rag

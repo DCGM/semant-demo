@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 
-import { ResponseError } from 'src/generated/api'
-import useScopedChat, { chatTokens, citedSources, historyTurns, type ChatAnswer, type ChatMessage, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
+import { SummaryLength } from 'src/generated/api'
+import useScopedChat, { chatTokens, historyTurns, type ChatMessage, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
 import { documentChatKey, loadConversation } from 'src/features/chat/chatStorage'
 import { muteConsole } from './console'
 
@@ -41,15 +41,6 @@ describe('chatTokens', () => {
       { type: 'text', value: ' b ' },
       { type: 'text', value: '.' }
     ])
-  })
-})
-
-describe('citedSources', () => {
-  const candidate = (chunkId: string) => ({ chunkId, documentId: 'd1', order: 1, fromPage: 1, toPage: 1 })
-
-  it('maps [docN] to the Nth candidate in order of first citation, leaving out unknown numbers', () => {
-    expect(citedSources('B [doc2], A [doc1], again [doc2], none [doc9].', [candidate('a'), candidate('b')]))
-      .toEqual([{ ...candidate('b'), citation: 2 }, { ...candidate('a'), citation: 1 }])
   })
 })
 
@@ -253,7 +244,8 @@ describe('useScopedChat', () => {
       kind: 'search',
       chunkIds: chunkIds.value,
       criteria: { textQuery: 'fire', documentFilters: { languages: ['ces'] } },
-      userCollectionId: 'c1'
+      userCollectionId: 'c1',
+      vector: 'gemma'
     }), { keepOnScopeChange: true }))!
     return { chat, chunkIds, scope }
   }
@@ -313,7 +305,8 @@ describe('useScopedChat', () => {
       history: [],
       chunk_ids: ['r1', 'r2', 'r3'],
       criteria: { text_query: 'fire', document_filters: { languages: ['ces'] } },
-      user_collection_id: 'c1'
+      user_collection_id: 'c1',
+      vector: 'gemma'
     })
 
     // Other results (another search) are a new scope too.
@@ -346,84 +339,88 @@ describe('useScopedChat', () => {
   })
 
   describe('summarize', () => {
-    const summary = (text: string, coverage?: ChatAnswer['coverage']): ChatAnswer => ({
-      text,
-      sources: [{ citation: 2, chunkId: 'c2', documentId: 'd1', order: 2, fromPage: 1, toPage: 1 }],
-      coverage
-    })
-
-    it('adds the summary as an answer with its sources and coverage, and a follow-up carries them', async () => {
+    // #651: the chat route summarizes the scope and streams the summary like an answer.
+    it('asks the document route for a summary without the conversation and adds it as an answer a follow-up carries', async () => {
       const { chat } = mountChat()
-      let scopeSeen: unknown
+      const asked = chat.ask('Who?')
+      await flush()
+      streams[0].push({ event: 'delta', text: 'Jan [doc1].' })
+      streams[0].push({ event: 'sources', sources: [wireSource(1, 'c1')] })
+      streams[0].push({ event: 'end', coverage: 'all', used_chunks: 2, total_chunks: 2 })
+      streams[0].close()
+      await asked
 
-      await chat.summarize('Summarize briefly', async (scope) => {
-        scopeSeen = scope
-        return summary('A fire [doc2].', { coverage: 'part', usedChunks: 40, totalChunks: 55 })
-      })
+      const summarizing = chat.summarize(SummaryLength.detailed)
+      await flush()
+      streams[1].push({ event: 'delta', text: 'A fire [doc2].' })
+      streams[1].push({ event: 'sources', sources: [wireSource(2, 'c2')] })
+      streams[1].push({ event: 'end', coverage: 'part', used_chunks: 40, total_chunks: 55 })
+      streams[1].close()
+      await summarizing
 
-      expect(scopeSeen).toEqual({ kind: 'document', collectionId: 'c1', documentId: 'd1' })
-      expect(chat.messages.value.map(m => [m.role, m.text, m.status])).toEqual([
-        ['user', 'Summarize briefly', 'done'], ['assistant', 'A fire [doc2].', 'done']])
-      expect(chat.messages.value[1].sources.map(s => [s.chunkId, s.label])).toEqual([['c2', 1]])
-      expect(chat.messages.value[1].coverage).toEqual({ coverage: 'part', usedChunks: 40, totalChunks: 55 })
-      expect(chat.streaming.value).toBe(false)
+      expect(requests[1].url).toMatch(/\/user_collections\/c1\/documents\/d1\/chat$/)
+      expect(requests[1].body).toEqual({ summarize: 'detailed' })
+      expect(chat.messages.value.slice(2).map(m => [m.role, m.text, m.status])).toEqual([
+        ['user', 'Summarize in detail', 'done'], ['assistant', 'A fire [doc2].', 'done']])
+      expect(chat.messages.value[3].sources.map(s => [s.chunkId, s.label])).toEqual([['c2', 2]])
+      expect(chat.messages.value[3].coverage).toEqual({ coverage: 'part', usedChunks: 40, totalChunks: 55 })
 
       const followUp = chat.ask('Why?')
       await flush()
-      expect((requests[0].body as { history: unknown[] }).history).toEqual([
-        { role: 'user', text: 'Summarize briefly', chunk_ids: [] },
+      expect((requests[2].body as { history: unknown[] }).history.slice(2)).toEqual([
+        { role: 'user', text: 'Summarize in detail', chunk_ids: [] },
         { role: 'assistant', text: 'A fire [doc1].', chunk_ids: ['c2'] }
       ])
-      streams[0].close()
+      streams[2].close()
       await followUp
     })
 
-    it('shows a failed summary\'s safe message', async () => {
-      muteConsole('error')
-      const { chat } = mountChat()
-      const failed = new ResponseError(new Response(JSON.stringify({ detail: 'The summary could not be generated.' }), { status: 502 }))
+    it('asks the Search route for a summary of the chat\'s results', async () => {
+      const scope = effectScope()
+      const chat = scope.run(() => useScopedChat(() => ({
+        kind: 'search', chunkIds: ['r2', 'r1'], criteria: { textQuery: 'fire' }, userCollectionId: null, vector: null
+      })))!
 
-      await chat.summarize('Summarize briefly', () => Promise.reject(failed))
-
-      expect([chat.messages.value[1].status, chat.messages.value[1].error]).toEqual(['error', 'The summary could not be generated.'])
-    })
-
-    it('shows a summary that failed with a fallback as an error and leaves it out of the history', async () => {
-      const { chat } = mountChat()
-
-      await chat.summarize('Summarize briefly', async () => ({ text: '', sources: [], error: 'The summary could not be generated.' }))
-
-      expect([chat.messages.value[1].status, chat.messages.value[1].error, chat.messages.value[1].text])
-        .toEqual(['error', 'The summary could not be generated.', ''])
-      expect(historyTurns(chat.messages.value)).toEqual([])
-    })
-
-    it('stop aborts the summary request and keeps the conversation usable', async () => {
-      const { chat } = mountChat()
-      let aborted = false
-
-      const running = chat.summarize('Summarize briefly', (_scope, signal) => new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => { aborted = true; reject(new DOMException('aborted', 'AbortError')) })
-      }))
+      const summarizing = chat.summarize(SummaryLength.short)
       await flush()
-      expect(chat.streaming.value).toBe(true)
-      chat.stop()
-      await running
+      streams[0].close()
+      await summarizing
 
-      expect([aborted, chat.messages.value[1].status, chat.messages.value[1].error, chat.streaming.value])
-        .toEqual([true, 'stopped', undefined, false])
+      expect(requests[0].url).toMatch(/\/search\/chat$/)
+      expect(requests[0].body).toEqual({
+        summarize: 'short',
+        chunk_ids: ['r2', 'r1'],
+        criteria: expect.objectContaining({ text_query: 'fire' }),
+        user_collection_id: null,
+        vector: null
+      })
+      expect(chat.messages.value[0].text).toBe('Summarize briefly')
+      scope.stop()
+    })
+
+    it('shows a failed summary\'s message and leaves it out of the history', async () => {
+      const { chat } = mountChat()
+
+      const summarizing = chat.summarize(SummaryLength.short)
+      await flush()
+      streams[0].push({ event: 'error', code: 'failed', message: 'The summary could not be made.' })
+      streams[0].close()
+      await summarizing
+
+      expect([chat.messages.value[1].status, chat.messages.value[1].error]).toEqual(['error', 'The summary could not be made.'])
+      expect(historyTurns(chat.messages.value)).toEqual([])
     })
 
     it('drops a late summary after the document changed', async () => {
       const { chat, documentId } = mountChat()
-      let finish!: (answer: ChatAnswer) => void
 
-      const running = chat.summarize('Summarize briefly', () => new Promise(resolve => { finish = resolve }))
+      const summarizing = chat.summarize(SummaryLength.short)
       await flush()
       documentId.value = 'd2'
       await nextTick()
-      finish(summary('Late [doc2].'))
-      await running
+      streams[0].push({ event: 'delta', text: 'Late [doc2].' })
+      streams[0].close()
+      await summarizing
 
       expect([chat.messages.value, chat.streaming.value]).toEqual([[], false])
     })

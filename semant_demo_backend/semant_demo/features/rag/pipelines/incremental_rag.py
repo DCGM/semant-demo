@@ -27,10 +27,10 @@ from semant_demo.adapters.llm.usage import LlmRequestRefused
 from semant_demo.features.rag.citations import check_citations
 from semant_demo.features.rag.registry import BaseRag, register_rag_class
 from semant_demo.config import Config
-from semant_demo.features.search.schemas import SearchResponse, SearchRequest, SearchResultChunk
+from semant_demo.features.search.schemas import SearchResultChunk, SearchType
 from semant_demo.features.documents.schemas import Document
 from semant_demo.features.rag.schemas import RagRequest, RagResponse, ExplainRequest
-from semant_demo.features.search.service import Retriever
+from semant_demo.features.search.scoped import ChunkRetriever, Narrowing
 #import prompts from prompt file
 from semant_demo.features.rag.pipelines.incremental_rag_prompts import *
 
@@ -91,6 +91,9 @@ class AdaptiveRagState(TypedDict):
 
 @register_rag_class
 class IncrementalAdaptiveRagGenerator(BaseRag):
+    supports_history = True
+    supports_explain = True
+
     def __init__(self, global_config: Config, param_config, llm=None):
         super().__init__(global_config, param_config, llm)
 
@@ -252,7 +255,7 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
         return clean_doc
 
     #function that converts incomming search results to desired format
-    def _format_weaviate_context(self, results: list[SearchResponse]) -> str:
+    def _format_weaviate_context(self, results: list[SearchResultChunk]) -> str:
         snippets = []
         for i, res in enumerate(results):
             clean_text = self._get_clean_doc(res)
@@ -264,7 +267,7 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
     # use to get relevant documents from database based on question, history and metadata (if extracted)
     # The request's retriever comes in the run's config (``rag_request``), not from the shared instance.
     async def node_retrieve(self, state: AdaptiveRagState, config: RunnableConfig):
-        retrieve: Retriever = config["configurable"]["retrieve"]
+        retrieve: ChunkRetriever = config["configurable"]["retrieve"]
         try:
             #get metadata
             metadata = state.get("metadata", {})
@@ -295,20 +298,12 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
 
             #create db search request
             async def single_search(query):
-                search_request = SearchRequest(
-                    query = query,
-                    type = self.search_type,
-                    hybrid_search_alpha = alpha,
-                    limit = limit,
-                    min_year = metadata.get("min_year"),
-                    max_year = metadata.get("max_year"),
-                    min_date = metadata.get("min_date"),
-                    max_date = metadata.get("max_date"),
-                    language = metadata.get("language"),
-                    is_hyde = use_hyde_embedding
-                )
-                #call db search
-                return await retrieve(search_request)
+                return await retrieve.search(
+                    query, limit=limit, mode=SearchType(self.search_type), alpha=alpha,
+                    narrowing=Narrowing(min_year=metadata.get("min_year"), max_year=metadata.get("max_year"),
+                                        min_date=metadata.get("min_date"), max_date=metadata.get("max_date"),
+                                        language=metadata.get("language")),
+                    hyde=use_hyde_embedding)
 
             #call in parallel
             search_tasks = [single_search(query) for query in queries]
@@ -316,9 +311,8 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
             
             #remove duplicities and put it together
             unique_chunks = {}
-            for response in search_responses:
-                # for chunk in response.results[:3]:
-                for chunk in response.results:
+            for results in search_responses:
+                for chunk in results:
                     chunk_id = getattr(chunk, "id", None)
                     if chunk_id not in unique_chunks:
                         unique_chunks[chunk_id] = chunk
@@ -640,7 +634,7 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
     #--- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- ---
 
     #method that is implemented in base rag class - basicly just preprocessing of request and calling generate method
-    async def rag_request(self, request: RagRequest, retrieve: Retriever) -> RagResponse:
+    async def rag_request(self, request: RagRequest, retrieve: ChunkRetriever) -> RagResponse:
         # get history and previous documents from request
         previous_documents = []
         if request.history:

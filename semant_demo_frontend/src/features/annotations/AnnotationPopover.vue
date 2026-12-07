@@ -194,7 +194,7 @@
           <q-btn
             v-if="isEditing"
             no-caps outline
-            icon="smart_toy"
+            icon="forum"
             label="Discuss with AI"
             color="info"
             class="popover-btn"

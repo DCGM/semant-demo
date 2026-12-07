@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quotaRefusalOf, reportAiOperation } from 'src/shared/api'
+import { captureSession, createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quotaRefusalOf, reportAiOperation } from 'src/shared/api'
 
 /**
  * Streaming chat-with-AI helper for span discussion.
@@ -11,7 +11,14 @@ import { createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quot
  *
  * Each reply belongs to its turn and conversation: after `cancel()` its late deltas are
  * dropped, and after `reset()` (another span, dialog closed) it cannot touch the new
- * conversation's messages or streaming state.
+ * conversation's messages or streaming state, nor can a reply of an ended session (sign-out,
+ * another account).
+ *
+ * A reply ends one of three ways: complete (the stream's `done` event), `stopped` (by the user or
+ * the owner: what arrived so far), or `interrupted` (an `error` event, a failed request, or a
+ * stream that closed without `done`): what arrived is marked incomplete and the error is shown.
+ * A reply stopped or interrupted before any text stays, empty and marked, so its question does not
+ * look answered; such an unanswered question is not sent to the model again.
  */
 
 export type SpanChatRole = 'user' | 'assistant'
@@ -19,6 +26,24 @@ export type SpanChatRole = 'user' | 'assistant'
 export interface SpanChatMessage {
   role: SpanChatRole
   content: string
+  /** An assistant reply stopped before its end (the user, another span): only what arrived. */
+  stopped?: boolean
+  /** An assistant reply that ended unexpectedly (failed, or the stream closed early): incomplete. */
+  interrupted?: boolean
+}
+
+export const INTERRUPTED = 'The answer was interrupted.'
+
+/**
+ * The turns sent to the model: a question left unanswered (its reply stopped or failed before any
+ * text) is left out with its empty reply, so user and assistant turns alternate.
+ */
+export function answeredTurns (messages: readonly SpanChatMessage[]): { role: SpanChatRole, content: string }[] {
+  return messages
+    .filter((m, i) => m.role === 'user'
+      ? !(messages[i + 1]?.role === 'assistant' && !messages[i + 1]?.content)
+      : !!m.content)
+    .map((m) => ({ role: m.role, content: m.content }))
 }
 
 export interface SpanChatStartArgs {
@@ -41,17 +66,30 @@ export function useSpanDiscussion() {
   const conversation = createContextGuard()
   const turn = createContextGuard()
   let activeAbort: AbortController | null = null
+  let activeReply: SpanChatMessage | null = null
 
-  /** Reset all state (called when dialog closes / reopens for another span). */
-  const reset = (ctx: SpanChatStartArgs | null = null) => {
+  /**
+   * Starts another conversation (the dialog reopened, another span): a running reply stops and
+   * cannot touch it. `history` continues an earlier conversation about that span (the annotation
+   * workspace keeps them per annotation, #679); its messages are copied.
+   */
+  const reset = (ctx: SpanChatStartArgs | null = null, history: readonly SpanChatMessage[] = []) => {
     cancel()
     conversation.enter()
-    messages.value = []
+    messages.value = history.map((m) => ({
+      role: m.role,
+      content: m.content,
+      ...(m.stopped ? { stopped: true } : {}),
+      ...(m.interrupted ? { interrupted: true } : {})
+    }))
     error.value = null
     context.value = ctx
   }
 
+  /** Stops a running reply; what arrived stays, marked as stopped. */
   const cancel = () => {
+    if (isStreaming.value && activeReply) activeReply.stopped = true
+    activeReply = null
     if (activeAbort) {
       activeAbort.abort()
       activeAbort = null
@@ -75,14 +113,18 @@ export function useSpanDiscussion() {
     if (isStreaming.value) return
 
     messages.value.push({ role: 'user', content: trimmed })
-    // Strip the trailing empty assistant placeholder before sending.
-    const history = messages.value.map((m) => ({ role: m.role, content: m.content }))
+    const history = answeredTurns(messages.value)
     messages.value.push({ role: 'assistant', content: '' })
     const reply = messages.value[messages.value.length - 1]
+    activeReply = reply
 
     turn.enter()
-    const isCurrentTurn = turn.capture()
+    const inSession = captureSession()
+    const turnCapture = turn.capture()
+    const isCurrentTurn = () => turnCapture() && inSession()
     const isCurrentConversation = conversation.capture()
+    let done = false
+    let failed = false
     error.value = null
     isStreaming.value = true
     const abort = new AbortController()
@@ -96,7 +138,12 @@ export function useSpanDiscussion() {
           if (!isCurrentTurn()) return
           const line = value as ReplyLine
           if (line.error) {
+            failed = true
             error.value = line.error
+            return
+          }
+          if (line.done) {
+            done = true
             return
           }
           if (line.delta) reply.content += line.delta
@@ -110,6 +157,7 @@ export function useSpanDiscussion() {
         // Refused for the daily AI allowance before the stream started: nothing is retried.
         const refusal = await quotaRefusalOf(e)
         if (isCurrentTurn()) {
+          failed = true
           error.value = refusal
             ? quotaRefusalMessage(refusal)
             : (e as { message?: string })?.message || 'Span discussion request failed'
@@ -118,11 +166,22 @@ export function useSpanDiscussion() {
     } finally {
       reportAiOperation()
       if (isCurrentTurn()) {
+        // Not stopped, so it should have ended with `done`: an incomplete answer is marked.
+        if (!done && !reply.stopped) {
+          failed = true
+          if (!error.value) error.value = INTERRUPTED
+        }
+        if (failed) reply.interrupted = true
+      }
+      // The turn is over also when its session ended (its owner clears the conversation).
+      if (turnCapture()) {
         activeAbort = null
+        activeReply = null
         isStreaming.value = false
       }
-      // Drop this turn's assistant message if nothing arrived (not another conversation's).
-      if (isCurrentConversation() && !reply.content) {
+      // Drop this turn's assistant message if nothing arrived and it is not marked (stopped or
+      // interrupted: its question stays visibly unanswered). Not another conversation's.
+      if (isCurrentConversation() && !reply.content && !reply.stopped && !reply.interrupted) {
         const index = messages.value.indexOf(reply)
         if (index !== -1) messages.value.splice(index, 1)
       }

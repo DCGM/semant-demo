@@ -123,7 +123,9 @@ related but distinct. A corpus document's rights come from its source library re
   memberships, annotations and sharing are never changed by the rule.
 - **Annotations stay collection data.** A collection's annotation views (concordance,
   exports, span chat) are authorized by the collection, not by document rights; they read
-  their annotated documents whatever their rights.
+  their annotated documents whatever their rights. Span chat reads source text only while the
+  span's chunk is still linked to the collection, so a span left on a removed document is no
+  route to it (#897).
 
 There is no per-document ACL, no source-library login or entitlement federation, and no
 generalized permission engine: the collection owner/shared-user rights above are the only

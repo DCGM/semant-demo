@@ -12,7 +12,7 @@ from semant_demo.features.documents.schemas import Document
 from semant_demo.features.rag.citations import cited_numbers, unresolved_citations
 from semant_demo.features.rag.pipelines import incremental_rag
 from semant_demo.features.rag.schemas import RagRequest, RagSearch
-from semant_demo.features.search.schemas import SearchRequest, SearchResponse, SearchResultChunk
+from semant_demo.features.search.schemas import SearchResultChunk
 from tests.test_llm.test_features import AGENT_PARAMS, llm, load_rag, metrics  # noqa: F401 (fixtures)
 
 
@@ -31,9 +31,11 @@ class ScriptedRetriever:
     def __init__(self, results: dict[str, list[SearchResultChunk]]):
         self.results = results
 
-    async def __call__(self, request: SearchRequest) -> SearchResponse:
-        return SearchResponse(results=self.results[request.query], search_request=request, time_spent=0.0,
-                              search_log=[])
+    async def search(self, query: str, **options) -> list[SearchResultChunk]:
+        return self.results[query]
+
+    async def chunks(self, chunk_ids) -> list[SearchResultChunk]:
+        raise AssertionError("not read by id")
 
 
 class ScriptedChat:

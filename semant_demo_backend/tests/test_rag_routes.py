@@ -52,8 +52,10 @@ async def test_configurations_and_answer_of_a_loaded_pipeline(app_client):
     response = await app_client.post("/api/rag", json=rag_body())
 
     assert configurations.json() == [{"id": "xandry12_TestRag", "name": "Test Rag",
-                                      "description": "Rag class and configuration used for purpose of testing"}]
+                                      "description": "Rag class and configuration used for purpose of testing",
+                                      "history": False, "explain": False}]
     assert response.status_code == 200 and response.json()["rag_answer"] == "Router is working"
+    assert response.json()["strategy_id"] == "xandry12_TestRag"
 
 
 async def test_unknown_configuration_is_a_bad_request(app_client):

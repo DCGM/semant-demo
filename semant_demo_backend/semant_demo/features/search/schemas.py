@@ -473,3 +473,6 @@ class ChunkQuery:
     """The collection the caller was authorized to read (#279): chunks of its documents are
     eligible whatever their rights. Every other chunk must belong to a public document
     (``Documents.public`` true); without it, only those are."""
+    chunk_ids: frozenset[UUID] | None = None
+    """Only these chunks (a search's results, #930); None: no such restriction. An empty set
+    matches nothing and is refused by the adapter rather than read as "every chunk"."""
