@@ -502,3 +502,23 @@ def canonical(code: str) -> str | None:
     """The ISO 639-2/T code of an ISO 639-1, 639-2/T or 639-2/B ``code`` (any case), or None
     when it is none of them."""
     return _BY_CODE.get(code.strip().lower())
+
+
+_CODES = {t: tuple(code for code in (t, b, a) if code) for t, b, a, _ in LANGUAGES}
+
+
+def codes(code: str) -> tuple[str, ...]:
+    """Every code of the language of ``code`` (any of its ISO 639-1, 639-2/T or 639-2/B codes, any
+    case): the 639-2/T code first, then the others (``ces`` -> ``ces``, ``cze``, ``cs``); empty when
+    ``code`` is none of them."""
+    found = canonical(code)
+    return _CODES[found] if found else ()
+
+
+_BY_NAME = {name.strip().casefold(): t for t, _, _, names in LANGUAGES for name in names.split(";") if name.strip()}
+
+
+def by_name(name: str) -> str | None:
+    """The ISO 639-2/T code of a language's English ``name`` as the ISO list gives it (any of its
+    names, any case: ``German``, ``czech``), or None when it is none of them."""
+    return _BY_NAME.get(" ".join(name.split()).casefold())

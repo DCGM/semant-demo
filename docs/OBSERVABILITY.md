@@ -122,7 +122,7 @@ Every HTTP request produces one structured log at `INFO` level (`HTTP request co
 
 - `request.id`: incoming `X-Request-ID` or a newly generated ID;
 - `http.request.method`;
-- `http.route`: the matched route **template**, e.g. `/api/summarize/{summary_type}`, or `<unmatched>` when no route matched. The raw path, query parameters and request bodies are deliberately omitted, because path parameters and queries can carry user text. The question of `POST /api/question` travels in the request body, so proxies and uvicorn's access log do not see it either;
+- `http.route`: the matched route **template**, e.g. `/api/user_collections/{collection_id}/documents/{document_id}/chat`, or `<unmatched>` when no route matched. The raw path, query parameters and request bodies are deliberately omitted, because path parameters and queries can carry user text. The question of `POST /api/question` travels in the request body, so proxies and uvicorn's access log do not see it either;
 - `http.response.status_code`;
 - `http.server.request.duration_ms`.
 
@@ -223,7 +223,7 @@ If traces or metrics are accepted on port 4318 but do not appear in Grafana, ver
 
 The backend also exports the `semant_demo.feature.requests` counter for completed, user-initiated actions. It has only these low-cardinality attributes:
 
-- `feature`: `rag`, `search`, `summarize`, `ai_assistance`, or `tagging`;
+- `feature`: `rag`, `search`, `summarize` (`POST /api/question`), `chat` (the contextual chats of Search, a collection and a document: their questions and, since #651, the AI Chat summaries), `translation` (`POST /api/translation`, #349), `ai_assistance`, or `tagging`;
 - `authentication`: `bearer_token` when the request supplied a Bearer token, otherwise `anonymous`;
 - `outcome`: `success`, `client_error` (4xx), or `server_error` (5xx).
 

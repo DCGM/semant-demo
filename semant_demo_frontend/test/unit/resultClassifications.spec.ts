@@ -66,6 +66,15 @@ describe('classificationBadges', () => {
     ])
   })
 
+  it('retains the first configured category name when no valued nominal filter exists', () => {
+    const empty = nominal('style', 'Writing style', [])
+    const interval = { ...nominal('style', 'Other style', []), type: FilterType.interval }
+    expect(classificationBadges({ style: ['formal'] }, [empty, interval]).map(b => [b.category, b.value]))
+      .toEqual([['Writing style', 'Formal']])
+    expect(classificationBadges({ style: ['formal'] }, [interval])[0]?.category).toBe('Other style')
+    expect(classificationBadges({ style: ['formal'] }, [])[0]?.category).toBe('Style')
+  })
+
   it('gives every configured category its own color', () => {
     const many = Array.from({ length: 18 }, (_, i) => nominal(`category_${i}`, `C${i}`, []))
     expect(new Set(many.map(f => categoryColor(f.targetProperty, many).bg)).size).toBe(18)

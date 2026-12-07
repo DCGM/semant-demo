@@ -145,12 +145,15 @@ class LlmGateway:
         return message_text(reply.content)
 
     async def stream(self, feature: str, messages: Sequence[Message], *, tier: str | None = None,
-                     temperature: float | None = None, max_tokens: int | None = None) -> AsyncGenerator[str, None]:
-        """Yield the reply's text deltas. A stream abandoned by its consumer is recorded as cancelled."""
+                     temperature: float | None = None, max_tokens: int | None = None,
+                     context_size: int | None = None) -> AsyncGenerator[str, None]:
+        """Yield the reply's text deltas. A stream abandoned by its consumer is recorded as cancelled.
+        ``context_size`` applies to Ollama only, as in ``complete``."""
         tier_model = self.tier_model(feature, tier)
         # A model per stream, so abandoning it cannot touch the runs of other requests.
         usage = self._usage(feature, tier_model)
-        model = self._build(feature, tier_model, usage, temperature, self._output_limit(feature, max_tokens), None)
+        model = self._build(feature, tier_model, usage, temperature, self._output_limit(feature, max_tokens),
+                            context_size)
         try:
             async with aclosing(model.astream(list(messages))) as chunks:
                 async for chunk in chunks:

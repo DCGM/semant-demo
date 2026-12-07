@@ -1,28 +1,25 @@
 
-# RagRequest
+# Explanation
 
+``explanation`` cites ``[docK]``: ``chunk_ids[K - 1]``, the sources that could still be read, in the request\'s order.
 
 ## Properties
 
 Name | Type
 ------------ | -------------
-`question` | string
-`history` | [Array&lt;RagChatMessage&gt;](RagChatMessage.md)
-`ragSearch` | [RagSearch](RagSearch.md)
-`previousDocuments` | [Array&lt;SearchResultChunk&gt;](SearchResultChunk.md)
+`explanation` | string
+`chunkIds` | Array&lt;string&gt;
 
 ## Example
 
 ```typescript
-import type { RagRequest } from ''
+import type { Explanation } from ''
 
 // TODO: Update the object below with actual values
 const example = {
-  "question": null,
-  "history": null,
-  "ragSearch": null,
-  "previousDocuments": null,
-} satisfies RagRequest
+  "explanation": null,
+  "chunkIds": null,
+} satisfies Explanation
 
 console.log(example)
 
@@ -31,7 +28,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as RagRequest
+const exampleParsed = JSON.parse(exampleJSON) as Explanation
 console.log(exampleParsed)
 ```
 

@@ -100,6 +100,17 @@ export function rangeByChunk (
   return result
 }
 
+/** The orders of the chunks `range` starts and ends in, of those shown; null if its chunk is not shown. */
+export function rangeOrders (
+  range: ChunkRange, chunks: TextChunk[]
+): { order: number, endOrder: number } | null {
+  const anchor = chunks.find((c) => c.id === range.chunkId)
+  if (!anchor) return null
+  const covered = rangeByChunk(range, chunks)
+  const orders = chunks.filter((c) => covered[c.id]).map((c) => c.order)
+  return { order: anchor.order, endOrder: orders.length ? Math.max(...orders) : anchor.order }
+}
+
 /**
  * The span a click on tagged text opens: the shortest one, an approved span before an AI
  * suggestion of the same length, then the earlier one.

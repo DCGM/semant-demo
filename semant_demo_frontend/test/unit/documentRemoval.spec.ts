@@ -250,7 +250,7 @@ describe('DocumentsTable removal', () => {
     const rows = wrapper.findAll('tbody tr')
     await rows[0].find('.q-checkbox').trigger('click')
     await rows[1].find('.q-checkbox').trigger('click')
-    Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('Remove selected'))!.click()
+    Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="selection-action-bar"] button')).find((b) => b.textContent?.includes('Remove'))!.click()
     await flushPromises()
 
     expect(dialogs.opened[0].options.message).toContain('1 of them has 5 confirmed annotations in this collection.')
@@ -260,5 +260,65 @@ describe('DocumentsTable removal', () => {
     dialogs.opened[0].confirm()
     await flushPromises()
     expect(repo.removeFromCollection.mock.calls.map((c) => c[0])).toEqual(['d1', 'd2'])
+  })
+
+  it('uses one accessible title action per row without tabbable metadata cells', async () => {
+    const wrapper = await mountTable()
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      const titleAction = row.find('button.document-title-action')
+      expect(titleAction.exists()).toBe(true)
+      expect(titleAction.attributes('type')).toBe('button')
+      expect(titleAction.attributes('aria-label')).toMatch(/^Open document:/)
+      expect(row.findAll('.document-cell-text[tabindex]')).toHaveLength(0)
+    }
+  })
+
+  it('makes the full row metadata available on keyboard focus when text is clipped', async () => {
+    repo.getAllByCollection.mockResolvedValue([
+      { id: 'd1', title: 'A very long title', author: ['Writer'], publisher: 'Long publisher name' }
+    ])
+    const wrapper = await mountTable()
+    const title = wrapper.find('tbody .document-title-action')
+    const text = title.find('.document-cell-text--title').element
+    Object.defineProperties(text, {
+      clientWidth: { configurable: true, value: 100 },
+      scrollWidth: { configurable: true, value: 220 }
+    })
+    await title.trigger('focus')
+    const tooltip = title.findComponent({ name: 'QTooltip' })
+    expect(tooltip.props('modelValue')).toBe(true)
+    expect(tooltip.props('noParentEvent')).toBe(true)
+    await title.trigger('blur')
+    expect(tooltip.props('modelValue')).toBe(false)
+  })
+
+  it('only shows a metadata tooltip when the value actually overflows', async () => {
+    repo.getAllByCollection.mockResolvedValue([
+      { id: 'd1', title: 'Document', publisher: 'A very long publisher name' }
+    ])
+    const wrapper = await mountTable()
+    const metadata = wrapper.findAll('tbody .document-cell-text--metadata')
+      .find(cell => cell.text().includes('A very long publisher name'))!
+    const tooltip = metadata.findComponent({ name: 'QTooltip' })
+    await metadata.trigger('mouseenter')
+    expect(tooltip.props('modelValue')).toBe(false)
+    Object.defineProperties(metadata.element, {
+      clientWidth: { configurable: true, value: 100 },
+      scrollWidth: { configurable: true, value: 300 }
+    })
+    await metadata.trigger('mouseenter')
+    expect(tooltip.props('modelValue')).toBe(true)
+    await metadata.trigger('mouseleave')
+    expect(tooltip.props('modelValue')).toBe(false)
+  })
+
+  it('displays a placeholder for whitespace-only titles', async () => {
+    repo.getAllByCollection.mockResolvedValue([{ id: 'd1', title: '   ' }])
+    const wrapper = await mountTable()
+    const title = wrapper.find('tbody .document-title-action')
+    expect(title.find('.document-cell-text--title').text()).toBe('-')
+    expect(title.attributes('aria-label')).toBe('Open document: Untitled document')
   })
 })

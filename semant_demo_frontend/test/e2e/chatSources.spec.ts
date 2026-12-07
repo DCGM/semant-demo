@@ -172,7 +172,7 @@ test('resetting the chat closes the sources; the next conversation starts at S1'
   await expect(page.locator('.q-drawer--right')).toBeHidden()
   await expect(answer(page, 'A fire')).toHaveCount(0)
 
-  await page.unroute('**/api/rag')
+  await page.unroute('**/api/rag/chat')
   await answerChat(page, [answers[1]])
   await askChat(page, 'What is in the gazette?')
   await expect(answer(page, 'The gazette has')).toContainText('a café [S1], the same fire [S2]')
@@ -198,7 +198,11 @@ test('a source that is no longer stored is reported, not replaced', async ({ pag
 test('a citation in an explanation selects the source beside the chat', async ({ page }) => {
   await useViewport(page, 'narrow')
   // The explanation cites the explained answer's own doc 1.
-  await page.route('**/api/rag/explain', (route) => route.fulfill({ json: { explanation: 'It is stated in [doc 1].' } }))
+  await page.route('**/api/rag/explain', (route) => route.fulfill({
+    json: {
+      explanation: 'It is stated in [doc 1].', chunk_ids: [chatSource('gazette_1').id, chatSource('chronicle_3').id]
+    }
+  }))
   await askBoth(page)
 
   const answerText = answer(page, 'The gazette has').locator('.markdown-body')

@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 import { apiToken, chunkText, ensureLoggedIn, fixture, openDocument, sidebarPanelButton } from './support'
 
-// Document summary as an answer in the AI Chat panel (#249, #245). The e2e profile's fake
+// Document summary as an answer in the AI Chat panel (#249, #245), made and streamed by the
+// document chat route (#651: a request with `summarize` instead of a question). The e2e profile's fake
 // LLM answers "Fake summary of N passage(s); last [docN]." for the [docN]-labelled chunks it
 // was sent (tests/fake_providers.py::fake_chat_answer), so the chunk count and the last
 // citation are deterministic. The fixture "chronicle" document has 3 chunks in document
@@ -11,8 +12,37 @@ import { apiToken, chunkText, ensureLoggedIn, fixture, openDocument, sidebarPane
 
 const answers = (page: Page) => page.getByTestId('chat-answer')
 const summarize = (page: Page) => page.getByRole('button', { name: 'Summarize briefly' })
-// The summary request with any query string (it carries the length level, #360).
-const SUMMARY_URL = /\/documents\/[^/]+\/summary(\?|$)/
+const CHAT_URL = /\/documents\/[^/]+\/chat$/
+
+interface StubSource { chunk: string, order: number, page: number }
+
+/**
+ * Answers the document's summary requests (not its questions) with a stream of `text` citing
+ * `sources` ([doc1], [doc2]... in that order), and the coverage `end` event, or with `error`.
+ */
+async function stubSummary (page: Page, reply: { text?: string, sources?: StubSource[], used?: number, total?: number, error?: string }) {
+  await page.route(CHAT_URL, async (route: Route) => {
+    if (!route.request().postDataJSON().summarize) return await route.continue()
+    const events = reply.error
+      ? [{ event: 'error', code: 'failed', message: reply.error }]
+      : [
+          { event: 'delta', text: reply.text },
+          {
+            event: 'sources',
+            sources: (reply.sources ?? []).map((source, i) => ({
+              citation: i + 1,
+              chunk_id: fixture.chunk(source.chunk).id,
+              document_id: fixture.document('chronicle').id,
+              order: source.order,
+              from_page: source.page,
+              to_page: source.page
+            }))
+          },
+          { event: 'end', coverage: (reply.used ?? 1) < (reply.total ?? 1) ? 'part' : 'all', used_chunks: reply.used ?? 1, total_chunks: reply.total ?? 1 }
+        ]
+    await route.fulfill({ status: 200, contentType: 'application/x-ndjson', body: events.map(e => JSON.stringify(e)).join('\n') + '\n' })
+  })
+}
 
 test('summarizing shows citations, and the AI Chat panel (switching to it, Summarize, a citation) never discards an open annotation popover', async ({ page }) => {
   await ensureLoggedIn(page, 'owner')
@@ -72,22 +102,12 @@ test('a citation to a chunk outside the displayed window loads it on demand and 
   await expect(chunkText(page, 'chronicle_1')).toBeVisible()
   await expect(chunkText(page, 'chronicle_3')).toHaveCount(0)
   await sidebarPanelButton(page, 'AI Chat').click()
-  await page.route(SUMMARY_URL, (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      document_id: fixture.document('chronicle').id,
-      summary: 'First [doc1]. Later [doc2].',
-      citations: [
-        { chunk_id: fixture.chunk('chronicle_1').id, order: 0, from_page: 1, to_page: 1 },
-        { chunk_id: fixture.chunk('chronicle_3').id, order: 2, from_page: 2, to_page: 2 }
-      ],
-      time_spent: 1,
-      total_chunks: 2,
-      summarized_chunks: 2,
-      truncated: false
-    })
-  }))
+  await stubSummary(page, {
+    text: 'First [doc1]. Later [doc2].',
+    sources: [{ chunk: 'chronicle_1', order: 0, page: 1 }, { chunk: 'chronicle_3', order: 2, page: 2 }],
+    used: 2,
+    total: 2
+  })
 
   await summarize(page).click()
   await answers(page).getByRole('link', { name: '[S2]' }).click()
@@ -125,17 +145,13 @@ test('a generation failure shows an error, not a summary that quietly used the f
   await sidebarPanelButton(page, 'AI Chat').click()
 
   // The real backend only fails like this when the LLM provider is unreachable/misconfigured
-  // (not reproducible against the deterministic fake); simulate the 502 contract.
-  await page.route(SUMMARY_URL, (route) => route.fulfill({
-    status: 502,
-    contentType: 'application/json',
-    body: JSON.stringify({ detail: 'The document could not be summarized.' })
-  }))
+  // (not reproducible against the deterministic fake); simulate the stream's error event.
+  await stubSummary(page, { error: 'The summary could not be made.' })
 
   await summarize(page).click()
 
   // Scoped to the panel: the sign-in notification is also role="alert".
-  await expect(answers(page).getByRole('alert')).toHaveText('The document could not be summarized.')
+  await expect(answers(page).getByRole('alert')).toHaveText('The summary could not be made.')
   await expect(answers(page).getByRole('link')).toHaveCount(0)
   await expect(summarize(page)).toBeEnabled()
 })
@@ -164,19 +180,7 @@ test('a long summary scrolls in the conversation while Summarize and the questio
   const longSummary = Array.from({ length: 30 }, (_, i) =>
     `Sentence number ${i + 1} of a long document summary, long enough that the whole thing overflows the sidebar's height [doc1].`
   ).join(' ')
-  await page.route(SUMMARY_URL, (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      document_id: fixture.document('chronicle').id,
-      summary: longSummary,
-      citations: [{ chunk_id: fixture.chunk('chronicle_1').id, order: 0, from_page: 1, to_page: 1 }],
-      time_spent: 1,
-      total_chunks: 1,
-      summarized_chunks: 1,
-      truncated: false
-    })
-  }))
+  await stubSummary(page, { text: longSummary, sources: [{ chunk: 'chronicle_1', order: 0, page: 1 }] })
 
   await summarize(page).click()
   await expect(answers(page)).toContainText('Sentence number 30')
@@ -191,19 +195,7 @@ test('a partial summary of a long document says so', async ({ page }) => {
   await ensureLoggedIn(page, 'owner')
   await openDocument(page, 'chronicles', 'chronicle')
   await sidebarPanelButton(page, 'AI Chat').click()
-  await page.route(SUMMARY_URL, (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      document_id: fixture.document('chronicle').id,
-      summary: 'Part [doc1].',
-      citations: [{ chunk_id: fixture.chunk('chronicle_1').id, order: 0, from_page: 1, to_page: 1 }],
-      time_spent: 1,
-      total_chunks: 55,
-      summarized_chunks: 40,
-      truncated: true
-    })
-  }))
+  await stubSummary(page, { text: 'Part [doc1].', sources: [{ chunk: 'chronicle_1', order: 0, page: 1 }], used: 40, total: 55 })
 
   await summarize(page).click()
 
@@ -213,8 +205,8 @@ test('a partial summary of a long document says so', async ({ page }) => {
 
 test('a user without collection read access cannot request a document summary', async ({ request }) => {
   const response = await request.post(
-    `/api/user_collections/${fixture.collection('chronicles').id}/documents/${fixture.document('chronicle').id}/summary`,
-    { headers: { Authorization: `Bearer ${await apiToken(request, 'outsider')}` } }
+    `/api/user_collections/${fixture.collection('chronicles').id}/documents/${fixture.document('chronicle').id}/chat`,
+    { data: { summarize: 'short' }, headers: { Authorization: `Bearer ${await apiToken(request, 'outsider')}` } }
   )
 
   // ADR 0007: a collection the user cannot read answers "not found", not "forbidden".
@@ -226,10 +218,11 @@ test('Summarize in detail sends the detailed length level (#360)', async ({ page
   await openDocument(page, 'chronicles', 'chronicle')
   await sidebarPanelButton(page, 'AI Chat').click()
 
-  const request = page.waitForRequest(SUMMARY_URL)
+  const request = page.waitForRequest(CHAT_URL)
   await page.getByRole('button', { name: 'Summarize in detail' }).click()
 
-  expect(new URL((await request).url()).searchParams.get('length')).toBe('detailed')
+  // A summary, not a question, and without the conversation (#651).
+  expect((await request).postDataJSON()).toEqual({ summarize: 'detailed' })
   await expect(page.getByTestId('chat-question')).toHaveText('Summarize in detail')
   await expect(answers(page)).toHaveText('Fake summary of 2 passage(s); last [S1].')
 })

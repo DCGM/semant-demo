@@ -3,14 +3,13 @@
 Fakes implement only what the code under test uses. They never open connections, so
 fast tests stay offline and produce the same result on every run.
 """
-import contextlib
 import hashlib
 import math
 from collections.abc import Callable
 
 
 class FakeLlm:
-    """Replaces ``adapters.llm.gateway.LlmGateway`` for callers of ``complete`` (and ``operation``).
+    """Replaces ``adapters.llm.gateway.LlmGateway`` for callers of ``complete`` or ``stream`` (and ``operation``).
 
     ``reply`` maps the request's messages to the reply text, or raises to simulate a
     provider failure. Every call is recorded in ``calls`` as ``(feature, messages, options)``,
@@ -27,10 +26,15 @@ class FakeLlm:
         self.calls.append((feature, list(messages), options))
         return self.reply(list(messages))
 
+    async def stream(self, feature: str, messages, **options):
+        """The reply as one delta (recorded in ``calls`` as ``complete`` does)."""
+        self.calls.append((feature, list(messages), options))
+        yield self.reply(list(messages))
+
     def operation(self, feature: str, budget=None):
         self.operations.append(feature)
         self.budgets.append(budget)
-        return contextlib.nullcontext()
+        return FakeOperation(budget)
 
 
 FAKE_EMBEDDING_DIM = 16

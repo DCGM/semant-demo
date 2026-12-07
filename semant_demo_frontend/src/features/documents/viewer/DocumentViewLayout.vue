@@ -54,12 +54,27 @@
         summaries
         :suggested-questions="DOCUMENT_CHAT_QUESTIONS"
         :focus="chatFocus"
-        @summarize="summarizeDocument"
+        @summarize="documentChat.summarize"
         @ask="askDocument"
         @dismiss-focus="dismissFocus"
         @stop="documentChat.stop"
         @new-conversation="clearChat"
         @cite="onCite"
+      />
+    </RightSidebarPanel>
+    <!-- Translation (#349): the reader's selection in another language, on request -->
+    <RightSidebarPanel
+      :id="DOCUMENT_SIDEBAR_PANELS.translation"
+      label="Translate"
+      icon="translate"
+      :order="1.7"
+      :busy="translation.loading"
+    >
+      <TranslationPanel
+        :document-id="documentId"
+        :collection-id="collectionId"
+        :selection="translationSelection"
+        empty-text="Select text in the document, then choose Translate in the menu that opens. Only the selected text is translated."
       />
     </RightSidebarPanel>
     <RightSidebarPanel :id="DOCUMENT_SIDEBAR_PANELS.metadata" label="Document" icon="description" :order="2">
@@ -87,7 +102,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
-import { Document, type SummaryLength } from 'src/generated/api'
+import { Document } from 'src/generated/api'
 import { useDocumentsStore } from 'src/features/documents/documentsStore'
 import DocumentMetadataPanel from 'src/features/documents/DocumentMetadataPanel.vue'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
@@ -98,18 +113,16 @@ import useAiAssistance from 'src/features/annotations/useAiAssistance'
 import useTagSpans from 'src/features/annotations/useTagSpans'
 import { citeInReader, clearReaderCitation } from 'src/features/documents/readerCitation'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
-import useScopedChat, {
-  citedSources, type ChatAnswer, type ChatFocus, type ChatSource, type DocumentChatScope
-} from 'src/features/chat/useScopedChat'
+import useScopedChat, { type ChatFocus, type ChatSource, type DocumentChatScope } from 'src/features/chat/useScopedChat'
 import {
   dismissReaderFocus, dismissedFocusKey, focusKey, readerFocus, type ReaderFocus
 } from 'src/features/documents/readerFocus'
 import { documentChatKey } from 'src/features/chat/chatStorage'
 import { useUserStore } from 'src/features/auth/userStore'
-import { useApi } from 'src/shared/api'
-import { summaryPrompt } from 'src/shared/summaryLength'
 import { DOCUMENT_SIDEBAR_PANELS } from './documentSidebar'
 import DocumentHeader from 'src/features/documents/workspace/DocumentHeader.vue'
+import TranslationPanel from 'src/features/translation/TranslationPanel.vue'
+import { useTranslationStore, type TranslationSource } from 'src/features/translation/translationStore'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
 
 // The document view: header, the tags, AI tagging and document tools as panels of the
@@ -178,6 +191,26 @@ function askDocument (question: string, typed: boolean) {
       : { kind: 'selection', chunkId: focus.chunkId, start: focus.start, end: focus.end }
   })
 }
+// Translation (#349): the reader's selection (the one the chat may ask about) can be translated
+// from the panel too. The panel lists this document's translations of the reading session; the
+// store keeps them while the tab is open and forgets them when the account changes.
+const translation = useTranslationStore()
+const translationSelection = computed((): TranslationSource | null => {
+  const focus = readerFocus.value
+  if (!focus || focus.documentId !== props.documentId || focus.collectionId !== props.collectionId) return null
+  const { documentId, collectionId, chunkId, start, end, text } = focus
+  return {
+    documentId,
+    collectionId,
+    chunkId,
+    start,
+    end,
+    text,
+    order: focus.order ?? null,
+    endOrder: focus.endOrder ?? null,
+    languageHint: documentData.value?.language ?? null
+  }
+})
 function onCite (source: ChatSource) {
   // Document chat is not a cross-document navigation tool; ignore a mismatched source.
   if (source.documentId !== props.documentId) return
@@ -187,35 +220,13 @@ const tagsPanelRef = ref<InstanceType<typeof DocumentTagsPanel> | null>(null)
 /** The collection could not be read (no access, or it does not exist). */
 const collectionUnavailable = ref(false)
 
-// Summaries are the chat's answers (#245): only the document's chunks in the collection, the
-// chat's scope; a long document's summary of its first chunks says so as partial coverage.
-const api = useApi().default
+// Summaries are the chat's answers (#245, #651): the server summarizes the document's chunks in
+// the collection, the chat's scope; a long document's summary of its first chunks says so as
+// partial coverage.
 const DOCUMENT_CHAT_QUESTIONS = [
   'Who are the people and places mentioned, and what is their role?',
   'When and where does this take place?'
 ]
-
-function summarizeDocument(length: SummaryLength) {
-  void documentChat.summarize(summaryPrompt(length), async (scope, signal): Promise<ChatAnswer> => {
-    const data = await api.summarizeDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdSummaryPost(
-      { collectionId: scope.collectionId, documentId: scope.documentId, length }, { signal })
-    return {
-      text: data.summary,
-      sources: citedSources(data.summary, data.citations.map(citation => ({
-        chunkId: citation.chunkId,
-        documentId: scope.documentId,
-        order: citation.order ?? null,
-        fromPage: citation.fromPage ?? null,
-        toPage: citation.toPage ?? null
-      }))),
-      coverage: {
-        coverage: data.truncated ? 'part' : 'all',
-        usedChunks: data.summarizedChunks,
-        totalChunks: data.totalChunks
-      }
-    }
-  })
-}
 
 // Ctrl+F searches the tags while the Tags panel is the sidebar's active panel (also when
 // the sidebar is closed or mini); otherwise the browser's own find is left alone.

@@ -1,24 +1,25 @@
 
-# RagChatMessage
+# TranslationResponse
 
+The translation, in ``target_language``: generated text, not a replacement of the source.
 
 ## Properties
 
 Name | Type
 ------------ | -------------
-`role` | string
-`content` | string
+`targetLanguage` | string
+`translation` | string
 
 ## Example
 
 ```typescript
-import type { RagChatMessage } from ''
+import type { TranslationResponse } from ''
 
 // TODO: Update the object below with actual values
 const example = {
-  "role": null,
-  "content": null,
-} satisfies RagChatMessage
+  "targetLanguage": null,
+  "translation": null,
+} satisfies TranslationResponse
 
 console.log(example)
 
@@ -27,7 +28,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as RagChatMessage
+const exampleParsed = JSON.parse(exampleJSON) as TranslationResponse
 console.log(exampleParsed)
 ```
 

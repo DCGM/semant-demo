@@ -133,10 +133,11 @@ def make_stages(seeded_store, names, corpus, store_endpoint, tmp_path: Path, mir
             return report, applied, metadata_sync.apply_exit_code(applied)
 
         @staticmethod
-        async def year():
-            result = await chunk_year.run(seeded_store, names, checkpoint=fresh("year"), endpoint="test", write=True,
-                                          progress=quiet)
-            return result, chunk_year.exit_code(result)
+        async def year(document_list: Path):
+            result = await chunk_year.run_documents(
+                seeded_store, names, metadata_sync.read_document_ids(document_list), checkpoint=fresh("year"),
+                endpoint="test", write=True, progress=quiet)
+            return result, chunk_year.documents_exit_code(result)
 
         @staticmethod
         async def visibility(document_list: Path):
@@ -188,9 +189,10 @@ def make_stages(seeded_store, names, corpus, store_endpoint, tmp_path: Path, mir
             return await asyncio.to_thread(pipeline.run)   # the tool's synchronous client
 
         @staticmethod
-        async def summaries():
-            result = await chunk_summaries.run(seeded_store, names, report=fresh("summaries"), endpoint="test",
-                                               write=True, progress=quiet)
+        async def summaries(document_list: Path):
+            result = await chunk_summaries.run_documents(
+                seeded_store, names, metadata_sync.read_document_ids(document_list), report=fresh("summaries"),
+                endpoint="test", write=True, progress=quiet)
             return result, chunk_summaries.exit_code(result)
 
     return Stages

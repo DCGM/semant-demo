@@ -44,6 +44,19 @@
           >
             <q-tooltip>Back to tag selection</q-tooltip>
           </q-btn>
+          <!-- A new selection opens in the picker: Translate is offered here too (#349). -->
+          <span v-if="!showAiTagPicker && translatable !== null" class="q-ml-sm">
+            <q-btn
+              flat dense no-caps
+              icon="translate"
+              label="Translate"
+              class="suggest-tags-btn"
+              :disable="!translatable"
+              data-testid="popover-translate"
+              @click="emit('translate')"
+            />
+            <q-tooltip>{{ translatable ? 'Translate the selected text in the sidebar.' : translateUnavailable }}</q-tooltip>
+          </span>
         </div>
         <div class="popover-header">
           <span class="popover-title">Select tag</span>
@@ -194,12 +207,27 @@
           <q-btn
             v-if="isEditing"
             no-caps outline
-            icon="smart_toy"
+            icon="forum"
             label="Discuss with AI"
             color="info"
             class="popover-btn"
             @click="emit('discuss')"
           />
+          <!-- Translate the selected text in the sidebar's Translation tool (#349); disabled for text
+               the tool cannot read (a selection starting outside the collection's passages). -->
+          <span v-if="translatable !== null" class="popover-btn-wrap">
+            <q-btn
+              no-caps outline
+              icon="translate"
+              label="Translate"
+              color="primary"
+              class="popover-btn"
+              :disable="!translatable"
+              data-testid="popover-translate"
+              @click="emit('translate')"
+            />
+            <q-tooltip v-if="!translatable">{{ translateUnavailable }}</q-tooltip>
+          </span>
           <q-btn
             v-if="isEditing"
             no-caps outline
@@ -225,7 +253,7 @@ import { tagMatches } from './useTagSearch'
 
 // The popover for a text selection or an edited span: tag picker, AI tag picker
 // ("Suggest tags") and the span actions. The page decides what each action does.
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   visible: boolean
   tags: Tag[]
   /** Changes whenever the selection does; resets the AI tag picker and re-positions. */
@@ -242,7 +270,9 @@ const props = defineProps<{
   /** A span request for this selection is being saved: tags and actions are disabled. */
   busy: boolean
   aiSelectionRunning: boolean
-}>()
+  /** Whether the selection can be translated (#349); null: the page offers no translation. */
+  translatable?: boolean | null
+}>(), { translatable: null })
 
 const emit = defineEmits<{
   close: []
@@ -254,10 +284,12 @@ const emit = defineEmits<{
   reject: []
   tagDetails: []
   discuss: []
+  translate: []
   delete: []
 }>()
 
 const showTagPicker = ref(false)
+const translateUnavailable = 'Only text of the collection\'s passages can be translated.'
 const tagSearch = ref('')
 
 const selectedTag = computed(() => props.tags.find((t) => t.id === props.selectedTagId) ?? null)
@@ -475,7 +507,8 @@ defineExpose({ moveTo, moveBeside, showMode })
   border-radius: 10px;
   box-shadow: 0 8px 32px rgba(15, 23, 42, 0.18);
   border: 1px solid rgba(15, 23, 42, 0.08);
-  min-width: 180px;
+  /* Wide enough for Suggest tags and Translate beside the close button. */
+  min-width: 240px;
   max-width: 280px;
 }
 
@@ -514,6 +547,11 @@ defineExpose({ moveTo, moveBeside, showMode })
 
 .tag-check {
   margin-right: 2px;
+}
+
+.popover-btn-wrap {
+  display: block;
+  width: 100%;
 }
 
 .popover-btn {

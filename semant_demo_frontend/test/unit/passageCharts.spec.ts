@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SearchFilter } from 'src/generated/api'
+import { classificationBadges } from 'src/features/search/classifications'
 import { classificationChart, classificationFilters, dimensionOptions, WITHOUT_VALUE_LABEL } from 'src/features/user_collections/passageCharts'
 
 // The rows and options of a collection's included-passage charts (#807).
@@ -27,6 +28,35 @@ describe('the classifications offered', () => {
 
     expect(dimensionOptions(filters)).toEqual([{ value: 'subject_domain', label: 'Subject' }, { value: 'style', label: 'Style (full)' }])
     expect(classificationFilters(filters).get('style')!.values).toEqual([{ backendForm: 'b', userForm: 'B' }])
+  })
+
+  it('uses matching labels in Overview charts and search badges for repeated filter definitions', () => {
+    const filters: SearchFilter[] = [
+      nominal('style', 'Old Style', [
+        { backendForm: 'formal', userForm: 'Old Formal' },
+        { backendForm: 'legacy', userForm: 'Old Legacy' }
+      ]),
+      nominal('subject_domain', 'Subject'),
+      nominal('style', 'Current Style', [{ backendForm: 'formal', userForm: 'Current Formal' }]),
+      { ...nominal('style', 'Empty Style'), values: [] },
+      { ...nominal('style', 'Interval Style'), type: 'interval' }
+    ]
+    const chart = classificationChart({
+      dimension: 'style',
+      available: true,
+      values: [{ value: 'formal', count: 3, configured: true },
+        { value: 'legacy', count: 1, configured: false }],
+      withoutValueCount: 0
+    }, classificationFilters(filters).get('style'))
+    const badges = classificationBadges({ style: ['formal', 'legacy'] }, filters)
+
+    expect(dimensionOptions(filters).find(o => o.value === 'style')?.label).toBe('Current Style')
+    expect(badges.map(b => [b.category, b.value])).toEqual([
+      ['Current Style', 'Current Formal'],
+      ['Current Style', 'Legacy'] // no longer configured: humanize the stored value
+    ])
+    expect(chart?.rows.map(r => r.label)).toEqual(['Current Formal', 'legacy (not configured)', WITHOUT_VALUE_LABEL])
+    expect(badges[0]?.value).toBe(chart?.rows[0]?.label)
   })
 
   it('keep the filters\' order without subject_domain', () => {

@@ -8,15 +8,11 @@ import { parsePageLayout, type PageLayout } from 'src/features/documents/scan/pa
 import { NOTICES, useTextScanSync, type SyncChunk } from 'src/features/documents/correspondence/useTextScanSync'
 import DocumentTextPane from 'src/features/documents/viewer/DocumentTextPane.vue'
 import { revealDelta } from 'src/features/documents/viewer/textReveal'
+import { until } from './until'
 
 // The synchronization of the text and scan panes (#544): explicit interactions only, the
 // other pane moved through its smart focus, stale requests dropped, and reads bounded to
 // what an interaction needs.
-
-async function until (condition: () => boolean) {
-  for (let i = 0; i < 50 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 0))
-  expect(condition()).toBe(true)
-}
 
 const page = (i: number, layout = true): DocumentPage => ({
   pageId: `p${i}`, order: i, label: String(i), imageUrl: `/img/${i}`, layoutUrl: layout ? `/layout/${i}` : null
@@ -268,7 +264,7 @@ describe('useTextScanSync', () => {
   it('marks page starts and the current page in the chunks near the page shown', async () => {
     const { sync, reads } = setup()
     await sync.onScanPage(PAGES[1], 1, { follow: false })
-    await until(() => !!sync.pageMarks.value.c1)
+    await until(() => sync.pageMarks.value.c1)
     const c0 = CHUNKS[0].text
     expect(sync.pageMarks.value.c0).toEqual({
       range: { start: c0.indexOf('třetí'), end: c0.length },
