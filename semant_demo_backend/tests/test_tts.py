@@ -113,10 +113,11 @@ class PrivateDocuments(FakeDocuments):
         return False
 
 
-def source(start_chunk, offset=0, end=None, collection=COLLECTION) -> DocumentSource:
-    return DocumentSource(document_id=DOCUMENT, collection_id=collection,
-                          start=DocumentPosition(chunk_id=start_chunk.id, offset=offset),
-                          end=None if end is None else DocumentPosition(chunk_id=end[0].id, offset=end[1]))
+def source(start_chunk, offset=0, end=None, collection=COLLECTION, position=None) -> DocumentSource:
+    """A range from ``offset`` in ``start_chunk`` to ``end`` (from that chunk's start), read from ``position``."""
+    return DocumentSource(document_id=DOCUMENT, collection_id=collection, chunk_id=start_chunk.id, start=offset,
+                          end=end, position=None if position is None else DocumentPosition(chunk_id=position[0].id,
+                                                                                            offset=position[1]))
 
 
 async def read(documents, src, limit=1000, user=OWNER):
@@ -133,8 +134,12 @@ async def test_a_document_segment_runs_across_chunks_and_reports_its_utf16_range
 
     assert segment.text == "Kronika. Farář psal."
     r = segment.document_range
-    assert (r.chunk_id, r.order, r.start, r.end_chunk_id, r.end_order, r.end) == (first.id, 0, 3, second.id, 1, 11)
+    assert (r.chunk_id, r.order, r.start, r.end, r.end_order) == (first.id, 0, 3, 12 + 11, 1)  # the reader's range
     assert segment.next_position == DocumentPosition(chunk_id=second.id, offset=12)
+    rest = await read(documents, source(first, offset=3, position=(second, 12)), limit=20)
+    assert rest.text == "Hejtman přijel."
+    assert (rest.document_range.chunk_id, rest.document_range.start, rest.document_range.end) == (second.id, 12, 27)
+    assert rest.next_position == DocumentPosition(chunk_id=third.id, offset=0)
     assert segment.telemetry["chunk_ids"] == [str(first.id), str(second.id)]
     assert segment.telemetry["document_id"] == str(DOCUMENT)
 
@@ -168,11 +173,15 @@ async def test_a_public_document_is_read_whole_and_an_end_bounds_the_reading():
     first, second, third = chunk(0, text="Jedna. "), chunk(1, text="Dvě tři. "), chunk(2, text="Čtyři.")
     documents = PublicDocuments([first, second, third])
 
-    segment = await read(documents, source(first, end=(second, 3), collection=None), user=None)
+    segment = await read(documents, source(first, end=7 + 3, collection=None), user=None)
+    bounded = await read(documents, source(first, start := 2, end=7 + 3, collection=None), limit=3, user=None)
+    past = await read(documents, source(first, end=7 + 3, collection=None, position=(second, 3)), user=None)
 
     assert segment.text == "Jedna. \nDvě" and speech_text(segment.text) == "Jedna. Dvě"
-    assert segment.document_range.end_chunk_id == second.id and segment.document_range.end == 3
+    assert (segment.document_range.end, segment.document_range.end_order) == (10, 1)
     assert segment.next_position is None
+    assert bounded.text == "dna" and bounded.document_range.start == start
+    assert past.text == "" and past.next_position is None  # the range is read to its end
 
 
 async def test_whitespace_only_passages_are_skipped():
@@ -195,8 +204,10 @@ async def test_access_positions_and_ranges_are_checked_for_every_segment():
         await read(documents, source(SimpleNamespace(id=uuid4())))
     with pytest.raises(InvalidRequestError):
         await read(documents, source(first, offset=7))
-    with pytest.raises(InvalidRequestError):
-        await read(documents, source(second, end=(first, 2)))
+    with pytest.raises(NotFoundError):
+        await read(documents, source(first, position=(SimpleNamespace(id=uuid4()), 0)))
+    with pytest.raises(ValidationError):
+        source(second, offset=3, end=2)
 
 
 def test_a_text_segment_is_cut_from_its_offset_with_utf16_offsets():

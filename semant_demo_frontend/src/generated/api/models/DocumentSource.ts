@@ -22,8 +22,11 @@ import {
 } from './DocumentPosition';
 
 /**
- * Read a document from ``start`` to ``end`` (None: to the end of the scope), skipping the
- * chunks outside the collection when one is given.
+ * A range of a document, as the reader gives ranges: from ``start`` in the chunk ``chunk_id`` to
+ * ``end`` (None: the end of the scope), both UTF-16 offsets from that chunk's start; ``end`` may run
+ * on into the following chunks while their orders are consecutive in the scope. ``position`` is
+ * where this segment starts (None: ``start``); a playback sends back each answer's
+ * ``next_position``. With ``collection_id`` only the collection's chunks are read.
  * @export
  * @interface DocumentSource
  */
@@ -48,16 +51,28 @@ export interface DocumentSource {
     collectionId?: string | null;
     /**
      * 
-     * @type {DocumentPosition}
+     * @type {string}
      * @memberof DocumentSource
      */
-    start: DocumentPosition;
+    chunkId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof DocumentSource
+     */
+    start?: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof DocumentSource
+     */
+    end?: number | null;
     /**
      * 
      * @type {DocumentPosition}
      * @memberof DocumentSource
      */
-    end?: DocumentPosition | null;
+    position?: DocumentPosition | null;
 }
 
 
@@ -75,7 +90,7 @@ export type DocumentSourceKindEnum = typeof DocumentSourceKindEnum[keyof typeof 
  */
 export function instanceOfDocumentSource(value: object): value is DocumentSource {
     if (!('documentId' in value) || value['documentId'] === undefined) return false;
-    if (!('start' in value) || value['start'] === undefined) return false;
+    if (!('chunkId' in value) || value['chunkId'] === undefined) return false;
     return true;
 }
 
@@ -92,8 +107,10 @@ export function DocumentSourceFromJSONTyped(json: any, ignoreDiscriminator: bool
         'kind': json['kind'] == null ? undefined : json['kind'],
         'documentId': json['document_id'],
         'collectionId': json['collection_id'] == null ? undefined : json['collection_id'],
-        'start': DocumentPositionFromJSON(json['start']),
-        'end': json['end'] == null ? undefined : DocumentPositionFromJSON(json['end']),
+        'chunkId': json['chunk_id'],
+        'start': json['start'] == null ? undefined : json['start'],
+        'end': json['end'] == null ? undefined : json['end'],
+        'position': json['position'] == null ? undefined : DocumentPositionFromJSON(json['position']),
     };
 }
 
@@ -111,8 +128,10 @@ export function DocumentSourceToJSONTyped(value?: DocumentSource | null, ignoreD
         'kind': value['kind'],
         'document_id': value['documentId'],
         'collection_id': value['collectionId'],
-        'start': DocumentPositionToJSON(value['start']),
-        'end': DocumentPositionToJSON(value['end']),
+        'chunk_id': value['chunkId'],
+        'start': value['start'],
+        'end': value['end'],
+        'position': DocumentPositionToJSON(value['position']),
     };
 }
 

@@ -14,8 +14,9 @@
 
 import { mapValues } from '../runtime';
 /**
- * The spoken part of a document: from ``start`` in ``chunk_id`` to ``end`` in ``end_chunk_id``
- * (UTF-16), as the reader's cited ranges; the orders let it load those passages.
+ * The spoken part of a document, as the reader's ranges: from ``start`` to ``end`` (UTF-16, from
+ * the start of ``chunk_id``; ``end`` may run on into the following chunks), and the orders of the
+ * chunks it starts and ends in, so the reader can load them to mark it.
  * @export
  * @interface DocumentRange
  */
@@ -40,22 +41,16 @@ export interface DocumentRange {
     start: number;
     /**
      * 
-     * @type {string}
+     * @type {number}
      * @memberof DocumentRange
      */
-    endChunkId: string;
+    end: number;
     /**
      * 
      * @type {number}
      * @memberof DocumentRange
      */
     endOrder: number | null;
-    /**
-     * 
-     * @type {number}
-     * @memberof DocumentRange
-     */
-    end: number;
 }
 
 /**
@@ -65,9 +60,8 @@ export function instanceOfDocumentRange(value: object): value is DocumentRange {
     if (!('chunkId' in value) || value['chunkId'] === undefined) return false;
     if (!('order' in value) || value['order'] === undefined) return false;
     if (!('start' in value) || value['start'] === undefined) return false;
-    if (!('endChunkId' in value) || value['endChunkId'] === undefined) return false;
-    if (!('endOrder' in value) || value['endOrder'] === undefined) return false;
     if (!('end' in value) || value['end'] === undefined) return false;
+    if (!('endOrder' in value) || value['endOrder'] === undefined) return false;
     return true;
 }
 
@@ -84,9 +78,8 @@ export function DocumentRangeFromJSONTyped(json: any, ignoreDiscriminator: boole
         'chunkId': json['chunk_id'],
         'order': json['order'],
         'start': json['start'],
-        'endChunkId': json['end_chunk_id'],
-        'endOrder': json['end_order'],
         'end': json['end'],
+        'endOrder': json['end_order'],
     };
 }
 
@@ -104,9 +97,8 @@ export function DocumentRangeToJSONTyped(value?: DocumentRange | null, ignoreDis
         'chunk_id': value['chunkId'],
         'order': value['order'],
         'start': value['start'],
-        'end_chunk_id': value['endChunkId'],
-        'end_order': value['endOrder'],
         'end': value['end'],
+        'end_order': value['endOrder'],
     };
 }
 

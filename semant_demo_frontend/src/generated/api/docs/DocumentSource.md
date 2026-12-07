@@ -1,7 +1,7 @@
 
 # DocumentSource
 
-Read a document from ``start`` to ``end`` (None: to the end of the scope), skipping the chunks outside the collection when one is given.
+A range of a document, as the reader gives ranges: from ``start`` in the chunk ``chunk_id`` to ``end`` (None: the end of the scope), both UTF-16 offsets from that chunk\'s start; ``end`` may run on into the following chunks while their orders are consecutive in the scope. ``position`` is where this segment starts (None: ``start``); a playback sends back each answer\'s ``next_position``. With ``collection_id`` only the collection\'s chunks are read.
 
 ## Properties
 
@@ -10,8 +10,10 @@ Name | Type
 `kind` | string
 `documentId` | string
 `collectionId` | string
-`start` | [DocumentPosition](DocumentPosition.md)
-`end` | [DocumentPosition](DocumentPosition.md)
+`chunkId` | string
+`start` | number
+`end` | number
+`position` | [DocumentPosition](DocumentPosition.md)
 
 ## Example
 
@@ -23,8 +25,10 @@ const example = {
   "kind": null,
   "documentId": null,
   "collectionId": null,
+  "chunkId": null,
   "start": null,
   "end": null,
+  "position": null,
 } satisfies DocumentSource
 
 console.log(example)

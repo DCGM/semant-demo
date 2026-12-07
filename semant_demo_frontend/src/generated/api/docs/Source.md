@@ -9,8 +9,10 @@ Name | Type
 `kind` | string
 `documentId` | string
 `collectionId` | string
-`start` | [DocumentPosition](DocumentPosition.md)
-`end` | [DocumentPosition](DocumentPosition.md)
+`chunkId` | string
+`start` | number
+`end` | number
+`position` | [DocumentPosition](DocumentPosition.md)
 `text` | string
 `offset` | number
 
@@ -24,8 +26,10 @@ const example = {
   "kind": null,
   "documentId": null,
   "collectionId": null,
+  "chunkId": null,
   "start": null,
   "end": null,
+  "position": null,
   "text": null,
   "offset": null,
 } satisfies Source

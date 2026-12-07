@@ -2,8 +2,8 @@
 
 A segment request names its source in one of two exclusive modes:
 
-* ``document`` (canonical source): a position in a document the caller may read, optionally a
-  collection scope and an end. The server reads the text itself under the caller's access,
+* ``document`` (canonical source): a range of a document the caller may read (to its end when the
+  range has none), optionally in a collection scope. The server reads the text itself under the caller's access,
   checked again for every segment, and answers with the exact range spoken.
 * ``text``: a text the page shows (a translation), at most ``MAX_TEXT_CHARS``. The server
   speaks it as given; it reads no document and the text is no claim about one.
@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 LANGUAGE_PATTERN = r"^[a-z]{2,3}$"
 MAX_TEXT_CHARS = 4000
@@ -32,14 +32,25 @@ class DocumentPosition(BaseModel):
 
 
 class DocumentSource(BaseModel):
-    """Read a document from ``start`` to ``end`` (None: to the end of the scope), skipping the
-    chunks outside the collection when one is given."""
+    """A range of a document, as the reader gives ranges: from ``start`` in the chunk ``chunk_id`` to
+    ``end`` (None: the end of the scope), both UTF-16 offsets from that chunk's start; ``end`` may run
+    on into the following chunks while their orders are consecutive in the scope. ``position`` is
+    where this segment starts (None: ``start``); a playback sends back each answer's
+    ``next_position``. With ``collection_id`` only the collection's chunks are read."""
     model_config = ConfigDict(extra="forbid")
     kind: Literal["document"] = "document"
     document_id: UUID
     collection_id: UUID | None = None
-    start: DocumentPosition
-    end: DocumentPosition | None = None
+    chunk_id: UUID
+    start: int = Field(0, ge=0)
+    end: int | None = Field(None, ge=0)
+    position: DocumentPosition | None = None
+
+    @model_validator(mode="after")
+    def _forward(self) -> DocumentSource:
+        if self.end is not None and self.end < self.start:
+            raise ValueError("The end of the text to read aloud lies before its start")
+        return self
 
 
 class TextSource(BaseModel):
@@ -80,14 +91,14 @@ class SpeechSegmentRequest(BaseModel):
 
 
 class DocumentRange(BaseModel):
-    """The spoken part of a document: from ``start`` in ``chunk_id`` to ``end`` in ``end_chunk_id``
-    (UTF-16), as the reader's cited ranges; the orders let it load those passages."""
+    """The spoken part of a document, as the reader's ranges: from ``start`` to ``end`` (UTF-16, from
+    the start of ``chunk_id``; ``end`` may run on into the following chunks), and the orders of the
+    chunks it starts and ends in, so the reader can load them to mark it."""
     chunk_id: UUID
     order: int | None
     start: int
-    end_chunk_id: UUID
-    end_order: int | None
     end: int
+    end_order: int | None
 
 
 class TextRange(BaseModel):

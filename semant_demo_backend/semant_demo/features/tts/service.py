@@ -57,7 +57,6 @@ MAX_BLANK_SKIPS = 5
 GONE_TEXT = "The text to read aloud is no longer in this document or collection."
 OUTSIDE_TEXT = "The position to read from lies outside the text of its passage."
 UNORDERED_TEXT = "This passage has no position in the document, so it cannot be read aloud."
-BACKWARD_RANGE = "The end of the text to read aloud lies before its start."
 SPEECH_FAILED = "The speech provider could not read this text aloud. Please try again."
 
 
@@ -138,27 +137,26 @@ def read_text_segment(source: TextSource, limit: int) -> Segment:
 
 async def read_document_segment(documents: DocumentRepository, collections: UserCollectionRepository,
                                 user: Principal | None, source: DocumentSource, limit: int) -> Segment:
-    """The segment of the document from ``source.start``, read in the caller's scope of it. Raises
-    "not found" when the document, collection or position is not readable (any more),
-    ``InvalidRequestError`` for offsets outside the text or an end before the start."""
+    """The segment of the document's range from ``source.position`` (else its start), read in the
+    caller's scope. Raises "not found" when the document, collection or chunks are not readable (any
+    more), ``InvalidRequestError`` for offsets outside the text."""
     scope = await documents_service.document_scope(documents, collections, user, source.document_id,
                                                    source.collection_id)
     index = await documents_service.read_scope_index(documents, scope)
-    ids = [source.start.chunk_id] + ([source.end.chunk_id] if source.end else [])
+    position = source.position or DocumentPosition(chunk_id=source.chunk_id, offset=source.start)
+    ids = list(dict.fromkeys([source.chunk_id, position.chunk_id]))
     if any(chunk_id not in index.chunk_ids for chunk_id in ids):
         raise NotFoundError(GONE_TEXT)
     orders = await documents.read_chunk_orders(scope.document_id, ids)
-    start_order = orders.get(source.start.chunk_id)
-    end_order = orders.get(source.end.chunk_id) if source.end else None
-    if start_order is None or (source.end is not None and end_order is None):
+    anchor_order, order = orders.get(source.chunk_id), orders.get(position.chunk_id)
+    if anchor_order is None or order is None:
         raise InvalidRequestError(UNORDERED_TEXT)
-    if end_order is not None and (end_order, source.end.offset) < (start_order, source.start.offset):
-        raise InvalidRequestError(BACKWARD_RANGE)
+    end = None if source.end is None else await _end_point(documents, scope, index, anchor_order, source.end)
+    if order < anchor_order or (end is not None and (order, position.offset) >= end):
+        return Segment(text="")  # nothing of the range is left from here
 
-    position = source.start
-    order = start_order
     for _ in range(MAX_BLANK_SKIPS):
-        segment = await _segment_from(documents, scope, index, position, order, source.end, end_order, limit)
+        segment = await _segment_from(documents, scope, index, position, order, end, limit)
         if segment.text.strip() or segment.next_position is None:
             return segment
         position = segment.next_position
@@ -166,9 +164,36 @@ async def read_document_segment(documents: DocumentRepository, collections: User
     return replace(segment, next_position=None)
 
 
+async def _end_point(documents: DocumentRepository, scope: documents_service.DocumentScope,
+                     index: documents_service.ScopeIndex, anchor_order: int, end: int) -> tuple[int, int]:
+    """The order of the chunk the range's ``end`` (UTF-16, from the anchor's start) lies in and the
+    offset in it; consecutive chunks of the scope only, so a gap (or ``MAX_RANGE_CHUNKS``) ends the range."""
+    in_scope = set(index.orders)
+    orders = [anchor_order]
+    while len(orders) < documents_service.MAX_RANGE_CHUNKS and orders[-1] + 1 in in_scope:
+        orders.append(orders[-1] + 1)
+    covered, last = 0, (anchor_order, 0)
+    by_order: dict[int, DocumentChunk] = {}
+    for batch_start in range(0, len(orders), FOLLOWING_CHUNKS):
+        batch = orders[batch_start:batch_start + FOLLOWING_CHUNKS]
+        for chunk in await documents_service.read_scope_chunks(documents, scope, batch):
+            by_order.setdefault(chunk.order, chunk)
+        for chunk_order in batch:
+            chunk = by_order.get(chunk_order)
+            if chunk is None:
+                return last
+            length = text_length(chunk.text)
+            if covered + length >= end:
+                return chunk_order, end - covered
+            covered += length
+            last = (chunk_order, length)
+    return last
+
+
 async def _segment_from(documents: DocumentRepository, scope: documents_service.DocumentScope,
                         index: documents_service.ScopeIndex, position: DocumentPosition, order: int,
-                        end: DocumentPosition | None, end_order: int | None, limit: int) -> Segment:
+                        end: tuple[int, int] | None, limit: int) -> Segment:
+    end_order = None if end is None else end[0]
     in_scope = set(index.orders)
     run = [order]
     while (len(run) < FOLLOWING_CHUNKS and (end_order is None or run[-1] < end_order)
@@ -199,7 +224,7 @@ async def _segment_from(documents: DocumentRepository, scope: documents_service.
     parts = []
     for chunk in chunks:
         begin = code_point_offset(anchor.text, position.offset) if chunk is anchor else 0
-        stop = code_point_offset(chunk.text, end.offset) if end is not None and chunk.order == end_order else len(chunk.text)
+        stop = code_point_offset(chunk.text, end[1]) if end is not None and chunk.order == end_order else len(chunk.text)
         parts.append((chunk, chunk.text, begin, max(begin, stop), chunk.end_paragraph))
     joined = Joined(parts)
     begin = skip_space(joined.text, 0)
@@ -217,16 +242,17 @@ async def _segment_from(documents: DocumentRepository, scope: documents_service.
         next_order = following
 
     covered = [chunk for chunk in chunks if first.key.order <= chunk.order <= last.key.order]
-    start16, end16 = utf16_offset(first.text, first_index), utf16_offset(last.text, last_index)
+    start16, local_end16 = utf16_offset(first.text, first_index), utf16_offset(last.text, last_index)
+    end16 = sum(text_length(chunk.text) for chunk in covered[:-1]) + local_end16
     return Segment(
         text=joined.text[begin:stop],
-        document_range=DocumentRange(chunk_id=first.key.id, order=first.key.order, start=start16,
-                                     end_chunk_id=last.key.id, end_order=last.key.order, end=end16),
+        document_range=DocumentRange(chunk_id=first.key.id, order=first.key.order, start=start16, end=end16,
+                                     end_order=last.key.order),
         next_position=next_position,
         telemetry={"input_mode": "canonical_source", "document_id": str(scope.document_id),
                    "collection_id": str(scope.collection_id) if scope.collection_id else None,
                    "chunk_ids": [str(chunk.id) for chunk in covered], "start_offset": start16,
-                   "end_offset": end16, "next_order": next_order})
+                   "end_offset": local_end16, "next_order": next_order})
 
 
 ##########################

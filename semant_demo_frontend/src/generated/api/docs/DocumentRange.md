@@ -1,7 +1,7 @@
 
 # DocumentRange
 
-The spoken part of a document: from ``start`` in ``chunk_id`` to ``end`` in ``end_chunk_id`` (UTF-16), as the reader\'s cited ranges; the orders let it load those passages.
+The spoken part of a document, as the reader\'s ranges: from ``start`` to ``end`` (UTF-16, from the start of ``chunk_id``; ``end`` may run on into the following chunks), and the orders of the chunks it starts and ends in, so the reader can load them to mark it.
 
 ## Properties
 
@@ -10,9 +10,8 @@ Name | Type
 `chunkId` | string
 `order` | number
 `start` | number
-`endChunkId` | string
-`endOrder` | number
 `end` | number
+`endOrder` | number
 
 ## Example
 
@@ -24,9 +23,8 @@ const example = {
   "chunkId": null,
   "order": null,
   "start": null,
-  "endChunkId": null,
-  "endOrder": null,
   "end": null,
+  "endOrder": null,
 } satisfies DocumentRange
 
 console.log(example)
