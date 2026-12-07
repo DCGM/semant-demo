@@ -5,7 +5,7 @@ import {
 } from './support'
 
 // The daily AI allowance in the browser (#234). The first two tests use the real backend
-// profile: its guest cookie and its allowance. The others answer `/api/quota` or `/api/rag`
+// profile: its guest cookie and its allowance. The others answer `/api/quota` or `/api/rag/chat`
 // themselves to reach the near-limit and exhausted states, which the
 // profile's cheap fake calls would take hundreds of operations to reach.
 
@@ -128,7 +128,7 @@ test('an exhausted guest is told why a chat question was refused, and it is not 
   const reset = await answerGuestQuota(page, 0.25)
   await answerChat(page, [{ rag_answer: 'unused', sources: [chatSource('chronicle_1')] }])
   let asked = 0
-  await page.route('**/api/rag', (route) => {
+  await page.route('**/api/rag/chat', (route) => {
     asked++
     return route.fulfill({
       status: 429,

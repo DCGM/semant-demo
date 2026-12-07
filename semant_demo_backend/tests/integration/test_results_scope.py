@@ -1,7 +1,8 @@
 """Retrieval limited to a search's results (#930) on the real test store: a search within the scope
 ranks only the results, under the search's access and filters; a result's neighbours are read as its
 context even when they are no results; a collection or a restricted document is never widened, and
-there is no fallback to the public corpus.
+there is no fallback to the public corpus. The public corpus retriever of the Chat assistant (#932)
+never reads a restricted document and narrows only.
 
 Fixture (tests/fixtures/corpus.json): chronicle (public; chronicle_1 "Roku 1848 … hejtman Jan Novák",
 chronicle_2, chronicle_3 "Požár v roce 1850 …"; orders 0-2), letters (public; letters_1, letters_2)
@@ -24,7 +25,7 @@ from semant_demo.features.documents.criteria import ChunkFilters, SearchCriteria
 from semant_demo.features.search import service
 from semant_demo.features.search.filters import generate_default_filters
 from semant_demo.features.search.schemas import SearchType
-from semant_demo.features.search.scoped import ResultsRetriever
+from semant_demo.features.search.scoped import Narrowing, PublicCorpusRetriever, ResultsRetriever
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.user_collections.access import AuthenticationRequired, ResourceNotFound
 from tests.fake_providers import create_fake_provider_app
@@ -197,3 +198,33 @@ async def test_a_scope_holds_one_to_the_limit_of_results(backends, count):
     with pytest.raises(InvalidRequestError):
         await service.results_scope(backends, None, [uuid4() for _ in range(count)], SearchCriteria(text_query="x"),
                                     None, FILTERS, None, LIMIT)
+
+
+###########################################
+# The public corpus (Chat assistant, #932) #
+###########################################
+
+async def test_the_public_corpus_retriever_never_reads_a_restricted_document(backends, update, ids):
+    await update("chronicle", public=False)
+    await update("chronicle_1", documentPublic=False)
+    await update("chronicle_2", documentPublic=False)
+    corpus_retriever = PublicCorpusRetriever.of(backends, "gemma")
+
+    found = await corpus_retriever.search("hejtman Jan Novák", limit=10)
+    read = await corpus_retriever.chunks([ids.chunk["chronicle_1"], ids.chunk["letters_1"], str(uuid4()), "x"])
+
+    assert "chronicle_1" not in keys_of(ids, [hit.id for hit in found])
+    assert keys_of(ids, [hit.id for hit in read]) == ["letters_1"]
+
+
+async def test_the_public_corpus_retriever_narrows_by_language(backends, update, ids):
+    await update("chronicle_1", language="deu")
+    corpus_retriever = PublicCorpusRetriever.of(backends, "gemma")
+
+    german = await corpus_retriever.search("Jan Novák", limit=10, mode=SearchType.text,
+                                           narrowing=Narrowing(language="deu"))
+    czech = await corpus_retriever.search("Jan Novák", limit=10, mode=SearchType.text,
+                                          narrowing=Narrowing(language="ces"))
+
+    assert keys_of(ids, [hit.id for hit in german]) == ["chronicle_1"]
+    assert keys_of(ids, [hit.id for hit in czech]) == ["chronicle_2"]

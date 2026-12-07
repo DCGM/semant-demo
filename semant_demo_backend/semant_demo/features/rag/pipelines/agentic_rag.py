@@ -17,8 +17,8 @@ from semant_demo.adapters.llm.models import Capability
 from semant_demo.features.rag.citations import check_citations
 from semant_demo.features.rag.registry import BaseRag, register_rag_class
 from semant_demo.config import Config
-from semant_demo.features.search.service import Retriever
-from semant_demo.features.search.schemas import SearchResponse, SearchRequest, SearchResultChunk, SearchType
+from semant_demo.features.search.scoped import ChunkRetriever, Narrowing
+from semant_demo.features.search.schemas import SearchResultChunk, SearchType
 from semant_demo.features.rag.schemas import RagSearch, RagRequest, RagResponse
 
 logger = logging.getLogger(__name__)
@@ -132,7 +132,7 @@ def format_numbered(numbered: list[tuple[int, SearchResultChunk]]) -> str:
 
 
 class WeaviateToolWrapper:
-    def __init__(self, retrieve: Retriever, rag_search: RagSearch, alpha: float, chunk_limit: int):
+    def __init__(self, retrieve: ChunkRetriever, rag_search: RagSearch, alpha: float, chunk_limit: int):
         self.retrieve = retrieve
         self.rag_search = rag_search
         self.alpha = alpha
@@ -141,33 +141,23 @@ class WeaviateToolWrapper:
         # The numbered chunks of the last search.
         self.last_results: list[tuple[int, SearchResultChunk]] = []
 
-    async def _call_weaviate_search(self, rag_search: RagSearch,  type: SearchType) -> SearchResponse:
-        #create db search request
-        search_request = SearchRequest(
-            query = rag_search.search_query,
-            type = type,
-            hybrid_search_alpha = self.alpha,
-            limit = self.chunk_limit,
-            min_year = rag_search.min_year,
-            max_year = rag_search.max_year,
-            min_date = rag_search.min_date,
-            max_date = rag_search.max_date,
-            language = rag_search.language
-        )
-
-        search_response = await self.retrieve(search_request)
-        return search_response
+    async def _call_weaviate_search(self, rag_search: RagSearch, type: SearchType) -> list[SearchResultChunk]:
+        return await self.retrieve.search(
+            rag_search.search_query, limit=self.chunk_limit, mode=SearchType(type), alpha=self.alpha,
+            narrowing=Narrowing(min_year=rag_search.min_year, max_year=rag_search.max_year,
+                                min_date=rag_search.min_date, max_date=rag_search.max_date,
+                                language=rag_search.language))
 
     # @tool
     async def weaviate_search(self, query: str) -> str:
         self.rag_search.search_query = query
 
-        response = await self._call_weaviate_search(
+        results = await self._call_weaviate_search(
             self.rag_search,
             self.rag_search.search_type
         )
 
-        self.last_results = self.sources.add(response.results)
+        self.last_results = self.sources.add(results)
         return format_numbered(self.last_results)
 
 
@@ -268,7 +258,7 @@ class xmartiAgentRag(BaseRag):
     async def rag_request(
         self,
         request: RagRequest,
-        retrieve: Retriever
+        retrieve: ChunkRetriever
     ) -> RagResponse:
 
         start_time = time.perf_counter()

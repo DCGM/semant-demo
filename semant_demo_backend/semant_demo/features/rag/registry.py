@@ -11,11 +11,20 @@ from typing import Dict, Type
 from semant_demo.adapters.llm.gateway import LlmGateway
 from semant_demo.adapters.llm.models import Capability
 from semant_demo.features.rag.schemas import RagRouteConfig, RagRequest, RagResponse, ExplainRequest
+from semant_demo.features.search.scoped import ChunkRetriever
 
 # Model selection moved to server-side tiers (params.tier); these keys are rejected.
 RETIRED_MODEL_PARAMS = ("model_type", "model_name", "api_key")
 
 class BaseRag:
+   # Capabilities (#932), shown with the configuration: whether the pipeline reads the
+   # conversation's earlier turns, and whether it explains a part of an answer.
+   supports_history = False
+   supports_explain = False
+   # Whether a follow-up starts from the previous answer's sources (``RagRequest.previous_documents``);
+   # only then are they read again and the previous answer's citations kept for the model.
+   uses_previous_sources = False
+
    def __init__(self, global_config, param_config, llm: LlmGateway | None = None):
        self.global_config = global_config
        self.param_config = param_config
@@ -33,7 +42,9 @@ class BaseRag:
        return self.llm.chat_model("rag", tier=self.param_config.get("tier"), temperature=temperature,
                                   context_size=context_size, requires=requires)
        
-   async def rag_request(self, request: RagRequest, retrieve) -> RagResponse:
+   async def rag_request(self, request: RagRequest, retrieve: ChunkRetriever) -> RagResponse:
+        """The answer; every retrieval goes through ``retrieve``, bound to the request's checked
+        scope (``features/search/scoped.py``)."""
         raise NotImplementedError("Method \"rag_request\" is not implemented.")
    
    async def explain_selection(self, request : ExplainRequest):
@@ -93,7 +104,8 @@ def rag_load_single_config(global_config, filepath: str, llm: LlmGateway | None 
         instance = RagClass(global_config=global_config, param_config=params, llm=llm)
         
         #create frontend config
-        frontend_config = RagRouteConfig(id=id, name=name, description=desc)
+        frontend_config = RagRouteConfig(id=id, name=name, description=desc, history=RagClass.supports_history,
+                                         explain=RagClass.supports_explain)
 
         return id, frontend_config, instance
         

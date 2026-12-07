@@ -13,9 +13,9 @@ import logging
 from semant_demo.adapters.llm.usage import LlmRequestRefused
 from semant_demo.features.rag.registry import BaseRag, register_rag_class
 from semant_demo.config import Config
-from semant_demo.features.search.schemas import SearchResponse, SearchRequest, SearchType
+from semant_demo.features.search.schemas import SearchResultChunk, SearchType
 from semant_demo.features.rag.schemas import RagSearch, RagRequest, RagResponse
-from semant_demo.features.search.service import Retriever
+from semant_demo.features.search.scoped import ChunkRetriever, Narrowing
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,9 @@ refrase_question_from_history_prompt_template = [
 
 @register_rag_class
 class RagGenerator(BaseRag):
+    supports_history = True
+    supports_explain = False
+
     def __init__(self, global_config: Config, param_config, llm=None):
         super().__init__(global_config, param_config, llm)
         #this can be part of config in future
@@ -81,29 +84,19 @@ class RagGenerator(BaseRag):
         return prompt_history
     
     #function that converts incomming search results to desired format
-    def _format_weaviate_context(self, results: list[SearchResponse]) -> str:
+    def _format_weaviate_context(self, results: list[SearchResultChunk]) -> str:
         snippets = [
             f"[doc{i+1}]" + res.text.replace('\\n', ' ')
             for i, res in enumerate(results)
         ]
         return ("\n".join(snippets))
     
-    async def _call_weaviate_search(self, retrieve: Retriever, rag_search: RagSearch,  type: SearchType) -> SearchResponse:
-        #create db search request
-        search_request = SearchRequest(
-            query = rag_search.search_query,
-            type = self.search_type,
-            hybrid_search_alpha = self.alpha,
-            limit = self.chunk_limit,
-            min_year = rag_search.min_year,
-            max_year = rag_search.max_year,
-            min_date = rag_search.min_date,
-            max_date = rag_search.max_date,
-            language = rag_search.language
-        )
-        #call db search
-        search_response = await retrieve(search_request)
-        return search_response
+    async def _call_weaviate_search(self, retrieve: ChunkRetriever, rag_search: RagSearch) -> list[SearchResultChunk]:
+        return await retrieve.search(rag_search.search_query, limit=self.chunk_limit,
+                                     mode=SearchType(self.search_type), alpha=self.alpha,
+                                     narrowing=Narrowing(min_year=rag_search.min_year, max_year=rag_search.max_year,
+                                                         min_date=rag_search.min_date, max_date=rag_search.max_date,
+                                                         language=rag_search.language))
     
     #rephrase question to search desired data in database
     async def _rephrase_question(self, question_string: str, model, prompt_history):
@@ -117,8 +110,7 @@ class RagGenerator(BaseRag):
         return correct_question
 
     # execute chain
-    async def generate_answer(self, question_string: str, history: list, rag_search: RagSearch, retrieve: Retriever,
-                              context_string: str | None = None):
+    async def generate_answer(self, question_string: str, history: list, rag_search: RagSearch, retrieve: ChunkRetriever):
         #create llm instance
         model = self.model
 
@@ -131,20 +123,10 @@ class RagGenerator(BaseRag):
         rag_search.search_query = question
 
 
-        final_context = context_string
-        # check if context was entered
-        if (final_context == None):
-            #convert search type
-            try:
-                type = SearchType(rag_search.search_type)
-            except ValueError:
-                raise ValueError(f"Rag error: Unknown search type: {rag_search.search_type}")
-            #search in db
-            search_response = await self._call_weaviate_search(retrieve, type = type, rag_search = rag_search)
-            search_results = search_response.results
-            #convert context to desired format
-            final_context = self._format_weaviate_context(search_results)
-        
+        # search in db (the configuration's search type; the request's is not used)
+        search_results = await self._call_weaviate_search(retrieve, rag_search=rag_search)
+        final_context = self._format_weaviate_context(search_results)
+
         chain = self._create_chain(model=model, prompt=self.main_prompt)
 
         result = await chain.ainvoke({
@@ -159,7 +141,7 @@ class RagGenerator(BaseRag):
     
     #method that is implemented in base rag class - basicly just preprocessing of request and calling generate method
     # ``retrieve`` belongs to this request (e.g. its search vector); instances are shared.
-    async def rag_request(self, request: RagRequest, retrieve: Retriever) -> RagResponse:
+    async def rag_request(self, request: RagRequest, retrieve: ChunkRetriever) -> RagResponse:
         if request.history:
             history_preprocessed = [msg.model_dump() for msg in request.history]
         else:

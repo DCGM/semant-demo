@@ -37,6 +37,18 @@ export interface RagRouteConfig {
      * @memberof RagRouteConfig
      */
     description: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RagRouteConfig
+     */
+    history?: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RagRouteConfig
+     */
+    explain?: boolean;
 }
 
 /**
@@ -62,6 +74,8 @@ export function RagRouteConfigFromJSONTyped(json: any, ignoreDiscriminator: bool
         'id': json['id'],
         'name': json['name'],
         'description': json['description'],
+        'history': json['history'] == null ? undefined : json['history'],
+        'explain': json['explain'] == null ? undefined : json['explain'],
     };
 }
 
@@ -79,6 +93,8 @@ export function RagRouteConfigToJSONTyped(value?: RagRouteConfig | null, ignoreD
         'id': value['id'],
         'name': value['name'],
         'description': value['description'],
+        'history': value['history'],
+        'explain': value['explain'],
     };
 }
 

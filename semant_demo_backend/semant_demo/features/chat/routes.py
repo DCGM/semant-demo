@@ -58,10 +58,10 @@ def search_chat_settings(config: Config) -> SearchChatSettings:
                               evidence_tokens=config.SEARCH_CHAT_EVIDENCE_TOKENS,
                               history_tokens=config.SEARCH_CHAT_HISTORY_TOKENS)
 
-_NDJSON_MEDIA_TYPE = "application/x-ndjson"
+NDJSON_MEDIA_TYPE = "application/x-ndjson"
 
 
-async def _ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[bytes, None]:
+async def ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[bytes, None]:
     async with aclosing(events):
         async for event in events:
             yield (event.model_dump_json() + "\n").encode("utf-8")
@@ -106,7 +106,7 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
                                                    read_span)
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)
+    return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)
 
 
 @exp_router.post(
@@ -155,4 +155,4 @@ async def chat_about_search_results(body: SearchChatRequest,
         raise HTTPException(status_code=413, detail=str(e))
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return OperationStreamingResponse(_ndjson(chat.events(llm, operation)), operation, _NDJSON_MEDIA_TYPE)
+    return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)

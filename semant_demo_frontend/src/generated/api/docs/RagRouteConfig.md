@@ -9,6 +9,8 @@ Name | Type
 `id` | string
 `name` | string
 `description` | string
+`history` | boolean
+`explain` | boolean
 
 ## Example
 
@@ -20,6 +22,8 @@ const example = {
   "id": null,
   "name": null,
   "description": null,
+  "history": null,
+  "explain": null,
 } satisfies RagRouteConfig
 
 console.log(example)

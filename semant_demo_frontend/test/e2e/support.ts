@@ -200,12 +200,15 @@ export async function useLongPassage (page: Page, chunkKey = LONG_PASSAGE_CHUNK)
   await editSearchResults(page, (body) => insertLongPassage(body, chunkKey))
 }
 
-/** A chat assistant answer as `/api/rag` sends it (snake_case). */
+/**
+ * A chat assistant answer: its text and the sources its `[doc N]` cite by position (snake_case,
+ * as the server reads them). `chatAnswerStream` sends it as `POST /api/rag/chat` streams it.
+ */
 export type ChatAnswer = { rag_answer: string, sources: Record<string, unknown>[] }
 
 /**
- * A chat assistant source for a fixture chunk, as the RAG endpoint returns it. The fake
- * profile has no RAG pipeline, so specs answer `/api/rag` themselves (`answerChat`).
+ * A chat assistant source for a fixture chunk, as the server reads it. The fake profile has
+ * no RAG pipeline, so specs answer `/api/rag/chat` themselves (`answerChat`).
  */
 export function chatSource (chunkKey: string): Record<string, unknown> {
   const document = fixtureDocumentOf(chunkKey)
@@ -229,15 +232,50 @@ function fixtureDocumentOf (chunkKey: string) {
 }
 
 /**
+ * The NDJSON body of `POST /api/rag/chat` for `answer` (#932): the text, its sources (each
+ * with the passage, `[docN]` citing the N-th) and the end. An answer without sources is one
+ * whose pipeline found nothing (`used_chunks: 0`).
+ */
+export function chatAnswerStream (answer: ChatAnswer): string {
+  const sources = answer.sources.map((passage, i) => ({
+    citation: i + 1,
+    chunk_id: passage.id,
+    document_id: passage.document,
+    order: passage.order ?? null,
+    from_page: passage.from_page ?? null,
+    to_page: passage.to_page ?? null,
+    origin: passage.origin ?? 'corpus',
+    passage
+  }))
+  return [
+    { event: 'delta', text: answer.rag_answer },
+    { event: 'sources', sources },
+    { event: 'end', coverage: 'retrieved', used_chunks: sources.length, total_chunks: sources.length, strategy: 'r' }
+  ].map((event) => JSON.stringify(event) + '\n').join('')
+}
+
+/**
+ * Offers this page's chat assistant one configuration that reads the history and explains (the
+ * e2e server loads none); call before opening the page.
+ */
+export async function offerChatConfiguration (page: Page): Promise<void> {
+  await page.route('**/api/rag/configurations', (route) => route.fulfill({
+    json: [{ id: 'r', name: 'Test RAG', description: 'A configuration for the tests', history: true, explain: true }]
+  }))
+}
+
+/**
  * Answers the questions of this page's chat assistant with `answers`, in order (call
- * before asking). Fails the request when there is no answer left.
+ * before opening the page), and offers it a configuration (`offerChatConfiguration`). Fails
+ * the request when there is no answer left.
  */
 export async function answerChat (page: Page, answers: ChatAnswer[]): Promise<void> {
   const queue = [...answers]
-  await page.route('**/api/rag', async (route) => {
+  await offerChatConfiguration(page)
+  await page.route('**/api/rag/chat', async (route) => {
     const answer = queue.shift()
     if (!answer) return route.fulfill({ status: 500, json: { detail: 'No answer prepared' } })
-    await route.fulfill({ json: { ...answer, response_id: crypto.randomUUID(), time_spent: 1 } })
+    await route.fulfill({ contentType: 'application/x-ndjson', body: chatAnswerStream(answer) })
   })
 }
 

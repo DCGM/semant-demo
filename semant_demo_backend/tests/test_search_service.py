@@ -20,6 +20,7 @@ from semant_demo.features.search.schemas import (
     SearchType,
     SearchResultChunk,
 )
+from semant_demo.features.search.scoped import Narrowing, PublicCorpusRetriever
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.search.vectors import SearchVector, SearchVectors
 from semant_demo.features.documents.schemas import Document
@@ -220,17 +221,17 @@ async def test_text_search_uses_no_vector(vector):
     assert main.calls == second.calls == [] and response.vector is None
 
 
-async def test_public_retriever_with_a_vector_uses_it_for_every_request():
+async def test_the_public_corpus_retriever_searches_with_its_vector_every_time():
     second, chunks = FakeEmbeddings(10.0), FakeChunks()
-    retrieve = service.public_retriever(backends(chunks, second=second), "second")
+    retrieve = PublicCorpusRetriever.of(backends(chunks, second=second), "second")
 
-    original = request(type="hybrid", vector="main")
-    response = await retrieve(original)
-    await retrieve(request(type="vector", is_hyde=True))
+    found = await retrieve.search("Novák", limit=5, mode=SearchType.hybrid, alpha=0.3)
+    await retrieve.search("Novák", limit=5, mode=SearchType.vector, hyde=True)
 
     assert [q.target_vector for q in chunks.queries] == ["second_target"] * 2
+    assert [(q.limit, q.alpha) for q in chunks.queries][0] == (5, 0.3)
     assert second.calls == [("query", "Novák"), ("document", "Novák")]
-    assert response.vector == "second" and original.vector == "main"   # the caller's request is not changed
+    assert [h.text for h in found] == ["Rozdělené řádky"]
 
 
 ###########
@@ -399,15 +400,43 @@ async def test_unreadable_collection_is_refused_before_retrieval(user, collectio
     assert chunks.queries == [] and embeddings.calls == []
 
 
-async def test_public_retriever_searches_the_public_corpus_only():
+async def test_the_public_corpus_retriever_reads_only_public_documents_and_narrows_by_its_filters():
     chunks = FakeChunks()
-    retrieve = service.public_retriever(backends(chunks))
+    retrieve = PublicCorpusRetriever.of(backends(chunks), "main")
 
-    response = await retrieve(request())
-    assert len(response.results) == 1
-    with pytest.raises(AuthenticationRequired):
-        await retrieve(request(user_collection_id=str(COLLECTION)))
-    assert len(chunks.queries) == 1
+    await retrieve.search("Novák", limit=5, narrowing=Narrowing(min_year=1800, max_year=1900, language="ces"))
+
+    [query] = chunks.queries
+    assert query.readable_collection_id is None and query.collection_id is None
+    assert {(c.field, c.value) for c in query.conditions} == {("yearIssued", 1800), ("yearIssued", 1900),
+                                                             ("language", "ces")}
+
+
+async def test_the_public_corpus_retriever_reads_by_id_only_public_chunks_in_the_given_order():
+    first, second, hidden = hit("A"), hit("B-\nC"), hit("D")
+    chunks = FakeChunks([first, second, hidden])
+    chunks.out_of_scope = {hidden.id}
+
+    found = await PublicCorpusRetriever.of(backends(chunks), "main").chunks(
+        [str(second.id), "not an id", hidden.id, first.id, second.id, uuid4()])
+
+    assert [h.id for h in found] == [second.id, first.id] and found[0].text == "BC"
+    [(ids, scope)] = chunks.read
+    assert scope.readable_collection_id is None and scope.collection_id is None and scope.chunk_ids is None
+    assert len(ids) == 4   # each id once; not a UUID dropped before the store
+
+
+def test_the_public_corpus_retriever_refuses_an_unknown_vector_and_resolves_the_default():
+    with pytest.raises(InvalidRequestError):
+        PublicCorpusRetriever.of(backends(), "missing")
+    assert PublicCorpusRetriever.of(backends(), None).vector == "main"
+
+
+async def test_the_public_corpus_retriever_reads_nothing_for_no_ids():
+    chunks = FakeChunks()
+
+    assert await PublicCorpusRetriever.of(backends(chunks), "main").chunks(["x"]) == []
+    assert chunks.read == []
 
 
 #####################
