@@ -86,7 +86,8 @@ def test_the_plan_takes_only_allowed_facts_and_a_usable_document_filter():
 
     assert parsed.facts == ("stats", "documents")
     # Title words as the title filter splits them (wildcards split words, one-letter words dropped).
-    assert parsed.document_filter == DocumentFilter(title="Kron ika obce", year_min=1800, languages=("ces",))
+    assert parsed.document_filter == DocumentFilter(title="Kron ika obce", year_min=1800, languages=("ces",),
+                                                    unusable=('author "5"', 'year_max "3000"'))
 
 
 def test_a_reversed_year_range_is_put_in_order_and_an_author_keeps_every_word():
@@ -99,20 +100,48 @@ def test_a_reversed_year_range_is_put_in_order_and_an_author_keeps_every_word():
 
 @pytest.mark.parametrize("given, expected", [
     ("cze", ("ces",)), ("cs", ("ces",)), ("ces, deu", ("ces", "deu")), (["CZE", "ger"], ("ces", "deu")),
-    ("Czech", ()), (5, ())])
-def test_languages_are_read_as_their_canonical_codes(given, expected):
+    ("Czech", ("ces",)), ("German or czech", ("deu", "ces")), ("ces deu", ("ces", "deu"))])
+def test_languages_are_read_as_their_canonical_codes_or_english_names(given, expected):
     parsed = parse_plan(plan(facts=["documents"], documents={"language": given, "order": "newest"}), "q", 3,
                         ("search",), ("documents",))
 
     assert parsed.document_filter == DocumentFilter(languages=expected, newest=True)
 
 
+def test_what_cannot_be_used_is_kept_as_unusable_and_years_may_be_digits():
+    reply = plan(facts=["documents"], documents={"language": ["Germanic", "deu"], "year_min": "1900", "title": "a",
+                                                 "year_max": "soon"})
+
+    parsed = parse_plan(reply, "q", 3, ("search",), ("documents",))
+
+    assert parsed.document_filter == DocumentFilter(year_min=1900, languages=("deu",), unusable=(
+        'title "a"', 'year_max "soon"', 'language "Germanic"'))
+    many = parse_plan(plan(facts=["documents"], documents={"language": ", ".join(["ces", "deu", "eng", "fra", "ita",
+                      "spa", "pol", "slk", "hun", "rus", "ukr", "lat"])}), "q", 3, ("search",), ("documents",))
+    assert len(many.document_filter.languages) == 10
+    assert many.document_filter.unusable == ("languages after the first 10",)
+
+
+async def test_an_unusable_filter_is_said_in_the_list_so_it_is_not_taken_for_filtered():
+    facts = FakeFacts(documents=[Document(id=uuid4(), library="mzk", title="Kronika")], total=120)
+    llm = FakeLlm(plan=plan("none", facts=["documents"], documents={"language": "Germanic"}))
+
+    await answer(llm, ResultsCorpus(), facts)
+
+    assert facts.listings == [(DocumentFilter(unusable=('language "Germanic"',)), 50)]
+    assert ('Documents (the 1 oldest of 120; undated ones last):\n(Not filtered by language "Germanic": not a usable '
+            "filter; the list may include other documents.)") in prompt(llm)
+
+
 def test_facts_are_ignored_where_a_chat_allows_none_and_an_unusable_reply_reads_no_facts():
     assert parse_plan(plan(facts=["stats"]), "q", 3, ("search",)).facts == ()
     assert parse_plan(plan(facts=["tags"], documents={"title": "x"}), "q", 3, ("search",),
                       ("tags",)).document_filter is None
-    fallback = parse_plan('{"facts": ["stats"]}', "Otázka", 3, ("search", "none"), ("stats",))
-    assert fallback == Plan("search", ("Otázka",), fallback=True)
+    # An unusable action searches the question, but the facts the reply asked for are still read.
+    fallback = parse_plan('{"action": "search", "queries": [], "facts": ["stats"]}', "Otázka", 3, ("search", "none"),
+                          ("stats",))
+    assert fallback == Plan("search", ("Otázka",), fallback=True, facts=("stats",))
+    assert parse_plan("no plan", "Otázka", 3, ("search",), ("stats",)) == Plan("search", ("Otázka",), fallback=True)
 
 
 async def test_a_search_with_facts_numbers_only_passages_and_gives_the_facts_uncited():
@@ -271,7 +300,7 @@ async def test_a_failing_fact_cancels_the_search_and_ends_the_answer():
     assert (events[-1].event, events[-1].code, events[-1].message) == ("error", "failed", "store down")
 
 
-async def test_with_a_search_the_facts_get_at_most_half_of_the_budget():
+async def test_with_a_search_the_facts_get_what_the_passages_leave():
     corpus = ResultsCorpus()
     hit = corpus.add("Hejtman")
     corpus.ranked["hejtman"] = [hit]
@@ -282,8 +311,11 @@ async def test_with_a_search_the_facts_get_at_most_half_of_the_budget():
 
     budget = 2000 * 4
     facts_block = prompt(llm).split("Facts about the collection:\n")[1].split("\n\nPassages")[0]
-    assert len(facts_block) <= budget // 2 and facts_block.endswith("(The rest of these facts did not fit.)")
-    assert corpus.context_calls[0][3] == budget - len(facts_block)
+    # The passages are read within what half the budget for the facts leaves; then the facts get the
+    # room the short passage did not take.
+    assert corpus.context_calls[0][3] >= budget // 2
+    assert budget // 2 < len(facts_block) <= budget - len("Hejtman")
+    assert facts_block.endswith("(The rest of these facts did not fit.)")
 
 
 async def test_a_follow_up_reads_the_last_answers_citations_first_checked_by_the_collection():

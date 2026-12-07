@@ -123,10 +123,11 @@ How a chat chooses the passages it answers from.
   ADR 0012's model tools): `stats` (the collection's counts), `tags` (at most 100, by name, each
   definition cut to 300 characters) and `documents` (the 50 oldest, or newest, with title, authors,
   year, language, publisher and type, and how many match; optionally filtered by title words, an
-  author's name (every word), years or languages (all codes of each)). The answer is told the collection's name, description and document count
+  author's name (every word), years or languages (codes or English names, all codes of each); a
+  filter that cannot be used is named in the list as not applied). The answer is told the collection's name, description and document count
   always (read after the allowance admitted the question); the facts come as one uncited block before
-  the passages (statistics, documents, then tags), at most half of `COLLECTION_CHAT_EVIDENCE_TOKENS`
-  when the search found passages, so only passages are cited. The `end` event lists the facts given
+  the passages (statistics, documents, then tags), with all of `COLLECTION_CHAT_EVIDENCE_TOKENS` the
+  passages leave (they are read within half of it), so only passages are cited. The `end` event lists the facts given
   (`facts`; a section left out for room is not listed); `retrieval` is `search` when the plan
   searched (also when nothing was found) and null when it read no passages. The members are never given to the model (ADR 0012).
 - **Selection first.** With a selection or open annotation, its chunks and two neighbours on each
