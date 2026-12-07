@@ -1,6 +1,11 @@
 """RAG use cases: the configured pipelines answer and explain over the public corpus, and
 users rate the answers.
 
+Every retrieval goes through a ``scoped.PublicCorpusRetriever`` built here (#932): the pipelines
+can narrow it (years, language) but not widen it. Answers leave with ``[docN]`` citations and
+their configuration's id (``strategy.finished``); ``strategy.RagStrategy`` runs a pipeline as
+a chat strategy.
+
 Pipelines are loaded at startup into a :class:`RagRegistry` (``registry.py``); their model
 calls go through the LLM gateway. One answer or explanation is one LLM operation, admitted
 against the caller's daily allowance (``budget``) before the pipeline runs, whose model
@@ -15,11 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from semant_demo.adapters.llm.usage import OperationBudget
 from semant_demo.adapters.sql import feedback as feedback_store
 from semant_demo.core.errors import InvalidRequestError
+from semant_demo.features.rag.citations import normalize_citations
 from semant_demo.features.rag.registry import BaseRag, RagRegistry
+from semant_demo.features.rag.strategy import finished
 from semant_demo.features.rag.schemas import (
     ExplainRequest, FeedbackRequest, RagChatMessage, RagRequestMain, RagResponse, RagRouteConfig,
 )
-from semant_demo.features.search import service as search_service
+from semant_demo.features.search.scoped import PublicCorpusRetriever
 from semant_demo.features.search.service import SearchBackends
 
 logger = logging.getLogger(__name__)
@@ -61,8 +68,8 @@ async def answer(registry: RagRegistry, backends: SearchBackends, request: RagRe
     logger.info("RAG request", extra={"rag.id": request.rag_id, "rag.vector": vector.id,
                                       "rag.history_messages": len(request.rag_request.history or [])})
     async with _operation(pipeline, budget):
-        return await pipeline.rag_request(request=rag_request,
-                                          retrieve=search_service.public_retriever(backends, vector.id))
+        response = await pipeline.rag_request(request=rag_request, retrieve=PublicCorpusRetriever(backends, vector.id))
+    return finished(response, request.rag_id)
 
 
 async def explain(registry: RagRegistry, request: ExplainRequest, history_limit: int = 20,
@@ -80,8 +87,11 @@ async def explain(registry: RagRegistry, request: ExplainRequest, history_limit:
         return {"explanation": reason}
 
     async with _operation(pipeline, budget):
-        return await pipeline.explain_selection(
+        result = await pipeline.explain_selection(
             request=request.model_copy(update={"history": _recent(request.history, history_limit)}))
+    if isinstance(result, dict) and isinstance(result.get("explanation"), str):
+        result = {**result, "explanation": normalize_citations(result["explanation"])}
+    return result
 
 
 async def save_feedback(session: AsyncSession, request: FeedbackRequest) -> None:

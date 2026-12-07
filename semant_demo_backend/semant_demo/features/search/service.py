@@ -3,7 +3,7 @@
 ``retrieve`` checks access, normalizes the request into a neutral ``ChunkQuery``, embeds
 the query for vector/hybrid search with the embedder of the selected (or default) search
 vector (``vectors.py``) and runs it through the search adapter against that vector. RAG
-uses it directly, without summaries. ``search`` adds the optional summaries; when some or
+uses it directly, without summaries, through ``scoped.PublicCorpusRetriever``. ``search`` adds the optional summaries; when some or
 all of them fail, the retrieved hits are still returned, with a warning. The summaries are
 one AI operation admitted against the caller's daily allowance; when it has no room, they
 are skipped and the hits are returned with a quota warning, never a 429.
@@ -26,10 +26,9 @@ metadata matches first, then by their best chunk, which need not satisfy the chu
 import asyncio
 import logging
 from dataclasses import dataclass, replace
-from functools import partial
 from time import time
 from collections.abc import Sequence
-from typing import Any, Awaitable, Callable, Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 import httpx
@@ -65,9 +64,6 @@ SUMMARY_FAILED_WARNING = "Some titles or summaries could not be generated."
 SUMMARY_LIMITED_WARNING = "Titles and result summaries were generated only for the first results."
 SUMMARY_QUOTA_WARNING = "Titles and summaries were not generated. "
 """Followed by the ``QuotaExhausted`` message (the reset time)."""
-
-Retriever = Callable[[SearchRequest], Awaitable[SearchResponse]]
-
 
 class Summarizer(Protocol):
     """Adds the titles and summaries ``request`` asks for to ``response`` in place
@@ -590,19 +586,17 @@ async def _passage_query(backends: SearchBackends, user: Principal | None, crite
     ), filter_definitions)
 
 
-def public_retriever(backends: SearchBackends, vector: str | None = None) -> Retriever:
-    """Retrieval over the public corpus for callers without a user (RAG).
-
-    Requests with a collection are refused like anonymous ones. With ``vector``,
-    every request uses that search vector, whatever it selects itself; without it, the
-    request's own selection (by default the default vector) applies.
-    """
-    if vector is None:
-        return partial(retrieve, backends, None)
-
-    async def run(request: SearchRequest) -> SearchResponse:
-        return await retrieve(backends, None, request.model_copy(update={"vector": vector}))
-    return run
+async def read_public_chunks(backends: SearchBackends, chunk_ids: Sequence[UUID | str]) -> list[SearchResultChunk]:
+    """The chunks of public documents among ``chunk_ids`` (as a client sends them; ids that are not
+    UUIDs are dropped) as search hits with display text, each once, in the order of ``chunk_ids``.
+    Unknown chunks and chunks of documents that are not public are left out (#554)."""
+    ids = list(dict.fromkeys(i for i in map(document_service.uuid_or_none, chunk_ids) if i is not None))
+    if not ids:
+        return []
+    hits = await backends.chunks.read_hits(ids, ChunkQuery(text="", mode=SearchType.text, limit=len(ids)))
+    for hit in hits:
+        hit.text = display_text(hit.text)
+    return hits
 
 
 def criteria_conditions(request: SearchRequest, filter_definitions: SearchFiltersResponse | None,

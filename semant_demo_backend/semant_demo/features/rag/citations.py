@@ -1,10 +1,11 @@
 """The ``[doc N]`` citations of a RAG answer (#370).
 
-An answer cites ``sources[N-1]`` of its own ``RagResponse`` by ``[doc N]`` (also ``[docN]``,
-``[doc 1, doc 2]`` or ``[dokument N]``, as the chat page reads them). A pipeline numbers the
-passages it shows the model in the order of the sources it returns; this module finds the
-citations that have no such source. They are reported, never moved to another source: the
-chat page leaves them as written.
+An answer cites ``sources[N-1]`` of its own ``RagResponse`` by ``[doc N]`` (models also write
+``[docN]``, ``[doc 1, doc 2]`` or ``[dokument N]``). A pipeline numbers the passages it shows the
+model in the order of the sources it returns; this module finds the citations that have no such
+source. They are reported, never moved to another source: the chat page leaves them as written.
+:func:`normalize_citations` rewrites every form as ``[docN]``, the form the contextual chats use
+(``features/chat/service.CITATION``, #932).
 """
 import logging
 import re
@@ -33,3 +34,15 @@ def check_citations(answer: str, source_count: int, pipeline: str) -> None:
         logger.warning("RAG answer cites sources it does not return",
                        extra={"rag.pipeline": pipeline, "rag.unresolved_citations": len(unresolved),
                               "rag.sources": source_count})
+
+
+def normalize_citations(answer: str) -> str:
+    """``answer`` with each citation as ``[docN]``: ``[doc 1, dokument 2]`` becomes
+    ``[doc1], [doc2]``; other text inside such brackets is kept around them (``[see doc 2]``:
+    ``see [doc2]``). Brackets without a citation are left as they are."""
+    def bracket(match: re.Match) -> str:
+        content = match.group(1)
+        if not _CITATION.search(content):
+            return match.group(0)
+        return _CITATION.sub(lambda citation: f"[doc{int(citation.group(1))}]", content).strip()
+    return _BRACKETS.sub(bracket, answer)

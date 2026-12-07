@@ -558,7 +558,8 @@ picks the configuration (unknown id: 400), retrieves from the public corpus only
 answer feedback through `adapters/sql/feedback.py`. `RagRequestMain.vector` selects the search
 vector of every retrieval of the answer (`null`: the default; unknown: 400 before the pipeline
 runs); the service resolves it and hands the pipeline a retriever bound to it
-(`search.service.public_retriever(backends, vector)`), so pipelines contain no vector logic.
+(`search.scoped.PublicCorpusRetriever(backends, vector)`, #932), so pipelines contain no vector
+logic and cannot widen the scope: they may only narrow a search by year, date or language.
 Pipeline instances are shared, so they use the retriever passed with each request and never
 keep it (the adaptive pipeline passes it to its graph nodes in the run's `configurable`).
 The chat page sends no selection yet (the default vector):
@@ -587,7 +588,7 @@ flowchart TD
 
 **TestRag** — Returns a fixed answer without retrieval or model calls (route tests).
 
-**Sources and citations (#370).** An answer cites `sources[N-1]` of its own `RagResponse` by `[doc N]`; the chat page relabels them as conversation-wide `[S1]`... by chunk id. Each pipeline numbers the passages it shows the model in the order of the sources it returns. The agent numbers the chunks of all its searches once per answer (a chunk found again keeps its number) and returns all of them; its final synthesis keeps those numbers and, when the last search found nothing, uses the chunks of the earlier searches. Citations without a source are logged (`features/rag/citations.py`, counts only) and left as written, never moved to another source. A web search result is a source of its own (`origin: "web"`, ids made up for that answer), with no corpus document to open; the chat page links its HTTP(S) URL as **Open web page**.
+**Sources and citations (#370).** An answer cites `sources[N-1]` of its own `RagResponse` by `[doc N]`; the chat page relabels them as conversation-wide `[S1]`... by chunk id. Each pipeline numbers the passages it shows the model in the order of the sources it returns. The agent numbers the chunks of all its searches once per answer (a chunk found again keeps its number) and returns all of them; its final synthesis keeps those numbers and, when the last search found nothing, uses the chunks of the earlier searches. Citations without a source are logged (`features/rag/citations.py`, counts only) and left as written, never moved to another source. Every form a model writes (`[doc 1, doc 2]`, `[dokument 3]`) leaves the service as `[docN]`, the contextual chats' form (#932). A web search result is a source of its own (`origin: "web"`, ids made up for that answer), with no corpus document to open; the chat page links its HTTP(S) URL as **Open web page**.
 
 The default `RAG_CONFIGS_PATH` is `configs/rag/demo_configs/` (the configurations offered in the deployed demo). `configs/rag/configs/` holds further loadable variants of the same classes for development and `run_demo`; a test loads both sets, so every shipped configuration names an existing class and a permitted tier.
 

@@ -10,6 +10,7 @@ Name | Type
 `timeSpent` | number
 `responseId` | string
 `sources` | [Array&lt;SearchResultChunk&gt;](SearchResultChunk.md)
+`strategyId` | string
 
 ## Example
 
@@ -22,6 +23,7 @@ const example = {
   "timeSpent": null,
   "responseId": null,
   "sources": null,
+  "strategyId": null,
 } satisfies RagResponse
 
 console.log(example)

@@ -317,7 +317,7 @@ async def test_document_chat_streams_an_answer_admitted_after_authorization_and_
     assert events[-2]["event"] == "sources"
     assert [(s["citation"], s["chunk_id"]) for s in events[-2]["sources"]] == [(2, str(chunks._chunks[1].id))]
     assert events[-1] == {"event": "end", "coverage": "all", "used_chunks": 2, "total_chunks": 2, "retrieval": None,
-                          "focus": None}
+                          "focus": None, "strategy": None}
     assert (anonymous.status_code, other.status_code) == (401, 404)
     assert_refused(refused, "account")
     assert len(ai.provider.paths) == 1
@@ -446,7 +446,7 @@ async def test_search_chat_streams_for_a_guest_about_the_chosen_results_and_is_s
     assert "".join(e["text"] for e in events if e["event"] == "delta") == "Fake summary of 2 passage(s); last [doc2]."
     assert [(s["citation"], s["chunk_id"]) for s in events[-2]["sources"]] == [(2, str(hits[0].id))]
     assert events[-1] == {"event": "end", "coverage": "all", "used_chunks": 2, "total_chunks": 2, "retrieval": None,
-                          "focus": None}
+                          "focus": None, "strategy": None}
     assert (gone.status_code, private.status_code) == (404, 401)
     assert_refused(refused, "guest")
     assert len(ai.provider.paths) == 1
