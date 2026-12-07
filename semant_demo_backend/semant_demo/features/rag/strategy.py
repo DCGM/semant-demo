@@ -86,7 +86,7 @@ class RagStrategy:
             # Content-free: a provider error may quote the request.
             logger.error("RAG answer failed: %s", type(e).__name__, extra={"rag.id": self.rag_id})
             error = ChatErrorEvent(code="failed", message=e.detail if isinstance(e, HTTPException) and e.status_code < 500
-                                   else FAILED_MESSAGE)
+                                   and isinstance(e.detail, str) else FAILED_MESSAGE)
         if error is not None:
             yield error
             return

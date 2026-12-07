@@ -131,9 +131,11 @@ How a chat chooses the passages it answers from.
   on the page. `/api/rag/explain` explains a selected part of an answer with the configuration
   that gave it.
 
-  They read only through the `ChunkRetriever` the service gives each request (#932) and never
-  keep it; they answer whole (not streamed) and return their sources' text. The answer leaves
-  with `[docN]` citations (`citations.normalize_citations`) and the configuration's id
+  They search only through the `ChunkRetriever` the service gives each request (#932) and never
+  keep it. Until #554 (the second PR of #932) two inputs still come from the client unchecked: the
+  previous answer's sources (with their text), which the Adaptive pipeline starts a follow-up
+  from, and the sources Explain is given. They answer whole (not streamed) and return their
+  sources' text. The answer leaves with `[docN]` citations (`citations.normalize_citations`) and the configuration's id
   (`strategy_id`); each configuration says whether it reads the history and explains
   (`/api/rag/configurations`: `history`, `explain`). `features/rag/strategy.RagStrategy` runs a
   pipeline as a `ChatStrategy`: the whole answer as one `delta`, its cited sources (web results

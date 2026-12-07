@@ -110,8 +110,7 @@ class RagGenerator(BaseRag):
         return correct_question
 
     # execute chain
-    async def generate_answer(self, question_string: str, history: list, rag_search: RagSearch, retrieve: ChunkRetriever,
-                              context_string: str | None = None):
+    async def generate_answer(self, question_string: str, history: list, rag_search: RagSearch, retrieve: ChunkRetriever):
         #create llm instance
         model = self.model
 
@@ -124,19 +123,10 @@ class RagGenerator(BaseRag):
         rag_search.search_query = question
 
 
-        final_context = context_string
-        # check if context was entered
-        if (final_context == None):
-            #convert search type
-            try:
-                type = SearchType(rag_search.search_type)
-            except ValueError:
-                raise ValueError(f"Rag error: Unknown search type: {rag_search.search_type}")
-            #search in db
-            search_results = await self._call_weaviate_search(retrieve, rag_search=rag_search)
-            #convert context to desired format
-            final_context = self._format_weaviate_context(search_results)
-        
+        # search in db (the configuration's search type; the request's is not used)
+        search_results = await self._call_weaviate_search(retrieve, rag_search=rag_search)
+        final_context = self._format_weaviate_context(search_results)
+
         chain = self._create_chain(model=model, prompt=self.main_prompt)
 
         result = await chain.ainvoke({

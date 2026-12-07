@@ -105,6 +105,7 @@ async def test_an_empty_answer_sends_no_text():
     (ServiceUnavailableError("Search is down."), "failed", "Search is down."),
     (HTTPException(status_code=401, detail="Invalid API key."), "failed", "Invalid API key."),
     (HTTPException(status_code=503, detail="RAG error: secret detail"), "failed", FAILED_MESSAGE),
+    (HTTPException(status_code=400, detail={"msg": "structured"}), "failed", FAILED_MESSAGE),
     (RuntimeError("provider quoted the question"), "failed", FAILED_MESSAGE),
 ])
 async def test_a_failed_answer_is_one_error_event_with_a_safe_message(error, code, message):

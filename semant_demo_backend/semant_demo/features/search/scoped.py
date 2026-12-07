@@ -109,11 +109,17 @@ class ChunkRetriever(Protocol):
 
 @dataclass(frozen=True)
 class PublicCorpusRetriever:
-    """:class:`ChunkRetriever` over the public documents, every search with ``vector`` (resolved
-    before: an unknown vector is refused before any work). No user, no collection: a signed-in
-    caller reads the same chunks as a guest."""
+    """:class:`ChunkRetriever` over the public documents, every search with ``vector``. Built with
+    :meth:`of`, which refuses an unknown vector before any work. No user, no collection: a
+    signed-in caller reads the same chunks as a guest."""
     backends: search_service.SearchBackends
     vector: str
+
+    @classmethod
+    def of(cls, backends: search_service.SearchBackends, vector: str | None) -> "PublicCorpusRetriever":
+        """The retriever with the vector ``vector`` (None: the default); an unknown one raises
+        ``InvalidRequestError``."""
+        return cls(backends, backends.vectors.resolve(vector).id)
 
     async def search(self, query: str, *, limit: int, mode: SearchType = SearchType.hybrid, alpha: float = 0.5,
                      narrowing: Narrowing | None = None, hyde: bool = False) -> list[SearchResultChunk]:

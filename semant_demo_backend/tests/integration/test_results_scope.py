@@ -208,7 +208,7 @@ async def test_the_public_corpus_retriever_never_reads_a_restricted_document(bac
     await update("chronicle", public=False)
     await update("chronicle_1", documentPublic=False)
     await update("chronicle_2", documentPublic=False)
-    corpus_retriever = PublicCorpusRetriever(backends, "gemma")
+    corpus_retriever = PublicCorpusRetriever.of(backends, "gemma")
 
     found = await corpus_retriever.search("hejtman Jan Novák", limit=10)
     read = await corpus_retriever.chunks([ids.chunk["chronicle_1"], ids.chunk["letters_1"], str(uuid4()), "x"])
@@ -219,7 +219,7 @@ async def test_the_public_corpus_retriever_never_reads_a_restricted_document(bac
 
 async def test_the_public_corpus_retriever_narrows_by_language(backends, update, ids):
     await update("chronicle_1", language="deu")
-    corpus_retriever = PublicCorpusRetriever(backends, "gemma")
+    corpus_retriever = PublicCorpusRetriever.of(backends, "gemma")
 
     german = await corpus_retriever.search("Jan Novák", limit=10, mode=SearchType.text,
                                            narrowing=Narrowing(language="deu"))
