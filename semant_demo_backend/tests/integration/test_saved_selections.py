@@ -33,7 +33,8 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def store(seeded_store, collection_names, documents) -> AnnotationStore:
-    spans = SpanRepository(seeded_store, collection_names)
+    # Provenance keeps the edit versions that tell a changed annotation (#460).
+    spans = SpanRepository(seeded_store, collection_names, provenance=True)
     return AnnotationStore(collections=UserCollectionRepository(seeded_store, collection_names, spans),
                            tags=TagRepository(seeded_store, collection_names, spans), spans=spans,
                            documents=documents, enrichment=Enrichment(derived=True))
