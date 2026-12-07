@@ -173,15 +173,19 @@ class DocumentRange(BaseModel):
 
 
 class ContextPassage(BaseModel):
-    """Consecutive chunks of a document scope (orders without a gap), in document order, around
-    one or more requested chunks (``anchor_chunk_ids``, in request order)."""
+    """Consecutive chunks of one document scope (orders without a gap), in document order, around
+    one or more requested chunks (``anchor_chunk_ids``, in request order). Its document is each
+    chunk's ``document``."""
     chunks: list[DocumentChunk]
     anchor_chunk_ids: list[UUID]
 
 
 class HitContexts(BaseModel):
-    """Requested chunks of a document scope with their neighbouring chunks (``service.read_hit_contexts``):
-    overlapping and adjacent windows merged into passages, in document order, each chunk once.
+    """Requested chunks with their neighbouring chunks (``service.read_hit_contexts`` for one document
+    scope, ``read_scoped_hit_contexts`` for several, e.g. search results in many documents, #930):
+    overlapping and adjacent windows merged into passages, each chunk once. The passages of one
+    document are in document order; with several documents, they are grouped by document, in the
+    order of each document's first requested chunk.
     ``omitted_chunk_ids`` are requested chunks not in the result: outside the scope, unknown,
     or beyond the text budget (then ``truncated``)."""
     passages: list[ContextPassage]

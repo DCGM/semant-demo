@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { editSearchResults, ensureLoggedIn, fixture, openDocument, search, sidebarPanelButton } from './support'
+import { answerChat, editSearchResults, ensureLoggedIn, fixture, openDocument, search, sidebarPanelButton } from './support'
 
 // Links to the original digitized document in its digital library (#255). The fixture
 // documents have no `library`; the answers get one here, as a synced store has.
@@ -80,13 +80,7 @@ test('Chat Assistant sources link their originals', async ({ page }) => {
     order: 0,
     document_object: { id: chronicle.id, library, title: `Title ${id}` }
   })
-  await page.route('**/api/rag', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      rag_answer: 'An answer.', sources: [source('a', 'mzk'), source('b', null)], response_id: 'r1', time_spent: 1
-    })
-  }))
+  await answerChat(page, [{ rag_answer: 'An answer.', sources: [source('a', 'mzk'), source('b', null)] }])
   await page.goto('/#/rag')
   await page.getByPlaceholder('Vaše otázka?').fill('Question')
   await page.getByPlaceholder('Vaše otázka?').press('Enter')

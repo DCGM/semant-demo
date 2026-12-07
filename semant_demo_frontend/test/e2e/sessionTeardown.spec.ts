@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { ensureLoggedIn, fixture, logOut } from './support'
+import { answerChat, chatAnswerStream, ensureLoggedIn, fixture, logOut, offerChatConfiguration } from './support'
 
 // #267: ending or switching a session removes the old user's UI, in this tab and in every
 // other open tab of the app (they share localStorage), without a reload.
@@ -70,7 +70,8 @@ test('signing out in another tab closes an open account dialog', async ({ page }
 test('a chat answer still on its way after sign-out does not appear', async ({ page }) => {
   await ensureLoggedIn(page, 'owner')
   let held: Route | null = null
-  await page.route('**/api/rag', (route) => { held = route })
+  await offerChatConfiguration(page)
+  await page.route('**/api/rag/chat', (route) => { held = route })
   await page.goto('/#/rag')
   await page.getByPlaceholder('Vaše otázka?').fill('A question asked before signing out')
   await page.getByPlaceholder('Vaše otázka?').press('Enter')
@@ -80,9 +81,9 @@ test('a chat answer still on its way after sign-out does not appear', async ({ p
   await logOut(page)
   await (held as unknown as Route).fulfill({
     status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ rag_answer: 'Answer for the signed-out user', sources: [], response_id: 'r1', time_spent: 1 })
-  })
+    contentType: 'application/x-ndjson',
+    body: chatAnswerStream({ rag_answer: 'Answer for the signed-out user', sources: [] })
+  }).catch(() => undefined) // the page may have dropped the request
 
   await expect(page.getByText('A question asked before signing out')).toHaveCount(0)
   await expect(page.getByText('Answer for the signed-out user')).toHaveCount(0)
@@ -93,18 +94,12 @@ test('signing out in another tab while an explanation is open closes it without 
   const pageErrors: Error[] = []
   page.on('pageerror', (error) => pageErrors.push(error))
   await ensureLoggedIn(page, 'owner')
-  await page.route('**/api/rag', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      rag_answer: 'An answer worth explaining in detail [doc 1].',
-      sources: [{ id: 'c1', text: 'Source text', start_page_id: 'p1', from_page: 1, to_page: 1, document: 'd1', order: 0, document_object: { id: 'd1' } }],
-      response_id: 'r1',
-      time_spent: 1
-    })
-  }))
+  await answerChat(page, [{
+    rag_answer: 'An answer worth explaining in detail [doc1].',
+    sources: [{ id: 'c1', text: 'Source text', start_page_id: 'p1', from_page: 1, to_page: 1, document: 'd1', order: 0, document_object: { id: 'd1' } }]
+  }])
   await page.route('**/api/rag/explain', (route) => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify({ explanation: 'The explanation of the claim.' })
+    status: 200, contentType: 'application/json', body: JSON.stringify({ explanation: 'The explanation of the claim.', chunk_ids: ['c1'] })
   }))
   await page.goto('/#/rag')
   await page.getByPlaceholder('Vaše otázka?').fill('Question')

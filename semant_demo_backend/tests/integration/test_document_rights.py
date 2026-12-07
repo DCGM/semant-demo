@@ -11,6 +11,8 @@ import pytest
 
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
 from semant_demo.maintenance.chunk_document_public import sync_document
+from semant_demo.routes.dependencies import get_span_chat
+from tests.fakes import FakeStreamingChat
 
 pytestmark = pytest.mark.integration
 
@@ -196,6 +198,32 @@ async def test_revoking_the_collection_route_denies_the_next_read(api_client, lo
         assert ids.chunk["letters_1"] not in (await _passages(api_client, reader, c))["ranked_ids"]
     # Only the revoked route changed: the other memberships are as they were.
     assert await store.collections_of_document(ids.doc["chronicle"]) == chronicle_links
+
+
+@pytest.mark.parametrize("change", ["unshare", "remove document"])
+async def test_a_stale_span_discusses_nothing_of_a_revoked_restricted_document(api_app, api_client, login, ids,
+                                                                              rights, change):
+    """Span chat reads the annotated document through the collection: after unsharing, or
+    removing the document (its span stays), the span is no route to it and no model is called."""
+    provider = FakeStreamingChat(["Fits."])
+    api_app.dependency_overrides[get_span_chat] = lambda: provider
+    owner, annotator = await login("owner"), await login("annotator")
+    c, letters = ids.col["chronicles"], ids.doc["letters"]
+    reader = annotator if change == "unshare" else owner
+    body = {"collection_id": c, "span_id": ids.span["praha_automatic"],
+            "messages": [{"role": "user", "content": "Sedí to?"}]}
+    assert (await api_client.post("/api/ai/discuss_span", headers=reader, json=body)).status_code == 200
+    provider.calls.clear()
+
+    if change == "unshare":
+        response = await api_client.delete(f"/api/user_collections/{c}/share/{ids.user['annotator']}", headers=owner)
+    else:
+        response = await api_client.delete(f"/api/user_collections/{c}/documents/{letters}", headers=owner)
+    assert response.status_code == 200, response.text
+
+    denied = await api_client.post("/api/ai/discuss_span", headers=reader, json=body)
+    assert denied.status_code == 404, denied.text
+    assert provider.calls == []
 
 
 async def test_existing_memberships_and_annotations_are_unchanged(api_client, login, ids, store, rights):

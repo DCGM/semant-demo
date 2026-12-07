@@ -7,6 +7,7 @@ import {
 import ConcordanceTable from 'src/features/annotations/concordance/ConcordanceTable.vue'
 import ConcordanceToolbar from 'src/features/annotations/concordance/ConcordanceToolbar.vue'
 import { defaultFilters, type ConcordanceFilters } from 'src/features/annotations/concordance/concordanceStore'
+import { until } from './until'
 
 // #665: continuous KWIC rows under three text headers, header sorts and header filter buttons.
 
@@ -274,12 +275,8 @@ describe('concordance toolbar header filters', () => {
 })
 
 describe('concordance row value filters', () => {
+  // Quasar renders the row's menu on a later tick: each test waits for it (`until`).
   const menuItem = (testid: string) => document.body.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
-  async function until (found: () => unknown) {
-    // Polls for the menu Quasar renders on a later tick; it returns as soon as it is shown.
-    for (let i = 0; i < 50 && !found(); i++) await new Promise(resolve => setTimeout(resolve, 10))
-    expect(found()).toBeTruthy()
-  }
   // A click right after a row's menu closed belongs to the long press that opened it (400 ms,
   // `onRowClick`); the test moves the clock past that instead of waiting it out (#736).
   const afterLongPress = () => vi.setSystemTime(Date.now() + 450)
@@ -294,6 +291,7 @@ describe('concordance row value filters', () => {
     const row = wrapper.get('[data-testid="kwic-row"]')
     await row.trigger('keydown', { key: 'F10', shiftKey: true })
     await until(() => menuItem('kwic-refine-source-only'))
+    expect(menuItem('kwic-refine-source-only')).not.toBeNull()
     expect(menuItem('kwic-refine-group-source')?.textContent).toContain('Source · Kronika obce Lhota')
     // The row whose menu is open is marked.
     expect(row.classes()).toContain('kwic__row--menu')
@@ -319,6 +317,7 @@ describe('concordance row value filters', () => {
     })
     await wrapper.findAll('[data-testid="kwic-row"]')[0].trigger('keydown', { key: 'ContextMenu' })
     await until(() => menuItem('kwic-refine-source-only'))
+    expect(menuItem('kwic-refine-source-only')).not.toBeNull()
     // The filter took the row out: its menu goes without closing.
     await wrapper.setProps({ rows: [annotation('b')] })
     await wrapper.get('[data-testid="kwic-row"]').trigger('click')
@@ -346,6 +345,7 @@ describe('concordance row value filters', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     await row.trigger('keydown', { key: 'ContextMenu' })
     await until(() => menuItem('kwic-refine-words'))
+    expect(menuItem('kwic-refine-words')).not.toBeNull()
     expect(menuItem('kwic-refine-words')?.textContent).toContain('Filter annotations with “ubytoval” in their context')
     menuItem('kwic-refine-words')?.click()
     expect(wrapper.emitted('refine')).toEqual([[{ text: 'ubytoval', textScope: TextScope.context }]])

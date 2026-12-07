@@ -5,7 +5,9 @@ import { readonly, shallowRef } from 'vue'
  * the annotation open in the popover (`spanId`). `chunkId`/`start`/`end` are the reader's
  * selection (UTF-16 offsets from the start of `chunkId`, possibly running into later chunks).
  * `text` is the selected text as the reader shows it, for the chat's preview only: the
- * request carries the position and the server reads the text itself.
+ * request carries the position and the server reads the text itself. `order` and `endOrder`: the
+ * orders of the chunks the selection starts and ends in (a translation's source label and its way
+ * back to the text, #349).
  */
 export interface ReaderFocus {
   documentId: string
@@ -16,6 +18,8 @@ export interface ReaderFocus {
   spanId: string | null
   tagId: string | null
   text: string
+  order?: number | null
+  endOrder?: number | null
 }
 
 // Module-scope singleton like `readerCitation.ts`: the reader (a child route) owns the selection,

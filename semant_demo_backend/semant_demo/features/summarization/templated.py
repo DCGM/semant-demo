@@ -5,6 +5,7 @@ Created on 22.09.25
 :author:     Martin Dočekal
 """
 import logging
+from dataclasses import dataclass
 from typing import Callable, Sequence, Optional
 
 from classconfig import ConfigurableValue, ConfigurableFactory, ConfigurableMixin
@@ -12,7 +13,6 @@ from pydantic import BaseModel, Field, StrictInt
 from ruamel.yaml.scalarstring import LiteralScalarString
 
 from semant_demo.adapters.llm.gateway import LlmGateway
-from semant_demo.adapters.llm.usage import LlmRequestRefused
 from semant_demo.features.documents.schemas import DocumentChunk
 from semant_demo.features.summarization.base import SearchResultsSummarizer
 from semant_demo.features.summarization.schemas import SummaryLength
@@ -77,18 +77,40 @@ class TemplateGenerationMixin:
             raise ValueError("Prompt must be a string.")
         return Template(prompt)
 
+    @staticmethod
+    def _messages(system_prompt: Template, prompt: Template, values: dict) -> list[dict[str, str]]:
+        """The model input of one generation: the rendered system prompt and prompt."""
+        return [{"role": "system", "content": system_prompt.render(values)},
+                {"role": "user", "content": prompt.render(values)}]
+
     async def _complete(self, feature: str, system_prompt: Template, prompt: Template, values: dict,
                         options: ModelOptions) -> str:
         """The generated text; raises when the model call fails."""
         if self.llm is None:
             raise RuntimeError("The summarizer has no LLM gateway.")
         reply = await self.llm.complete(
-            feature,
-            [{"role": "system", "content": system_prompt.render(values)},
-             {"role": "user", "content": prompt.render(values)}],
+            feature, self._messages(system_prompt, prompt, values),
             temperature=options.temperature, max_tokens=options.max_completion_tokens,
             context_size=options.context_size)
         return reply.strip()
+
+
+@dataclass(frozen=True)
+class SummaryInput:
+    """A summary as the contextual chat streams it (#651): the gateway ``feature`` (its tier,
+    limits and allowance reserve), the rendered ``messages`` and the model options of the
+    summarizer's configuration (``context_size``: Ollama only). The passages are labelled
+    ``[docN]`` in the order they were given."""
+    feature: str
+    messages: list[dict[str, str]]
+    temperature: float | None = None
+    max_tokens: int | None = None
+    context_size: int | None = None
+
+    @classmethod
+    def of(cls, feature: str, messages: list[dict[str, str]], options: "ModelOptions") -> "SummaryInput":
+        return cls(feature, messages, temperature=options.temperature, max_tokens=options.max_completion_tokens,
+                   context_size=options.context_size)
 
 
 class TemplatedSearchResultsSummarizer(TemplateGenerationMixin, SearchResultsSummarizer):
@@ -202,15 +224,11 @@ Uživatel zadal do vyhledávače historických dokumentů dotaz:
         return await self._complete("search_summary", system_prompt, prompt, values, options)
 
     async def _generate_or_fallback(self, kind: str, fallback: str, on_error: Optional[Callable[[str], None]],
-                                    *args, raise_refusals: bool = False) -> str:
-        """The generated text, or ``fallback`` when generation fails. With ``raise_refusals``, a
-        refusal by the server itself (``LlmRequestRefused``: input too large, provider not
-        configured, call limit) is raised instead, so the caller can show its safe message."""
+                                    *args) -> str:
+        """The generated text, or ``fallback`` when generation fails."""
         try:
             return await self._generate(*args)
         except Exception as e:
-            if raise_refusals and isinstance(e, LlmRequestRefused):
-                raise
             # Content-free: the provider error may quote the request.
             logging.error("Search %s generation failed: %s", kind, type(e).__name__)
             if on_error is not None:
@@ -226,13 +244,25 @@ Uživatel zadal do vyhledávače historických dokumentů dotaz:
 
     async def gen_results_summary(self, query: str, results: Sequence[DocumentChunk], prompt: Optional[str] = None, brevity: Optional[int] = None,
                                   on_error: Optional[Callable[[str], None]] = None,
-                                  length: Optional[SummaryLength] = None, raise_refusals: bool = False) -> str:
-        level, words = self.gen_results_summary_lengths.resolve(length)
+                                  length: Optional[SummaryLength] = None) -> str:
         return await self._generate_or_fallback(
             "results_summary", self.gen_results_summary_error_summary, on_error,
             self.gen_results_summary_system_prompt, self.handle_prompt(prompt, self.gen_results_summary_prompt),
-            {"results": results, "query": query, "length": level.value, "brevity": words},
-            self.gen_results_summary_model_options, raise_refusals=raise_refusals)
+            self._results_summary_values(query, results, length), self.gen_results_summary_model_options)
+
+    def _results_summary_values(self, query: str, results: Sequence[DocumentChunk],
+                                length: Optional[SummaryLength]) -> dict:
+        level, words = self.gen_results_summary_lengths.resolve(length)
+        return {"results": results, "query": query, "length": level.value, "brevity": words}
+
+    def results_summary_input(self, query: str, results: Sequence[DocumentChunk],
+                              length: Optional[SummaryLength] = None) -> SummaryInput:
+        """The results summary of ``results`` (``[docN]`` is ``results[N - 1]``) as the Search chat
+        streams it (#651): the configured prompts and length level, the ``search_summary`` tier."""
+        return SummaryInput.of("search_summary",
+                               self._messages(self.gen_results_summary_system_prompt, self.gen_results_summary_prompt,
+                                              self._results_summary_values(query, results, length)),
+                               self.gen_results_summary_model_options)
 
     async def gen_query_summary_for_text_chunk(self, query: str, text: DocumentChunk, prompt: Optional[str] = None, brevity: Optional[int] = None,
                                                on_error: Optional[Callable[[str], None]] = None) -> str:

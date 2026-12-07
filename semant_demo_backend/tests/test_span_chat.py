@@ -4,7 +4,7 @@ Access and request validation happen before anything is streamed; denied request
 no context and call no provider. Real-store context reads: tests/integration/test_span_chat.py.
 """
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -33,7 +33,9 @@ class FakeStore:
         self.span = stored
         self.chunks = chunks
         self.reads: list[str] = []
-        self.collections = SimpleNamespace(read_access_record=self._access)
+        # Chunks linked to COLLECTION (removing a document unlinks its chunks).
+        self.linked = {c.id for c in chunks}
+        self.collections = SimpleNamespace(read_access_record=self._access, chunk_ids_in_collection=self._linked)
         self.tags = SimpleNamespace(read_collection_ids=self._tag_collections, read=self._tag)
         self.spans = SimpleNamespace(read_many=self._spans_of, read=self._span)
         self.activity = NoTenantActivity()
@@ -42,6 +44,9 @@ class FakeStore:
 
     async def _access(self, cid):
         return {COLLECTION: (OWNER.id, {SHARED.id}), OTHER_COLLECTION: (OWNER.id, set())}.get(cid)
+
+    async def _linked(self, ids, cid, document_id=None):
+        return {i for i in ids if i in self.linked and cid == COLLECTION}
 
     async def _tag_collections(self, ids):
         return {t: [COLLECTION] for t in ids if t == TAG}
@@ -113,6 +118,41 @@ async def test_span_named_with_another_readable_collection_is_not_found():
     with pytest.raises(NotFoundError):
         await span_chat.prepare_discussion(store, OWNER, req, FakeStreamingChat(), context_chars=5, history_limit=20)
     assert store.reads == []
+
+
+async def test_span_whose_text_left_the_collection_reads_no_context_and_calls_no_provider():
+    # A span stays when its document (or chunk) is removed from the collection; it is no
+    # route to that text (ADR 0007).
+    store, provider = FakeStore(span(0, 3)), FakeStreamingChat()
+    store.linked.discard(CHUNKS[1].id)
+
+    with pytest.raises(NotFoundError, match="no longer in this collection"):
+        await span_chat.prepare_discussion(store, OWNER, request(store.span), provider,
+                                           context_chars=5, history_limit=20)
+    assert store.reads == [] and provider.calls == []
+
+
+async def test_span_moved_to_an_unlinked_chunk_after_the_check_calls_no_provider():
+    store, provider = FakeStore(span(0, 3)), FakeStreamingChat()
+    discussion = await span_chat.prepare_discussion(store, OWNER, request(store.span), provider,
+                                                    context_chars=5, history_limit=20)
+    store.linked.discard(CHUNKS[2].id)
+    store.span = store.span.model_copy(update={"chunkId": str(CHUNKS[2].id)})
+
+    with pytest.raises(NotFoundError, match="no longer in this collection"):
+        [d async for d in discussion.deltas()]
+    assert "chunk" not in store.reads and provider.calls == []
+
+
+async def test_text_that_left_the_collection_after_the_check_calls_no_provider():
+    store, provider = FakeStore(span(0, 3)), FakeStreamingChat()
+    discussion = await span_chat.prepare_discussion(store, OWNER, request(store.span), provider,
+                                                    context_chars=5, history_limit=20)
+    store.linked.discard(UUID(store.span.chunkId))  # the document removed; the span stays
+
+    with pytest.raises(NotFoundError, match="no longer in this collection"):
+        [d async for d in discussion.deltas()]
+    assert "chunk" not in store.reads and provider.calls == []
 
 
 @pytest.mark.parametrize("messages", [(), (("user", "a"), ("assistant", "b"))])

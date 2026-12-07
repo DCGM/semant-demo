@@ -487,8 +487,21 @@
       </ChunkContextPanel>
     </RightSidebarPanel>
 
+    <!-- Asking AI about the open annotation (#679): one conversation per annotation, as Annotation
+         available once a row is open. The workspace's only AI panel; #339 widens its scope. -->
+    <RightSidebarPanel :id="AI_PANEL_ID" label="AI Chat" icon="forum" :order="2" :disabled="!selection.focused" :busy="discussion.isStreaming.value" fill>
+      <SpanDiscussionPanel
+        :discussion="discussion"
+        :tag-name="focusedTag?.name ?? null"
+        :tag-color="focusedTag?.color ?? null"
+        :span-text="selection.focused?.text ?? null"
+        :edited="discussionEdited"
+        :empty-text="discussionEmptyText"
+      />
+    </RightSidebarPanel>
+
     <!-- Always registered (#680): the counts of the list beside it; read only while shown. -->
-    <RightSidebarPanel :id="STATISTICS_PANEL_ID" label="Statistics" icon="bar_chart" :order="2" v-slot="{ visible }">
+    <RightSidebarPanel :id="STATISTICS_PANEL_ID" label="Statistics" icon="bar_chart" :order="3" v-slot="{ visible }">
       <AnnotationStatisticsSidebar
         :collection-id="collectionId"
         :filters="store.filters"
@@ -504,7 +517,7 @@
     </RightSidebarPanel>
 
     <!-- Export (#719, #826): stays in view while a file is being written, also when a row is opened. -->
-    <RightSidebarPanel :id="EXPORT_PANEL_ID" label="Export" icon="file_download" :order="3" :busy="exportRun.running.value" v-slot="{ visible }">
+    <RightSidebarPanel :id="EXPORT_PANEL_ID" label="Export" icon="file_download" :order="4" :busy="exportRun.running.value" v-slot="{ visible }">
       <AnnotationExportPanel
         :active="visible && !sidebarSettling"
         :collection-id="collectionId"
@@ -533,6 +546,9 @@ import { useTagSpansRepository } from 'src/features/annotations/useTagSpansRepos
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
+import SpanDiscussionPanel from 'src/features/annotations/SpanDiscussionPanel.vue'
+import useSpanDiscussion from 'src/features/annotations/useSpanDiscussion'
+import { useSpanConversations } from 'src/features/annotations/spanConversations'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
 import { useTagsStore } from 'src/features/annotations/tagsStore'
 import { MAX_SELECTION, useAnnotationSelectionStore } from 'src/features/annotations/annotationSelectionStore'
@@ -572,6 +588,7 @@ import { useUserStore } from 'src/features/auth/userStore'
 import type { SelectionEntry } from 'src/features/annotations/annotationSelectionStore'
 
 const CONTEXT_PANEL_ID = 'annotation-context'
+const AI_PANEL_ID = 'annotation-ai'
 const STATISTICS_PANEL_ID = 'annotation-statistics'
 const EXPORT_PANEL_ID = 'annotation-export'
 
@@ -739,6 +756,55 @@ const isRejected = computed(() => selection.focused?.type === SpanType.neg)
 const decisionDisabled = computed(() => review.running || savingBoundary.value)
 const focusedTag = computed(() => tags.value.find(t => t.id === selection.focused?.tagId) ?? null)
 
+// The AI panel's conversation (#679) is about the open annotation only. Opening another one stops a
+// running answer; its conversation (what arrived so far) is kept for this page, one per annotation,
+// and continues when the annotation is opened again. An annotation no longer on the page
+// (`focusedGone`: deleted, or an edit took it out of the filters or to another page) cannot be
+// discussed, but its conversation is kept and continues if it comes back (`readFocused`); so is an
+// annotation whose source left the collection (`documentAvailable`: the backend refuses it). Leaving
+// the page stops the answer and forgets them all.
+// A conversation is about one version of its annotation (`revision`: tag and boundaries; a review
+// decision is not a new version). Editing them stops a running answer and starts a new conversation,
+// with a notice; the earlier one, about the previous version, is dropped. Another account (the
+// session ends, or the signed-in user changes) forgets every conversation, and the old session's
+// late replies are dropped.
+const discussion = useSpanDiscussion()
+const conversations = useSpanConversations()
+/** The open annotation's conversation replaced one about its previous version (edited). */
+const discussionEdited = ref(false)
+let discussionSession = captureSession()
+const revisionOf = (row: { tagId?: string | null, chunkId?: string | null, start?: number | null, end?: number | null } | null) =>
+  row ? [row.tagId, row.chunkId, row.start, row.end].join('|') : ''
+/** The open annotation's source can be read: not when its document left the collection (#679 review). */
+const sourceAvailable = computed(() => selection.focused?.documentAvailable !== false)
+const discussionEmptyText = computed(() => {
+  if (selection.focusedGone) return 'This annotation is no longer on this page: it was deleted, or an edit took it out of these filters or moved it to another page. Its conversation comes back if it returns.'
+  if (selection.focused && !sourceAvailable.value) return 'The source of this annotation is no longer available in this collection, so AI cannot read it. Its conversation comes back if the source returns.'
+  return undefined
+})
+watch(() => [userStore.getUserId ?? null, collectionId.value, selection.focused?.id ?? null,
+  selection.focusedGone || !sourceAvailable.value, revisionOf(selection.focused)] as const,
+([user, cid, id, gone, revision], old) => {
+  const [oldUser, oldCid, oldId, oldGone, oldRevision] = old ?? [user, null, null, false, '']
+  if (user === oldUser && cid === oldCid && id === oldId && gone === oldGone && revision === oldRevision) return
+  discussion.cancel() // a running answer is kept as stopped
+  if (!discussionSession() || user !== oldUser) {
+    // Another account: nothing of the old one's conversations is kept or shown.
+    conversations.clear()
+    discussionSession = captureSession()
+  } else if (oldCid && oldId && !oldGone) {
+    // While gone, no conversation was shown: the one kept for it stays as it was.
+    conversations.keep(oldCid, oldId, oldRevision, discussion.messages.value)
+  }
+  const open = cid && id && !gone ? { collectionId: cid, spanId: id } : null
+  const kept = open ? conversations.get(open.collectionId, open.spanId, revision) : { messages: [], outdated: false }
+  // Kept through further edits of the same annotation until its new conversation starts.
+  const sameAnnotation = cid === oldCid && id === oldId && !gone
+  discussionEdited.value = kept.outdated || (sameAnnotation && discussionEdited.value && !discussion.messages.value.length)
+  discussion.reset(open, kept.messages)
+}, { immediate: true })
+onBeforeUnmount(() => discussion.cancel())
+
 // A long annotated text shows its first lines; the whole span is also marked in the passage.
 // Its height is animated between those lines and the whole text (capped, then scrolled).
 const TEXT_LINES = 3
@@ -819,11 +885,12 @@ async function openContext (row: AnnotationListRow) {
   selection.focus(row)
   const opening = showContext(row)
   await nextTick() // the panel registers when the first row is opened
-  // A file being written keeps the Export panel while it is in view; otherwise (also when the sidebar
-  // is a rail or a closed overlay) the row's context is shown, as the review shortcuts need it.
-  const exportInView = exportRun.running.value && rightSidebar.activePanelId === EXPORT_PANEL_ID &&
-    rightSidebar.open && !rightSidebar.miniState
-  if (!exportInView) rightSidebar.activate(CONTEXT_PANEL_ID)
+  // A file being written keeps the Export panel while it is in view, and the AI Chat stays while
+  // the user has it in view (#679 review): browsing annotations goes on there. Otherwise (also when
+  // the sidebar is a rail or a closed overlay) the row's context is shown, as the review shortcuts
+  // need it.
+  const inView = (id: string) => rightSidebar.activePanelId === id && rightSidebar.open && !rightSidebar.miniState
+  if (!(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !inView(AI_PANEL_ID)) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
 

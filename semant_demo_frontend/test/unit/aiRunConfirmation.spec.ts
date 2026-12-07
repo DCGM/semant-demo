@@ -7,6 +7,7 @@ import AiAssistPanel from 'src/features/annotations/AiAssistPanel.vue'
 import { useTagsStore } from 'src/features/annotations/tagsStore'
 import useAiAssistance from 'src/features/annotations/useAiAssistance'
 import { useTopicerModelStore } from 'src/features/annotations/topicerModelStore'
+import { until } from './until'
 
 // A document run that would evaluate more than 50 chunks asks first (#408): thorough
 // counts the document's chunks in the collection, optimized the selected tags times the
@@ -99,15 +100,13 @@ describe('confirmation before a large AI run', () => {
 
   const progress = () => ({ dialogs: dialogs.length, requests: requested.length })
 
-  // A step that asks or runs waits (up to a second) for that outcome rather than a fixed
-  // number of flushes, which under load were not always enough (#637): a new confirmation
-  // dialog, or a new request whose run has ended (a run started while another one is
-  // running does nothing).
+  // A step that asks or runs waits for that outcome rather than a fixed number of flushes,
+  // which under load were not always enough (#637): a new confirmation dialog, or a new
+  // request whose run has ended (a run started while another one is running does nothing).
   async function untilAskedOrRan (before: ReturnType<typeof progress>) {
     const done = () => dialogs.length > before.dialogs ||
       (requested.length > before.requests && !useAiAssistance().isRunning.value)
-    const deadline = Date.now() + 1000
-    while (!done() && Date.now() < deadline) await flushPromises()
+    await until(done)
     if (!done()) throw new Error('The AI run neither asked for confirmation nor ran to its end')
   }
 

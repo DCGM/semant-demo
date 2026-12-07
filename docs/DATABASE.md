@@ -165,7 +165,8 @@ Key fields:
   copied from the selected source row and not verified otherwise
 - `chunk_language`, `chunk_<classification>` (one per `TASK_CLASSES` entry; `text[]`, `field`
   tokenization) and `chunk_summaries_computed_at` (`date`) — the distinct chunk values of the
-  document and when they were last recomputed, for document-level chunk filters (#529).
+  document and when they were last written (an unchanged recomputation writes nothing, #909),
+  for document-level chunk filters (#529).
   Derived data: declared by `chunk_summary_schema`, written only by `chunk_summaries`
   ([DATA_MAINTENANCE](DATA_MAINTENANCE.md#document-chunk-value-summaries-chunk_summary_schema-chunk_summaries-529)),
   stale between runs; absent from stores where it was never run, including the disposable

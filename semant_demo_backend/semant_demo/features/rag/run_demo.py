@@ -14,7 +14,8 @@ from semant_demo.bootstrap import load_search_vectors
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
 from semant_demo.adapters.weaviate.spans import SpanRepository
-from semant_demo.features.search.service import SearchBackends, public_retriever
+from semant_demo.features.search.scoped import PublicCorpusRetriever
+from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.rag.registry import rag_load_single_config
 from semant_demo.features.rag.schemas import RagRequest, RagSearch
 
@@ -26,11 +27,11 @@ async def main():
     client = await connect_weaviate(config)
     names = config.collectionNames
     spans = SpanRepository(client, names)
-    retrieve = public_retriever(SearchBackends(
+    retrieve = PublicCorpusRetriever.of(SearchBackends(
         chunks=ChunkSearchRepository(client, names),
         collections=UserCollectionRepository(client, names, spans),
         vectors=load_search_vectors(config),
-    ))
+    ), None)
     # question/query
     question = "Vyskytly se v Praze neštovice po roce 1800?"
     print(f"Question: {question}\n")

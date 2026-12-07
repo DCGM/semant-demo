@@ -1,29 +1,27 @@
 
-# DocumentSummaryCitation
+# FeedbackSource
 
-A chunk the document summary cites as ``[docN]``, N being this citation\'s 1-based position in :attr:`DocumentSummaryResponse.citations`.
+A source of the rated answer: a corpus chunk, or a web page (``url``; a longer address is cut to ``MAX_URL_CHARS``, so the rating is kept).
 
 ## Properties
 
 Name | Type
 ------------ | -------------
 `chunkId` | string
-`order` | number
-`fromPage` | number
-`toPage` | number
+`origin` | string
+`url` | string
 
 ## Example
 
 ```typescript
-import type { DocumentSummaryCitation } from ''
+import type { FeedbackSource } from ''
 
 // TODO: Update the object below with actual values
 const example = {
   "chunkId": null,
-  "order": null,
-  "fromPage": null,
-  "toPage": null,
-} satisfies DocumentSummaryCitation
+  "origin": null,
+  "url": null,
+} satisfies FeedbackSource
 
 console.log(example)
 
@@ -32,7 +30,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as DocumentSummaryCitation
+const exampleParsed = JSON.parse(exampleJSON) as FeedbackSource
 console.log(exampleParsed)
 ```
 

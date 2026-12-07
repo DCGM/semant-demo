@@ -5,7 +5,7 @@ import {
 } from './support'
 
 // The daily AI allowance in the browser (#234). The first two tests use the real backend
-// profile: its guest cookie and its allowance. The others answer `/api/quota` or `/api/rag`
+// profile: its guest cookie and its allowance. The others answer `/api/quota` or `/api/rag/chat`
 // themselves to reach the near-limit and exhausted states, which the
 // profile's cheap fake calls would take hundreds of operations to reach.
 
@@ -64,8 +64,8 @@ test('a guest of a frontend on another origin keeps one guest cookie, and its AI
   await page.keyboard.press('Enter')
   await expect(page.locator('#result-1')).toBeVisible()
 
-  // The path only: the request carries the length level as a query parameter (#360).
-  const summary = page.waitForResponse((r) => r.url().split('?')[0] === `${baseURL}/api/summarize/results`)
+  // The summary is streamed by the Search chat route (#651).
+  const summary = page.waitForResponse(`${baseURL}/api/search/chat`)
   await page.getByRole('button', { name: 'Summarize briefly' }).click()
   expect((await summary).status()).toBe(200)
   // The allowance is read again after the AI operation.
@@ -80,7 +80,7 @@ test('a guest of a frontend on another origin keeps one guest cookie, and its AI
   await Promise.all(cookieReads)
   expect(issued).toHaveLength(1)
   const sent = await Promise.all(laterRequests.map(async (r) => guestCookie(await r.headerValue('cookie') ?? undefined)))
-  expect(laterRequests.map((r) => new URL(r.url()).pathname)).toEqual(expect.arrayContaining(['/api/search/passages', '/api/summarize/results']))
+  expect(laterRequests.map((r) => new URL(r.url()).pathname)).toEqual(expect.arrayContaining(['/api/search/passages', '/api/search/chat']))
   expect(sent).toEqual(sent.map(() => issued[0]))
   // And it is kept: the reloaded page shows the same guest's allowance.
   const reloaded = page.waitForResponse(`${baseURL}/api/quota`)
@@ -128,7 +128,7 @@ test('an exhausted guest is told why a chat question was refused, and it is not 
   const reset = await answerGuestQuota(page, 0.25)
   await answerChat(page, [{ rag_answer: 'unused', sources: [chatSource('chronicle_1')] }])
   let asked = 0
-  await page.route('**/api/rag', (route) => {
+  await page.route('**/api/rag/chat', (route) => {
     asked++
     return route.fulfill({
       status: 429,
