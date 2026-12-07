@@ -16,7 +16,7 @@ from semant_demo.features.documents.criteria import (
     InvalidChunkFilterError, NumberRange, SearchCriteria, chunk_conditions, document_chunk_conditions, document_conditions,
     document_level_conditions, validate_chunk_filters)
 from semant_demo.features.search.filters import TASK_CLASSES, chunk_vocabulary, generate_default_filters
-from semant_demo.features.search.schemas import SearchRequest
+from semant_demo.features.search.schemas import ChunkQuery, SearchRequest, SearchType
 
 VOCABULARY = ChunkVocabulary(languages=("ces", "deu"), classifications={
     "complexity": ("very_easy", "easy", "moderate"), "style": ("formal", "informal")})
@@ -76,6 +76,8 @@ def test_text_queries_are_searched_composed():
     assert SearchCriteria(text_query=" " * 5 + "x" * MAX_TEXT_QUERY_LENGTH).text_query == "x" * MAX_TEXT_QUERY_LENGTH
     with pytest.raises(ValidationError):
         SearchCriteria(text_query=123)
+    # Every retrieval is composed, also one that reads no request (the tag-candidate search).
+    assert ChunkQuery(text=decomposed, mode=SearchType.hybrid, limit=1).text == " Beneš "
 
 
 def test_search_criteria_have_an_optional_text_query_and_both_filter_kinds():

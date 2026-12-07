@@ -143,7 +143,7 @@ const title = computed(() => props.chunk.queryTitle || props.chunk.title || 'N/A
 const sourceUrl = computed(() => originalSourceUrl(props.chunk.documentObject, props.chunk.startPageId))
 const textId = computed(() => `result-text-${props.chunk.id}`)
 
-const matches = computed(() => (props.queryTerms ? termRanges(props.chunk.text, props.queryTerms) : []))
+const matches = computed(() => (props.queryTerms ? termRanges(props.chunk.text, props.queryTerms, props.chunk.textJoins) : []))
 const textParts = computed(() => markedParts(props.chunk.text, matches.value))
 const noWordMatch = computed(() => props.queryTerms != null && !matches.value.length)
 

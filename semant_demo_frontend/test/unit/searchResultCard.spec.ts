@@ -153,6 +153,19 @@ describe('SearchResultCard', () => {
     expect(browsing.find('[data-testid="no-word-match"]').exists()).toBe(false)
   })
 
+  it('marks a word split where the display text joined a line-end hyphenation, as BM25 matched it', () => {
+    // Stored "Mas-\naryk": BM25 indexed "mas" and "aryk", never "masaryk".
+    const joined = { ...chunk, text: 'Masaryk a Beneš', textJoins: [3] }
+    const part = mountCard({ chunk: joined, queryTerms: ['aryk'] })
+    expect(part.findAll('mark').map(m => m.text())).toEqual(['aryk'])
+    expect(part.get('.search-result__text').element.textContent).toBe('Masaryk a Beneš')
+    expect(part.find('[data-testid="no-word-match"]').exists()).toBe(false)
+
+    const whole = mountCard({ chunk: joined, queryTerms: ['masaryk'] })
+    expect(whole.findAll('mark')).toHaveLength(0)
+    expect(whole.find('[data-testid="no-word-match"]').exists()).toBe(true)
+  })
+
   it('says how many marked words a narrow card hides below its preview', async () => {
     layout(CONSTRAINED_RESULT_WIDTH - 200)
     // The preview box ends at 120 px (lines of 24 px): the first mark is on its first line, the second below.

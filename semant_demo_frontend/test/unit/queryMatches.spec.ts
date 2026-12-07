@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { BM25_STOPWORDS, excerptWindow, searchTerms, termRanges } from 'src/features/search/queryMatches'
+import { BM25_STOPWORDS, bm25Lower, excerptWindow, searchTerms, termRanges } from 'src/features/search/queryMatches'
 import { markedParts } from 'src/shared/textMarks'
 
 // The words of a search query marked in a result's text the way BM25 matched them (#925): whole
-// words, ignoring case, without the `en` stopwords, diacritics folding or morphology. The store's
+// words, lowercased letter by letter, without the `en` stopwords, diacritics folding or morphology. The store's
 // agreement with these cases is checked by semant_demo_backend/tests/integration/test_search_highlighting.py.
 
-/** The marked words of `text` for `query`. */
-const marked = (query: string, text: string) =>
-  termRanges(text, searchTerms(query) ?? []).map(r => text.slice(r.start, r.end))
+/** The marked words of `text` for `query`; `joins` as `SearchResultChunk.textJoins`. */
+const marked = (query: string, text: string, joins: number[] = []) =>
+  termRanges(text, searchTerms(query) ?? [], joins).map(r => text.slice(r.start, r.end))
 
 describe('words of a search query in a result text', () => {
   it.each([
@@ -21,7 +21,6 @@ describe('words of a search query in a result text', () => {
     ['Haus', 'das Hauſ', []], // OCR long s
     ['straße', 'Straße, STRASSE', ['Straße']],
     ['1900', 'roku 1900. a 19000', ['1900']],
-    ['Masaryk', 'Mas-\naryk', []], // line-end hyphenation
     ['Beneš'.normalize('NFD'), 'Masaryk a Beneš', ['Beneš']], // a pasted decomposed query
     ['Beneš', 'Beneš'.normalize('NFD'), []], // decomposed text: BM25 does not match it either
     ['(Masaryk*', 'Masaryk', ['Masaryk']], // no regex injection
@@ -45,8 +44,26 @@ describe('words of a search query in a result text', () => {
     expect(termRanges(text, searchTerms('karel 𝐀𝐁') ?? [])).toEqual([{ start: 3, end: 7 }, { start: 8, end: 13 }])
   })
 
-  it('leaves unmarked a word whose lowercase form has another length', () => {
-    expect(marked('istanbul', 'İstanbul')).toEqual([])
+  it('lowercases letter by letter, as Weaviate does', () => {
+    expect(bm25Lower('İSTANBUL')).toBe('istanbul') // not "i" with a combining dot
+    expect(bm25Lower('ΟΔΟΣ')).toBe('οδοσ') // not a final "ς"
+    expect(marked('istanbul', 'İstanbul')).toEqual(['İstanbul'])
+    expect(marked('İstanbul', 'v ISTANBULU a Istanbul')).toEqual(['Istanbul'])
+    expect(marked('ΟΔΟΣ', 'η οδος, η ΟΔΟΣ')).toEqual(['ΟΔΟΣ'])
+    expect(marked('οδος', 'η οδος, η ΟΔΟΣ')).toEqual(['οδος'])
+  })
+
+  // The display text joins a line-end hyphenation ("Mas-\naryk" shows "Masaryk"); BM25 indexed two words.
+  it('splits words where the display text joined two stored words', () => {
+    expect(marked('Masaryk', 'Masaryk a Masaryk', [3])).toEqual(['Masaryk'])
+    expect(marked('aryk', 'Masaryk a Masaryk', [3])).toEqual(['aryk'])
+    // Both parts marked are one marked word (one <mark>, counted once when a preview hides it).
+    expect(termRanges('Masaryk a Masaryk', ['aryk', 'mas'], [3])).toEqual([{ start: 0, end: 7 }]) // the second is one word
+    expect(termRanges('Masaryk a Masaryk', ['aryk', 'mas'], [3, 13])).toEqual([{ start: 0, end: 7 }, { start: 10, end: 17 }])
+    expect(marked('mas', 'Ma Masaryk', [3, 6])).toEqual(['Mas']) // a join at a word's start, then one inside
+    expect(marked('Brno', 'Brno Pole', [4])).toEqual(['Brno']) // a join at a word's end splits nothing
+    expect(marked('xa b c', 'xabc', [2, 2, 3])).toEqual(['xabc']) // a repeated join; touching parts are one mark
+    expect(marked('xa c', 'xabc', [2, 2, 3])).toEqual(['xa', 'c']) // an unmarked part between
   })
 
   it('has no terms without a query, and none for stopwords alone', () => {

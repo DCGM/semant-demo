@@ -76,9 +76,14 @@ const matchLabel = computed(() => {
   }
   return 'Best-matching passage:'
 })
-// Ranges refer to the trimmed passage, the text the excerpt is a window of.
+// Ranges refer to the trimmed passage, the text the excerpt is a window of; so do its joins.
 const passage = computed(() => props.hit.chunk?.text.trim() ?? '')
-const matches = computed(() => (props.queryTerms ? termRanges(passage.value, props.queryTerms) : []))
+const joins = computed(() => {
+  const text = props.hit.chunk?.text ?? ''
+  const lead = text.length - text.trimStart().length
+  return (props.hit.chunk?.textJoins ?? []).map(join => join - lead)
+})
+const matches = computed(() => (props.queryTerms ? termRanges(passage.value, props.queryTerms, joins.value) : []))
 const excerpt = computed(() => excerptWindow(passage.value, EXCERPT_LENGTH, matches.value[0]))
 const excerptParts = computed(() => markedParts(passage.value, matches.value, excerpt.value.start, excerpt.value.end))
 // A metadata match is explained by its label; its passage needs no caption.

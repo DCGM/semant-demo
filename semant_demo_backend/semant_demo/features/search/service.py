@@ -95,7 +95,7 @@ async def retrieve(backends: SearchBackends, user: Principal | None, request: Se
     request, query, vector = await _authorized_query(backends, user, request, filter_definitions)
     hits = await backends.chunks.search(query)
     for hit in hits:
-        hit.text = display_text(hit.text)
+        _show(hit)
 
     elapsed = time() - start
     log_entry = f"Top {len(hits)} results for “{request.query}”. Retrieved in {elapsed:.2f} seconds:"
@@ -191,7 +191,7 @@ async def search_passages(backends: SearchBackends, user: Principal | None, requ
     read_count = min(request.limit, len(ranked))
     items = await backends.chunks.read_hits(ranked[:read_count], query)
     for item in items:
-        item.text = display_text(item.text)
+        _show(item)
     return PassageSearchResponse(
         ranked_ids=ranked,
         items=items,
@@ -235,7 +235,7 @@ async def read_search_hits(backends: SearchBackends, user: Principal | None, ids
                                        limit=max(len(unique), 1), type=SearchType.text)
     items = await backends.chunks.read_hits(unique, query)
     for item in items:
-        item.text = display_text(item.text)
+        _show(item)
     return items
 
 
@@ -297,7 +297,7 @@ async def search_document_passages(backends: SearchBackends, scope: DocumentScop
     for hit in ranked:  # each once, best rank kept
         hits.setdefault(hit.id, hit)
     for hit in hits.values():
-        hit.text = display_text(hit.text)
+        _show(hit)
     # Duplicates count towards ``limit + 1``, so a cut is never missed (as ``candidates``).
     return DocumentPassageSearch(hits=list(hits.values())[:limit], bounded=len(ranked) > limit,
                                  vector=None if mode == SearchType.text else resolved.id)
@@ -566,7 +566,7 @@ async def _read_ranked(documents: DocumentRepository, chunks: ChunkSearchReposit
         if chunk is not None and chunk.document != entry.id:
             chunk = None
         if chunk is not None:
-            chunk.text = display_text(chunk.text)
+            _show(chunk)
         items.append(DocumentHit(document=document, match=entry.match, chunk=chunk))
     return items
 
@@ -602,7 +602,7 @@ async def read_public_chunks(backends: SearchBackends, chunk_ids: Sequence[UUID 
         return []
     hits = await backends.chunks.read_hits(ids, ChunkQuery(text="", mode=SearchType.text, limit=len(ids)))
     for hit in hits:
-        hit.text = display_text(hit.text)
+        _show(hit)
     return hits
 
 
@@ -691,3 +691,23 @@ def display_text(text: str) -> str:
     Display only; stored text and its offsets are unchanged.
     """
     return text.replace("-\n", "").replace("\n", " ")
+
+
+def display_text_joins(text: str) -> tuple[str, list[int]]:
+    """``display_text(text)`` and the UTF-16 offsets in it where a hyphenated line break was
+    joined (``SearchResultChunk.text_joins``, #925).
+
+    A line break becomes a space, which keeps the offsets; only the joins shift them.
+    """
+    pieces = text.split("-\n")
+    joins: list[int] = []
+    offset = 0
+    for piece in pieces[:-1]:
+        offset += len(piece.encode("utf-16-le", "surrogatepass")) // 2  # a lone surrogate is one unit, never an error
+        joins.append(offset)
+    return "".join(pieces).replace("\n", " "), joins
+
+
+def _show(hit: SearchResultChunk) -> None:
+    """Gives a hit read from the store its display text and where that text joins words."""
+    hit.text, hit.text_joins = display_text_joins(hit.text)

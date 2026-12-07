@@ -487,7 +487,7 @@ import { useUserStore } from 'src/features/auth/userStore'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
 import { useDocumentsStore } from 'src/features/documents/documentsStore'
 import { collectionRights } from 'src/features/user_collections/permissions'
-import { criteriaKey, effectiveMode, emptyCriteria, emptyLocation, locationKey, MAX_TEXT_QUERY_LENGTH, normalizeCriteria, sameCriteria, hasFilters, toSearchCriteria, type Criteria, type ExploreLocation, type ExploreView, type ResultsMode } from 'src/features/explore/criteria'
+import { criteriaKey, effectiveMode, emptyCriteria, emptyLocation, locationKey, MAX_TEXT_QUERY_LENGTH, normalizeCriteria, textQueryTooLong, sameCriteria, hasFilters, toSearchCriteria, type Criteria, type ExploreLocation, type ExploreView, type ResultsMode } from 'src/features/explore/criteria'
 import { useExploreLocation, type AppliedReason } from 'src/features/explore/useExploreLocation'
 import { hasExploreHandoff, takeExploreHandoff } from 'src/features/explore/exploreHandoff'
 import { useUserCollectionsRepository } from 'src/features/user_collections/useUserCollectionsRepository'
@@ -617,8 +617,12 @@ const loading = computed(() => passages.loading.value || documents.loading.value
 const results = computed(() => passages.results.value?.items ?? [])
 const documentItems = computed(() => documents.results.value?.items ?? [])
 // The query the shown results were found by (not the search field's draft), marked in them (#925).
-const passageTerms = computed(() => searchTerms(passages.results.value?.query.criteria.textQuery))
-const documentTerms = computed(() => searchTerms(documents.results.value?.query.criteria.textQuery))
+// Computed from the query string, so Load more (a new results object, the same query) keeps the
+// same terms and the cards already shown are not marked again.
+const passageQuery = computed(() => passages.results.value?.query.criteria.textQuery ?? null)
+const documentQuery = computed(() => documents.results.value?.query.criteria.textQuery ?? null)
+const passageTerms = computed(() => searchTerms(passageQuery.value))
+const documentTerms = computed(() => searchTerms(documentQuery.value))
 const activeError = computed(() => (mode.value === 'documents' ? documents.error.value : passages.error.value))
 const timeSpent = computed(() => passages.results.value?.timeSpent ?? 0)
 const coverage = computed(() => {
@@ -1156,7 +1160,7 @@ async function fetchAvailableFilters () {
 async function onSearch () {
   history.close()
   const criteria = draftCriteria.value
-  if (criteria.textQuery && criteria.textQuery.length > MAX_TEXT_QUERY_LENGTH) {
+  if (criteria.textQuery && textQueryTooLong(criteria.textQuery)) {
     Notify.create({ message: `The text query can be at most ${MAX_TEXT_QUERY_LENGTH.toLocaleString('en')} characters long.`, position: 'top', color: 'warning' })
     return
   }

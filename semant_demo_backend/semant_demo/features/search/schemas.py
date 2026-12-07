@@ -155,6 +155,11 @@ class SearchResultChunk(DocumentChunk):
     ``origin`` is ``"web"`` for a web search result that a RAG answer used (#370): not a
     corpus chunk, so there is no document or chunk window to open; its ids are made up for
     that answer only.
+
+    ``text_joins`` are the offsets in ``text`` (UTF-16 code units, as the browser counts)
+    where a hyphenated line break was joined, in order; empty when none was (#925). The
+    stored text is two words there, as BM25 indexed it, so the browser marks the query's
+    words with the words split at these offsets.
     """
     query_title: str | None = None
     query_summary: str | None = None
@@ -162,6 +167,7 @@ class SearchResultChunk(DocumentChunk):
     document_object: Document
     metadata: dict[str, list[str]] = {}
     origin: Literal["corpus", "web"] = "corpus"
+    text_joins: list[int] = []
 
 
 MAX_PASSAGE_PAGE = 100
@@ -448,6 +454,7 @@ class FieldCondition:
 class ChunkQuery:
     """One retrieval: all conditions must hold (AND)."""
     text: str
+    """The text query, composed (NFC) on construction."""
     mode: SearchType
     limit: int
     alpha: float = 0.5
@@ -476,3 +483,8 @@ class ChunkQuery:
     chunk_ids: frozenset[UUID] | None = None
     """Only these chunks (a search's results, #930); None: no such restriction. An empty set
     matches nothing and is refused by the adapter rather than read as "every chunk"."""
+
+    def __post_init__(self) -> None:
+        # Every way into the store composes the text (#925): a search request's query already
+        # is, but the annotation tag-candidate search sends a tag's name as typed.
+        object.__setattr__(self, "text", unicodedata.normalize("NFC", self.text))

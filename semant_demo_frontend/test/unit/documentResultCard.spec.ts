@@ -10,16 +10,16 @@ import DocumentResultCard from 'src/features/search/DocumentResultCard.vue'
 
 const global = { plugins: [[Quasar, {}]] as never[], stubs: { RouterLink: { template: '<a><slot /></a>' } } }
 
-function hit (text: string, match: 'text' | 'metadata' = 'text'): DocumentHit {
+function hit (text: string, match: 'text' | 'metadata' = 'text', textJoins: number[] = []): DocumentHit {
   return {
     document: { id: 'doc-1', title: 'Kronika obce Lhota', _public: true },
     match,
-    chunk: { id: 'chunk-1', text }
+    chunk: { id: 'chunk-1', text, textJoins }
   } as unknown as DocumentHit
 }
 
-const mountCard = (text: string, queryTerms: string[] | null, match: 'text' | 'metadata' = 'text') =>
-  mount(DocumentResultCard, { props: { hit: hit(text, match), number: 1, queryTerms }, global })
+const mountCard = (text: string, queryTerms: string[] | null, match: 'text' | 'metadata' = 'text', textJoins: number[] = []) =>
+  mount(DocumentResultCard, { props: { hit: hit(text, match, textJoins), number: 1, queryTerms }, global })
 const excerpt = (card: ReturnType<typeof mountCard>) => card.get('[data-testid="document-result-evidence"]')
 const filler = (n: number) => Array.from({ length: n }, () => 'slovo').join(' ')
 
@@ -30,6 +30,13 @@ describe('DocumentResultCard excerpt', () => {
     expect(excerpt(card).text()).toBe('Požár v roce 1850 zničil polovinu obce Lhota.')
     expect(excerpt(card).findAll('mark').map(m => m.text())).toEqual(['Požár', 'Lhota'])
     expect(card.find('[data-testid="no-word-match"]').exists()).toBe(false)
+  })
+
+  it('splits a word where the display text joined two stored words, after the passage is trimmed', () => {
+    // "  Masaryk": the join after "Mas" is at 5 in the sent text, at 3 in the trimmed passage.
+    const card = mountCard('  Masaryk a Beneš', ['aryk', 'masaryk'], 'text', [5])
+    expect(excerpt(card).findAll('mark').map(m => m.text())).toEqual(['aryk'])
+    expect(mountCard('  Masaryk a Beneš', ['masaryk'], 'text', [5]).find('[data-testid="no-word-match"]').exists()).toBe(true)
   })
 
   it('shows a long passage from its start when the first match is in the first 320 characters', () => {

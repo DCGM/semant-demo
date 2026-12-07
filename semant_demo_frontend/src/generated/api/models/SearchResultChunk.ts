@@ -40,6 +40,11 @@ import {
  * ``origin`` is ``"web"`` for a web search result that a RAG answer used (#370): not a
  * corpus chunk, so there is no document or chunk window to open; its ids are made up for
  * that answer only.
+ * 
+ * ``text_joins`` are the offsets in ``text`` (UTF-16 code units, as the browser counts)
+ * where a hyphenated line break was joined, in order; empty when none was (#925). The
+ * stored text is two words there, as BM25 indexed it, so the browser marks the query's
+ * words with the words split at these offsets.
  * @export
  * @interface SearchResultChunk
  */
@@ -188,6 +193,12 @@ export interface SearchResultChunk {
      * @memberof SearchResultChunk
      */
     origin?: SearchResultChunkOriginEnum;
+    /**
+     * 
+     * @type {Array<number>}
+     * @memberof SearchResultChunk
+     */
+    textJoins?: Array<number>;
 }
 
 
@@ -247,6 +258,7 @@ export function SearchResultChunkFromJSONTyped(json: any, ignoreDiscriminator: b
         'documentObject': DocumentFromJSON(json['document_object']),
         'metadata': json['metadata'] == null ? undefined : json['metadata'],
         'origin': json['origin'] == null ? undefined : json['origin'],
+        'textJoins': json['text_joins'] == null ? undefined : json['text_joins'],
     };
 }
 
@@ -285,6 +297,7 @@ export function SearchResultChunkToJSONTyped(value?: SearchResultChunk | null, i
         'document_object': DocumentToJSON(value['documentObject']),
         'metadata': value['metadata'],
         'origin': value['origin'],
+        'text_joins': value['textJoins'],
     };
 }
 
