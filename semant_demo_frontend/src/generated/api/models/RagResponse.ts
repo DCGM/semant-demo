@@ -51,6 +51,12 @@ export interface RagResponse {
      * @memberof RagResponse
      */
     sources: Array<SearchResultChunk>;
+    /**
+     * 
+     * @type {string}
+     * @memberof RagResponse
+     */
+    strategyId?: string | null;
 }
 
 /**
@@ -78,6 +84,7 @@ export function RagResponseFromJSONTyped(json: any, ignoreDiscriminator: boolean
         'timeSpent': json['time_spent'],
         'responseId': json['response_id'],
         'sources': ((json['sources'] as Array<any>).map(SearchResultChunkFromJSON)),
+        'strategyId': json['strategy_id'] == null ? undefined : json['strategy_id'],
     };
 }
 
@@ -96,6 +103,7 @@ export function RagResponseToJSONTyped(value?: RagResponse | null, ignoreDiscrim
         'time_spent': value['timeSpent'],
         'response_id': value['responseId'],
         'sources': ((value['sources'] as Array<any>).map(SearchResultChunkToJSON)),
+        'strategy_id': value['strategyId'],
     };
 }
 

@@ -21,7 +21,6 @@ from semant_demo.core.errors import InvalidRequestError
 from semant_demo.features.rag import service as rag_service
 from semant_demo.features.rag.registry import BaseRag, RagRegistry
 from semant_demo.features.rag.schemas import RagRequest, RagRequestMain, RagResponse, RagSearch
-from semant_demo.features.search.schemas import SearchRequest
 from semant_demo.features.search.vectors import EmbeddingSettings, SearchVectorsSettings, load_search_vectors_settings
 from semant_demo.main import create_app
 from tests.app_support import make_test_config, offline_weaviate
@@ -221,8 +220,8 @@ class SearchingRag(BaseRag):
 
     async def rag_request(self, request: RagRequest, retrieve) -> RagResponse:
         self.calls += 1
-        for is_hyde in (False, True):
-            await retrieve(SearchRequest(query=request.question, type="hybrid", is_hyde=is_hyde))
+        for hyde in (False, True):
+            await retrieve.search(request.question, limit=5, hyde=hyde)
         return RagResponse(rag_answer="answer", time_spent=0.0, response_id="r", sources=[])
 
 

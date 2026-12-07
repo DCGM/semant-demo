@@ -12,6 +12,10 @@ class RagRouteConfig(BaseModel):
     id: str
     name: str
     description: str
+    # What the configuration's pipeline supports (#932): earlier turns of the conversation
+    # (without it, only the question is used) and explaining a part of an answer.
+    history: bool = False
+    explain: bool = False
 
 # rag message format for purpose of history
 
@@ -60,6 +64,8 @@ class RagResponse(BaseModel):
     time_spent: float
     response_id: str
     sources: list[SearchResultChunk]
+    # The configuration that answered (``RagRequestMain.rag_id``, #932).
+    strategy_id: str | None = None
 
 
 class AvailableRagConfigurationsResponse(BaseModel):

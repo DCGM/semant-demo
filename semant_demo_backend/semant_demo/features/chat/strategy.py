@@ -11,7 +11,9 @@ also enters and settles the operation. Strategies so far:
 * a fixed set (``service.PreparedChat``): the passages chosen before the stream, e.g. a short
   document whole, the Search chat's results, or a summary;
 * plan once (``plan_once``; ``service.DocumentChat`` for a long document): one planning call, the
-  passages it points to, the answer.
+  passages it points to, the answer;
+* a Chat assistant pipeline (``features/rag/strategy.RagStrategy``, #932): Basic, Adaptive or
+  Agentic RAG, reading through a ``scoped.ChunkRetriever``.
 """
 from collections.abc import AsyncGenerator, Sequence
 from typing import Protocol

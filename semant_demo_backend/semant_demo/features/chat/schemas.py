@@ -119,7 +119,9 @@ class SearchChatRequest(ContextChatRequest):
 
 
 class ChatSource(BaseModel):
-    """A chunk cited as ``[doc{citation}]`` in this answer."""
+    """A chunk cited as ``[doc{citation}]`` in this answer. ``origin`` ``web``: a web search result
+    a Chat assistant pipeline used (#370, #932), with its ``url`` and ``title``; its ids are made up
+    for this answer and name no corpus chunk or document."""
     citation: int
     chunk_id: UUID
     document_id: UUID
@@ -127,6 +129,9 @@ class ChatSource(BaseModel):
     from_page: int | None
     to_page: int | None
     """Null for a text-only document (#785)."""
+    origin: Literal["corpus", "web"] = "corpus"
+    url: str | None = None
+    title: str | None = None
 
 
 class ChatDeltaEvent(BaseModel):
@@ -146,13 +151,16 @@ class ChatEndEvent(BaseModel):
     ``total_chunks`` for the question (``retrieval``): by a search, at a position of a document
     (#843), or a search's best-ranked results (``top``, Search chat, #931). ``focus``: the answer was given the user's selection or open
     annotation (#843); a retrieved answer without ``retrieval`` read only the focus and the
-    passages around it."""
+    passages around it. ``strategy``: the Chat assistant configuration that answered (#932); its
+    pipeline retrieved from the public corpus, so ``total_chunks`` is ``used_chunks``, the passages it
+    gave the model."""
     event: Literal["end"] = "end"
     coverage: Literal["all", "part", "retrieved"]
     used_chunks: int
     total_chunks: int
     retrieval: Literal["search", "beginning", "middle", "end", "top"] | None = None
     focus: Literal["selection", "annotation"] | None = None
+    strategy: str | None = None
 
 
 ChatErrorCode = Literal["too_large", "refused", "failed"]

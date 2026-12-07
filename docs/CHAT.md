@@ -66,8 +66,8 @@ Rules every chat follows:
 | Part | What it does | Code |
 |---|---|---|
 | Scope | access check and the chunks a chat may read | `features/documents/service.py` (`document_scope`, `read_scope_index`, `read_scope_chunks`); `features/search/service.py` (`read_search_hits`, `results_scope`) |
-| Retriever | search and neighbours only inside one checked scope (`PassageRetriever`); a document scope adds reads by position | `PassageRetriever`, `ResultsRetriever` in `features/search/scoped.py`; `DocumentRetriever`, `ScopedRetriever` in `features/chat/document_evidence.py` |
-| Strategy contract | what a route streams: a strategy built on a checked scope, emitting the common events | `ChatStrategy`, `StreamingLlm` in `features/chat/strategy.py` |
+| Retriever | search and neighbours only inside one checked scope (`PassageRetriever`); a document scope adds reads by position; chunks with text for the RAG pipelines (`ChunkRetriever`) | `PassageRetriever`, `ResultsRetriever`, `ChunkRetriever`, `PublicCorpusRetriever` in `features/search/scoped.py`; `DocumentRetriever`, `ScopedRetriever` in `features/chat/document_evidence.py` |
+| Strategy contract | what a route streams: a strategy built on a checked scope, emitting the common events | `ChatStrategy`, `StreamingLlm` in `features/chat/strategy.py`; the RAG pipelines through `RagStrategy` in `features/rag/strategy.py` |
 | Planning (*plan once*) | one model call that turns a question into an action; the planned searches within the scope | `parse_plan`, `plan_messages`, `plan_retrieval`, `search_hits`, `PlanOnceSettings` in `features/chat/plan_once.py`; the document's `PLAN_PROMPT`, ranges and `gather_evidence` in `document_evidence.py`; the results' `PLAN_PROMPT`, `top` and `gather_results` in `results_evidence.py` |
 | Selection or annotation | the reader's selection or open annotation, read again in the scope | `features/chat/document_focus.py` |
 | Framing and fitting | how passages are put before the model; fitting passages and history to the limit | `DocumentFraming`, `SearchFraming`, `ResultsFraming` (results chosen for the question, neighbours as context), `fit_request` in `features/chat/service.py` |
@@ -86,7 +86,7 @@ Rules every chat follows:
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
-| Public corpus | public documents, filtered by year, date and language | `search_service.public_retriever` | Chat assistant |
+| Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant |
 
 ## Strategies
 
@@ -131,8 +131,14 @@ How a chat chooses the passages it answers from.
   on the page. `/api/rag/explain` explains a selected part of an answer with the configuration
   that gave it.
 
-  They take a retrieval function from the service and never keep it; they answer whole (not
-  streamed) and return their sources' text. See ARCHITECTURE.md, *RAG System*.
+  They read only through the `ChunkRetriever` the service gives each request (#932) and never
+  keep it; they answer whole (not streamed) and return their sources' text. The answer leaves
+  with `[docN]` citations (`citations.normalize_citations`) and the configuration's id
+  (`strategy_id`); each configuration says whether it reads the history and explains
+  (`/api/rag/configurations`: `history`, `explain`). `features/rag/strategy.RagStrategy` runs a
+  pipeline as a `ChatStrategy`: the whole answer as one `delta`, its cited sources (web results
+  with their address) and `end` with the configuration as `strategy`. See ARCHITECTURE.md,
+  *RAG System*.
 
 ## Events and citations
 
@@ -140,9 +146,11 @@ A contextual chat streams one JSON object per line (`features/chat/schemas.py`):
 
 - `delta`: a piece of the answer's text;
 - `sources`: the cited chunks (`citation`, `chunk_id`, `document_id`, `order`, pages), sent also
-  before an error, so a partial answer keeps its citations;
-- `end`: `coverage` (`all`, `part`, `retrieved`), `used_chunks`, `total_chunks`, and how the
-  passages were chosen (`retrieval`, `focus`);
+  before an error, so a partial answer keeps its citations; a web result a RAG pipeline used has
+  `origin: web`, `url` and `title`;
+- `end`: `coverage` (`all`, `part`, `retrieved`), `used_chunks`, `total_chunks`, how the
+  passages were chosen (`retrieval`, `focus`) and, for a RAG pipeline, its configuration
+  (`strategy`);
 - `error`: `too_large`, `refused` or `failed`, with a message safe to show.
 
 A stream without `end` or `error` was interrupted. `[docN]` is numbered per request; the panel
@@ -219,7 +227,12 @@ direction agreed so far (2026-12-03):
    when there are more than 20.
    The Search chat exists only in Passages mode; what a chat reads in Documents mode (a ranked
    list of documents, not passages) is left for later (user decision for #931).
-3. The Chat assistant's pipelines behind the same contract, its page kept working meanwhile (#932).
+3. The Chat assistant's pipelines behind the same contract, its page kept working meanwhile
+   (#932). Decided 2026-12-07: the Chat assistant keeps the public corpus (checked, through
+   `PublicCorpusRetriever`); two PRs: first the pipelines on the scoped retriever with a common
+   answer (`[docN]`, configuration id, capabilities) and `RagStrategy` (done), then the page on
+   the streamed events with sources read by id (#554), replacing `POST /api/rag`. The sidebar
+   chats offer no strategy choice yet (planned later).
 
 Related: the collection chat (#247), the annotation workspace chat (#679), the Chat assistant's
 sources read on the server (#554), authenticated MCP (#845), summaries research (#357).

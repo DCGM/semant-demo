@@ -4,6 +4,7 @@ endpoint and search summaries. Also: RAG configurations choose only permitted ti
 feature limits bound each feature's calls and operations (#397)."""
 import asyncio
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -58,14 +59,25 @@ def hit(text: str) -> SearchResultChunk:
                              order=0, language="ces", document=doc, document_object=Document(id=doc, library="mzk"))
 
 
-class FakeRetriever:
-    def __init__(self):
-        self.requests: list[SearchRequest] = []
+@dataclass(frozen=True)
+class Search:
+    """One search a pipeline made through its retriever."""
+    query: str
+    options: dict
 
-    async def __call__(self, request: SearchRequest) -> SearchResponse:
-        self.requests.append(request)
-        return SearchResponse(results=[hit(t) for t in PASSAGES], search_request=request, time_spent=0.0,
-                              search_log=[])
+
+class FakeRetriever:
+    """A ``scoped.ChunkRetriever`` answering every search with ``PASSAGES``."""
+
+    def __init__(self):
+        self.requests: list[Search] = []
+
+    async def search(self, query: str, **options) -> list[SearchResultChunk]:
+        self.requests.append(Search(query, options))
+        return [hit(t) for t in PASSAGES]
+
+    async def chunks(self, chunk_ids) -> list[SearchResultChunk]:
+        raise AssertionError("not read by id")
 
 
 def rag_config(tmp_path: Path, class_name: str, **params) -> Path:
