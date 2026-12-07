@@ -1434,7 +1434,8 @@ watch(chosenAiTagIds, (ids) => {
 </script>
 
 <style scoped>
-/* Only the suggestions list scrolls; the panel fills the height it is given. */
+/* Base flex column. The height and list sizing below are overridden at the end of this block:
+   the panel is not `fill`, so it grows with its content and the right sidebar scrolls it. */
 .ai-assist-panel {
   display: flex;
   flex-direction: column;
