@@ -3,7 +3,7 @@
 The application uses two databases:
 
 1. **Weaviate** — primary vector + document store (collections, references, HNSW index)
-2. **SQLite** (any SQLAlchemy async URL) — user accounts, RAG answer feedback and the daily LLM allowance ledger
+2. **SQLite** (any SQLAlchemy async URL) — user accounts, RAG answer feedback, the daily LLM allowance ledger, AI suggestion run history, collection attribute definitions and change records, saved annotation filters and annotation tenant activity ([below](#sqlite-schema))
 
 ---
 
@@ -456,8 +456,13 @@ The SQL database (`SQL_DB_URL`, SQLite file `tasks.db` by default — the name i
 holds the application tables, declared on `adapters/sql/base.Base` and created at startup by
 `adapters/sql/tables.create_tables` when missing: `user` (below), `rag_user_feedback` (likes /
 dislikes of RAG answers, `adapters/sql/feedback.py`), the LLM quota ledger (below,
-`adapters/sql/quota.py`), `annotation_tenant_activity` (below) and the collection attributes
-(`annotation_attribute`, `annotation_attribute_value`, `annotation_attribute_change`, below).
+`adapters/sql/quota.py`), `ai_suggestion_run` (below), `annotation_tenant_activity` (below), the
+collection attributes (`annotation_attribute`, `annotation_attribute_value`,
+`annotation_attribute_change`, below) and `saved_selection` (saved live filters of the annotation
+workspace, #824, `adapters/sql/saved_selections.py`; [ARCHITECTURE.md](ARCHITECTURE.md#saved-live-filters-824-parent-335)).
+The registry is `adapters/sql/tables.py`. The Kramerius metadata mirror (`meta_records`,
+`adapters/sql/kramerius_metadata.py`) is a separate, external, read-only PostgreSQL database,
+not one of these tables.
 Startup never drops or alters existing tables or rows.
 
 Databases created before the refactor may also contain a `tasks` table from the removed

@@ -6,7 +6,7 @@ This guide is for new contributors. It shows how to explore the code and run tes
 
 - **Frontend:** Vue/Quasar code in `semant_demo_frontend/src/` displays Search, RAG chat, collections and annotations.
 - **Backend:** FastAPI code in `semant_demo_backend/semant_demo/` authenticates requests, checks collection access and runs feature workflows.
-- **Databases:** Weaviate stores corpus text, metadata, collections and annotations; SQLite stores user accounts and RAG feedback.
+- **Databases:** Weaviate stores corpus text, metadata, collections and annotations; SQLite stores user accounts, feedback, the AI allowance ledger, AI suggestion run history, collection attribute definitions and saved filters ([DATABASE.md](DATABASE.md#sqlite-schema)).
 - **External services:** the embedding service, Topicer and configured LLM providers are required only for features that use them. They are replaced by fakes in automated browser tests.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces connect and [DATABASE.md](DATABASE.md) for stored data.

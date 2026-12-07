@@ -7,7 +7,11 @@ every annotation of each collection with the text it refers to, for annotator ag
 backup, data analysis and datasets. It is one ZIP of JSON files. The current
 `format_version` is **1**.
 
-The KWIC export of filtered annotation rows with context (#335) is a different, later feature.
+This is not the annotation workspace's export of the *filtered* annotations of one collection
+(#719, #826): `POST /api/user_collections/{id}/annotations/export` returns CSV or one JSON
+document, one row per annotation with its context, for the current filters
+([ARCHITECTURE.md](ARCHITECTURE.md#annotation-csv-export-719)). Use the collection ZIP for whole
+collections with their passages; use the workspace export for a filtered selection.
 
 ## Files
 

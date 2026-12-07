@@ -8,36 +8,49 @@ decisions in the [ADRs](adr/README.md), and outstanding work in
 
 ## System Overview
 
-One FastAPI backend and one Vue/Quasar frontend, alongside separately deployed services
-(Weaviate, the embedding service, Ollama, Topicer) and external AI APIs:
+One FastAPI backend and one Vue/Quasar frontend. The backend owns all application state in two
+stores and calls separately deployed services and external AI APIs:
 
 ```mermaid
 flowchart TB
-    subgraph User
-        Browser[Browser - Vue/Quasar SPA]
+    Browser["Browser - Vue/Quasar SPA"]
+
+    subgraph App["Application"]
+        BE["Backend API<br/>(FastAPI)"]
     end
 
-    subgraph Services
-        BE["Backend API<br/>(FastAPI :8000)"]
-        EMB["Embedding Service<br/>(FastAPI :8001)"]
-        WV["Weaviate<br/>(:8080 HTTP / :50051 gRPC)"]
-        OLLAMA["Ollama<br/>(:11434)"]
+    subgraph Stores["Durable state (owned by the backend)"]
+        WV["Weaviate<br/>documents, chunks, vectors, tags,<br/>user collections, annotation tenants"]
+        SQL["SQL database (SQLite tasks.db)<br/>users, feedback, LLM allowance ledger,<br/>AI run history, attributes, saved filters"]
+        PAGES["Page assets (files)<br/>scans, layout files, thumbnails"]
     end
 
-    subgraph External
-        OPENAI[OpenAI API]
-        GOOGLE[Google Gemini API]
-        DDG[DuckDuckGo - web search]
+    subgraph Services["Separately deployed services"]
+        EMB["Embedder<br/>(OpenAI-compatible; deployed: Qwen3 on vLLM)"]
+        TOP["Topicer<br/>(AI span suggestions)"]
+        OLLAMA["Ollama (optional LLM tiers)"]
     end
 
-    Browser -- "REST /api/*" --> BE
-    BE -- "POST /embed_query, /embed_documents" --> EMB
-    BE -- "gRPC + HTTP" --> WV
-    BE -- "chat/generate" --> OLLAMA
-    BE -- "chat.completions" --> OPENAI
-    BE -- "generateContent" --> GOOGLE
-    BE -- "DDGS search" --> DDG
+    subgraph External["External APIs"]
+        LLM["LLM APIs<br/>(OpenAI-compatible, Google Gemini)"]
+        DDG["DuckDuckGo - web search (RAG)"]
+    end
+
+    Browser -- "REST / NDJSON /api/*" --> BE
+    BE --> WV
+    BE --> SQL
+    BE -- "reads" --> PAGES
+    BE -- "embeddings" --> EMB
+    BE -- "suggestions" --> TOP
+    BE -- "chat / generate" --> OLLAMA
+    BE -- "chat / generate" --> LLM
+    BE -- "search" --> DDG
 ```
+
+Which store holds what: [DATABASE.md](DATABASE.md). Deployed endpoints, ports and the optional
+legacy Gemma embedding service (`embedding_service/`, below): [DEPLOYMENT.md](DEPLOYMENT.md). The
+Kramerius metadata mirror (external PostgreSQL) is read only by maintenance commands
+([DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)), not by the running application.
 
 ## Component Details
 

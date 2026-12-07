@@ -126,7 +126,7 @@ Where the data lives:
 | Store | Location |
 |---|---|
 | Weaviate 1.40.1 | Docker container `semant-weaviate-local` on the Docker volume `semant-local-weaviate`; REST `127.0.0.1:8180`, gRPC `127.0.0.1:50151` |
-| SQLite (accounts, RAG feedback, quota ledger) | `.dev-data/semant.db` (ignored by git), also generated configuration in `.dev-data/config/` and `feedback.log.jsonl` |
+| SQLite (accounts, feedback, quota ledger and the other [SQL tables](DATABASE.md#sqlite-schema)) | `.dev-data/semant.db` (ignored by git), also generated configuration in `.dev-data/config/` and `feedback.log.jsonl` |
 
 The backend gets explicit settings (`python -m tests.local_dev environ` prints them), not
 the relative `tasks.db` default. The container is removed by `make dev-down`, so while it
