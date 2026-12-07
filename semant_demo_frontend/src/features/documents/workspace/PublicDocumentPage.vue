@@ -87,33 +87,45 @@
       </section>
     </DocumentWorkspace>
 
-    <!-- Translate (#349): a text selection's action, beside it until the reader clicks or scrolls. -->
+    <!-- Translate (#349) and Read aloud (#350): a text selection's actions, beside it until the
+         reader clicks or scrolls. -->
     <Teleport to="body">
-      <q-btn
+      <div
         v-if="selected"
-        class="public-document__translate"
+        class="public-document__translate row no-wrap q-gutter-x-xs"
         :style="{ left: `${selected.x}px`, top: `${selected.y}px` }"
-        no-caps unelevated dense color="primary" icon="translate" label="Translate"
-        data-testid="selection-translate"
-        @mousedown.prevent
-        @click="translateSelection"
-      />
+      >
+        <q-btn
+          no-caps unelevated dense color="primary" icon="translate" label="Translate"
+          data-testid="selection-translate"
+          @mousedown.prevent
+          @click="translateSelection"
+        />
+        <q-btn
+          no-caps unelevated dense color="primary" icon="volume_up" label="Read aloud"
+          data-testid="selection-read-aloud"
+          @mousedown.prevent
+          @click="readSelection"
+        />
+      </div>
     </Teleport>
 
     <!-- The general right sidebar; the public view is read-only and has no collection tools. The
-         document's metadata stays the default panel (the lowest order); Translate opens on request. -->
+         document's metadata stays the default panel (the lowest order); Language tools open on request. -->
     <RightSidebarPanel
-      :id="DOCUMENT_SIDEBAR_PANELS.translation"
-      label="Translate"
+      :id="DOCUMENT_SIDEBAR_PANELS.languageTools"
+      label="Language tools"
       icon="translate"
       :order="3"
-      :busy="translation.loading"
+      :busy="translation.loading || tts.status === 'loading'"
     >
-      <TranslationPanel
+      <LanguageToolsPanel
         :document-id="documentId"
         :collection-id="collectionId"
         :selection="selected?.source ?? null"
-        empty-text="Select text in the document, then choose Translate beside it. Only the selected text is translated."
+        :language-hint="documentData?.language ?? null"
+        translate-empty-text="Select text in the document, then choose Translate beside it. Only the selected text is translated."
+        listen-empty-text="Select text and choose Read aloud beside it, or listen to a translation from the Translate view."
       />
     </RightSidebarPanel>
     <RightSidebarPanel :id="DOCUMENT_SIDEBAR_PANELS.metadata" label="Document" icon="description" :order="2">
@@ -130,7 +142,9 @@ import type { Document, DocumentPage } from 'src/generated/api'
 import { errorStatus } from 'src/shared/api'
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
-import TranslationPanel from 'src/features/translation/TranslationPanel.vue'
+import LanguageToolsPanel from 'src/features/languageTools/LanguageToolsPanel.vue'
+import { useLanguageToolsStore } from 'src/features/languageTools/languageToolsStore'
+import { useTtsStore } from 'src/features/tts/ttsStore'
 import { useTranslationStore, type TranslationSource } from 'src/features/translation/translationStore'
 import { useDocumentsRepository } from 'src/features/documents/useDocumentsRepository'
 import DocumentMetadataPanel from '../DocumentMetadataPanel.vue'
@@ -228,7 +242,7 @@ const back = computed(() => returnLink(route.query.from))
 const pageId = computed(() => typeof route.query.page === 'string' ? route.query.page : null)
 const firstOrder = computed(() => text.chunks.value[0]?.order ?? 0)
 const activeRange = computed(() =>
-  citedRange.value && linkedRange.value ? linkedRange.value : sync.textFocus.value?.range ?? linkedRange.value)
+  citedRange.value && linkedRange.value ? linkedRange.value : spokenRange.value ?? sync.textFocus.value?.range ?? linkedRange.value)
 /** The subtitle and byline, after the title in the header. */
 const detail = computed(() => {
   const d = documentData.value
@@ -342,8 +356,55 @@ function translateSelection () {
   if (!source) return
   selected.value = null
   void translation.translate(source)
-  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.translation)
+  languageTools.show('translate')
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
 }
+
+// ── Read aloud (#350) ──
+// The selection read aloud by anyone (the anonymous allowance applies): the server reads the
+// public document's text itself. The part being spoken is marked and, until the reader clicks,
+// selects or scrolls, followed in the text and on the scan.
+const tts = useTtsStore()
+const languageTools = useLanguageToolsStore()
+const spokenRange = shallowRef<ChunkRange | null>(null)
+let spokenMark = -1
+
+function readSelection () {
+  const source = selected.value?.source
+  if (!source) return
+  selected.value = null
+  spokenMark = interactionMark()
+  void tts.play({
+    kind: 'original',
+    documentId: source.documentId,
+    collectionId: source.collectionId,
+    chunkId: source.chunkId,
+    start: source.start,
+    end: source.end,
+    languageHint: source.languageHint ?? null,
+    scope: 'Selection'
+  })
+  languageTools.show('listen')
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
+}
+
+watch(() => tts.spokenRange, async (spoken) => {
+  if (!spoken || spoken.documentId !== props.documentId || spoken.collectionId !== collectionId.value) {
+    if (spokenRange.value && !citedChunkId.value && !citedRange.value) sync.clearCitationScan()
+    spokenRange.value = null
+    return
+  }
+  if (spokenMark < 0) spokenMark = interactionMark() // a playback started from the sidebar
+  const chunk = await text.openChunk(spoken.chunkId)
+  if (!chunk || tts.spokenRange !== spoken) return
+  const range = { chunkId: spoken.chunkId, start: spoken.start, end: spoken.end }
+  spokenRange.value = range
+  const following = spokenMark === interactionMark()
+  await nextTick()
+  if (following) textPane.value?.revealRange(range)
+  void sync.showCitationOnScan(range, { focus: following })
+})
+watch(() => tts.active, (active) => { if (!active) spokenMark = -1 })
 
 /** The wheel or a touch scrolls the text: a focus still on its way is cancelled, and the button left behind goes. */
 function onTextScroll () {

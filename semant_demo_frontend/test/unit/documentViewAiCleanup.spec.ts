@@ -137,7 +137,7 @@ describe('DocumentViewLayout sidebar panels', () => {
     await flush()
     const sidebar = useRightSidebarStore()
     const ai = useAiAssistance()
-    expect(sidebar.sortedPanels.map((p) => p.label)).toEqual(['Tags', 'AI Tagging', 'AI Chat', 'Translate', 'Document'])
+    expect(sidebar.sortedPanels.map((p) => p.label)).toEqual(['Tags', 'AI Tagging', 'AI Chat', 'Language tools', 'Document'])
     expect([sidebar.activePanel?.label, ai.aiPanelActive.value]).toEqual(['Tags', false])
 
     sidebar.activate('document-ai')

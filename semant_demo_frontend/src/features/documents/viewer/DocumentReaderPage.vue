@@ -20,6 +20,7 @@
         @show-collection-only="chunkWindow.hideAllPreviews"
         @show-all-chunks="chunkWindow.loadAllChunks"
         @clear-focused-tag="tagNav.setFocusedTagId(null)"
+        @read-aloud="readAloud"
       />
     </WorkspaceControls>
     <!-- The text (gutters, annotated text) and, for a document with scans, the page scan
@@ -97,7 +98,7 @@
             :annotation="textAnnotation"
             :chunk-class="chunkClass"
             :cited-chunk-id="citedChunkId"
-            :active-range="citedRange ?? scanSync.sync.textFocus.value?.range ?? null"
+            :active-range="citedRange ?? spokenRange ?? scanSync.sync.textFocus.value?.range ?? null"
             :active-approximate="!!scanSync.sync.textFocus.value?.approximate"
             :page-marks="scanSync.sync.pageMarks.value"
             :reveal-inset="READER_COVERED_TOP"
@@ -197,6 +198,7 @@
         @tag-details="onOpenTagDetails"
         @discuss="onDiscussSpan"
         @translate="onTranslateSelection"
+        @read-aloud="onReadSelectionAloud"
         @delete="onDeleteSpan"
       />
 
@@ -248,6 +250,8 @@ import ChunkSelectionBar from './ChunkSelectionBar.vue'
 import { DOCUMENT_SIDEBAR_PANELS } from './documentSidebar'
 import { useDocumentsStore } from 'src/features/documents/documentsStore'
 import { useTranslationStore } from 'src/features/translation/translationStore'
+import { useLanguageToolsStore } from 'src/features/languageTools/languageToolsStore'
+import { useTtsStore, type OriginalSpeech } from 'src/features/tts/ttsStore'
 import DocumentTextPane from './DocumentTextPane.vue'
 import type { DocumentTextPaneApi, TextPaneAnnotation, TextSelection } from './documentTextPane'
 import type { ChunkRange, TextPoint } from './readerOffsets'
@@ -1067,8 +1071,105 @@ function onTranslateSelection () {
     endOrder: focus.endOrder ?? null,
     languageHint: shown?.id === documentId ? shown.language ?? null : null
   })
-  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.translation)
+  languageTools.show('translate')
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
 }
+
+// ── Read aloud (#350) ──
+// The offered selection, the reading position or the whole document read aloud, by the server in
+// the collection's scope (only its passages). The part being spoken is marked in the text and on
+// the scan and followed until the reader clicks, selects or scrolls the scan.
+const tts = useTtsStore()
+const languageTools = useLanguageToolsStore()
+const spokenRange = shallowRef<ChunkRange | null>(null)
+/** `interactionMark()` when the playback started following; another value: the reader took over. */
+let spokenMark = -1
+let spokenGeneration = 0
+
+function documentLanguage (): string | null {
+  const shown = useDocumentsStore().activeDocument
+  return shown?.id === props.documentId ? shown.language ?? null : null
+}
+
+function startReading (speech: Omit<OriginalSpeech, 'kind' | 'languageHint' | 'documentId' | 'collectionId'>) {
+  spokenMark = interactionMark()
+  void tts.play({
+    kind: 'original',
+    documentId: props.documentId,
+    collectionId: props.collectionId,
+    languageHint: documentLanguage(),
+    ...speech
+  })
+  languageTools.show('listen')
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
+}
+
+function onReadSelectionAloud () {
+  const focus = offeredFocus.value
+  if (!focus) return
+  popoverHiddenFor.value = annotations.selection.value
+  startReading({ chunkId: focus.chunkId, start: focus.start, end: focus.end, scope: 'Selection' })
+}
+
+/** The first collection passage the reader sees: in the text when it is shown, else on the scan page. */
+function readingPosition (): string | null {
+  const inCollection = (id: string) => !!chunkWindow.findChunk(id)?.inCollection
+  if (workspace.shown.value !== 'scan') return textPane.value?.firstVisibleChunk(inCollection) ?? null
+  const onPage = displayChunks.value.find(c => c.inCollection && c.startPageId === scanPageId.value)
+  return onPage?.id ?? null
+}
+
+/** Reads from the reading position (`here`) or the whole document (from its first collection passage). */
+function readAloud (scope: 'here' | 'document') {
+  const chunkId = scope === 'here' ? readingPosition() : null
+  startReading({ chunkId, start: 0, end: null, scope: chunkId ? 'From here' : 'Document' })
+}
+
+watch(() => languageTools.readingRequest, (request) => {
+  if (request && request.documentId === props.documentId && request.collectionId === props.collectionId) {
+    readAloud(request.scope)
+  }
+})
+
+watch(() => tts.spokenRange, async (spoken) => {
+  const generation = ++spokenGeneration
+  if (!spoken || spoken.documentId !== props.documentId || spoken.collectionId !== props.collectionId) {
+    if (spokenRange.value && !citedChunkId.value && !citedRange.value) scanSync.sync.clearCitationScan()
+    spokenRange.value = null
+    return
+  }
+  if (spokenMark < 0) spokenMark = interactionMark() // a playback started from the sidebar
+  try {
+    if (!chunkWindow.findChunk(spoken.chunkId) && spoken.order != null) await chunkWindow.loadUntil(spoken.order)
+    if (spoken.endOrder != null && !displayChunks.value.some(c => c.order === spoken.endOrder)) {
+      await chunkWindow.loadUntil(spoken.endOrder)
+    }
+  } catch {
+    return // not loadable here: the player still plays
+  }
+  if (generation !== spokenGeneration || !chunkWindow.findChunk(spoken.chunkId)) return
+  const range = { chunkId: spoken.chunkId, start: spoken.start, end: spoken.end }
+  spokenRange.value = range
+  await nextTick()
+  const following = spokenMark === interactionMark()
+  if (following) textPane.value?.revealRange(range)
+  void scanLoaded.then(() => {
+    if (generation === spokenGeneration) void scanSync.sync.showCitationOnScan(range, { focus: following })
+  })
+})
+watch(() => tts.active, (active) => { if (!active) spokenMark = -1 })
+/** Leaving a document (another one, another collection, another page) stops reading it aloud. */
+function stopReadingElsewhere () {
+  const item = tts.item
+  if (item?.kind === 'original' && (item.documentId !== props.documentId || item.collectionId !== props.collectionId)) {
+    tts.stop()
+  }
+}
+watch(() => [props.documentId, props.collectionId], stopReadingElsewhere)
+onBeforeUnmount(() => {
+  const item = tts.item
+  if (item?.kind === 'original' && item.documentId === props.documentId) tts.stop()
+})
 // A selection left out of the chat (×) is offered again once it has ended and is made again.
 watch(() => annotations.selection.value === null, (ended) => { if (ended) forgetDismissedFocus() })
 

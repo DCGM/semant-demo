@@ -183,7 +183,20 @@ function revealRange ({ chunkId, start }: Pick<ChunkRange, 'chunkId' | 'start'>,
   return true
 }
 
-defineExpose({ root, scrollToChunk, scrollToRange, revealRange })
+/** The first chunk (of those `eligible`) whose text reaches below the top of the visible area, or null. */
+function firstVisibleChunk (eligible: (chunkId: string) => boolean = () => true): string | null {
+  const container = root.value ? scrollContainer(root.value) : null
+  if (!root.value || !container) return null
+  const page = container === document.scrollingElement
+  const top = (page ? 0 : container.getBoundingClientRect().top) + props.revealInset
+  for (const el of Array.from(root.value.querySelectorAll<HTMLElement>('[data-chunk-id]'))) {
+    const id = el.dataset.chunkId
+    if (id && eligible(id) && el.getBoundingClientRect().bottom > top) return id
+  }
+  return null
+}
+
+defineExpose({ root, scrollToChunk, scrollToRange, revealRange, firstVisibleChunk })
 </script>
 
 <style scoped>

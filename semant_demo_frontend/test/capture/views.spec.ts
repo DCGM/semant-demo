@@ -248,6 +248,49 @@ test('public document - Translate a selection (#349)', async ({ page }, testInfo
   await save(page, testInfo, 'public-document-translation')
 })
 
+test('document view - Read aloud in the Language tools (#350)', async ({ page }, testInfo) => {
+  await ensureLoggedIn(page, 'owner')
+  await page.goto(`/#/collections/${fixture.collection('chronicles').id}/documents/${fixture.document('chronicle').id}`)
+  await expect(page.locator('.gutter-item')).toHaveCount(2)
+  await expectSidebarsOpen(page, testInfo)
+  const first = fixture.chunk('chronicle_1').text
+  await selectText(page, 'chronicle_1', first.indexOf('hejtman'), 'chronicle_2', 'Kronikář'.length)
+  await expect(page.locator('.annotation-popover').getByTestId('popover-read-aloud')).toBeVisible()
+  await save(page, testInfo, 'document-view-read-aloud-popover')
+
+  // Reading: the spoken part marked in the text, the player paused to hold the picture.
+  await page.locator('.annotation-popover').getByTestId('popover-read-aloud').click()
+  await expect(page.locator('.chunk-annotator .is-active-passage').first()).toBeVisible()
+  await page.getByTestId('tts-view').getByTestId('tts-pause').click()
+  await page.getByTestId('tts-view').getByText('Voice, language and speed').click()
+  await expect(page.getByTestId('tts-rate')).toBeVisible()
+  await expectRightSidebarIn(page)
+  await page.mouse.move(0, 0)
+  await page.waitForTimeout(500) // the settings' unfolding animation, for the picture only
+  await save(page, testInfo, 'document-view-read-aloud')
+
+  // A translation listened to from its entry, with the small player in the Translate view.
+  await page.getByTestId('tts-view').getByTestId('tts-stop').click()
+  await selectText(page, 'chronicle_2', 0, 'chronicle_2', 'Kronikář zaznamenal'.length)
+  await page.locator('.annotation-popover').getByTestId('popover-translate').click()
+  await expect(page.getByTestId('translation-result')).toBeVisible()
+  await page.getByTestId('translation-listen-translation').click()
+  await page.locator('[data-testid="tts-player"]:visible').getByTestId('tts-pause').click()
+  await save(page, testInfo, 'document-view-listen-translation')
+})
+
+test('public document - Read a selection aloud (#350)', async ({ page }, testInfo) => {
+  await page.goto(`/#/documents/${fixture.document('chronicle').id}`)
+  const first = fixture.chunk('chronicle_1').text
+  await selectText(page, 'chronicle_1', 0, 'chronicle_1', first.indexOf(' přijel'))
+  await expect(page.getByTestId('selection-read-aloud')).toBeVisible()
+  await save(page, testInfo, 'public-document-read-aloud-button')
+  await page.getByTestId('selection-read-aloud').click()
+  await expect(page.locator('.chunk-annotator .is-active-passage')).toBeVisible()
+  await page.getByTestId('tts-view').getByTestId('tts-pause').click()
+  await save(page, testInfo, 'public-document-read-aloud')
+})
+
 test('annotation workspace (#329)', async ({ page, request }, testInfo) => {
   // A few more annotations than the fixture holds: a repeated name, a long cross-chunk span.
   const headers = { Authorization: `Bearer ${await apiToken(request, 'owner')}` }
