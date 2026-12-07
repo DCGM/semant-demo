@@ -161,10 +161,11 @@ def _document_filter(value: object) -> DocumentFilter | None:
 
     def year(key: str) -> int | None:
         item = value.get(key)
-        if item is None:
+        if _blank(item):
             return None
-        # A year as a number or as digits; bool is an int; a future year is refused by the document filters.
-        number = int(item.strip()) if isinstance(item, str) and item.strip().isdigit() else item
+        # A year as a number or as decimal digits (isdigit also takes "²", which int refuses); bool is an
+        # int; a future year is refused by the document filters.
+        number = int(item.strip()) if isinstance(item, str) and item.strip().isdecimal() else item
         if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= datetime.now(UTC).year:
             return number
         unusable.append(f'{key} "{str(item)[:20]}"')
@@ -172,7 +173,7 @@ def _document_filter(value: object) -> DocumentFilter | None:
 
     def given_words(key: str) -> list[str]:
         found = list(dict.fromkeys(words(key)))[:MAX_TITLE_WORDS]
-        if value.get(key) is not None and not found:
+        if not _blank(value.get(key)) and not found:
             unusable.append(f'{key} "{str(value.get(key))[:MAX_FILTER_CHARS]}"')
         return found
 
@@ -187,6 +188,12 @@ def _document_filter(value: object) -> DocumentFilter | None:
     return None if found == DocumentFilter() else found
 
 
+def _blank(item: object) -> bool:
+    """A value the plan left empty (None, blank text, an empty list or object): not a filter asked for."""
+    return item is None or (isinstance(item, str) and not item.strip()) or (isinstance(item, (list, dict))
+                                                                           and not item)
+
+
 LANGUAGE_SEPARATORS = re.compile(r"\s*(?:[,;/|]|\band\b|\bor\b)\s*", re.IGNORECASE)
 
 
@@ -196,7 +203,7 @@ def _languages(given: object, unusable: list[str]) -> tuple[str, ...]:
     to ``unusable``."""
     items = [item for item in given if isinstance(item, str)] if isinstance(given, list) else \
         [given] if isinstance(given, str) else []
-    if given is not None and not items:
+    if not _blank(given) and not items:
         unusable.append(f'language "{str(given)[:MAX_FILTER_CHARS]}"')
     codes: list[str] = []
     for item in items:

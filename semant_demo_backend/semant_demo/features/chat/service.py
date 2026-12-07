@@ -131,7 +131,7 @@ COLLECTION_PROMPT = "\n".join([
     "The user's last message describes the collection, may give facts about it (statistics, its tags, a list of "
     "its documents), and may hold passages of its documents chosen for the question, each labelled with an ID "
     "like [doc1], [doc2], with the title and year of its document and possibly the text around it in its "
-    "document (\"Before:\", \"After:\"), followed by the question.",
+    "document (\"Before:\", \"Passage:\", \"After:\"), followed by the question.",
     "Answer only from these facts, passages and the earlier conversation. If they do not contain the answer, say "
     "so; never invent facts.",
     "After every fact taken from a passage, also from the text around it, cite the passage's ID in square "
@@ -342,7 +342,7 @@ class CollectionFraming:
     too_large: str = "The question and the passages chosen for it are too large for the language model."
 
     def passage(self, number: int, hit: ResultHit) -> str:
-        return ResultsFraming("", "search", self.scope_total).passage(number, hit)
+        return collection_evidence.passage_text(number, hit)
 
     def question(self, passages: str, used: int, total: int, question: str) -> str:
         parts = [self.scope]

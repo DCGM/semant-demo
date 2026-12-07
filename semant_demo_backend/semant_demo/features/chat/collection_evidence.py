@@ -66,8 +66,9 @@ PLAN_PROMPT = "\n".join([
     '"action": "search" with one to three short search queries, run only within the collection\'s text, when the '
     "answer is in what the documents say. Make each query standalone: replace references to the earlier "
     "conversation (pronouns, \"that person\", \"the previous example\") with the names and terms they refer to. "
-    "Prefer key terms to whole sentences. If the question is not in the language of the documents, add a query in "
-    'their language. "action": "none" (without "queries") when the facts below are enough.',
+    "Prefer key terms to whole sentences. If the question is not in the language the documents are likely in "
+    "(judge by the collection's name and description), add a query in that language as well. "
+    '"action": "none" (without "queries") when the facts below are enough.',
     '"facts": what else to read, any of: "stats" (how many documents, passages, tags, annotations and AI '
     'suggestions the collection has), "tags" (the collection\'s tags with their definitions), "documents" (a list '
     "of the collection's documents with their title, authors, year, language, publisher and type). Leave it out "
@@ -166,8 +167,23 @@ async def gather_collection(plan: Plan, retriever: PassageRetriever, documents: 
     return CollectionEvidence(passages, "search", plan.queries, kept, facts_text)
 
 
+def passage_text(number: int, hit: ResultHit) -> str:
+    """A passage as the answer gives it: ``[docN]`` with its document's title and year, and the text
+    around it in its document (``Before:``, ``After:``) as its context, not numbered."""
+    title = hit.document_title or "untitled"
+    year = f", {hit.document_year}" if hit.document_year else ""
+    lines = [f"[doc{number}] ({title}{year})"]
+    if hit.before:
+        lines.append(f"Before: {hit.before}")
+    lines.append(f"Passage: {hit.text}" if hit.before or hit.after else hit.text)
+    if hit.after:
+        lines.append(f"After: {hit.after}")
+    return "\n".join(lines) + "\n\n"
+
+
 def _size(hit: ResultHit) -> int:
-    return len(hit.text) + len(hit.before) + len(hit.after)
+    """The room a passage takes as the answer gives it (with a two-digit number)."""
+    return len(passage_text(99, hit))
 
 
 @asynccontextmanager
