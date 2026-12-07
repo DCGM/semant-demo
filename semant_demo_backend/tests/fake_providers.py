@@ -28,7 +28,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from semant_demo.benchmarks.search_relevance import prompts as benchmark_prompts
-from semant_demo.features.translation.service import TRANSLATION_REQUEST
+from semant_demo.features.translation.prompts import TRANSLATION_REQUEST
 from semant_demo.maintenance.chunk_titles import EXCERPT_BLOCK, LANGUAGE_BLOCK
 from tests.corpus import Corpus
 from tests.fakes import SECOND_VECTOR, fake_embedding, second_embedding

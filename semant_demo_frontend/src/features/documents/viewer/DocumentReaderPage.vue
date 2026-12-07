@@ -175,7 +175,7 @@
 
       <AnnotationPopover
         ref="popoverRef"
-        :visible="annotations.hasSelection.value && annotations.selection.value !== focusTaggedSelection"
+        :visible="annotations.hasSelection.value && annotations.selection.value !== focusTaggedSelection && annotations.selection.value !== translatedSelection"
         :tags="tags"
         :selection="annotations.selection.value"
         :selected-text="selectedSpanText"
@@ -186,6 +186,7 @@
         :editing-auto="!!editingAutoSpan"
         :busy="annotations.saving.value"
         :ai-selection-running="aiAssist.isSelectionRunning.value"
+        :translatable="offeredFocus !== null"
         @close="annotations.clearSelection()"
         @pick-tag="onTagClick"
         @create-tag="onCreateTagClick"
@@ -195,6 +196,7 @@
         @reject="changeEditingSpanType(SpanType.neg)"
         @tag-details="onOpenTagDetails"
         @discuss="onDiscussSpan"
+        @translate="onTranslateSelection"
         @delete="onDeleteSpan"
       />
 
@@ -244,6 +246,7 @@ import useChunks from '../useChunks'
 import ChunkMembershipGutter from './ChunkMembershipGutter.vue'
 import ChunkSelectionBar from './ChunkSelectionBar.vue'
 import { DOCUMENT_SIDEBAR_PANELS } from './documentSidebar'
+import { useTranslationStore } from 'src/features/translation/translationStore'
 import DocumentTextPane from './DocumentTextPane.vue'
 import type { DocumentTextPaneApi, TextPaneAnnotation, TextSelection } from './documentTextPane'
 import type { ChunkRange, TextPoint } from './readerOffsets'
@@ -1014,6 +1017,21 @@ const offeredFocus = computed((): ReaderFocus | null => {
   }
 })
 watch(offeredFocus, setReaderFocus, { immediate: true })
+
+// Translate (#349): the offered selection, read by the server from the collection's passages as
+// the chat reads it, translated in the sidebar's Translation tool. Only on the user's request.
+// The popover closes for the translated selection, which stays selected (the chat may still ask
+// about it); a new selection opens it again.
+const translation = useTranslationStore()
+const translatedSelection = shallowRef<NonNullable<typeof annotations.selection.value> | null>(null)
+function onTranslateSelection () {
+  const focus = offeredFocus.value
+  if (!focus) return
+  const { documentId, collectionId, chunkId, start, end, text } = focus
+  translatedSelection.value = annotations.selection.value
+  void translation.translate({ documentId, collectionId, chunkId, start, end, text })
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.translation)
+}
 // A selection left out of the chat (×) is offered again once it has ended and is made again.
 watch(() => annotations.selection.value === null, (ended) => { if (ended) forgetDismissedFocus() })
 

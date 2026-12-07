@@ -210,6 +210,28 @@ test('document view - popover, bulk bar and create-tag dialog (#379)', async ({ 
   await save(page, testInfo, 'document-view-create-tag-dialog')
 })
 
+test('document view - Translation panel (#349)', async ({ page }, testInfo) => {
+  await ensureLoggedIn(page, 'owner')
+  await page.goto(`/#/collections/${fixture.collection('chronicles').id}/documents/${fixture.document('chronicle').id}`)
+  await expect(page.locator('.gutter-item')).toHaveCount(2)
+  await expectSidebarsOpen(page, testInfo)
+  const first = fixture.chunk('chronicle_1').text
+  await selectText(page, 'chronicle_1', first.indexOf('hejtman'), 'chronicle_2', 'Kronikář'.length)
+  await expect(page.locator('.annotation-popover').getByTestId('popover-translate')).toBeVisible()
+  await save(page, testInfo, 'document-view-translate-popover')
+
+  await page.locator('.annotation-popover').getByTestId('popover-translate').click()
+  await expect(page.getByTestId('translation-result')).toBeVisible()
+  await expectRightSidebarIn(page)
+  await save(page, testInfo, 'document-view-translation')
+
+  // Another language chosen: the shown translation stays until the user asks again.
+  await page.getByTestId('translation-target').click()
+  await page.getByRole('option', { name: 'English', exact: true }).click()
+  await expect(page.getByTestId('translation-retranslate')).toBeVisible()
+  await save(page, testInfo, 'document-view-translation-retranslate')
+})
+
 test('annotation workspace (#329)', async ({ page, request }, testInfo) => {
   // A few more annotations than the fixture holds: a repeated name, a long cross-chunk span.
   const headers = { Authorization: `Bearer ${await apiToken(request, 'owner')}` }
