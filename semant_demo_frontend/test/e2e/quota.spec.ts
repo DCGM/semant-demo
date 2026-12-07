@@ -5,7 +5,7 @@ import {
 } from './support'
 
 // The daily AI allowance in the browser (#234). The first two tests use the real backend
-// profile: its guest cookie and its allowance. The others answer `/api/quota` or `/api/rag`
+// profile: its guest cookie and its allowance. The others answer `/api/quota` or `/api/rag/chat`
 // themselves to reach the near-limit and exhausted states, which the
 // profile's cheap fake calls would take hundreds of operations to reach.
 

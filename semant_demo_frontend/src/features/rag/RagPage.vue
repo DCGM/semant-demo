@@ -26,7 +26,8 @@
                 <a href="#" class="source-link" @click.prevent="showSources(message)">Sources</a>
               </div>
               <!-- like and dislike -->
-              <div v-if="message.sender === 'AI' && index > 0" class="row items-center q-gutter-x-xs">
+              <!-- Only answers are rated: an error or a stopped answer has no response to rate. -->
+              <div v-if="message.sender === 'AI' && message.responseId" class="row items-center q-gutter-x-xs">
                 <q-btn
                   flat round dense
                   size="sm"
@@ -106,6 +107,7 @@
               class="q-px-md"
               :maxlength="MAX_QUESTION_CHARS"
               :readonly="isAiThinking"
+              :disable="!selectedRAG"
               @keyup.enter="sendMessage"
             >
               <!-- Read-only, not disabled, while an answer comes: a disabled field takes no clicks,
@@ -317,15 +319,20 @@ const selectedErrorTypes = ref<string[]>([])
 
 // ----------------------Load RAGs----------------------
 
+const NO_CONFIGURATION = 'No assistant configuration is available.'
+
 async function loadRagConfigs () {
   try {
     isLoadingRagConfigs.value = true
     rags.value = await api.getAvalaibleRagConfigurationsApiRagConfigurationsGet()
     if (rags.value.length > 0) {
       selectedRAG.value = rags.value[0]
+    } else {
+      // Without a configuration nothing can be asked (the question box is disabled).
+      messages.value.push({ id: nextMessageId(), sender: 'AI', text: NO_CONFIGURATION })
     }
   } catch (error) {
-    messages.value.push({ id: nextMessageId(), sender: 'AI', text: 'None RAG model is avalaible.' })
+    messages.value.push({ id: nextMessageId(), sender: 'AI', text: NO_CONFIGURATION })
   } finally {
     isLoadingRagConfigs.value = false
   }
@@ -615,7 +622,8 @@ const explainSelection = async () => {
         ragId: selectedRAG.value?.id ?? '',
         selectedText: selectionData.value.text,
         answer: aiMsg.text,
-        history: ragHistory(messages.value.slice(0, msgIndex)),
+        // Up to and including the explained answer, so the question it replied to is kept.
+        history: ragHistory(messages.value.slice(0, msgIndex + 1)),
         // Web results cannot be read again: an answer with only those has no sources to send,
         // and the server says so without an AI operation.
         chunkIds: (aiMsg.sources ?? []).every(source => source.origin === 'web') ? [] : (aiMsg.sources ?? []).map(source => source.id)

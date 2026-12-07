@@ -14,7 +14,8 @@
 
 import { mapValues } from '../runtime';
 /**
- * A source of the rated answer: a corpus chunk, or a web page (``url``).
+ * A source of the rated answer: a corpus chunk, or a web page (``url``; a longer address is
+ * cut to ``MAX_URL_CHARS``, so the rating is kept).
  * @export
  * @interface FeedbackSource
  */

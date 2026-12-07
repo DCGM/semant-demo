@@ -165,6 +165,12 @@ async def test_feedback_stores_its_sources_by_id_and_web_address(app_client, tmp
                                         [{"chunk_id": str(chunk), "origin": "corpus", "url": None}]]
 
 
+async def test_a_rating_without_an_answer_id_is_refused(app_client, tmp_path):
+    response = await app_client.post("/api/rag/feedback", json=feedback(-1, response_id="", comment="Stopped."))
+
+    assert response.status_code == 422 and stored_feedback(tmp_path) == []
+
+
 async def test_a_rating_with_a_long_web_address_is_kept_with_the_address_cut(app_client, tmp_path):
     response = await app_client.post("/api/rag/feedback", json=feedback(1, sources=[
         {"chunk_id": str(uuid4()), "origin": "web", "url": "https://example.org/" + "a" * 3000}]))

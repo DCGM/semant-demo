@@ -161,7 +161,9 @@ class FeedbackSource(BaseModel):
 
 class FeedbackRequest(BaseModel):
     rag_id: str
-    response_id: str
+    # The rated answer's id, made by the page; ratings of one answer replace each other, so an
+    # empty id (no answer) is refused rather than shared by unrelated ratings.
+    response_id: str = Field(min_length=1, max_length=200)
     question: str
     sources: list[FeedbackSource] = Field(default_factory=list, max_length=MAX_SOURCE_IDS)
     answer: str

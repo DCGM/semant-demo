@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { MAX_HISTORY_TURNS, citedAnswer, ragHistory } from 'src/features/rag/ragChat'
+import { citedAnswer, ragHistory } from 'src/features/rag/ragChat'
+import { MAX_HISTORY_TURNS } from 'src/features/chat/useScopedChat'
 
 const passage = (id: string, text = `Text ${id}`) => ({ id, text, document: 'd1', document_object: { id: 'd1' } })
 
 describe('citedAnswer', () => {
-  it('numbers the cited sources in order of first citation and renumbers the text to them', () => {
+  it('keeps the sources in stream order and renumbers the text to them', () => {
     const answer = citedAnswer('B [doc2], A [doc1], B again [doc2], none [doc7].', [
       { citation: 2, chunk_id: 'b', passage: passage('b') },
       { citation: 1, chunk_id: 'a', passage: passage('a') }

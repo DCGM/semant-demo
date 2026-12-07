@@ -1,13 +1,11 @@
 import { SearchResultChunkFromJSON, type ChatTurn, type SearchResultChunk } from 'src/generated/api'
+import { MAX_HISTORY_TURNS } from 'src/features/chat/useScopedChat'
 
 /**
  * The Chat assistant's answer stream (`POST /api/rag/chat`, #932): the common chat events
  * (`features/chat/schemas.py` of the backend). Its sources carry the passage the server read,
  * which the page lists; the page never sends source text back (#554), only chunk ids.
  */
-
-/** Earlier turns a request carries (`MAX_HISTORY_TURNS` of the backend). */
-export const MAX_HISTORY_TURNS = 40
 
 interface WireSource {
   citation: number
