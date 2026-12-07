@@ -14,7 +14,7 @@ from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.core.errors import InvalidRequestError
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
 from semant_demo.adapters.weaviate.names import CollectionNames
-from semant_demo.adapters.weaviate.paging import fetch_all
+from semant_demo.adapters.weaviate.paging import fetch_all_excluding
 from semant_demo.features.annotations.schemas import AnnotationChunk
 from semant_demo.features.documents.criteria import Condition
 from semant_demo.features.documents.schemas import (
@@ -71,6 +71,9 @@ def _to_text_chunk(obj, document_id: UUID) -> DocumentChunk:
 
 ID_BATCH = 200
 """Ids per query of reads by many ids."""
+DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
+"""Chunks per query of ``read_chunks`` (``paging.fetch_all_excluding``): a document may have
+more chunks than one query can reach (#939)."""
 SCOPE_PAGE = 2000
 """Chunks per page of ``read_scope_orders``; ``MAX_QUERY_RESULTS`` is a multiple of it."""
 
@@ -123,8 +126,8 @@ class DocumentRepository:
 
     async def read_chunks(self, document_id: UUID, collection_id: UUID) -> DocumentDetail | None:
         """
-        The document and all its chunks, each marked with membership in the collection.
-        None if the document does not exist.
+        The document and all its chunks, any number of them (#939), in no particular order, each
+        marked with membership in the collection. None if the document does not exist.
         """
         documents = self.client.collections.get(self.collectionNames.document_collection_name)
         document_response = await documents.query.fetch_object_by_id(document_id)
@@ -134,9 +137,10 @@ class DocumentRepository:
         document = Document(id=document_response.uuid, **document_response.properties)
 
         link = self.collectionNames.user_collection_link_name
-        chunk_objects = await fetch_all(
+        chunk_objects = await fetch_all_excluding(
             self.client.collections.get(self.collectionNames.chunks_collection_name),
             filters=Filter.by_ref("document").by_id().equal(document_id),
+            page_size=DOCUMENT_CHUNK_PAGE,
             return_references=[QueryReference(link_on=link)],
         )
         chunks = []
@@ -224,7 +228,7 @@ class DocumentRepository:
         as (id, order), without text or vectors, in no particular order, read in pages of
         ``SCOPE_PAGE``. Offset paging reaches at most ``MAX_QUERY_RESULTS`` objects (Weaviate's
         ``QUERY_MAXIMUM_RESULTS``; a filtered read has no cursor): a scope that fills them raises
-        ``ScopeTooLong`` rather than being read in part. The longest documents have about 6,000."""
+        ``ScopeTooLong`` rather than being read in part. Documents with more chunks exist (#939)."""
         filters = Filter.by_ref("document").by_id().equal(document_id)
         if collection_id is not None:
             filters &= Filter.by_ref(link_on=self.collectionNames.user_collection_link_name).by_id().equal(collection_id)
