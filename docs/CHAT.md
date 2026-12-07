@@ -111,10 +111,12 @@ Five things are kept apart in the Search chat ([ADR 0006](adr/0006-context-and-t
    screens) and opens it in the Document panel; a result not loaded only opens there. It never
    checks or unchecks a result: only the user changes the selection, and that is a scope change.
 
-Example: a search filtered to Hungarian with one selected result. A question that searches
-within it may give the model the Czech chunk that follows that result in its document, as
-context. The answer cites the Hungarian result for a fact from the Czech text; the Czech chunk
-does not become a result, a source of its own or part of the selection.
+Example: a search filtered to Hungarian returns 50 ranked results, with none selected.
+With the default threshold of 20, a question may trigger the `search` action within those
+results. If it finds a Hungarian passage followed by a Czech chunk in the document's
+scope, the Czech text may be given to the model as context. The answer cites the Hungarian
+result for a fact from the Czech text; the Czech chunk does not become a result, a source
+of its own or part of the selection.
 
 ## Strategies
 

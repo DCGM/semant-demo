@@ -41,8 +41,10 @@ contract, with an example, is in [CHAT.md](../CHAT.md#search-chat-results-eviden
 Represent the chosen result set explicitly, using existing hit/chunk identifiers and
 ranges where applicable. Resolve and re-authorize those sources on use. Do not rerun
 the original query and silently substitute a larger or changed result set; do not add
-unselected chunks, full documents, or old-conversation sources as evidence. Adjacent
-context outside the chosen scope needs an explicit scope change, not a hidden fallback.
+unselected chunks, full documents, or old-conversation sources as independently citable
+evidence. Except for the bounded neighbouring context allowed by the amendment below,
+adjacent context outside the chosen result set needs an explicit scope change, not a
+hidden fallback.
 
 *Amended (user decision, #930/#931):* when a question searches within the results, a found
 result may be shown to the model with one neighbouring chunk on each side from its document,
