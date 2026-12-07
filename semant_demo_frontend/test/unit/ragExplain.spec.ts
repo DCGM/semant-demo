@@ -71,6 +71,19 @@ async function explainAnswer () {
   return { operations, unmount: () => layout.unmount() }
 }
 
+describe('Chat assistant without a configuration', () => {
+  it('says so and takes no question', async () => {
+    answers['/api/rag/configurations'] = () => json([])
+    const InLayout = defineComponent({ render: () => h(QLayout, () => [h(QPageContainer, () => h(RagPage))]) })
+    const layout = mount(InLayout, { attachTo: document.body, global: { plugins: [[Quasar, { plugins: { Notify } }]] } })
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('No assistant configuration is available.')
+    expect(layout.find('input[placeholder="Vaše otázka?"]').attributes('disabled')).toBeDefined()
+    layout.unmount()
+  })
+})
+
 describe('Explain and the daily AI allowance', () => {
   it('says why a refused explanation was not generated, asks once and reads the allowance again', async () => {
     answers['/api/rag/explain'] = () => json({
