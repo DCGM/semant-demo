@@ -250,7 +250,7 @@ describe('DocumentsTable removal', () => {
     const rows = wrapper.findAll('tbody tr')
     await rows[0].find('.q-checkbox').trigger('click')
     await rows[1].find('.q-checkbox').trigger('click')
-    Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('Remove selected'))!.click()
+    Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="selection-action-bar"] button')).find((b) => b.textContent?.includes('Remove'))!.click()
     await flushPromises()
 
     expect(dialogs.opened[0].options.message).toContain('1 of them has 5 confirmed annotations in this collection.')

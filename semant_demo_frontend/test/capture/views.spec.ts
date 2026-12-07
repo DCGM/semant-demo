@@ -210,7 +210,7 @@ test('document view - popover, bulk bar and create-tag dialog (#379)', async ({ 
   // The chunk gutter starts hidden; its checkboxes select chunks for the bulk bar.
   await page.locator('button[title="Show/hide chunk gutter"]').click()
   await page.locator('.chunk-checkbox-item').first().click()
-  await expect(page.locator('.bulk-action-bar')).toBeVisible()
+  await expect(page.locator('[data-testid="selection-action-bar"]')).toBeVisible()
   const start = fixture.chunk('chronicle_1').text.indexOf('hostinci')
   await selectText(page, 'chronicle_1', start, 'chronicle_1', start + 'hostinci'.length)
   await expect(page.locator('.annotation-popover').getByText('Create new tag')).toBeVisible()
