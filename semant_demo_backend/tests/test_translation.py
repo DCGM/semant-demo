@@ -13,6 +13,7 @@ from semant_demo.core.errors import InvalidRequestError, NotFoundError
 from semant_demo.features.documents.schemas import Document
 from semant_demo.features.summarization.service import SafeLlmFailure
 from semant_demo.features.translation import service
+from semant_demo.features.translation.prompts import TRANSLATION_REQUEST
 from semant_demo.features.translation.schemas import MAX_TRANSLATION_CHARS, TranslationRequest
 from semant_demo.features.user_collections.access import AuthenticationRequired
 from semant_demo.routes.dependencies import get_documents, get_user_collections
@@ -95,7 +96,7 @@ async def test_a_selection_across_passages_is_read_on_the_server_and_translated_
     assert (result.document_id, result.collection_id, result.chunk_id, result.start, result.end) \
         == (DOCUMENT, COLLECTION, chunks[0].id, 4, 32)
     text = prompt(llm)
-    assert text.startswith(f"{service.TRANSLATION_REQUEST} Czech (ces).") and "'deu'" in text
+    assert text.startswith(f"{TRANSLATION_REQUEST} Czech (ces).") and "'deu'" in text
     assert "<<<\nPfarrer schrieb die Chronik.\n>>>" in text
     assert llm.operations == ["translation"]
 
@@ -108,7 +109,7 @@ async def test_the_same_source_is_retranslated_into_another_target_language():
                              llm=llm)
 
     assert (result.target_language, result.source_language) == ("eng", None)
-    assert prompt(llm).startswith(f"{service.TRANSLATION_REQUEST} English (eng). The source language is not known")
+    assert prompt(llm).startswith(f"{TRANSLATION_REQUEST} English (eng). The source language is not known")
 
 
 async def test_utf16_offsets_of_the_reader_select_the_same_characters():
