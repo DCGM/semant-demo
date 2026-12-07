@@ -76,9 +76,10 @@ check-backend: deps-check-backend
 check-classifier: deps-check-backend
 	cd data_tools/meta_data_enrichment && $(PY) -m ruff check .
 
-## Relative links in the project's Markdown resolve (#687); the documentation-only CI check.
+## Relative links and their heading fragments in the project's Markdown resolve (#687, #957);
+## the documentation-only CI check. ARGS="--untracked" also checks new files, or name files.
 check-docs:
-	python3 scripts/check_doc_links.py
+	python3 scripts/check_doc_links.py $(ARGS)
 
 check-frontend: deps-check-frontend
 	cd semant_demo_frontend && npm run lint
