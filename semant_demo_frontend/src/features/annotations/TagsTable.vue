@@ -137,8 +137,8 @@
   <SelectionActionBar :count="selected.length" @clear="selected = []">
     <q-btn
       flat dense no-caps
-      icon="delete_sweep"
-      label="Delete selected"
+      icon="delete"
+      label="Delete"
       color="negative"
       size="md"
       @click="handleBulkDelete"

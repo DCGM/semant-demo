@@ -202,8 +202,9 @@
   <SelectionActionBar :count="rights.editMembership ? selected.length : 0" @clear="selected = []">
     <q-btn
       flat dense no-caps
-      icon="delete_sweep"
-      label="Remove selected"
+      icon="cancel"
+      label="Remove"
+      title="Remove selected documents from collection"
       color="negative"
       size="md"
       @click="handleBulkRemoveFromCollection"

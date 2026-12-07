@@ -39,10 +39,21 @@ describe('SelectionActionBar', () => {
     expect(bar()?.textContent).toContain('3 selected')
 
     await wrapper.setProps({ count: 0 })
-    // Transition leave hooks may retain the element briefly; after Vue's flush it is gone
-    // when transitions are stubbed by Vue Test Utils in unit tests.
+    // Vue Test Utils stubs Transition, so the bar is removed without a leave animation.
     await nextTick()
     expect(bar()).toBeNull()
+  })
+
+  it('announces the first selection through a live region that is always mounted', async () => {
+    const wrapper = mountBar(0)
+    const live = document.body.querySelector('[data-testid="selection-action-announcement"]')
+    expect(live?.getAttribute('aria-live')).toBe('polite')
+    expect(live?.textContent).toBe('')
+
+    await wrapper.setProps({ count: 1 })
+    // The same element, now with text: a live region created together with its text is not read out.
+    expect(document.body.querySelector('[data-testid="selection-action-announcement"]')).toBe(live)
+    expect(live?.textContent).toBe('1 selected')
   })
 
   it('exposes a labelled clear button without clearing parent state itself', async () => {
@@ -52,7 +63,8 @@ describe('SelectionActionBar', () => {
     clear?.click()
     await nextTick()
     expect(wrapper.emitted('clear')).toHaveLength(1)
-    expect(wrapper.props('count')).toBe(1)
+    // The parent clears the selection; until its count changes the bar stays.
+    expect(bar()).not.toBeNull()
   })
 
   it('preserves supplied actions and an optional permission explanation', () => {

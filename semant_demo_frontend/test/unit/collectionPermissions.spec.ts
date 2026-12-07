@@ -182,8 +182,8 @@ describe('DocumentsTable', () => {
     const rows = wrapper.findAll('tbody tr')
     await rows[0].find('.q-checkbox').trigger('click')
     await rows[1].find('.q-checkbox').trigger('click')
-    const removeSelected = Array.from(document.body.querySelectorAll('button'))
-      .find((b) => b.textContent?.includes('Remove selected'))!
+    const removeSelected = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="selection-action-bar"] button'))
+      .find((b) => b.textContent?.includes('Remove'))!
     removeSelected.click()
     await flushPromises()
 

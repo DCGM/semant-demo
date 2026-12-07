@@ -1,18 +1,20 @@
 <template>
   <Teleport to="body">
+    <!-- Mounted while the bar is hidden too: screen readers announce only changes to an
+         existing live region, so the first selection is read out as well. -->
+    <span class="selection-action-bar__announcement" aria-live="polite" data-testid="selection-action-announcement">{{ count > 0 ? `${count} selected` : '' }}</span>
     <Transition name="selection-action">
       <q-card
         v-if="count > 0"
-        flat
         bordered
-        class="selection-action-bar q-pa-sm"
+        class="selection-action-bar q-pa-sm shadow-8"
         :class="$q.dark.isActive ? 'bg-grey-9 text-white' : 'bg-white text-dark'"
         role="group"
         aria-label="Selection actions"
         data-testid="selection-action-bar"
       >
         <div class="selection-action-bar__content">
-          <span class="selection-action-bar__count" data-testid="selection-action-count" aria-live="polite">{{ count }} selected</span>
+          <span class="selection-action-bar__count" data-testid="selection-action-count">{{ count }} selected</span>
           <div class="selection-action-bar__actions"><slot /></div>
           <q-btn
             flat dense round
@@ -75,6 +77,18 @@ const emit = defineEmits<{ clear: [] }>()
 
 .selection-action-bar__actions :deep(.q-btn) {
   flex-shrink: 0;
+}
+
+.selection-action-bar__announcement {
+  /* Fixed, not absolute: an element in the body's flow would add to the page's height. */
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .selection-action-bar__hint {

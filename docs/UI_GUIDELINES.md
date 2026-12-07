@@ -42,11 +42,18 @@ product decisions justify another rule.
 
 ## Selection action bars
 
-- Show bulk actions in the shared `SelectionActionBar` when at least one item is selected.
-  Keep selection state, permission checks, confirmation dialogs and action handlers in
+- Use the shared floating `SelectionActionBar` for temporary selections that serve occasional
+  bulk operations, such as in management tables (tags, documents, collections) and the
+  reader's chunk selection. It appears while at least one item is selected.
+- Where a persistent selection is part of the workflow itself, an inline selection bar is
+  appropriate instead: the annotation concordance keeps its own, because selecting rows is
+  an integral step of the research workflow there.
+- Keep selection state, permission checks, confirmation dialogs and action handlers in
   the owning feature; do not make the presentation component responsible for them.
-- Show the selection count and a keyboard-accessible, labelled clear action. Place
-  feature-specific actions in the bar; explain disabled actions when necessary.
+- Show the selection count and a keyboard-accessible, labelled clear action. Label actions
+  by their verb (**Export**, **Delete**, **Remove**) without repeating "selected"; the count
+  already says what they apply to. Put the main actions first, as later ones can be scrolled
+  off a phone screen. Explain disabled actions when necessary.
 - Use Quasar theme colors and surfaces rather than hard-coded dark colors. On narrow
   screens keep the count and clear action visible, allow actions to scroll horizontally,
   and keep the bar above navigation drawers but below modal dialogs.

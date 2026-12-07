@@ -125,7 +125,7 @@
     <q-btn
       flat dense no-caps
       icon="download"
-      label="Export selected"
+      label="Export"
       color="primary"
       size="md"
       :loading="exportRequesting"
@@ -136,7 +136,7 @@
     <q-btn
       flat dense no-caps
       icon="share"
-      label="Share selected"
+      label="Share"
       color="primary"
       size="md"
       :disable="!allSelectedOwned"
@@ -144,8 +144,8 @@
     />
     <q-btn
       flat dense no-caps
-      icon="delete_sweep"
-      label="Delete selected"
+      icon="delete"
+      label="Delete"
       color="negative"
       size="md"
       :disable="!allSelectedOwned"
