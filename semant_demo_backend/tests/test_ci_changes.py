@@ -629,6 +629,51 @@ def test_link_check_ignores_headings_in_code_and_unchecked_fragments(tmp_path, m
     assert broken == ["T.md#not-a-heading"]
 
 
+def test_link_check_numbers_repeated_headings_past_literal_suffixes(tmp_path, monkeypatch):
+    # GitHub: notes, notes-1 (the literal heading), then notes-2 for the second "Notes".
+    broken = _linking(tmp_path, monkeypatch, "## Notes\n## Notes-1\n## Notes\n",
+                      "[a](T.md#notes) [b](T.md#notes-1) [c](T.md#notes-2) [d](T.md#notes-3)\n")
+    assert broken == ["T.md#notes-3"]
+
+
+def test_link_check_finds_no_anchors_or_links_in_code_examples(tmp_path, monkeypatch):
+    target = ('Use `<a id="example"></a>` for an anchor.\n'
+              '   ```html\n<a id="indented"></a>\n## Indented fence\n   ```\n'
+              '````md\n```\n## Inside longer fence\n<a name="longer"></a>\n````\n'
+              '## After `code` fences\n')
+    broken = _linking(tmp_path, monkeypatch, target,
+                      "[a](T.md#example) [b](T.md#indented) [c](T.md#indented-fence) "
+                      "[d](T.md#inside-longer-fence) [e](T.md#longer) [ok](T.md#after-code-fences)\n"
+                      "  ~~~\n[x](T.md#in-example)\n~~~~\n"
+                      "````\n```\n[y](T.md#in-longer-example)\n````\n")
+    assert broken == ["T.md#example", "T.md#indented", "T.md#indented-fence",
+                      "T.md#inside-longer-fence", "T.md#longer"]
+
+
+def test_link_check_reads_angle_bracket_reference_destinations(tmp_path, monkeypatch):
+    broken = _linking(tmp_path, monkeypatch, "## Section\n",
+                      "[a][ok] [b][bad] [c](<T.md#section>)\n\n"
+                      "[ok]: <T.md#section>\n[bad]: <T.md#missing>\n[gone]: <Gone.md>\n")
+    assert broken == ["T.md#missing", "Gone.md"]
+
+
+def test_link_check_skips_unstaged_deletions_but_reports_links_to_them(tmp_path, monkeypatch, capsys):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "keep.md").write_text("[gone](removed.md#x) [ok](#keep)\n# Keep\n")
+    (tmp_path / "removed.md").write_text("# X\n")
+    subprocess.run(["git", "add", "keep.md", "removed.md"], cwd=tmp_path, check=True)
+    (tmp_path / "removed.md").unlink()
+    monkeypatch.setattr(links, "ROOT", tmp_path)
+    links.anchors.cache_clear()
+
+    assert links.main([]) == 1
+    out = capsys.readouterr().out
+    assert "keep.md: broken link removed.md#x" in out
+    assert "Checked relative links in 1 Markdown files: 1 broken." in out
+    assert links.main([str(tmp_path / "removed.md")]) == 1
+    assert "removed.md: file not found" in capsys.readouterr().out
+
+
 def test_link_check_can_check_new_and_selected_files(tmp_path, monkeypatch, capsys):
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     (tmp_path / "tracked.md").write_text("[ok](#tracked)\n# Tracked\n")
