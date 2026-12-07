@@ -96,7 +96,7 @@ async def test_the_strategy_emits_the_answer_all_its_passages_and_its_identity()
     assert [s["passage"]["text"] for s in sent[1]["sources"]] == ["A", "B", "C", "Web"]
     assert sent[1]["sources"][3]["title"] == "Stránka"
     assert sent[2] == {"event": "end", "coverage": "retrieved", "used_chunks": 4, "total_chunks": 4,
-                       "retrieval": None, "focus": None, "strategy": "basic"}
+                       "retrieval": None, "focus": None, "facts": [], "strategy": "basic"}
     assert operation.entered and operation.exited and pipeline.retrievers == ["scoped"]
 
 

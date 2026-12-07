@@ -9,6 +9,8 @@ other ids. The scope is checked before the retriever is built:
 * a search's results: ``search.service.ResultsScope``, the passages one passage search returned
   (its ranked ids, as the client names them) or a selection of them, under the search's access and
   filters, never other passages of the corpus (:class:`ResultsRetriever`);
+* a user collection: ``search.service.CollectionScope``, the collection's chunks after a read
+  check, never other passages of the corpus (:class:`CollectionRetriever`, collection chat, #247);
 * the public corpus with one search vector (the Chat assistant's pipelines, #932):
   :class:`PublicCorpusRetriever`, a :class:`ChunkRetriever`. It returns the chunks' text, which
   those pipelines number and show the model themselves, and it can only be narrowed
@@ -33,6 +35,7 @@ from semant_demo.features.search.schemas import SearchRequest, SearchResultChunk
 logger = logging.getLogger(__name__)
 
 RESULTS_SEARCH_UNAVAILABLE = "The search within the results is not available right now. Please try again later."
+COLLECTION_SEARCH_UNAVAILABLE = "The search in the collection is not available right now. Please try again later."
 
 
 @contextmanager
@@ -80,6 +83,25 @@ class ResultsRetriever:
     async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
         return await search_service.read_result_contexts(self.documents, self.backends, self.scope, chunk_ids,
                                                          before, after, max_chars)
+
+
+@dataclass(frozen=True)
+class CollectionRetriever:
+    """:class:`PassageRetriever` over a user collection's chunks (``search.service.CollectionScope``,
+    #247). A hit's neighbours are the collection's chunks of its document."""
+    documents: DocumentRepository
+    backends: search_service.SearchBackends
+    scope: search_service.CollectionScope
+
+    async def search(self, query: str, limit: int) -> list[UUID]:
+        """Hybrid search; an embedding failure is ``ServiceUnavailableError`` (``search_unavailable``)."""
+        with search_unavailable(COLLECTION_SEARCH_UNAVAILABLE, "Collection"):
+            return await search_service.search_collection_passages(self.backends, self.scope, query,
+                                                                   mode=SearchType.hybrid, limit=limit)
+
+    async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
+        return await search_service.read_collection_contexts(self.documents, self.backends, self.scope, chunk_ids,
+                                                             before, after, max_chars)
 
 
 @dataclass(frozen=True)

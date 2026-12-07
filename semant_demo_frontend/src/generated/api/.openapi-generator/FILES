@@ -46,6 +46,7 @@ docs/ChatTurn.md
 docs/ChunkFilters.md
 docs/ClassificationValueCount.md
 docs/Collection.md
+docs/CollectionChatRequest.md
 docs/CollectionChunk.md
 docs/CollectionExportRequest.md
 docs/CollectionExportTicket.md
@@ -237,6 +238,7 @@ models/ChatTurn.ts
 models/ChunkFilters.ts
 models/ClassificationValueCount.ts
 models/Collection.ts
+models/CollectionChatRequest.ts
 models/CollectionChunk.ts
 models/CollectionExportRequest.ts
 models/CollectionExportTicket.ts
