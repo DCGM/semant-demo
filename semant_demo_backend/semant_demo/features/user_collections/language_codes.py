@@ -513,3 +513,12 @@ def codes(code: str) -> tuple[str, ...]:
     ``code`` is none of them."""
     found = canonical(code)
     return _CODES[found] if found else ()
+
+
+_BY_NAME = {name.strip().casefold(): t for t, _, _, names in LANGUAGES for name in names.split(";") if name.strip()}
+
+
+def by_name(name: str) -> str | None:
+    """The ISO 639-2/T code of a language's English ``name`` as the ISO list gives it (any of its
+    names, any case: ``German``, ``czech``), or None when it is none of them."""
+    return _BY_NAME.get(" ".join(name.split()).casefold())

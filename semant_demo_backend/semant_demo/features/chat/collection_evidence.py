@@ -33,7 +33,7 @@ from semant_demo.features.chat.plan_once import Action, DocumentFilter, Fact, Pl
 from semant_demo.features.chat.results_evidence import ResultHit, result_hits
 from semant_demo.features.chat.schemas import ContextChatRequest
 from semant_demo.features.documents import service as documents_service
-from semant_demo.features.documents.criteria import DocumentFilters
+from semant_demo.features.documents.criteria import MAX_FILTER_VALUES, DocumentFilters
 from semant_demo.features.documents.schemas import Document, DocumentBrowse
 from semant_demo.features.search.scoped import PassageRetriever
 from semant_demo.features.user_collections import language_codes, service as collections_service
@@ -137,9 +137,9 @@ class CollectionEvidence:
 async def gather_collection(plan: Plan, retriever: PassageRetriever, documents: DocumentRepository,
                             facts: CollectionFacts, stats: CollectionStats, settings: CollectionChatSettings,
                             remembered: Sequence[UUID], max_chars: int) -> CollectionEvidence:
-    """The facts and passages for ``plan`` within ``max_chars``. The facts come first: when a search
-    found passages they get at most half of ``max_chars``, the passages the rest; otherwise all of it
-    (``fit_facts``). A search takes the chunks the last answer cited (``remembered``) that are still
+    """The facts and passages for ``plan`` within ``max_chars``. When a search found candidates, the
+    passages are read within what half of ``max_chars`` for the facts leaves, and then the facts get
+    all the room the passages read did not take; otherwise the facts get all of it (``fit_facts``). A search takes the chunks the last answer cited (``remembered``) that are still
     in the collection first (checked when read), then the hits of its queries rank by rank, each with
     ``hit_neighbours`` on each side. The facts are read while the queries run; one failing cancels
     the other."""
@@ -159,11 +159,15 @@ async def gather_collection(plan: Plan, retriever: PassageRetriever, documents: 
     room = max(max_chars - len(facts_text), 0)
     found = await retriever.contexts(ids, side, side, room) if ids and room else None
     passages = await result_hits(found, ids, documents)
-    if ids and not passages:
-        # None of the candidates could be read (gone, or no longer in the collection): the facts
-        # get the room kept for them.
-        kept, facts_text = fit_facts(sections.result(), max_chars)
+    if ids:
+        # The facts get all the room the passages read did not take (all of it when none could be
+        # read: gone, or no longer in the collection).
+        kept, facts_text = fit_facts(sections.result(), max_chars - sum(_size(hit) for hit in passages))
     return CollectionEvidence(passages, "search", plan.queries, kept, facts_text)
+
+
+def _size(hit: ResultHit) -> int:
+    return len(hit.text) + len(hit.before) + len(hit.after)
 
 
 @asynccontextmanager
@@ -238,13 +242,16 @@ def tags_section(tags: Sequence[Tag], settings: CollectionChatSettings) -> str:
 def documents_section(browse: DocumentBrowse, document_filter: DocumentFilter | None) -> str:
     described = _describe(document_filter) if document_filter else ""
     matching = f" matching {described}" if described else ""
+    unusable = document_filter.unusable if document_filter else ()
+    note = (f"\n(Not filtered by {', '.join(unusable)}: not a usable filter; the list may include other documents.)"
+            if unusable else "")
     if not browse.items:
-        return f"Documents{matching}: none."
+        return f"Documents{matching}: none.{note}"
     total = max(browse.total_count, len(browse.items))
     order = "newest" if document_filter is not None and document_filter.newest else "oldest"
     head = (f"Documents{matching} ({total}, {order} first):" if len(browse.items) >= total
             else f"Documents{matching} (the {len(browse.items)} {order} of {total}; undated ones last):")
-    return "\n".join([head, *(f"- {_document(document)}" for document in browse.items)])
+    return "\n".join([head + note, *(f"- {_document(document)}" for document in browse.items)])
 
 
 def _document(document: Document) -> str:
@@ -321,7 +328,9 @@ class StoreFacts:
         criteria, each author word as the store's substring match, each language by all its codes
         (the corpus stores e.g. Czech as ``ces`` and ``cze``)."""
         document_filter = document_filter or DocumentFilter()
-        languages = [code for language in document_filter.languages for code in language_codes.codes(language)]
+        # At most the filter's limit of values; the planned languages are few enough to fit it whole.
+        languages = [code for language in document_filter.languages
+                     for code in language_codes.codes(language)][:MAX_FILTER_VALUES]
         filters = DocumentFilters(year_min=document_filter.year_min, year_max=document_filter.year_max,
                                   title_contains=[document_filter.title] if document_filter.title else [],
                                   languages=languages)

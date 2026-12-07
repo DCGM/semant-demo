@@ -541,3 +541,10 @@ async def test_concurrent_uploads_are_bounded_and_refused_before_reading():
 def test_every_code_of_a_language_is_found_from_any_of_them(code, expected):
     # The collection chat's documents fact matches a language by all its codes (#247).
     assert language_codes.codes(code) == expected
+
+
+@pytest.mark.parametrize("name, expected", [("German", "deu"), ("czech", "ces"), (" Old  English ", None),
+                                            ("Germanic", None), ("ces", None)])
+def test_a_language_is_found_by_its_english_name(name, expected):
+    # The collection chat's planner may name a language instead of its code (#247).
+    assert language_codes.by_name(name) == expected

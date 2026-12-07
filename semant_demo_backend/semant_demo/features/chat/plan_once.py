@@ -48,6 +48,8 @@ PLAN_HISTORY_EXCHANGES = 2
 PLAN_TURN_CHARS = 1000
 MAX_QUERY_CHARS = 200
 MAX_FILTER_CHARS = 100
+MAX_PLANNED_LANGUAGES = 10
+"""Most languages a planned document filter keeps (each is matched by all its codes)."""
 
 
 @dataclass(frozen=True)
@@ -73,13 +75,15 @@ class DocumentFilter:
     must all occur in the title (as the title filter of ``DocumentFilters``), ``author`` words that
     must each occur in the authors (the name the model gave, word by word), a publication year
     range (in order), ``languages`` (ISO 639-2/T codes, any of them), ``newest`` first instead of
-    oldest first. Nothing set: all, oldest first."""
+    oldest first. ``unusable``: what the plan asked for that could not be used (e.g. ``language
+    "Germanic"``), so the list can say it is not filtered by it. Nothing set: all, oldest first."""
     title: str | None = None
     author: str | None = None
     year_min: int | None = None
     year_max: int | None = None
     languages: tuple[str, ...] = ()
     newest: bool = False
+    unusable: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -107,13 +111,14 @@ def parse_plan(reply: str, question: str, max_queries: int, actions: Collection[
         data = json.JSONDecoder().raw_decode(reply, start)[0] if start >= 0 else None
     except ValueError:
         data = None
+    fallback = Plan("search", (question.strip()[:MAX_QUERY_CHARS],), fallback=True)
     if isinstance(data, dict):
-        plan = _action(data, max_queries, actions)
-        if plan is not None:
-            wanted = _facts(data.get("facts"), facts)
-            document_filter = _document_filter(data.get("documents")) if "documents" in wanted else None
-            return Plan(plan.action, plan.queries, plan.position, facts=wanted, document_filter=document_filter)
-    return Plan("search", (question.strip()[:MAX_QUERY_CHARS],), fallback=True)
+        # The facts asked for are read even when the action is unusable (the question is then searched).
+        plan = _action(data, max_queries, actions) or fallback
+        wanted = _facts(data.get("facts"), facts)
+        document_filter = _document_filter(data.get("documents")) if "documents" in wanted else None
+        return Plan(plan.action, plan.queries, plan.position, plan.fallback, wanted, document_filter)
+    return fallback
 
 
 def _action(data: dict, max_queries: int, actions: Collection[Action]) -> Plan | None:
@@ -152,26 +157,61 @@ def _document_filter(value: object) -> DocumentFilter | None:
         found = text(key)
         return [word for word in TITLE_WORD.findall(found) if len(word) >= MIN_WORD_LENGTH] if found else []
 
+    unusable: list[str] = []
+
     def year(key: str) -> int | None:
         item = value.get(key)
-        # bool is an int; a year in the future is refused by the document filters.
-        valid = isinstance(item, int) and not isinstance(item, bool) and 1 <= item <= datetime.now(UTC).year
-        return item if valid else None
+        if item is None:
+            return None
+        # A year as a number or as digits; bool is an int; a future year is refused by the document filters.
+        number = int(item.strip()) if isinstance(item, str) and item.strip().isdigit() else item
+        if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= datetime.now(UTC).year:
+            return number
+        unusable.append(f'{key} "{str(item)[:20]}"')
+        return None
 
-    title = list(dict.fromkeys(words("title")))[:MAX_TITLE_WORDS]
-    author = list(dict.fromkeys(words("author")))[:MAX_TITLE_WORDS]
+    def given_words(key: str) -> list[str]:
+        found = list(dict.fromkeys(words(key)))[:MAX_TITLE_WORDS]
+        if value.get(key) is not None and not found:
+            unusable.append(f'{key} "{str(value.get(key))[:MAX_FILTER_CHARS]}"')
+        return found
+
+    title, author = given_words("title"), given_words("author")
     first, last = year("year_min"), year("year_max")
     if first is not None and last is not None and first > last:
         first, last = last, first
-    # One code or several ("ces, deu", or a list); each known one as its canonical code.
-    given = value.get("language")
-    given = " ".join(item for item in given if isinstance(item, str)) if isinstance(given, list) else given
-    languages = [language_codes.canonical(code) for code in TITLE_WORD.findall(given)] \
-        if isinstance(given, str) else []
+    languages = _languages(value.get("language"), unusable)
     found = DocumentFilter(title=" ".join(title) or None, author=" ".join(author) or None, year_min=first,
-                           year_max=last, languages=tuple(dict.fromkeys(code for code in languages if code)),
-                           newest=value.get("order") == "newest")
+                           year_max=last, languages=languages, newest=value.get("order") == "newest",
+                           unusable=tuple(unusable))
     return None if found == DocumentFilter() else found
+
+
+LANGUAGE_SEPARATORS = re.compile(r"\s*(?:[,;/|]|\band\b|\bor\b)\s*", re.IGNORECASE)
+
+
+def _languages(given: object, unusable: list[str]) -> tuple[str, ...]:
+    """The canonical codes of the languages ``given`` (a code or an English name, several separated by
+    commas, "or", ..., or a list), at most ``MAX_PLANNED_LANGUAGES``; one that is neither is added
+    to ``unusable``."""
+    items = [item for item in given if isinstance(item, str)] if isinstance(given, list) else \
+        [given] if isinstance(given, str) else []
+    if given is not None and not items:
+        unusable.append(f'language "{str(given)[:MAX_FILTER_CHARS]}"')
+    codes: list[str] = []
+    for item in items:
+        for piece in filter(None, LANGUAGE_SEPARATORS.split(item.strip())):
+            code = language_codes.canonical(piece) or language_codes.by_name(piece)
+            # Codes separated by spaces ("ces deu").
+            parts = [language_codes.canonical(word) for word in piece.split()] if code is None else [code]
+            if parts and all(parts):
+                codes.extend(part for part in parts if part)
+            else:
+                unusable.append(f'language "{piece[:MAX_FILTER_CHARS]}"')
+    codes = list(dict.fromkeys(codes))
+    if len(codes) > MAX_PLANNED_LANGUAGES:
+        unusable.append(f"languages after the first {MAX_PLANNED_LANGUAGES}")
+    return tuple(codes[:MAX_PLANNED_LANGUAGES])
 
 
 def exchanges(history: Sequence[ChatTurn]) -> list[tuple[ChatTurn, ChatTurn]]:
