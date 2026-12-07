@@ -107,9 +107,17 @@ class CollectionFacts(Protocol):
         ...
 
     async def documents(self, document_filter: DocumentFilter | None, limit: int) -> DocumentBrowse:
-        """The first ``limit`` of the collection's documents matching ``document_filter``, with the
-        number of all that match."""
+        """The ``limit`` oldest of the collection's documents matching ``document_filter`` (undated ones
+        last), with the number of all that match."""
         ...
+
+
+@dataclass(frozen=True)
+class CollectionInfo:
+    """What every answer is told about the collection, and its size."""
+    name: str
+    description: str | None
+    stats: CollectionStats
 
 
 @dataclass(frozen=True)
@@ -127,49 +135,69 @@ class CollectionEvidence:
 async def gather_collection(plan: Plan, retriever: PassageRetriever, documents: DocumentRepository,
                             facts: CollectionFacts, stats: CollectionStats, settings: CollectionChatSettings,
                             remembered: Sequence[UUID], max_chars: int) -> CollectionEvidence:
-    """The facts and passages for ``plan`` within ``max_chars``. The facts come first: with a search
-    they get at most half of ``max_chars`` (cut by whole lines), the passages the rest. A search takes
-    the chunks the last answer cited (``remembered``) that are still in the collection first (checked
-    when read), then the hits of its queries rank by rank, each with ``hit_neighbours`` on each side.
-    The facts are read while the queries run."""
+    """The facts and passages for ``plan`` within ``max_chars``. The facts come first: when a search
+    found passages they get at most half of ``max_chars``, the passages the rest; otherwise all of it
+    (``fit_facts``). A search takes the chunks the last answer cited (``remembered``) that are still
+    in the collection first (checked when read), then the hits of its queries rank by rank, each with
+    ``hit_neighbours`` on each side. The facts are read while the queries run; one failing cancels
+    the other."""
     if plan.action not in COLLECTION_ACTIONS:
         raise ValueError(f"The collection chat cannot read a {plan.action!r} plan.")
     searching = plan.action == "search"
-    facts_task = read_facts(plan, facts, stats, settings)
-    if searching:
-        facts_text, ids = await asyncio.gather(
-            facts_task, plan_once.search_hits(plan.queries, retriever, settings, remembered, None,
-                                              documents_service.MAX_CONTEXT_HITS))
-    else:
-        facts_text, ids = await facts_task, []
-    facts_text = cut_lines(facts_text, max_chars // 2 if searching else max_chars)
+    try:
+        async with asyncio.TaskGroup() as group:
+            sections = group.create_task(read_facts(plan, facts, stats, settings))
+            hits = group.create_task(plan_once.search_hits(
+                plan.queries, retriever, settings, remembered, None, documents_service.MAX_CONTEXT_HITS)
+            ) if searching else None
+    except ExceptionGroup as errors:
+        raise errors.exceptions[0] from None
+    ids = hits.result() if hits is not None else []
+    kept, facts_text = fit_facts(sections.result(), max_chars // 2 if ids else max_chars)
     if not searching:
-        return CollectionEvidence([], None, facts=plan.facts, facts_text=facts_text)
+        return CollectionEvidence([], None, facts=kept, facts_text=facts_text)
     side = settings.hit_neighbours
     room = max(max_chars - len(facts_text), 0)
     found = await retriever.contexts(ids, side, side, room) if ids and room else None
-    return CollectionEvidence(await result_hits(found, ids, documents), "search", plan.queries, plan.facts,
-                              facts_text)
+    return CollectionEvidence(await result_hits(found, ids, documents), "search", plan.queries, kept, facts_text)
 
 
 async def read_facts(plan: Plan, facts: CollectionFacts, stats: CollectionStats,
-                     settings: CollectionChatSettings) -> str:
-    """The facts block for ``plan.facts`` (empty without any), each fact a section; read at once."""
-    tags = facts.tags() if "tags" in plan.facts else None
-    listed = facts.documents(plan.document_filter, settings.max_documents) if "documents" in plan.facts else None
-    read_tags, read_documents = await asyncio.gather(tags or _none(), listed or _none())
-    sections = []
+                     settings: CollectionChatSettings) -> list[tuple[Fact, str]]:
+    """The sections of ``plan.facts``, the short ones first (statistics, documents, then tags, whose
+    definitions may be long); read at once."""
+    async with asyncio.TaskGroup() as group:
+        tags = group.create_task(facts.tags()) if "tags" in plan.facts else None
+        listed = group.create_task(facts.documents(plan.document_filter, settings.max_documents)) \
+            if "documents" in plan.facts else None
+    sections: list[tuple[Fact, str]] = []
     if "stats" in plan.facts:
-        sections.append(stats_section(stats))
-    if read_tags is not None:
-        sections.append(tags_section(read_tags, settings))
-    if read_documents is not None:
-        sections.append(documents_section(read_documents, plan.document_filter))
-    return "\n\n".join(sections)
+        sections.append(("stats", stats_section(stats)))
+    if listed is not None:
+        sections.append(("documents", documents_section(listed.result(), plan.document_filter)))
+    if tags is not None:
+        sections.append(("tags", tags_section(tags.result(), settings)))
+    return sections
 
 
-async def _none() -> None:
-    return None
+def fit_facts(sections: Sequence[tuple[Fact, str]], limit: int) -> tuple[tuple[Fact, ...], str]:
+    """The sections that fit ``limit`` characters, in order, and the facts block of them: a section
+    that does not fit whole is cut by whole lines (``cut_lines``), and the sections after it are left
+    out. Only the facts with text in the block are returned, so the answer never claims one it left out."""
+    kept: list[Fact] = []
+    parts: list[str] = []
+    used = 0
+    for fact, text in sections:
+        separator = 2 if parts else 0
+        room = limit - used - separator
+        part = text if len(text) <= room else cut_lines(text, room)
+        if part:
+            kept.append(fact)
+            parts.append(part)
+            used += separator + len(part)
+        if part != text:
+            break
+    return tuple(kept), "\n\n".join(parts)
 
 
 def stats_section(stats: CollectionStats) -> str:
@@ -197,8 +225,8 @@ def documents_section(browse: DocumentBrowse, document_filter: DocumentFilter | 
     if not browse.items:
         return f"Documents{matching}: none."
     total = max(browse.total_count, len(browse.items))
-    head = (f"Documents{matching} ({total}):" if len(browse.items) >= total
-            else f"Documents{matching} (the first {len(browse.items)} of {total}):")
+    head = (f"Documents{matching} ({total}, oldest first):" if len(browse.items) >= total
+            else f"Documents{matching} (the {len(browse.items)} oldest of {total}; undated ones last):")
     return "\n".join([head, *(f"- {_document(document)}" for document in browse.items)])
 
 
@@ -217,9 +245,9 @@ def _document(document: Document) -> str:
 def _describe(document_filter: DocumentFilter) -> str:
     parts = []
     if document_filter.title:
-        parts.append(f'title containing "{document_filter.title}"')
+        parts.append(f'title containing the words "{document_filter.title}"')
     if document_filter.author:
-        parts.append(f'author containing "{document_filter.author}"')
+        parts.append(f'an author\'s name containing "{document_filter.author}"')
     if document_filter.year_min or document_filter.year_max:
         parts.append(f"year {document_filter.year_min or '…'}–{document_filter.year_max or '…'}")
     if document_filter.language:
@@ -233,7 +261,8 @@ def _cut(text: str, limit: int) -> str:
 
 
 def cut_lines(text: str, limit: int) -> str:
-    """``text`` within ``limit`` characters, cut by whole lines (a note says so)."""
+    """``text`` within ``limit`` characters, cut by whole lines (a note says so); empty when not even
+    its first two lines fit (a section's heading and one item), so a heading never stands alone."""
     if len(text) <= limit:
         return text
     note = "\n(The rest of these facts did not fit.)"
@@ -244,7 +273,7 @@ def cut_lines(text: str, limit: int) -> str:
             break
         kept.append(line)
         size += len(line) + 1
-    return "\n".join(kept) + note if kept else ""
+    return "\n".join(kept) + note if len(kept) >= 2 else ""
 
 
 @dataclass(frozen=True)
@@ -261,10 +290,23 @@ class StoreFacts:
         return await collections_service.list_tags(self.collections, self.tags_repository, self.user,
                                                    self.collection_id)
 
+    async def info(self) -> CollectionInfo:
+        """The collection's name, description and statistics, read at once."""
+        async with asyncio.TaskGroup() as group:
+            collection = group.create_task(collections_service.get_collection(self.collections, self.user,
+                                                                              self.collection_id))
+            stats = group.create_task(collections_service.get_collection_stats(self.collections, self.user,
+                                                                               self.collection_id))
+        return CollectionInfo(collection.result().name, collection.result().description, stats.result())
+
     async def documents(self, document_filter: DocumentFilter | None, limit: int) -> DocumentBrowse:
+        """Oldest first (``browse_by_year``), the title words through the title filter of the shared
+        criteria, the author word as the store's substring match."""
         document_filter = document_filter or DocumentFilter()
         filters = DocumentFilters(year_min=document_filter.year_min, year_max=document_filter.year_max,
+                                  title_contains=[document_filter.title] if document_filter.title else [],
                                   languages=[document_filter.language] if document_filter.language else [])
-        return await documents_service.browse(self.documents_repository, self.collections, self.user,
-                                              self.collection_id, filters, limit=limit, title=document_filter.title,
-                                              author=document_filter.author)
+        scope, conditions = await documents_service.browse_scope(self.collections, self.user, self.collection_id,
+                                                                 filters, None, None)
+        return await self.documents_repository.browse_by_year(collection_id=scope, limit=limit,
+                                                               conditions=conditions, author=document_filter.author)
