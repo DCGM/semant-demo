@@ -12,7 +12,7 @@ from uuid import UUID
 import pytest
 
 from semant_demo.features.chat.collection_evidence import StoreFacts
-from semant_demo.features.chat.plan_once import parse_plan
+from semant_demo.features.chat.plan_once import DocumentFilter, parse_plan
 from semant_demo.features.search import service
 from semant_demo.features.search.schemas import SearchType
 from semant_demo.features.search.scoped import CollectionRetriever
@@ -99,14 +99,22 @@ def facts(collections, documents, corpus, ids):
     return build
 
 
-async def test_documents_are_listed_oldest_first_with_the_undated_last(facts):
+async def test_documents_are_listed_oldest_or_newest_first_with_the_undated_last(facts):
     assert listed(await facts("newspapers").documents(None, 50)) == (["Kronika obce Lhota", "Pražský věstník"], 2)
     assert listed(await facts("chronicles").documents(None, 1)) == (["Kronika obce Lhota"], 2)
+    assert listed(await facts("chronicles").documents(DocumentFilter(newest=True), 1)) == (["Dopisy z Prahy"], 2)
 
 
 @pytest.mark.parametrize("given, expected", [
     ({"author": "Václav Kronikář"}, ["Kronika obce Lhota"]),
     ({"author": "Marie Pisatelová"}, ["Dopisy z Prahy"]),
+    # Every word of the name must occur in the authors: a first name alone is not enough.
+    ({"author": "Karel Kronikář"}, []),
+    ({"author": "Václav Pisatel"}, []),
+    # Any code of a language finds the documents stored under another of its codes.
+    ({"language": "cze"}, ["Kronika obce Lhota", "Dopisy z Prahy"]),
+    ({"language": ["cs", "deu"]}, ["Kronika obce Lhota", "Dopisy z Prahy"]),
+    ({"language": "deu"}, []),
     ({"title": "Dopisy Prahy"}, ["Dopisy z Prahy"]),
     ({"title": "Dopisy Brna"}, []),
     ({"year_min": 1900, "year_max": 1850}, ["Kronika obce Lhota"]),
@@ -118,3 +126,12 @@ async def test_documents_are_filtered_as_the_plan_asks_with_whole_names(facts, g
                       ("none",), ("documents",))
 
     assert listed(await facts("chronicles").documents(plan.document_filter, 50)) == (expected, len(expected))
+
+
+async def test_a_language_finds_documents_stored_under_any_of_its_codes(facts, update):  # noqa: F811
+    await update("letters", language="cze")
+    plan = parse_plan(json.dumps({"action": "none", "facts": ["documents"], "documents": {"language": "ces"}}), "q",
+                      3, ("none",), ("documents",))
+
+    assert listed(await facts("chronicles").documents(plan.document_filter, 50)) == (
+        ["Kronika obce Lhota", "Dopisy z Prahy"], 2)

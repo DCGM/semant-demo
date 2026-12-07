@@ -86,15 +86,25 @@ def test_the_plan_takes_only_allowed_facts_and_a_usable_document_filter():
 
     assert parsed.facts == ("stats", "documents")
     # Title words as the title filter splits them (wildcards split words, one-letter words dropped).
-    assert parsed.document_filter == DocumentFilter(title="Kron ika obce", year_min=1800, language="ces")
+    assert parsed.document_filter == DocumentFilter(title="Kron ika obce", year_min=1800, languages=("ces",))
 
 
-def test_a_reversed_year_range_is_put_in_order_and_an_author_is_matched_by_its_longest_word():
-    reply = plan(facts=["documents"], documents={"year_min": 1900, "year_max": 1850, "author": "Jan Novák"})
+def test_a_reversed_year_range_is_put_in_order_and_an_author_keeps_every_word():
+    reply = plan(facts=["documents"], documents={"year_min": 1900, "year_max": 1850, "author": "Josef Lada"})
 
     parsed = parse_plan(reply, "q", 3, ("search",), ("documents",))
 
-    assert parsed.document_filter == DocumentFilter(author="Novák", year_min=1850, year_max=1900)
+    assert parsed.document_filter == DocumentFilter(author="Josef Lada", year_min=1850, year_max=1900)
+
+
+@pytest.mark.parametrize("given, expected", [
+    ("cze", ("ces",)), ("cs", ("ces",)), ("ces, deu", ("ces", "deu")), (["CZE", "ger"], ("ces", "deu")),
+    ("Czech", ()), (5, ())])
+def test_languages_are_read_as_their_canonical_codes(given, expected):
+    parsed = parse_plan(plan(facts=["documents"], documents={"language": given, "order": "newest"}), "q", 3,
+                        ("search",), ("documents",))
+
+    assert parsed.document_filter == DocumentFilter(languages=expected, newest=True)
 
 
 def test_facts_are_ignored_where_a_chat_allows_none_and_an_unusable_reply_reads_no_facts():
@@ -167,13 +177,26 @@ async def test_documents_are_listed_with_metadata_under_the_planned_filter():
     documents = [Document(id=uuid4(), library="mzk", title=f"Kronika {i}", author=["Jan Novák"], yearIssued=1900 + i,
                           language="ces") for i in range(3)]
     facts = FakeFacts(documents=documents, total=30)
-    llm = FakeLlm(plan=plan("none", facts=["documents"], documents={"author": "Novák", "year_min": 1900}))
+    llm = FakeLlm(plan=plan("none", facts=["documents"], documents={"author": "Jan Novák", "year_min": 1900,
+                                                                     "language": "cze"}))
 
     await answer(llm, ResultsCorpus(), facts, settings=CollectionChatSettings(max_documents=2))
 
-    assert facts.listings == [(DocumentFilter(author="Novák", year_min=1900), 2)]
-    assert ('Documents matching an author\'s name containing "Novák", year 1900–… (the 2 oldest of 30; undated ones '
-            "last):\n- Kronika 0; Jan Novák; 1900; ces\n- Kronika 1; Jan Novák; 1901; ces") in prompt(llm)
+    assert facts.listings == [(DocumentFilter(author="Jan Novák", year_min=1900, languages=("ces",)), 2)]
+    assert ('Documents matching authors containing the words "Jan Novák", year 1900–…, language ces (the 2 oldest of '
+            "30; undated ones last):\n- Kronika 0; Jan Novák; 1900; ces\n- Kronika 1; Jan Novák; 1901; ces"
+            ) in prompt(llm)
+
+
+async def test_the_newest_documents_are_listed_when_the_plan_asks():
+    documents = [Document(id=uuid4(), library="mzk", title="Noviny", yearIssued=1990)]
+    facts = FakeFacts(documents=documents, total=200)
+    llm = FakeLlm(plan=plan("none", facts=["documents"], documents={"order": "newest"}))
+
+    await answer(llm, ResultsCorpus(), facts)
+
+    assert facts.listings == [(DocumentFilter(newest=True), 50)]
+    assert "Documents (the 1 newest of 200; undated ones last):\n- Noviny; 1990" in prompt(llm)
 
 
 async def test_short_facts_come_before_the_tags_and_only_the_facts_given_are_reported():
@@ -195,6 +218,20 @@ async def test_short_facts_come_before_the_tags_and_only_the_facts_given_are_rep
     events = await answer(llm, corpus, FakeFacts(tags=[tag("x" * 9000)], documents=documents),
                           settings=CollectionChatSettings(evidence_tokens=1000, tag_definition_chars=10))
     assert "Tags" not in prompt(llm) and events[-1].facts == ["documents"]
+
+
+async def test_when_no_candidate_passage_can_be_read_the_facts_get_the_whole_budget():
+    corpus = ResultsCorpus()
+    gone = uuid4()
+    corpus.ranked["hejtman"] = [gone]  # found by the search, then no longer readable
+    facts = FakeFacts(tags=[tag(f"Štítek {i}", "d" * 280) for i in range(100)])
+    llm = FakeLlm(plan=plan(facts=["tags"]))
+
+    events = await answer(llm, corpus, facts, settings=CollectionChatSettings(evidence_tokens=2000))
+
+    block = prompt(llm).split("Facts about the collection:\n")[1].split("\n\nNone of the")[0]
+    assert 2000 * 4 // 2 < len(block) <= 2000 * 4
+    assert (events[-1].retrieval, events[-1].used_chunks) == ("search", 0)
 
 
 async def test_without_passages_found_the_facts_get_the_whole_budget():
@@ -230,7 +267,8 @@ async def test_a_failing_fact_cancels_the_search_and_ends_the_answer():
     events = await answer(FakeLlm(plan=plan(facts=["tags"])), SlowCorpus(), FailingFacts(started))
 
     assert sorted(started) == ["search", "tags"]
-    assert (events[-1].event, events[-1].code) == ("error", "failed")
+    # The fact's own message, not the generic failure: the error is not wrapped in a group.
+    assert (events[-1].event, events[-1].code, events[-1].message) == ("error", "failed", "store down")
 
 
 async def test_with_a_search_the_facts_get_at_most_half_of_the_budget():
