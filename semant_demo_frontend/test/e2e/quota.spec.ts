@@ -128,7 +128,7 @@ test('an exhausted guest is told why a chat question was refused, and it is not 
   const reset = await answerGuestQuota(page, 0.25)
   await answerChat(page, [{ rag_answer: 'unused', sources: [chatSource('chronicle_1')] }])
   let asked = 0
-  await page.route('**/api/rag', (route) => {
+  await page.route('**/api/rag/chat', (route) => {
     asked++
     return route.fulfill({
       status: 429,

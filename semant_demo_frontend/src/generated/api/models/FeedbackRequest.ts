@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { SearchResultChunk } from './SearchResultChunk';
+import type { FeedbackSource } from './FeedbackSource';
 import {
-    SearchResultChunkFromJSON,
-    SearchResultChunkFromJSONTyped,
-    SearchResultChunkToJSON,
-    SearchResultChunkToJSONTyped,
-} from './SearchResultChunk';
+    FeedbackSourceFromJSON,
+    FeedbackSourceFromJSONTyped,
+    FeedbackSourceToJSON,
+    FeedbackSourceToJSONTyped,
+} from './FeedbackSource';
 
 /**
  * 
@@ -47,10 +47,10 @@ export interface FeedbackRequest {
     question: string;
     /**
      * 
-     * @type {Array<SearchResultChunk>}
+     * @type {Array<FeedbackSource>}
      * @memberof FeedbackRequest
      */
-    sources: Array<SearchResultChunk>;
+    sources?: Array<FeedbackSource>;
     /**
      * 
      * @type {string}
@@ -84,7 +84,6 @@ export function instanceOfFeedbackRequest(value: object): value is FeedbackReque
     if (!('ragId' in value) || value['ragId'] === undefined) return false;
     if (!('responseId' in value) || value['responseId'] === undefined) return false;
     if (!('question' in value) || value['question'] === undefined) return false;
-    if (!('sources' in value) || value['sources'] === undefined) return false;
     if (!('answer' in value) || value['answer'] === undefined) return false;
     if (!('rating' in value) || value['rating'] === undefined) return false;
     return true;
@@ -103,7 +102,7 @@ export function FeedbackRequestFromJSONTyped(json: any, ignoreDiscriminator: boo
         'ragId': json['rag_id'],
         'responseId': json['response_id'],
         'question': json['question'],
-        'sources': ((json['sources'] as Array<any>).map(SearchResultChunkFromJSON)),
+        'sources': json['sources'] == null ? undefined : ((json['sources'] as Array<any>).map(FeedbackSourceFromJSON)),
         'answer': json['answer'],
         'rating': json['rating'],
         'errorTypes': json['error_types'] == null ? undefined : json['error_types'],
@@ -125,7 +124,7 @@ export function FeedbackRequestToJSONTyped(value?: FeedbackRequest | null, ignor
         'rag_id': value['ragId'],
         'response_id': value['responseId'],
         'question': value['question'],
-        'sources': ((value['sources'] as Array<any>).map(SearchResultChunkToJSON)),
+        'sources': value['sources'] == null ? undefined : ((value['sources'] as Array<any>).map(FeedbackSourceToJSON)),
         'answer': value['answer'],
         'rating': value['rating'],
         'error_types': value['errorTypes'],

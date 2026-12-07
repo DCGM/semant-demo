@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from semant_demo.config import MAX_PASSAGES_LIMIT
 from semant_demo.features.documents.criteria import SearchCriteria
+from semant_demo.features.search.schemas import SearchResultChunk
 from semant_demo.features.summarization.schemas import SummaryLength
 
 MAX_HISTORY_TURNS = 40
@@ -132,6 +133,9 @@ class ChatSource(BaseModel):
     origin: Literal["corpus", "web"] = "corpus"
     url: str | None = None
     title: str | None = None
+    passage: SearchResultChunk | None = None
+    """The cited passage as the server read it (its text, document and pages), for a chat page
+    that lists its sources (the Chat assistant, #932); the contextual chats leave it out."""
 
 
 class ChatDeltaEvent(BaseModel):

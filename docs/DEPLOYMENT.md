@@ -254,7 +254,7 @@ Compose only ([deploy/README.md](../deploy/README.md#environment-variables)).
 
 ### RAG Debugging
 
-- Each RAG config can be tested independently by sending requests to `POST /api/rag` with the config's `id`
+- Each RAG config can be tested independently by sending requests to `POST /api/rag/chat` (`{"rag_id": …, "question": …}`; the answer streams as NDJSON) with the config's `id`
 - `python -m semant_demo.features.rag.run_demo` runs one configuration without the application (it calls the configured Weaviate, embedding service and providers)
 - Route tests use the `TestRag` class (a fixed answer, no retrieval or model calls)
 
