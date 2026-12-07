@@ -145,9 +145,9 @@ How a chat chooses the passages it answers from.
   (`strategy_id`); each configuration says whether it reads the history and explains
   (`/api/rag/configurations`: `history`, `explain`; the page hides Explain and says when the
   history is not used). `POST /api/rag/chat` streams a `features/rag/strategy.RagStrategy`, which
-  runs a pipeline as a `ChatStrategy`: the whole answer as one `delta`, its cited sources (each
-  with the `passage` the server read, for the page's source list; web results with their address)
-  and `end` with the configuration as `strategy`. See ARCHITECTURE.md,
+  runs a pipeline as a `ChatStrategy`: the whole answer as one `delta`, all the passages it was
+  answered from (each with the `passage` the server read, for the page's source list; web results
+  with their address) and `end` with the configuration as `strategy`. See ARCHITECTURE.md,
   *RAG System*.
 
 ## Events and citations
@@ -156,8 +156,10 @@ A contextual chat streams one JSON object per line (`features/chat/schemas.py`):
 
 - `delta`: a piece of the answer's text;
 - `sources`: the cited chunks (`citation`, `chunk_id`, `document_id`, `order`, pages), sent also
-  before an error, so a partial answer keeps its citations; a web result a RAG pipeline used has
-  `origin: web`, `url` and `title`;
+  before an error, so a partial answer keeps its citations. The Chat assistant sends every
+  passage its pipeline answered from, cited or not (each with its `passage`), so the page lists
+  them all and a follow-up starts from them all; a web result has `origin: web`, `url` and
+  `title`;
 - `end`: `coverage` (`all`, `part`, `retrieved`), `used_chunks`, `total_chunks`, how the
   passages were chosen (`retrieval`, `focus`) and, for a RAG pipeline, its configuration
   (`strategy`);

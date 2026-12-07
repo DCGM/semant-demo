@@ -32,9 +32,9 @@ export interface RagTurnMessage {
 const CITATION = /\[doc([1-9][0-9]*)]/g
 
 /**
- * The answer with its cited sources in the order of first citation, its citations renumbered
- * to them (`[docK]` cites `sources[K - 1]`); a citation without a source is removed. Sources
- * without a passage are left out.
+ * The answer with its sources: every passage the pipeline answered from (cited or not), in the
+ * stream's order, its citations renumbered to them (`[docK]` cites `sources[K - 1]`); a
+ * citation without a source is removed. Sources without a passage are left out.
  */
 export function citedAnswer (text: string, wire: WireSource[]): { text: string, sources: SearchResultChunk[] } {
   const sources: SearchResultChunk[] = []

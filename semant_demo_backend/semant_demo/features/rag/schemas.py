@@ -143,11 +143,20 @@ class Explanation(BaseModel):
     chunk_ids: list[UUID] = []
 
 
+MAX_URL_CHARS = 2000
+
+
 class FeedbackSource(BaseModel):
-    """A source of the rated answer: a corpus chunk, or a web page (``url``)."""
+    """A source of the rated answer: a corpus chunk, or a web page (``url``; a longer address is
+    cut to ``MAX_URL_CHARS``, so the rating is kept)."""
     chunk_id: UUID
     origin: Literal["corpus", "web"] = "corpus"
-    url: str | None = Field(None, max_length=2000)
+    url: str | None = Field(None, max_length=MAX_URL_CHARS)
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _clip_url(cls, url: Any) -> Any:
+        return url[:MAX_URL_CHARS] if isinstance(url, str) else url
 
 
 class FeedbackRequest(BaseModel):
