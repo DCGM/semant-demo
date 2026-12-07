@@ -18,7 +18,7 @@ the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
 | **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
-| **Collection chat** (#247) | collection pages | planned | the collection | planned: model tools limited to the collection | — |
+| **Collection chat** (#247) | collection pages (panel: second PR of #247) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
 
 Not chats, but related:
 
@@ -116,6 +116,20 @@ How a chat chooses the passages it answers from.
   `none` are not its actions. Only results are numbered; a neighbour is shown as `Before:` /
   `After:` text of its result, so citing it cites the result. Budget
   `SEARCH_CHAT_EVIDENCE_TOKENS`, history `SEARCH_CHAT_HISTORY_TOKENS`.
+  The collection chat (#247, `collection_evidence.py`) plans the same way over a whole collection
+  (`CollectionRetriever`: its chunks after a read check, never the rest of the corpus): `search`
+  (queries within the collection, the last answer's cited chunks first, checked when read, one
+  neighbour on each side) or `none`, and besides `facts` (user decision, 2026-12-07, instead of
+  ADR 0012's model tools): `stats` (the collection's counts), `tags` (at most 100, by name, each
+  definition cut to 300 characters) and `documents` (the 50 oldest, or newest, with title, authors,
+  year, language, publisher and type, and how many match; optionally filtered by title words, an
+  author's name (every word), years or languages (codes or English names, all codes of each); a
+  filter that cannot be used is named in the list as not applied). The answer is told the collection's name, description and document count
+  always (read after the allowance admitted the question); the facts come as one uncited block before
+  the passages (statistics, documents, then tags), with all of `COLLECTION_CHAT_EVIDENCE_TOKENS` the
+  passages leave (they are read within half of it), so only passages are cited. The `end` event lists the facts given
+  (`facts`; a section left out for room is not listed); `retrieval` is `search` when the plan
+  searched (also when nothing was found) and null when it read no passages. The members are never given to the model (ADR 0012).
 - **Selection first.** With a selection or open annotation, its chunks and two neighbours on each
   side are read first; the plan fills the rest of the budget.
 - **Summary.** The summarizer's configured prompt over a fixed set (Search: the chat's first 20
@@ -231,7 +245,8 @@ server fixes the scope; a strategy decides how to answer inside it and can never
 direction agreed so far (2026-12-03):
 
 1. A scope type and a retriever limited to it, checked on the server (#930, done): a document,
-   or a search's results (its whole ranked list or a selection of it), never other passages.
+   or a search's results (its whole ranked list or a selection of it), never other passages; a
+   user collection (#247).
 2. A strategy contract (`ChatStrategy`, done in the first PR of #931), with *plan once*
    generalized as the first strategy. A strategy produces
    the answer itself but emits the common events above (#931). The Search chat (second PR of
@@ -246,5 +261,6 @@ direction agreed so far (2026-12-03):
    events with sources read by id (#554), replacing `POST /api/rag`. The sidebar chats offer no
    strategy choice yet (planned later).
 
-Related: the collection chat (#247), the annotation workspace chat (#679), authenticated MCP
+Related: the annotation workspace chat (#679; to be joined with the collection chat, a later PR of
+#247), authenticated MCP
 (#845), summaries research (#357).

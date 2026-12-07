@@ -43,6 +43,7 @@ export * from './ChatTurn';
 export * from './ChunkFilters';
 export * from './ClassificationValueCount';
 export * from './Collection';
+export * from './CollectionChatRequest';
 export * from './CollectionChunk';
 export * from './CollectionExportRequest';
 export * from './CollectionExportTicket';

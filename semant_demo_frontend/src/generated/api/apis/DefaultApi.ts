@@ -37,6 +37,7 @@ import type {
   BulkUpdateSpansRequest,
   BulkUpdateSpansResponse,
   Collection,
+  CollectionChatRequest,
   CollectionChunk,
   CollectionExportRequest,
   CollectionExportTicket,
@@ -167,6 +168,8 @@ import {
     BulkUpdateSpansResponseToJSON,
     CollectionFromJSON,
     CollectionToJSON,
+    CollectionChatRequestFromJSON,
+    CollectionChatRequestToJSON,
     CollectionChunkFromJSON,
     CollectionChunkToJSON,
     CollectionExportRequestFromJSON,
@@ -379,6 +382,11 @@ export interface BrowseDocumentsApiDocumentsBrowseGetRequest {
 
 export interface BulkUpdateTagSpansApiTagSpansBulkUpdatePostRequest {
     bulkUpdateSpansRequest: BulkUpdateSpansRequest;
+}
+
+export interface ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest {
+    collectionId: string;
+    collectionChatRequest: CollectionChatRequest;
 }
 
 export interface ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest {
@@ -1016,6 +1024,32 @@ export interface DefaultApiInterface {
      * Bulk Update Tag Spans
      */
     bulkUpdateTagSpansApiTagSpansBulkUpdatePost(requestParameters: BulkUpdateTagSpansApiTagSpansBulkUpdatePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<BulkUpdateSpansResponse>;
+
+    /**
+     * Creates request options for chatAboutCollectionApiUserCollectionsCollectionIdChatPost without sending the request
+     * @param {string} collectionId 
+     * @param {CollectionChatRequest} collectionChatRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutCollectionApiUserCollectionsCollectionIdChatPostRequestOpts(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Streams an answer to ``question`` about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\'s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\'s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+     * @summary Chat About Collection
+     * @param {string} collectionId 
+     * @param {CollectionChatRequest} collectionChatRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutCollectionApiUserCollectionsCollectionIdChatPostRaw(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
+
+    /**
+     * Streams an answer to ``question`` about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\'s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\'s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+     * Chat About Collection
+     */
+    chatAboutCollectionApiUserCollectionsCollectionIdChatPost(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
      * Creates request options for chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost without sending the request
@@ -3828,6 +3862,67 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     async bulkUpdateTagSpansApiTagSpansBulkUpdatePost(requestParameters: BulkUpdateTagSpansApiTagSpansBulkUpdatePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<BulkUpdateSpansResponse> {
         const response = await this.bulkUpdateTagSpansApiTagSpansBulkUpdatePostRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * Creates request options for chatAboutCollectionApiUserCollectionsCollectionIdChatPost without sending the request
+     */
+    async chatAboutCollectionApiUserCollectionsCollectionIdChatPostRequestOpts(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['collectionId'] == null) {
+            throw new runtime.RequiredError(
+                'collectionId',
+                'Required parameter "collectionId" was null or undefined when calling chatAboutCollectionApiUserCollectionsCollectionIdChatPost().'
+            );
+        }
+
+        if (requestParameters['collectionChatRequest'] == null) {
+            throw new runtime.RequiredError(
+                'collectionChatRequest',
+                'Required parameter "collectionChatRequest" was null or undefined when calling chatAboutCollectionApiUserCollectionsCollectionIdChatPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/user_collections/{collection_id}/chat`;
+        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: CollectionChatRequestToJSON(requestParameters['collectionChatRequest']),
+        };
+    }
+
+    /**
+     * Streams an answer to ``question`` about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\'s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\'s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+     * Chat About Collection
+     */
+    async chatAboutCollectionApiUserCollectionsCollectionIdChatPostRaw(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.chatAboutCollectionApiUserCollectionsCollectionIdChatPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Streams an answer to ``question`` about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\'s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\'s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+     * Chat About Collection
+     */
+    async chatAboutCollectionApiUserCollectionsCollectionIdChatPost(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.chatAboutCollectionApiUserCollectionsCollectionIdChatPostRaw(requestParameters, initOverrides);
     }
 
     /**

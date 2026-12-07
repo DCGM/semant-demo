@@ -90,14 +90,15 @@ features:
   context_chat:
     # Sidebar chat about a page's scope (ADR 0012); Search chat (#245) sends the chosen
     # results (the first ones when they do not fit), document chat (#248) a short document
-    # whole and, from a longer one, the passages one planning call chooses (#843).
+    # whole and, from a longer one, the passages one planning call chooses (#843); collection
+    # chat (#247) the passages and collection facts one planning call chooses.
     default: small
     allowed: [small]
     limits:
       max_output_tokens: 1536
       max_input_tokens: 48000
-      # The answer, plus document chat's planning call for a long document (#843); the tool
-      # rounds of collection chat come later (at most 5).
+      # The answer, plus the planning call of a long document, many Search results or a
+      # collection (#843, #931, #247).
       max_calls: 2
       # About one call of the full input and output at the small tier's list prices.
       reserve_usd: 0.01
