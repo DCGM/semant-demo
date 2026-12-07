@@ -124,8 +124,9 @@ automatic rollback or repair system. A timed-out write may have succeeded. AI ge
 is request-scoped: persist incrementally, cancel/await work on disconnect and retain saved
 results, without implying durable jobs ([ADRs 0002](docs/adr/0002-best-effort-writes.md)
 and [0003](docs/adr/0003-request-scoped-ai.md)). Annotations are stored only as spans in
-per-collection Weaviate tenants; chunks hold no tag references and chunk search has no tag
-filter (an active legacy `tag_uuids` / `positive` / `automatic` filter is refused with 422).
+per-collection Weaviate tenants. Chunk-level tag projections are no longer maintained or used;
+legacy references in existing stores are inert. Chunk search has no tag filter (an active
+legacy `tag_uuids` / `positive` / `automatic` filter is refused with 422).
 Do not add SQL/ID-list bridges or a new annotation-filtered chunk search without a separate
 product decision ([ADRs 0004](docs/adr/0004-storage-and-annotation-search.md),
 [0008](docs/adr/0008-multi-tenant-annotation-storage.md) and
