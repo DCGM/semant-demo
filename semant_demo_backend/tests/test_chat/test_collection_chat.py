@@ -122,6 +122,33 @@ def test_what_cannot_be_used_is_kept_as_unusable_and_years_may_be_digits():
     assert many.document_filter.unusable == ("languages after the first 10",)
 
 
+def test_empty_filter_fields_are_not_filters_and_an_odd_digit_year_is_unusable():
+    reply = plan(facts=["documents"], documents={"title": " ", "author": "", "year_min": "", "language": [""],
+                                                 "year_max": "²", "order": "newest"})
+
+    parsed = parse_plan(reply, "q", 3, ("search",), ("documents",))
+
+    # Not an error: "²" is a digit to isdigit, but not a number.
+    assert parsed.document_filter == DocumentFilter(newest=True, unusable=('year_max "²"',))
+    assert parse_plan(plan(facts=["documents"], documents={"language": [], "title": None}), "q", 3, ("search",),
+                      ("documents",)).document_filter is None
+
+
+async def test_facts_and_passages_as_the_model_sees_them_stay_within_the_budget():
+    corpus = ResultsCorpus()
+    ids = [corpus.add(f"Hejtman {i}", before=["před"], after=["po"], title="T" * 200, year=1850) for i in range(5)]
+    corpus.ranked["hejtman"] = ids
+    facts = FakeFacts(tags=[tag(f"Štítek {i}", "d" * 280) for i in range(100)])
+    llm = FakeLlm(plan=plan(facts=["tags"]))
+
+    await answer(llm, corpus, facts, settings=CollectionChatSettings(evidence_tokens=2000))
+
+    text = prompt(llm)
+    facts_block = text.split("Facts about the collection:\n")[1].split("\n\nPassages")[0]
+    passages = text.split("found for the question):\n\n")[1].split("\n\nQuestion:")[0]
+    assert len(facts_block) + len(passages) <= 2000 * 4
+
+
 async def test_an_unusable_filter_is_said_in_the_list_so_it_is_not_taken_for_filtered():
     facts = FakeFacts(documents=[Document(id=uuid4(), library="mzk", title="Kronika")], total=120)
     llm = FakeLlm(plan=plan("none", facts=["documents"], documents={"language": "Germanic"}))
@@ -157,7 +184,7 @@ async def test_a_search_with_facts_numbers_only_passages_and_gives_the_facts_unc
     assert text.startswith('The collection "Kroniky" has 12 documents. Description: Kroniky obcí')
     assert "Statistics: 12 documents, 340 passages, 3 tags, 7 approved annotations, 2 unresolved AI" in text
     assert "Tags (1):\n- Osoba (OS): Jméno člověka" in text
-    assert "[doc1] (Kronika Lhoty, 1850)\nBefore: Roku 1848\nResult: Hejtman Novák" in text
+    assert "[doc1] (Kronika Lhoty, 1850)\nBefore: Roku 1848\nPassage: Hejtman Novák" in text
     assert "(1 of its 340 passages, found for the question)" in text
     assert text.index("Facts about the collection") < text.index("[doc1]") < text.index("Question: Kdo byl hejtman?")
     assert llm.calls[-1][0]["content"] == service.COLLECTION_PROMPT
