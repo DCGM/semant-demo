@@ -71,8 +71,9 @@
       :busy="translation.loading"
     >
       <TranslationPanel
+        :document-id="documentId"
+        :collection-id="collectionId"
         :selection="translationSelection"
-        scope-label="this document's passages in the collection"
         empty-text="Select text in the document, then choose Translate in the menu that opens. Only the selected text is translated."
       />
     </RightSidebarPanel>
@@ -191,17 +192,25 @@ function askDocument (question: string, typed: boolean) {
   })
 }
 // Translation (#349): the reader's selection (the one the chat may ask about) can be translated
-// from the panel too. Another document, collection or account, or leaving the page, forgets the
-// translation and drops a late answer.
+// from the panel too. The panel lists this document's translations of the reading session; the
+// store keeps them while the tab is open and forgets them when the account changes.
 const translation = useTranslationStore()
 const translationSelection = computed((): TranslationSource | null => {
   const focus = readerFocus.value
   if (!focus || focus.documentId !== props.documentId || focus.collectionId !== props.collectionId) return null
   const { documentId, collectionId, chunkId, start, end, text } = focus
-  return { documentId, collectionId, chunkId, start, end, text }
+  return {
+    documentId,
+    collectionId,
+    chunkId,
+    start,
+    end,
+    text,
+    order: focus.order ?? null,
+    endOrder: focus.endOrder ?? null,
+    languageHint: documentData.value?.language ?? null
+  }
 })
-watch(() => [props.documentId, props.collectionId, userStore.getUserId] as const, () => translation.reset())
-onBeforeUnmount(() => translation.reset())
 function onCite (source: ChatSource) {
   // Document chat is not a cross-document navigation tool; ignore a mismatched source.
   if (source.documentId !== props.documentId) return

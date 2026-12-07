@@ -14,11 +14,10 @@
 
 import { mapValues } from '../runtime';
 /**
- * A text of a document to translate, named only by where it is: from ``start`` in chunk
- * ``chunk_id`` to ``end``, half-open, in UTF-16 code units of that chunk's text; ``end`` may run on
- * into the following chunks (ADR 0006, ``documents/selection.py``). ``collection_id``: the
- * collection the document is read through, which limits the text to the chunks linked to it;
- * without one, the document must be public. The server reads the text itself.
+ * A text to translate, as the calling page shows it to the user: a reader selection, a passage of
+ * a search result or of the public document view. The page sends only text the user can already
+ * read; this API reads no document. ``source_language_hint``: an ISO 639 code such as a document's
+ * catalogue language, weak context only (the passage may be in another language or in several).
  * @export
  * @interface TranslationRequest
  */
@@ -28,37 +27,19 @@ export interface TranslationRequest {
      * @type {string}
      * @memberof TranslationRequest
      */
-    documentId: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof TranslationRequest
-     */
-    collectionId?: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof TranslationRequest
-     */
-    chunkId: string;
-    /**
-     * 
-     * @type {number}
-     * @memberof TranslationRequest
-     */
-    start: number;
-    /**
-     * 
-     * @type {number}
-     * @memberof TranslationRequest
-     */
-    end: number;
+    text: string;
     /**
      * 
      * @type {TranslationRequestTargetLanguageEnum}
      * @memberof TranslationRequest
      */
-    targetLanguage?: TranslationRequestTargetLanguageEnum;
+    targetLanguage: TranslationRequestTargetLanguageEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof TranslationRequest
+     */
+    sourceLanguageHint?: string | null;
 }
 
 
@@ -80,10 +61,8 @@ export type TranslationRequestTargetLanguageEnum = typeof TranslationRequestTarg
  * Check if a given object implements the TranslationRequest interface.
  */
 export function instanceOfTranslationRequest(value: object): value is TranslationRequest {
-    if (!('documentId' in value) || value['documentId'] === undefined) return false;
-    if (!('chunkId' in value) || value['chunkId'] === undefined) return false;
-    if (!('start' in value) || value['start'] === undefined) return false;
-    if (!('end' in value) || value['end'] === undefined) return false;
+    if (!('text' in value) || value['text'] === undefined) return false;
+    if (!('targetLanguage' in value) || value['targetLanguage'] === undefined) return false;
     return true;
 }
 
@@ -97,12 +76,9 @@ export function TranslationRequestFromJSONTyped(json: any, ignoreDiscriminator: 
     }
     return {
         
-        'documentId': json['document_id'],
-        'collectionId': json['collection_id'] == null ? undefined : json['collection_id'],
-        'chunkId': json['chunk_id'],
-        'start': json['start'],
-        'end': json['end'],
-        'targetLanguage': json['target_language'] == null ? undefined : json['target_language'],
+        'text': json['text'],
+        'targetLanguage': json['target_language'],
+        'sourceLanguageHint': json['source_language_hint'] == null ? undefined : json['source_language_hint'],
     };
 }
 
@@ -117,12 +93,9 @@ export function TranslationRequestToJSONTyped(value?: TranslationRequest | null,
 
     return {
         
-        'document_id': value['documentId'],
-        'collection_id': value['collectionId'],
-        'chunk_id': value['chunkId'],
-        'start': value['start'],
-        'end': value['end'],
+        'text': value['text'],
         'target_language': value['targetLanguage'],
+        'source_language_hint': value['sourceLanguageHint'],
     };
 }
 

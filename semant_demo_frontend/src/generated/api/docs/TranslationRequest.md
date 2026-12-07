@@ -1,18 +1,15 @@
 
 # TranslationRequest
 
-A text of a document to translate, named only by where it is: from ``start`` in chunk ``chunk_id`` to ``end``, half-open, in UTF-16 code units of that chunk\'s text; ``end`` may run on into the following chunks (ADR 0006, ``documents/selection.py``). ``collection_id``: the collection the document is read through, which limits the text to the chunks linked to it; without one, the document must be public. The server reads the text itself.
+A text to translate, as the calling page shows it to the user: a reader selection, a passage of a search result or of the public document view. The page sends only text the user can already read; this API reads no document. ``source_language_hint``: an ISO 639 code such as a document\'s catalogue language, weak context only (the passage may be in another language or in several).
 
 ## Properties
 
 Name | Type
 ------------ | -------------
-`documentId` | string
-`collectionId` | string
-`chunkId` | string
-`start` | number
-`end` | number
+`text` | string
 `targetLanguage` | string
+`sourceLanguageHint` | string
 
 ## Example
 
@@ -21,12 +18,9 @@ import type { TranslationRequest } from ''
 
 // TODO: Update the object below with actual values
 const example = {
-  "documentId": null,
-  "collectionId": null,
-  "chunkId": null,
-  "start": null,
-  "end": null,
+  "text": null,
   "targetLanguage": null,
+  "sourceLanguageHint": null,
 } satisfies TranslationRequest
 
 console.log(example)

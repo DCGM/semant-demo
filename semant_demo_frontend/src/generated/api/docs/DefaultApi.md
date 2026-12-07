@@ -6703,7 +6703,7 @@ No authorization required
 
 Translate
 
-Translates a text of a document (#349), named by its chunk and UTF-16 offsets; the server reads the text from the document (through &#x60;&#x60;collection_id&#x60;&#x60;: only the collection\&#39;s chunks) and never takes source text from the client. A document the caller cannot read is 404 (a collection without sign-in 401); a range outside its passage\&#39;s text, running on beyond the collection\&#39;s chunks or without text 400; a chunk no longer there 404; a selection longer than the limit 413. One AI operation against the caller\&#39;s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+Translates a text the page shows the user (#349) into &#x60;&#x60;target_language&#x60;&#x60;; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\&#39;s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
 
 ### Example
 

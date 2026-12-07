@@ -97,7 +97,7 @@
             :annotation="textAnnotation"
             :chunk-class="chunkClass"
             :cited-chunk-id="citedChunkId"
-            :active-range="scanSync.sync.textFocus.value?.range ?? null"
+            :active-range="citedRange ?? scanSync.sync.textFocus.value?.range ?? null"
             :active-approximate="!!scanSync.sync.textFocus.value?.approximate"
             :page-marks="scanSync.sync.pageMarks.value"
             :reveal-inset="READER_COVERED_TOP"
@@ -175,7 +175,7 @@
 
       <AnnotationPopover
         ref="popoverRef"
-        :visible="annotations.hasSelection.value && annotations.selection.value !== focusTaggedSelection && annotations.selection.value !== translatedSelection"
+        :visible="annotations.hasSelection.value && annotations.selection.value !== focusTaggedSelection && annotations.selection.value !== popoverHiddenFor"
         :tags="tags"
         :selection="annotations.selection.value"
         :selected-text="selectedSpanText"
@@ -246,6 +246,7 @@ import useChunks from '../useChunks'
 import ChunkMembershipGutter from './ChunkMembershipGutter.vue'
 import ChunkSelectionBar from './ChunkSelectionBar.vue'
 import { DOCUMENT_SIDEBAR_PANELS } from './documentSidebar'
+import { useDocumentsStore } from 'src/features/documents/documentsStore'
 import { useTranslationStore } from 'src/features/translation/translationStore'
 import DocumentTextPane from './DocumentTextPane.vue'
 import type { DocumentTextPaneApi, TextPaneAnnotation, TextSelection } from './documentTextPane'
@@ -253,7 +254,7 @@ import type { ChunkRange, TextPoint } from './readerOffsets'
 import ReaderToolbar from './ReaderToolbar.vue'
 import { getLastUsedTagId, setLastUsedTagId } from 'src/features/annotations/lastUsedTag'
 import {
-  gapSize, missingChunksText, selectionInDisplayedChunks, selectionText,
+  gapSize, missingChunksText, rangeOrders, selectionInDisplayedChunks, selectionText,
   shortestMarker, memoizeVisibleSpansByChunkId
 } from './readerOffsets'
 import { useChunkMembership } from './useChunkMembership'
@@ -423,10 +424,13 @@ const chunkClass = (chunk: CollectionChunk) => ({
 })
 // Citation highlighting is not an annotation or a text selection.
 const citedChunkId = ref<string | null>(null)
+/** A cited exact range (a translation's source, #349), marked until the reader's next click or selection in the text. */
+const citedRange = shallowRef<ChunkRange | null>(null)
 let citationGeneration = 0
 watch(() => [props.collectionId, props.documentId], () => {
   citationGeneration++
   citedChunkId.value = null
+  citedRange.value = null
   scanSync.sync.clearCitationScan()
 })
 
@@ -478,6 +482,7 @@ watch(requestedCitation, async (citation) => {
   const generation = ++citationGeneration
   const mark = interactionMark()
   citedChunkId.value = null
+  citedRange.value = null
   scanSync.sync.clearCitationScan()
   if (!citation || citation.documentId !== props.documentId || citation.collectionId !== props.collectionId) return
   await textLoaded
@@ -486,6 +491,11 @@ watch(requestedCitation, async (citation) => {
     if (!chunkWindow.findChunk(citation.chunkId) && citation.order != null) {
       await chunkWindow.loadUntil(citation.order)
     }
+    // A range running on into later chunks: those are loaded too, to mark all of it.
+    const endOrder = citation.range?.endOrder
+    if (endOrder != null && !displayChunks.value.some(c => c.order === endOrder)) {
+      await chunkWindow.loadUntil(endOrder)
+    }
   } catch {
     // Unavailable or unauthorized chunks have no evidence to highlight.
     return
@@ -493,6 +503,17 @@ watch(requestedCitation, async (citation) => {
   if (generation !== citationGeneration || !chunkWindow.findChunk(citation.chunkId)) return
   await nextTick()
   if (generation !== citationGeneration) return
+  if (citation.range) {
+    // An exact range (a translation's source, #349): marked in the text and outlined on the scan.
+    const range = { chunkId: citation.chunkId, start: citation.range.start, end: citation.range.end }
+    citedRange.value = range
+    const untouched = mark === interactionMark()
+    if (untouched) textPane.value?.revealRange(range)
+    void scanLoaded.then(() => {
+      if (generation === citationGeneration) void scanSync.sync.showCitationOnScan(range, { focus: untouched })
+    })
+    return
+  }
   citedChunkId.value = citation.chunkId
   // The reader clicked or selected while its text loaded: the outline is drawn, nothing moves (#891).
   const untouched = mark === interactionMark()
@@ -627,6 +648,7 @@ async function onScanPage (page: DocumentPage, index: number) {
 /** A text click or selection on the scan; one made before the scan's pages are known waits for them (#790). */
 function showInteractionOnScan (range: ChunkRange) {
   ++readerInteractions
+  citedRange.value = null
   void scanLoaded.then(() => scanSync.sync.showTextOnScan(range))
 }
 
@@ -847,6 +869,8 @@ function cancelPendingClick(): boolean {
 
 function onDocumentPointerDown(e: PointerEvent) {
   cancelPendingClick()
+  // The popover closed for Translate opens again for a click on the selection or its handles.
+  if ((e.target as HTMLElement | null)?.closest?.('.is-selected, .selection-handle')) popoverHiddenFor.value = null
   pointerDown = e.button === 0
     ? { x: e.clientX, y: e.clientY, onHandle: !!(e.target as HTMLElement).closest('.selection-handle') }
     : null
@@ -1013,23 +1037,36 @@ const offeredFocus = computed((): ReaderFocus | null => {
     end: anchored.end,
     spanId,
     tagId: spanId ? sel.tagId ?? null : null,
-    text: selectedSpanText.value
+    text: selectedSpanText.value,
+    ...rangeOrders(anchored, displayChunks.value)
   }
 })
 watch(offeredFocus, setReaderFocus, { immediate: true })
 
 // Translate (#349): the offered selection, read by the server from the collection's passages as
 // the chat reads it, translated in the sidebar's Translation tool. Only on the user's request.
-// The popover closes for the translated selection, which stays selected (the chat may still ask
-// about it); a new selection opens it again.
+// The popover closes so the sidebar is not covered; the selection stays (the chat may still ask
+// about it), and a click on it, a drag of its handles or another selection opens the popover again.
 const translation = useTranslationStore()
-const translatedSelection = shallowRef<NonNullable<typeof annotations.selection.value> | null>(null)
+const popoverHiddenFor = shallowRef<NonNullable<typeof annotations.selection.value> | null>(null)
 function onTranslateSelection () {
   const focus = offeredFocus.value
   if (!focus) return
   const { documentId, collectionId, chunkId, start, end, text } = focus
-  translatedSelection.value = annotations.selection.value
-  void translation.translate({ documentId, collectionId, chunkId, start, end, text })
+  popoverHiddenFor.value = annotations.selection.value
+  // The document's catalogue language is the model's hint; the text may be in another.
+  const shown = useDocumentsStore().activeDocument
+  void translation.translate({
+    documentId,
+    collectionId,
+    chunkId,
+    start,
+    end,
+    text,
+    order: focus.order ?? null,
+    endOrder: focus.endOrder ?? null,
+    languageHint: shown?.id === documentId ? shown.language ?? null : null
+  })
   rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.translation)
 }
 // A selection left out of the chat (×) is offered again once it has ended and is made again.
@@ -1182,7 +1219,7 @@ const onEscape = (e: KeyboardEvent) => {
     annotations.clearSelection()
   } else if (tagNav.focusedTagId.value && !(e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]')) {
     tagNav.setFocusedTagId(null)
-  } else if (citedChunkId.value && !(e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]')) {
+  } else if ((citedChunkId.value || citedRange.value) && !(e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]')) {
     clearReaderCitation()
   }
 }

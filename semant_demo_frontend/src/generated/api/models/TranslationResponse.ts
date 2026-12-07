@@ -14,63 +14,11 @@
 
 import { mapValues } from '../runtime';
 /**
- * The translation of the requested range. The range is echoed (``document_id`` …
- * ``end``) so a client can tell which source a late answer belongs to; ``chunk_ids`` are the
- * chunks it covers, in document order. ``source_text`` is the text the server read and
- * translated; ``source_language`` the document's language from its metadata (None: unknown,
- * left to the model). A translation is generated text, not a replacement of the source.
+ * The translation, in ``target_language``: generated text, not a replacement of the source.
  * @export
  * @interface TranslationResponse
  */
 export interface TranslationResponse {
-    /**
-     * 
-     * @type {string}
-     * @memberof TranslationResponse
-     */
-    documentId: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof TranslationResponse
-     */
-    collectionId?: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof TranslationResponse
-     */
-    chunkId: string;
-    /**
-     * 
-     * @type {number}
-     * @memberof TranslationResponse
-     */
-    start: number;
-    /**
-     * 
-     * @type {number}
-     * @memberof TranslationResponse
-     */
-    end: number;
-    /**
-     * 
-     * @type {Array<string>}
-     * @memberof TranslationResponse
-     */
-    chunkIds: Array<string>;
-    /**
-     * 
-     * @type {string}
-     * @memberof TranslationResponse
-     */
-    sourceText: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof TranslationResponse
-     */
-    sourceLanguage?: string | null;
     /**
      * 
      * @type {TranslationResponseTargetLanguageEnum}
@@ -104,12 +52,6 @@ export type TranslationResponseTargetLanguageEnum = typeof TranslationResponseTa
  * Check if a given object implements the TranslationResponse interface.
  */
 export function instanceOfTranslationResponse(value: object): value is TranslationResponse {
-    if (!('documentId' in value) || value['documentId'] === undefined) return false;
-    if (!('chunkId' in value) || value['chunkId'] === undefined) return false;
-    if (!('start' in value) || value['start'] === undefined) return false;
-    if (!('end' in value) || value['end'] === undefined) return false;
-    if (!('chunkIds' in value) || value['chunkIds'] === undefined) return false;
-    if (!('sourceText' in value) || value['sourceText'] === undefined) return false;
     if (!('targetLanguage' in value) || value['targetLanguage'] === undefined) return false;
     if (!('translation' in value) || value['translation'] === undefined) return false;
     return true;
@@ -125,14 +67,6 @@ export function TranslationResponseFromJSONTyped(json: any, ignoreDiscriminator:
     }
     return {
         
-        'documentId': json['document_id'],
-        'collectionId': json['collection_id'] == null ? undefined : json['collection_id'],
-        'chunkId': json['chunk_id'],
-        'start': json['start'],
-        'end': json['end'],
-        'chunkIds': json['chunk_ids'],
-        'sourceText': json['source_text'],
-        'sourceLanguage': json['source_language'] == null ? undefined : json['source_language'],
         'targetLanguage': json['target_language'],
         'translation': json['translation'],
     };
@@ -149,14 +83,6 @@ export function TranslationResponseToJSONTyped(value?: TranslationResponse | nul
 
     return {
         
-        'document_id': value['documentId'],
-        'collection_id': value['collectionId'],
-        'chunk_id': value['chunkId'],
-        'start': value['start'],
-        'end': value['end'],
-        'chunk_ids': value['chunkIds'],
-        'source_text': value['sourceText'],
-        'source_language': value['sourceLanguage'],
         'target_language': value['targetLanguage'],
         'translation': value['translation'],
     };
