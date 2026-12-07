@@ -1,0 +1,74 @@
+# Read aloud (#350): the speech models, voices and languages the server allows.
+# Called through OpenRouter's OpenAI-compatible POST {OPENAI_API_URL}/audio/speech, which
+# returns raw audio. Desk review 2026-12-07; revalidate against
+# GET https://openrouter.ai/api/v1/audio/speech/models before changing.
+#
+# - languages: ISO 639-1 codes the model may speak, each with the reviewed preset voices
+#   for it (the first is the default). OpenRouter's voice lists carry no language, so this
+#   table is the source; a language with no voice is not offered for the model.
+# - language_option: the provider option that names the language, when the provider takes
+#   one (OpenRouter has no top-level language field); otherwise the text and the voice decide.
+# - price: OpenRouter's listed price. `per_character` of input text, or `per_token`
+#   (USD per token of input text and of output audio, with `output_tokens_per_second` to
+#   estimate the audio tokens from its duration). OpenRouter reports no cost for a raw-audio
+#   response, so every charge is this estimate; it is not a bill.
+default: elevenlabs/eleven-flash-v2.5
+models:
+  elevenlabs/eleven-flash-v2.5:
+    label: ElevenLabs Flash v2.5
+    provider: elevenlabs
+    response_format: mp3
+    language_option: elevenlabs.language_code
+    price:
+      per_character: 0.00004
+    # Multilingual voices: every voice speaks every language of the model.
+    languages:
+      cs: [sarah, george, alice, brian, laura, daniel, matilda, will]
+      sk: [sarah, george, alice, brian, laura, daniel, matilda, will]
+      pl: [sarah, george, alice, brian, laura, daniel, matilda, will]
+      de: [sarah, george, alice, brian, laura, daniel, matilda, will]
+      en: [sarah, george, alice, brian, laura, daniel, matilda, will]
+      fr: [sarah, george, alice, brian, laura, daniel, matilda, will]
+  google/gemini-3.8-flash-lite-tts:
+    label: Google Gemini 3.8 Flash-Lite TTS
+    provider: google
+    # Gemini rejects mp3; wav is 24 kHz mono 16-bit PCM.
+    response_format: wav
+    price:
+      per_token:
+        input: 0.0000005
+        output: 0.000006
+        output_tokens_per_second: 25
+        input_chars_per_token: 4
+    languages:
+      cs: [Kore, Puck, Charon, Aoede, Leda, Orus]
+      sk: [Kore, Puck, Charon, Aoede, Leda, Orus]
+      pl: [Kore, Puck, Charon, Aoede, Leda, Orus]
+      de: [Kore, Puck, Charon, Aoede, Leda, Orus]
+      en: [Kore, Puck, Charon, Aoede, Leda, Orus]
+      fr: [Kore, Puck, Charon, Aoede, Leda, Orus]
+  mistralai/voxtral-mini-tts-3-0:
+    label: Mistral Voxtral TTS 3
+    provider: mistral
+    response_format: mp3
+    price:
+      per_character: 0.000013
+    # Mistral documents no Czech or Slovak preset voice (cloning only): not offered.
+    languages:
+      en: [voice_478, voice_485, voice_447, voice_3150, voice_1787, voice_1788]
+      de: [voice_481]
+      fr: [voice_592, voice_589, voice_3137, voice_3141]
+      pl: [voice_3154]
+voice_labels:
+  voice_478: Sheila (US)
+  voice_485: Rob (US)
+  voice_447: Margaret (US)
+  voice_3150: James (US)
+  voice_1787: Mary (UK)
+  voice_1788: David (UK)
+  voice_481: Heidi
+  voice_592: Marie
+  voice_589: Lea
+  voice_3137: Manon
+  voice_3141: Camille
+  voice_3154: Leon

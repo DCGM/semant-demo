@@ -93,6 +93,8 @@ All URIs are relative to *http://localhost*
 | [**suggestSpansThoroughApiAiSuggestSpansThoroughPost**](DefaultApi.md#suggestspansthoroughapiaisuggestspansthoroughpost) | **POST** /api/ai/suggest_spans/thorough | Suggest Spans Thorough |
 | [**textUploadAvailabilityApiTextDocumentsAvailabilityGet**](DefaultApi.md#textuploadavailabilityapitextdocumentsavailabilityget) | **GET** /api/text_documents/availability | Text Upload Availability |
 | [**translateApiTranslationPost**](DefaultApi.md#translateapitranslationpost) | **POST** /api/translation | Translate |
+| [**ttsCapabilitiesApiTtsCapabilitiesGet**](DefaultApi.md#ttscapabilitiesapittscapabilitiesget) | **GET** /api/tts/capabilities | Tts Capabilities |
+| [**ttsSegmentApiTtsSegmentPost**](DefaultApi.md#ttssegmentapittssegmentpost) | **POST** /api/tts/segment | Tts Segment |
 | [**unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete**](DefaultApi.md#unsharecollectionapiusercollectionscollectionidshareuseriddelete) | **DELETE** /api/user_collections/{collection_id}/share/{user_id} | Unshare Collection |
 | [**updateAttributeApiUserCollectionsCollectionIdAttributesAttributeIdPatch**](DefaultApi.md#updateattributeapiusercollectionscollectionidattributesattributeidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id} | Update Attribute |
 | [**updateAttributeValueApiUserCollectionsCollectionIdAttributesAttributeIdValuesValueIdPatch**](DefaultApi.md#updateattributevalueapiusercollectionscollectionidattributesattributeidvaluesvalueidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id}/values/{value_id} | Update Attribute Value |
@@ -6749,6 +6751,138 @@ example().catch(console.error);
 ### Return type
 
 [**TranslationResponse**](TranslationResponse.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## ttsCapabilitiesApiTtsCapabilitiesGet
+
+> SpeechCapabilities ttsCapabilitiesApiTtsCapabilitiesGet()
+
+Tts Capabilities
+
+The speech models, languages and voices the server allows, and whether it can synthesize.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TtsCapabilitiesApiTtsCapabilitiesGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new DefaultApi();
+
+  try {
+    const data = await api.ttsCapabilitiesApiTtsCapabilitiesGet();
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+[**SpeechCapabilities**](SpeechCapabilities.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## ttsSegmentApiTtsSegmentPost
+
+> SpeechSegmentResponse ttsSegmentApiTtsSegmentPost(speechSegmentRequest)
+
+Tts Segment
+
+The next segment of a source read aloud (#350); signed in or not. A &#x60;&#x60;document&#x60;&#x60; source is read under the caller\&#39;s access to the document (and collection), checked for every segment: 404 when it is not readable (any more). A &#x60;&#x60;text&#x60;&#x60; source is spoken as given and reads no document. An unsupported model, language or voice is 422. One AI operation against the caller\&#39;s daily allowance (429 when refused); a failed synthesis 502, an unconfigured server 503.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TtsSegmentApiTtsSegmentPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // SpeechSegmentRequest
+    speechSegmentRequest: ...,
+  } satisfies TtsSegmentApiTtsSegmentPostRequest;
+
+  try {
+    const data = await api.ttsSegmentApiTtsSegmentPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **speechSegmentRequest** | [SpeechSegmentRequest](SpeechSegmentRequest.md) |  | |
+
+### Return type
+
+[**SpeechSegmentResponse**](SpeechSegmentResponse.md)
 
 ### Authorization
 

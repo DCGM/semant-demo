@@ -187,6 +187,9 @@ If unset, `quasar.config.js` uses `http://localhost:8000`, which only suits loca
 | `LLM_MODELS_CONFIG` | `configs/llm_models.yaml` | Server-side model, reasoning profile, temperature support, price estimate (or `local_rate` of a self-hosted tier), permitted feature tiers and per-feature limits ([ARCHITECTURE.md](ARCHITECTURE.md#llm-gateway-adaptersllm)). Shipped tiers use OpenRouter; see [the October 2026 review](LLM_MODEL_SELECTION_2026-10.md). |
 | `LLM_TIMEOUT_SECONDS` / `LLM_MAX_RETRIES` | `120` / `1` | Timeout and SDK retries of one LLM provider request (Ollama does not retry) |
 | `OPENAI_API_KEY` / `OPENAI_API_URL` | empty / `https://openrouter.ai/api/v1` | **OpenRouter key and endpoint required by all shipped LLM tiers.** The adapter is OpenAI-compatible; override the endpoint only when custom models/credentials support it. |
+| `TTS_MODELS_CONFIG` | `configs/tts_models.yaml` | Read aloud (#350): the allowed OpenRouter speech models, their languages and preset voices, output formats and listed prices ([ARCHITECTURE.md](ARCHITECTURE.md#read-aloud-featurestts-adapterstts-openrouterpy-adapterssqltts_eventspy)). Uses `OPENAI_API_KEY` / `OPENAI_API_URL`. |
+| `TTS_TIMEOUT_SECONDS` / `TTS_SEGMENT_CHARS` / `TTS_FIRST_SEGMENT_CHARS` | `60` / `600` / `250` | Timeout of one synthesis request; longest segment synthesized at once, and the shorter first segment of a playback |
+| `TTS_FINGERPRINT_KEY` | derived from `JWT_SECRET` | Key of the HMAC fingerprints of synthesized text in speech telemetry; set it to keep fingerprints comparable when `JWT_SECRET` changes |
 | `OLLAMA_URLS` | `http://localhost:11434` | Default endpoint of `ollama` tiers (only the first URL is used) |
 | `GOOGLE_API_KEY` | empty | Key of `google` tiers |
 | `RAG_CONFIGS_PATH` | `configs/rag/demo_configs` | Directory of the RAG configurations offered to users |

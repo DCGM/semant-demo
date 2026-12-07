@@ -22,6 +22,8 @@ from semant_demo.adapters.sql.ai_runs import AiRunRepository
 from semant_demo.adapters.sql.saved_selections import SavedSelectionRepository
 from semant_demo.adapters.sql.quota import QuotaLedger
 from semant_demo.adapters.sql.tenant_activity import TenantActivity
+from semant_demo.adapters.sql.tts_events import TtsEventRepository
+from semant_demo.adapters.tts.openrouter import OpenRouterSpeech
 from semant_demo.adapters.topicer.client import TopicerClient
 from semant_demo.adapters.weaviate.analytics import CorpusAnalyticsRepository
 from semant_demo.adapters.weaviate.client import connect_weaviate
@@ -38,6 +40,8 @@ from semant_demo.features.analytics.service import OverviewCache
 from semant_demo.features.annotations.enrichment import AnnotationVector, Enrichment, load_annotation_vector_settings
 from semant_demo.features.quota.service import QuotaPolicy
 from semant_demo.features.rag.registry import RagRegistry
+from semant_demo.features.tts.catalog import TtsCatalog
+from semant_demo.features.tts.service import SpeechService, TtsSettings
 from semant_demo.features.search.vectors import (
     Embedder, EmbeddingSettings, SearchVectors, load_search_vectors_settings,
 )
@@ -219,6 +223,8 @@ class AppResources:
     annotation_enrichment: Enrichment = field(default_factory=Enrichment.disabled)
     """What span writes derive, decided by the annotation collection's schema at connect."""
     rag: RagRegistry = field(default_factory=RagRegistry)
+    speech: SpeechService | None = None
+    """Read aloud (#350); built by ``create``."""
     weaviate: WeaviateRepositories | None = None
     _summarizer: TemplatedSearchResultsSummarizer | None = None
     _document_summarizer: TemplatedDocumentSummarizer | None = None
@@ -229,8 +235,8 @@ class AppResources:
         """Construct resources without connecting to any external service.
 
         Raises ``LlmConfigurationError`` when the model tier catalog is invalid,
-        ``ValidationError`` when the search or annotation vector configuration is, and ``ValueError``
-        for invalid LLM quota or Topicer limit settings.
+        ``ValidationError`` when the search or annotation vector configuration or the speech model
+        catalog is, and ``ValueError`` for invalid LLM quota or Topicer limit settings.
         """
         quota_policy = QuotaPolicy.from_config(config)
         llm = LlmGateway(ModelCatalog.load(config.LLM_MODELS_CONFIG), ProviderSettings.from_config(config),
@@ -250,7 +256,11 @@ class AppResources:
                    tenant_activity=TenantActivity(session_maker, config.ANNOTATION_TENANT_TOUCH_SECONDS),
                    attributes=AttributeRepository(session_maker),
                    ai_runs=AiRunRepository(session_maker),
-                   saved_selections=SavedSelectionRepository(session_maker))
+                   saved_selections=SavedSelectionRepository(session_maker),
+                   speech=SpeechService(TtsCatalog.load(config.TTS_MODELS_CONFIG),
+                                        OpenRouterSpeech(config.OPENAI_API_KEY, config.OPENAI_API_URL or None,
+                                                         config.TTS_TIMEOUT_SECONDS, transport=llm_transport),
+                                        TtsEventRepository(session_maker), TtsSettings.from_config(config)))
 
     async def connect_weaviate(self, connector: WeaviateConnector = connect_weaviate) -> None:
         """Open the application's Weaviate client; raises if it cannot be connected.
@@ -313,4 +323,6 @@ class AppResources:
         finally:
             # Settlements of operations whose requests were cancelled write to SQL.
             await self.llm.wait_for_settlements()
+            if self.speech is not None:
+                await self.speech.speech.aclose()
             await self.engine.dispose()

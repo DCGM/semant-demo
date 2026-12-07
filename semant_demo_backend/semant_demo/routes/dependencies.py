@@ -24,6 +24,7 @@ from semant_demo.features.saved_selections.service import SavedSelectionStore
 from semant_demo.features.quota.service import QuotaPolicy
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.search.vectors import SearchVectors
+from semant_demo.features.tts.service import SpeechService
 from semant_demo.features.rag.registry import RagRegistry
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -133,6 +134,12 @@ def get_span_chat(connection: HTTPConnection) -> FeatureChat:
 
 def get_llm(connection: HTTPConnection) -> LlmGateway:
     return get_resources(connection).llm
+
+def get_speech(connection: HTTPConnection) -> SpeechService:
+    speech = get_resources(connection).speech
+    if speech is None:
+        raise HTTPException(status_code=503, detail="Application is not started.")
+    return speech
 
 async def get_summarizer(connection: HTTPConnection) -> TemplatedSearchResultsSummarizer:
     return get_resources(connection).get_summarizer()
