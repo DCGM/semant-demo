@@ -68,7 +68,7 @@
             :unelevated="statusActive(option.value)"
             :outline="!statusActive(option.value)"
             :color="statusActive(option.value) ? 'primary' : 'grey-8'"
-            :icon="statusActive(option.value) ? 'check' : undefined"
+            :class="{ 'concordance-toolbar__status-btn--active': statusActive(option.value) }"
             :label="option.label"
             :aria-pressed="statusActive(option.value) ? 'true' : 'false'"
             :disable="filters.types.length === 1 && statusActive(option.value)"
@@ -898,10 +898,13 @@ const shownLabel = computed(() => {
   padding: 0 12px;
 }
 
-/* The check mark and the label stay on one line, whatever the width. */
-.concordance-toolbar__status :deep(.q-btn__content) {
-  flex-wrap: nowrap;
-  white-space: nowrap;
+/*
+ * The fill alone says which statuses are chosen: no icon, so toggling never changes a width.
+ * The sole chosen status cannot be switched off, but it stays as filled as the others.
+ */
+.concordance-toolbar__status :deep(.concordance-toolbar__status-btn--active.disabled) {
+  opacity: 1 !important;
+  cursor: default !important;
 }
 
 .concordance-toolbar__more-group {
