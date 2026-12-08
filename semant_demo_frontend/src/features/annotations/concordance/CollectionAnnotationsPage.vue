@@ -484,7 +484,7 @@
     <!-- Asking AI (#679, #978): about the open annotation (one conversation per annotation), the
          checked annotations or every filtered annotation. The workspace's only AI panel. -->
     <RightSidebarPanel :id="AI_PANEL_ID" label="AI Chat" icon="forum" :order="2"
-      :disabled="!selection.focused && !selection.size && !store.total"
+      :disabled="!selection.focused && !selection.size && !store.total" :not-default="!selection.focused"
       :busy="discussion.isStreaming.value || setChat.isStreaming.value" fill>
       <AnnotationChatPanel
         v-model:scope="chatScope"

@@ -173,6 +173,8 @@ import NotesPanel from 'src/features/notes/NotesPanel.vue'
 | `icon` | `string` | Icon in the rail ([Material icon](https://fonts.google.com/icons) name). |
 | `order` | `number` | Optional, default `0`. Panels are sorted in ascending order. |
 | `busy` | `boolean` | Optional. Shows a small spinner (and `aria-busy`) on the rail icon while work of the tool is under way, so it is seen from other panels too. |
+| `disabled` | `boolean` | Optional. The icon stays on the rail, greyed and not selectable; the content is not shown. |
+| `notDefault` | `boolean` | Optional. The panel is not the default (shown while none was chosen) as long as another enabled panel can be; chosen, it is shown. The annotation workspace's *AI Chat* uses it while no row is open, so *Statistics* stays the default (#978). |
 | `fill` | `boolean` | Optional. The content gets exactly the sidebar's height and is not scrolled by the sidebar; for a tool that scrolls parts of itself (the document's AI Chat keeps its controls and question input in view and scrolls only the conversation). |
 
 `label`, `icon`, `order` and `busy` follow the props; `id` is fixed when the panel mounts.
