@@ -124,7 +124,7 @@ const MISSING_LABELS: Record<Dimension, string> = {
   language: 'Unknown language'
 }
 
-function lineLabel (dimension: CrosstabDimension, value: string | null, labels: Labels, attributes: Attribute[]): string {
+export function lineLabel (dimension: CrosstabDimension, value: string | null, labels: Labels, attributes: Attribute[]): string {
   const attributeId = attributeIdOf(dimension)
   if (attributeId) {
     if (value === null) return 'Not assigned'

@@ -61,7 +61,7 @@
           <q-item-section side class="saved-filters__check"><q-icon name="bookmark_add" color="primary" size="sm" /></q-item-section>
           <q-item-section class="text-primary">
             Save current filters…
-            <q-item-label v-if="!saved.savable" caption>Find similar ranks by one annotation and cannot be saved; go back to the previous view first</q-item-label>
+            <q-item-label v-if="!saved.savable" caption>{{ saved.unsavableReason }}</q-item-label>
           </q-item-section>
         </q-item>
       </q-list>

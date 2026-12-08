@@ -32,11 +32,19 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
   const active = computed(() => items.value.find(s => s.id === activeId.value) ?? null)
   const current = computed(() => liveQueryOf(concordance.filters, concordance.shownAttributeIds))
   /** The workspace no longer shows the active live filter as saved. */
-  /** Find similar is never saved (its source is one annotation), so it always counts as a change. */
+  /** Find similar is never saved (its source is one annotation), nor is a fixed set of annotations
+   * (#821), so either always counts as a change. */
   const modified = computed(() => !!active.value?.query &&
-    (!!concordance.filters.similarTo || !sameQuery(current.value, active.value.query)))
-  /** The current filters can be saved: not while Find similar ranks by a source annotation. */
-  const savable = computed(() => !concordance.filters.similarTo)
+    (!!concordance.filters.similarTo || !!concordance.filters.only || !sameQuery(current.value, active.value.query)))
+  /** The current filters can be saved: not while Find similar ranks by a source annotation, nor while
+   * the list is restricted to a fixed set of annotations (a live filter is evaluated again, #825). */
+  const savable = computed(() => !concordance.filters.similarTo && !concordance.filters.only)
+  /** Why the current filters cannot be saved; null when they can. */
+  const unsavableReason = computed(() => concordance.filters.similarTo
+    ? 'Find similar ranks by one annotation and cannot be saved; go back to the previous view first'
+    : concordance.filters.only
+      ? 'A fixed set of annotations is not a live filter and cannot be saved; remove the "Only" filter first'
+      : null)
 
   function keep (selection: SavedSelection) {
     items.value = [...items.value.filter(s => s.id !== selection.id), selection].sort(byName)
@@ -148,5 +156,5 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
     activeId.value = null
   }
 
-  return { collectionId, items, loading, error, activeId, active, modified, savable, load, saveAs, update, rename, remove, open, discard, close, clear }
+  return { collectionId, items, loading, error, activeId, active, modified, savable, unsavableReason, load, saveAs, update, rename, remove, open, discard, close, clear }
 })

@@ -65,6 +65,7 @@
       :assign-attribute="assignReportAttribute"
       @select-all="selectAllMatches"
       @clear="clearSelection"
+      @show-only="showOnlySelected"
       @deselect-hidden="store.deselectHidden"
       @reload-shown="store.loadShown"
       @review="(action, tagId) => reviewSelection(action, tagId)"
@@ -112,15 +113,28 @@
         </q-btn>
       </span>
       </template>
-      <span v-else-if="statisticsSummary" data-testid="statistics-summary">
+      <span v-else-if="statisticsSummary && !comparing" data-testid="statistics-summary">
         <strong data-testid="statistics-total">{{ formatCount(statisticsSummary.total) }}</strong>
         {{ statisticsSummary.total === 1 ? 'annotation' : 'annotations' }}{{ statisticsSummary.topK ? ` in the top ${statisticsSummary.k} by similarity` : '' }}
         in <strong data-testid="statistics-documents">{{ statisticsSummary.documents == null ? '—' : formatCount(statisticsSummary.documents) }}</strong>
         {{ statisticsSummary.documents == null ? 'source documents (not available for this query)' : statisticsSummary.documents === 1 ? 'source document' : 'source documents' }}
         <span class="text-grey-8">· {{ statisticsStatuses }} · shares {{ statisticsSummary.denominator }}</span>
       </span>
-      <q-spinner v-if="statisticsView && statisticsLoading" color="primary" size="1.2em" aria-label="Loading statistics" />
+      <q-spinner v-if="statisticsView && (comparing ? comparisonLoading : statisticsLoading)" color="primary" size="1.2em" aria-label="Loading statistics" />
       <q-space />
+      <q-btn
+        v-if="statisticsView && !comparing"
+        flat
+        dense
+        no-caps
+        color="primary"
+        icon="compare_arrows"
+        label="Compare subsets"
+        data-testid="statistics-compare-open"
+        @click="showCompare(compareA, compareB, compareDimension)"
+      >
+        <q-tooltip>Compare two subsets: the current filters, the selection or saved filters, with their overlap</q-tooltip>
+      </q-btn>
       <q-btn
         v-if="!statisticsView"
         flat
@@ -137,8 +151,28 @@
       <PagerButtons v-if="store.total > PAGE_SIZE && !statisticsView" />
     </div>
 
+    <CompareView
+      v-if="statisticsView && comparing"
+      class="q-mt-md"
+      :choices="subsetChoiceList"
+      :a="compareA"
+      :b="compareB"
+      :dimension="compareDimension"
+      :comparison="comparison"
+      :error="comparisonError"
+      :unavailable="comparisonUnavailable"
+      :stale="comparisonLoading"
+      :tags="tags"
+      :documents="store.documents"
+      :attributes="attributesStore.attributes"
+      @subsets="(a, b) => showCompare(a, b, compareDimension)"
+      @dimension="d => showCompare(compareA, compareB, d)"
+      @drill="drillFromComparison"
+      @retry="loadComparison"
+      @close="showView('statistics')"
+    />
     <AnnotationStatisticsPanel
-      v-if="statisticsView"
+      v-else-if="statisticsView"
       class="q-mt-md"
       :filters="store.filters"
       :statistics="statistics"
@@ -537,7 +571,7 @@ import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from '
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
-  RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type Attribute, type AttributeAssignResult
+  RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type ComparisonPart, type Attribute, type AttributeAssignResult
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, errorStatus } from 'src/shared/api'
 import { spanWriteWarning } from 'src/shared/writeOutcome'
@@ -554,10 +588,15 @@ import { useTagsStore } from 'src/features/annotations/tagsStore'
 import { MAX_SELECTION, useAnnotationSelectionStore } from 'src/features/annotations/annotationSelectionStore'
 import ConcordanceFilterChips from './ConcordanceFilterChips.vue'
 import AnnotationStatisticsPanel from '../statistics/AnnotationStatisticsPanel.vue'
+import CompareView from '../statistics/CompareView.vue'
+import {
+  QUERY, defaultOther, isSubset, partLabel, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
+} from '../statistics/compare'
+import { useAnnotationComparison } from '../statistics/useAnnotationComparison'
 import AnnotationStatisticsSidebar from '../statistics/AnnotationStatisticsSidebar.vue'
 import { STATUS_LABELS, STATUS_ORDER, attributeFacetName, countedAttributeIds, formatCount, summaryOf } from '../statistics/statistics'
 import { useAnnotationStatistics } from '../statistics/useAnnotationStatistics'
-import { isCrosstabDimension, type CrosstabDimension } from '../statistics/crosstab'
+import { dimensionLabel, isCrosstabDimension, type CrosstabDimension } from '../statistics/crosstab'
 import { useAnnotationCrosstab } from '../statistics/useAnnotationCrosstab'
 import type { ConcordanceFilters } from './concordanceStore'
 import SimilarSourceBar from './SimilarSourceBar.vue'
@@ -581,7 +620,7 @@ import {
   rangeBetween, rangeText, sameRange, stepBoundary, type BoundaryHandle, type BoundaryRange, type BoundaryUnit
 } from './boundaryEdit'
 import { useAnnotationReviewStore, type ReviewReport } from './annotationReviewStore'
-import { PAGE_SIZE, defaultFilters, useConcordanceStore } from './concordanceStore'
+import { PAGE_SIZE, defaultFilters, onlyChange, useConcordanceStore } from './concordanceStore'
 import { proximityLabel, rankedLabel, unsortableLabel } from './filterChips'
 import { formatWhen, personName } from './provenance'
 import { useUserStore } from 'src/features/auth/userStore'
@@ -618,6 +657,50 @@ const collectionId = computed(() => typeof route.params.collectionId === 'string
 // distribution in full with `&dimension=`). ──
 const router = useRouter()
 const statisticsView = computed(() => route.query.view === 'statistics')
+// ── Subset comparison (#821): `?view=statistics&compare=<dimension>&a=<subset>&b=<subset>`, a subset
+// being `query` (the current filters), `selection` or `saved:<id>`. ──
+const comparing = computed(() => statisticsView.value && typeof route.query.compare === 'string')
+const subsetContext = computed<SubsetContext>(() => ({
+  filters: store.filters, selectedIds: [...selection.ids], saved: savedFilters.items
+}))
+const subsetChoiceList = computed(() => subsetChoices(subsetContext.value))
+const compareA = computed<SubsetSpec>(() => (isSubset(route.query.a, subsetContext.value) ? route.query.a : QUERY))
+const compareB = computed<SubsetSpec | null>(() => {
+  const b = route.query.b
+  return isSubset(b, subsetContext.value) && b !== compareA.value ? b : null
+})
+const compareDimension = computed<CrosstabDimension>(() => {
+  const d = route.query.compare
+  return isCrosstabDimension(d, attributesStore.attributes) ? d : 'tag'
+})
+const comparedA = computed(() => (comparing.value ? subsetFilters(compareA.value, subsetContext.value) : null))
+const comparedB = computed(() => (comparing.value && compareB.value ? subsetFilters(compareB.value, subsetContext.value) : null))
+/** A chosen subset that cannot be compared now: the current filters rank, or the selection is empty. */
+const comparisonUnavailable = computed(() => {
+  for (const [name, spec] of [['A', compareA.value], ['B', compareB.value]] as const) {
+    const reason = spec && subsetChoiceList.value.find(c => c.value === spec)?.disabled
+    if (reason) return `Subset ${name} cannot be compared now: ${reason}.`
+  }
+  return null
+})
+const { comparison, loading: comparisonLoading, error: comparisonError, load: loadComparison, ids: comparisonIds } =
+  useAnnotationComparison(computed(() => (comparing.value && collectionId.value) || null), comparedA, comparedB, compareDimension)
+function showCompare (a: SubsetSpec, b: SubsetSpec | null, dimension: CrosstabDimension) {
+  const other = b ?? defaultOther(a, subsetContext.value)
+  void router.push({ query: { view: 'statistics', compare: dimension, a, ...(other ? { b: other } : {}) } })
+}
+/** Lists exactly the annotations of one part of the comparison (and value): their ids, then the list
+ * restricted to them (the *Only* filter); the selection is left as it is. */
+async function drillFromComparison (part: ComparisonPart, line: ComparisonLine | null) {
+  try {
+    const found = await comparisonIds(part, line ? line.value : undefined)
+    const label = partLabel(part, line, dimensionLabel(compareDimension.value, attributesStore.attributes))
+    void store.setFilters(onlyChange(found.ids, label, store.filters))
+    void router.push({ query: {} })
+  } catch (e) {
+    $q.notify({ type: 'warning', message: e instanceof Error ? e.message : 'The annotations could not be listed.' })
+  }
+}
 const statisticsDimension = computed<CrosstabDimension | null>(() => {
   const d = route.query.dimension
   return isCrosstabDimension(d, attributesStore.attributes) ? d : null
@@ -629,7 +712,7 @@ const statisticsBy = computed<CrosstabDimension | null>(() => {
 })
 // Read only while the view is shown (and again on every return to it).
 const { statistics, loading: statisticsLoading, error: statisticsError, load: loadStatistics } = useAnnotationStatistics(
-  computed(() => (statisticsView.value && collectionId.value) || null), computed(() => store.filters),
+  computed(() => (statisticsView.value && !comparing.value && collectionId.value) || null), computed(() => store.filters),
   computed(() => countedAttributeIds(attributesStore.attributes)))
 const statisticsSummary = computed(() => (statistics.value ? summaryOf(statistics.value) : null))
 /** The statuses counted, named on the summary line with the denominator. */
@@ -643,6 +726,7 @@ function countsChanged () {
   statisticsRefresh.value++
   if (statisticsView.value) void loadStatistics()
   if (statisticsView.value && statisticsBy.value) void loadCrosstab()
+  if (comparing.value) void loadComparison()
 }
 function showView (view: 'list' | 'statistics') {
   void router.push({ query: view === 'statistics' ? { view } : {} })
@@ -671,6 +755,10 @@ function openFromSidebar (dimension: CrosstabDimension | null) {
 /** An attribute's *All N values* opens its distribution in full (#820 gave attributes a detail). */
 function openAttributeFromSidebar (attributeId: string) {
   openFromSidebar(attributeFacetName(attributeId))
+}
+/** Lists exactly the selected annotations (#821), whatever the other filters were; the chip removes it. */
+function showOnlySelected () {
+  void store.setFilters(onlyChange([...selection.ids], 'Selected', store.filters))
 }
 /** Lists exactly a category's annotations: the query narrowed to it, then the list. */
 function drillFromStatistics (change: Partial<ConcordanceFilters>) {

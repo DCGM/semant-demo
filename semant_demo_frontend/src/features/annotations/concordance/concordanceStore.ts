@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import {
-  AnnotationSort, RetrievalMode, SpanType, TextScope, type AnnotatedDocument, type AnnotationFacets, type AnnotationFilters, type AnnotationListRow, type AnnotationPage,
+  AnnotationSort, RetrievalMode, SpanType, TextScope, type AnnotatedDocument, type AnnotationFacets, type AnnotationFilters, type AnnotationListRequest, type AnnotationListRow, type AnnotationPage,
   type AnnotationRanking, type AttributeAssignResult, type CollectionPerson, type DocumentFilters, type NearFilter
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, createContextGuard, createScope, errorStatus, isAbortError, useApi } from 'src/shared/api'
@@ -15,6 +15,13 @@ export const PAGE_SIZE = 50
 /** The `k` of a ranked query (#664) is not a toolbar choice (#716): the server default applies, and
  * results always report it as a bounded top-k. */
 export const DEFAULT_TOP_K = 100
+
+/** A fixed set of annotations the list is restricted to (#821). */
+export interface OnlyAnnotations {
+  ids: string[]
+  /** What the set is, for its filter chip (e.g. "Selected", "Only in A: Tag Citation"). */
+  label: string
+}
 
 /** What the concordance shows; every change goes back to the first page. */
 export interface ConcordanceFilters {
@@ -56,6 +63,16 @@ export interface ConcordanceFilters {
   similarTo: AnnotationListRow | null
   /** Mode `similar`: rank the source too. */
   includeSource: boolean
+  /** Only these annotations (#821): a fixed set, such as the selection or a part of a subset comparison,
+   * named by `label`; combined with the other filters. Null: no such restriction. */
+  only: OnlyAnnotations | null
+}
+
+/** The filter change that lists exactly the annotations `ids` (any status), whatever the other filters
+ * were: the selection on its own, or a part of a subset comparison (#821). The order is kept. */
+export function onlyChange (ids: string[], label: string, f: ConcordanceFilters): Partial<ConcordanceFilters> {
+  const { sort, sortAttribute, descending } = f
+  return { ...defaultFilters(), types: Object.values(SpanType), only: { ids: [...ids], label }, sort, sortAttribute, descending }
 }
 
 /** The filter change that drops the Find similar source. */
@@ -105,7 +122,8 @@ export function defaultFilters (): ConcordanceFilters {
     mode: RetrievalMode.lexical,
     k: DEFAULT_TOP_K,
     similarTo: null,
-    includeSource: false
+    includeSource: false,
+    only: null
   }
 }
 
@@ -140,7 +158,8 @@ export function annotationFilters (f: ConcordanceFilters): AnnotationFilters {
     documentFilters: normalizeDocumentFilters(f.documentFilters),
     attributeValues: f.attributeValues.length ? f.attributeValues : undefined,
     attributeUnassigned: f.attributeUnassigned.length ? f.attributeUnassigned : undefined,
-    near: f.near ?? undefined
+    near: f.near ?? undefined,
+    annotationIds: f.only ? f.only.ids : undefined
   }
 }
 
@@ -172,6 +191,21 @@ export function facetsRequest (f: ConcordanceFilters, attributeIds: string[]) {
     ranking: ranking(f),
     facets: ['tag', 'type', 'document', 'year', 'library', 'language',
       ...attributeIds.slice(0, MAX_FACET_ATTRIBUTES).map(id => `attribute:${id}`)]
+  }
+}
+
+/** One page of the concordance filters as a request body (#821): for a list restricted to more
+ * annotations (`only`) than a URL can carry. */
+function listRequest (f: ConcordanceFilters, offset: number): AnnotationListRequest {
+  const ranked = ranking(f)
+  return {
+    ...annotationFilters(f),
+    ranking: ranked,
+    sort: ranked ? undefined : f.sort,
+    sortAttribute: !ranked && f.sort === AnnotationSort.attribute ? f.sortAttribute : undefined,
+    descending: !ranked && f.descending,
+    limit: PAGE_SIZE,
+    offset
   }
 }
 
@@ -398,32 +432,36 @@ export const useConcordanceStore = defineStore('concordance', () => {
     const ranked = ranking(f)
     loading.value = true
     try {
-      const result = await api.listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet({
-        collectionId: id,
-        tagId: f.tagIds.length ? f.tagIds : undefined,
-        type: f.types,
-        q: f.text.trim() || undefined,
-        rankingQuery: f.mode === RetrievalMode.hybrid ? f.similarity.trim() : undefined,
-        textScope: f.text.trim() ? f.textScope : undefined,
-        documentId: f.documentIds.length ? f.documentIds : undefined,
-        yearMin: f.documentFilters.yearMin ?? undefined,
-        yearMax: f.documentFilters.yearMax ?? undefined,
-        titleContains: f.documentFilters.titleContains?.length ? f.documentFilters.titleContains : undefined,
-        libraries: f.documentFilters.libraries?.length ? f.documentFilters.libraries : undefined,
-        languages: f.documentFilters.languages?.length ? f.documentFilters.languages : undefined,
-        attribute: f.attributeValues.length ? f.attributeValues : undefined,
-        unassigned: f.attributeUnassigned.length ? f.attributeUnassigned : undefined,
-        ...nearParameters(f.near),
-        sort: ranked ? undefined : f.sort,
-        sortAttribute: !ranked && f.sort === AnnotationSort.attribute ? f.sortAttribute ?? undefined : undefined,
-        descending: !ranked && f.descending ? true : undefined,
-        mode: ranked?.mode,
-        k: ranked?.k,
-        similarTo: ranked?.similarTo ?? undefined,
-        includeSource: ranked?.includeSource || undefined,
-        limit: PAGE_SIZE,
-        offset: offset.value
-      }, { signal: controller.signal })
+      const result = f.only
+        ? await api.queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost({
+          collectionId: id, annotationListRequest: listRequest(f, offset.value)
+        }, { signal: controller.signal })
+        : await api.listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet({
+          collectionId: id,
+          tagId: f.tagIds.length ? f.tagIds : undefined,
+          type: f.types,
+          q: f.text.trim() || undefined,
+          rankingQuery: f.mode === RetrievalMode.hybrid ? f.similarity.trim() : undefined,
+          textScope: f.text.trim() ? f.textScope : undefined,
+          documentId: f.documentIds.length ? f.documentIds : undefined,
+          yearMin: f.documentFilters.yearMin ?? undefined,
+          yearMax: f.documentFilters.yearMax ?? undefined,
+          titleContains: f.documentFilters.titleContains?.length ? f.documentFilters.titleContains : undefined,
+          libraries: f.documentFilters.libraries?.length ? f.documentFilters.libraries : undefined,
+          languages: f.documentFilters.languages?.length ? f.documentFilters.languages : undefined,
+          attribute: f.attributeValues.length ? f.attributeValues : undefined,
+          unassigned: f.attributeUnassigned.length ? f.attributeUnassigned : undefined,
+          ...nearParameters(f.near),
+          sort: ranked ? undefined : f.sort,
+          sortAttribute: !ranked && f.sort === AnnotationSort.attribute ? f.sortAttribute ?? undefined : undefined,
+          descending: !ranked && f.descending ? true : undefined,
+          mode: ranked?.mode,
+          k: ranked?.k,
+          similarTo: ranked?.similarTo ?? undefined,
+          includeSource: ranked?.includeSource || undefined,
+          limit: PAGE_SIZE,
+          offset: offset.value
+        }, { signal: controller.signal })
       if (!applies()) return
       // Rows removed meanwhile (e.g. deleted in the document view) leave the page empty.
       if (!result.rows.length && result.total > 0 && offset.value > 0) {

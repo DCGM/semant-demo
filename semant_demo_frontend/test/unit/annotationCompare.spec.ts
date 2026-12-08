@@ -1,0 +1,219 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { Dialog, QLayout, QPageContainer, Quasar } from 'quasar'
+import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
+import { defineComponent, h } from 'vue'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { Cardinality, ComparisonPart, RetrievalMode, SavedSelectionKind, SpanType, type Attribute, type SavedSelection } from 'src/generated/api'
+
+import CollectionAnnotationsPage from 'src/features/annotations/concordance/CollectionAnnotationsPage.vue'
+import { defaultFilters, onlyChange, useConcordanceStore } from 'src/features/annotations/concordance/concordanceStore'
+import { concordanceChips } from 'src/features/annotations/concordance/filterChips'
+import { liveQueryOf } from 'src/features/annotations/concordance/savedFilters'
+import { useAnnotationSelectionStore } from 'src/features/annotations/annotationSelectionStore'
+import {
+  QUERY, SELECTION, comparisonTable, defaultOther, isMultiValued, partCount, partLabel, savedSpec, subsetChoices, subsetFilters,
+  type SubsetContext
+} from 'src/features/annotations/statistics/compare'
+
+// Subset comparison (#821): which subsets can be compared and how, the table of one dimension, the
+// list restricted to a fixed set of annotations (*Only*), and the page: opening a comparison, reading
+// it, and listing exactly one part of it.
+
+const saved = (id: string, name: string, q: Record<string, unknown> = {}): SavedSelection => ({
+  id, name, kind: SavedSelectionKind.live, query: { filters: q }, createdAt: new Date(), updatedAt: new Date()
+} as unknown as SavedSelection)
+
+function context (over: Partial<SubsetContext> = {}): SubsetContext {
+  return { filters: { ...defaultFilters(), text: 'Karel' }, selectedIds: ['x1', 'x2'], saved: [saved('s1', '1920s', { tagIds: ['t1'] })], ...over }
+}
+
+describe('subsets of a comparison', () => {
+  it('are the current filters, the selection and the saved live filters; ranked or empty ones are not offered', () => {
+    expect(subsetChoices(context()).map(c => [c.value, c.disabled])).toEqual([[QUERY, null], [SELECTION, null], ['saved:s1', null]])
+    const ranked = context({ filters: { ...defaultFilters(), similarity: 'x', mode: RetrievalMode.hybrid }, selectedIds: [] })
+    expect(subsetChoices(ranked).map(c => !!c.disabled)).toEqual([true, true, false])
+    expect(subsetFilters(QUERY, ranked)).toBeNull()
+    expect(subsetChoices(context({ saved: [saved('s2', 'Ranked', { rankingQuery: 'meaning' })] }))[2]!.disabled).toBeTruthy()
+  })
+
+  it('are sent as annotation queries: the selection as its ids with every status', () => {
+    const ctx = context()
+    expect(subsetFilters(QUERY, ctx)).toMatchObject({ q: 'Karel' })
+    expect(subsetFilters(SELECTION, ctx)).toEqual({ types: Object.values(SpanType), annotationIds: ['x1', 'x2'] })
+    expect(subsetFilters(savedSpec('s1'), ctx)).toMatchObject({ tagIds: ['t1'], q: null })
+    expect(subsetFilters(savedSpec('gone'), ctx)).toBeNull()
+    expect(defaultOther(QUERY, ctx)).toBe(SELECTION)
+    expect(defaultOther(QUERY, context({ selectedIds: [] }))).toBe('saved:s1')
+    expect(defaultOther(QUERY, context({ selectedIds: [], saved: [] }))).toBeNull()
+  })
+})
+
+describe('the table of a compared dimension', () => {
+  const facet = {
+    facet: 'year',
+    total: { a: 10, b: 4, both: 2 },
+    values: [{ value: '1930', counts: { a: 2, b: 4, both: 2 } }, { value: '1920', counts: { a: 6, b: 0, both: 0 } }],
+    missing: { a: 2, b: 0, both: 0 }
+  }
+
+  it('orders years in time, ends with Missing and has each subset its own denominator', () => {
+    const table = comparisonTable(facet, { tags: [], documents: [] }, [])
+    expect(table.lines.map(l => l.label)).toEqual(['1920', '1930', 'Unknown year'])
+    expect(table.largestShare).toBe(1) // all of B is from 1930
+    const y1930 = table.lines[1]!.counts
+    expect([ComparisonPart.a, ComparisonPart.b, ComparisonPart.aOnly, ComparisonPart.both, ComparisonPart.bOnly]
+      .map(p => partCount(y1930, p))).toEqual([2, 4, 0, 2, 2])
+  })
+
+  it('names a listed part and its value', () => {
+    const table = comparisonTable(facet, { tags: [], documents: [] }, [])
+    expect(partLabel(ComparisonPart.aOnly, table.lines[0]!, 'Year')).toBe('Only in A · Year: 1920')
+    expect(partLabel(ComparisonPart.b, null, 'Year')).toBe('Subset B')
+    const attribute = { id: 'r', name: 'Role', cardinality: Cardinality.multi } as Attribute
+    expect(isMultiValued('attribute:r', [attribute])).toBe(true)
+  })
+})
+
+describe('the list restricted to fixed annotations', () => {
+  it('is a removable filter chip, never saved in a live filter', () => {
+    const f = { ...defaultFilters(), text: 'x', ...onlyChange(['a1', 'a2'], 'Selected', defaultFilters()) }
+    expect(f.text).toBe('')
+    expect(f.types).toEqual(Object.values(SpanType))
+    const [chip] = concordanceChips(f, [], [], [])
+    expect(chip).toMatchObject({ key: 'only', label: 'Selected (2)', remove: { only: null } })
+    expect(liveQueryOf(f, []).filters?.annotationIds).toBeUndefined()
+  })
+})
+
+describe('the comparison in the statistics view', () => {
+  const originalFetch = globalThis.fetch
+  let requests: { path: string, method: string, body: Record<string, unknown> | undefined }[]
+  const comparison = {
+    total: { a: 4, b: 2, both: 1 },
+    facets: [{
+      facet: 'tag',
+      total: { a: 4, b: 2, both: 1 },
+      values: [{ value: 't1', counts: { a: 3, b: 1, both: 1 } }, { value: 't2', counts: { a: 1, b: 1, both: 0 } }],
+      missing: { a: 0, b: 0, both: 0 }
+    }]
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    requests = []
+    globalThis.fetch = vi.fn(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const path = new URL(String(input)).pathname
+      const method = init?.method ?? 'GET'
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      requests.push({ path, method, body })
+      const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+      if (path.endsWith('/annotations/compare')) return json(comparison)
+      if (path.endsWith('/annotations/compare/ids')) {
+        if (body?.part === 'a') return json({ detail: '6000 annotations; at most 5000 can be selected at once. Narrow the subsets.' }, 400)
+        return json({ ids: ['a7'], versions: { a7: 1 } })
+      }
+      if (path.endsWith('/annotations/facets')) return json({ population: 'filtered', self_exclusion: true, facets: [] })
+      if (path.endsWith('/annotations/ids')) return json({ ids: [], versions: {} })
+      if (path.endsWith('/annotations/documents')) return json([])
+      if (path.endsWith('/annotations/query')) return json({ rows: [], total: 1, offset: 0, limit: 50 })
+      if (path.endsWith('/annotations')) return json({ rows: [], total: 0, offset: 0, limit: 50 })
+      return json([])
+    }) as typeof fetch
+  })
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+    document.body.innerHTML = ''
+  })
+
+  async function mountPage (query = '') {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ name: 'collectionAnnotations', path: '/collections/:collectionId/annotations', component: CollectionAnnotationsPage }]
+    })
+    await router.push(`/collections/c1/annotations${query}`)
+    await router.isReady()
+    const InLayout = defineComponent({ render: () => h(QLayout, () => [h(QPageContainer, () => h(RouterView))]) })
+    const wrapper = mount(InLayout, {
+      global: { plugins: [router, [Quasar, { plugins: { Dialog } }], [VueQueryPlugin, { queryClient: new QueryClient() }]] as never },
+      attachTo: document.body
+    })
+    await flushPromises()
+    return { wrapper, router }
+  }
+
+  const compareReads = () => requests.filter(r => r.path.endsWith('/annotations/compare'))
+
+  it('compares the current filters with the selection and lists exactly one part of a value', async () => {
+    const store = useConcordanceStore()
+    const { wrapper, router } = await mountPage('?view=statistics')
+    await store.setFilters({ text: 'Karel' })
+    useAnnotationSelectionStore().add([['a1', 1], ['a7', 1]])
+    await flushPromises()
+    expect(compareReads()).toHaveLength(0) // nothing until asked
+
+    await wrapper.get('[data-testid="statistics-compare-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: 'query', b: 'selection' })
+    expect(compareReads()).toHaveLength(1)
+    expect(compareReads()[0]!.body).toMatchObject({
+      a: { q: 'Karel' }, b: { types: Object.values(SpanType), annotation_ids: ['a1', 'a7'] }, facets: ['tag']
+    })
+    expect(wrapper.find('[data-testid="annotation-statistics"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="compare-part-both"]').text()).toContain('1')
+    expect(wrapper.get('[data-testid="compare-cell-t1-a_only"]').text()).toBe('2')
+    expect(wrapper.get('[data-testid="compare-denominators"]').text()).toContain('A 4, B 2')
+
+    await wrapper.get('[data-testid="compare-cell-t1-both"] button').trigger('click')
+    await flushPromises()
+    const asked = requests.filter(r => r.path.endsWith('/annotations/compare/ids'))
+    expect(asked.at(-1)!.body).toMatchObject({ part: 'both', facet: 'tag', value: 't1' })
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(store.filters.only).toEqual({ ids: ['a7'], label: 'In both · Tag: Unknown tag' })
+    expect(store.filters.text).toBe('')
+    const listed = requests.filter(r => r.path.endsWith('/annotations/query'))
+    expect(listed.at(-1)!.body).toMatchObject({ annotation_ids: ['a7'], types: Object.values(SpanType), limit: 50 })
+    expect([...useAnnotationSelectionStore().ids]).toEqual(['a1', 'a7']) // the selection is left as it is
+    wrapper.unmount()
+  })
+
+  it('lists exactly the selected annotations from the selection bar, read as a request body', async () => {
+    const store = useConcordanceStore()
+    const { wrapper } = await mountPage()
+    await store.setFilters({ text: 'Karel' })
+    useAnnotationSelectionStore().add([['a1', 1], ['a2', 1]])
+    await flushPromises()
+    await wrapper.get('[data-testid="show-only-selected"]').trigger('click')
+    await flushPromises()
+    expect(store.filters).toMatchObject({ only: { ids: ['a1', 'a2'], label: 'Selected' }, text: '' })
+    expect(requests.filter(r => r.path.endsWith('/annotations/query')).at(-1)!.body).toMatchObject({ annotation_ids: ['a1', 'a2'] })
+    expect(wrapper.get('[data-testid="concordance-chip-only"]').text()).toContain('Selected (2)')
+    await wrapper.get('[data-testid="concordance-chip-only"] .q-chip__icon--remove').trigger('click')
+    await flushPromises()
+    expect(store.filters.only).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('says why a part cannot be listed or a subset cannot be compared, and asks for B when there is none', async () => {
+    const { wrapper, router } = await mountPage('?view=statistics&compare=tag&a=query&b=selection')
+    const notify = vi.fn()
+    ;(wrapper.vm as unknown as { $q: { notify: unknown } }).$q.notify = notify // the page's $q is the app's
+    useAnnotationSelectionStore().add([['a1', 1]])
+    await flushPromises()
+    await wrapper.get('[data-testid="compare-part-a"] button').trigger('click')
+    await flushPromises()
+    // The refusal's message is read from the response body: a few more microtasks.
+    for (let i = 0; i < 10 && !notify.mock.calls.length; i++) await flushPromises()
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('at most 5000 can be selected') }))
+    expect(router.currentRoute.value.query.view).toBe('statistics')
+
+    useAnnotationSelectionStore().clearSelection()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="compare-unavailable"]').text()).toContain('No annotations are selected')
+    await router.push({ query: { view: 'statistics', compare: 'tag', a: 'query' } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="compare-choose"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
