@@ -189,9 +189,15 @@ describe('components', () => {
     expect(toolbar.emitted('change')!.at(-1)).toEqual([{ types: [SpanType.pos, SpanType.auto, SpanType.neg] }])
     // The last status cannot be switched off.
     await toolbar.setProps({ filters: filters({ types: [SpanType.pos] }) } as never)
-    expect(group.find('[data-testid="concordance-status-pos"]').attributes('disabled')).toBeDefined()
-    expect(group.find('[data-testid="concordance-status-pos"]').attributes('aria-pressed')).toBe('true')
-    expect(group.find('[data-testid="concordance-status-pos"]').classes()).toContain('concordance-toolbar__status-btn--active')
+    // It stays an active, focusable button rather than a dimmed `disabled` one (#840).
+    const sole = group.find('[data-testid="concordance-status-pos"]')
+    expect(sole.attributes('aria-disabled')).toBe('true')
+    expect(sole.attributes('aria-pressed')).toBe('true')
+    expect(sole.attributes('disabled')).toBeUndefined()
+    const emitted = toolbar.emitted('change')!.length
+    await sole.trigger('click')
+    expect(toolbar.emitted('change')!).toHaveLength(emitted)
+    expect(group.find('[data-testid="concordance-status-auto"]').attributes('aria-disabled')).toBeUndefined()
     expect(group.findAll('.q-icon')).toHaveLength(0)
   })
 
