@@ -248,6 +248,12 @@ test('public document - Translate a selection (#349)', async ({ page }, testInfo
   await save(page, testInfo, 'public-document-translation')
 })
 
+/** The text marked as being read aloud (a CSS Custom Highlight over the unchanged text). */
+const spokenText = (page: Page) => page.evaluate(() => {
+  const highlight = (CSS.highlights as unknown as Map<string, Iterable<Range>>).get('semant-spoken')
+  return highlight ? Array.from(highlight).map(range => range.toString()).join('') : ''
+})
+
 test('document view - Read aloud in the Language tools (#350)', async ({ page }, testInfo) => {
   await ensureLoggedIn(page, 'owner')
   await page.goto(`/#/collections/${fixture.collection('chronicles').id}/documents/${fixture.document('chronicle').id}`)
@@ -260,7 +266,7 @@ test('document view - Read aloud in the Language tools (#350)', async ({ page },
 
   // Reading: the spoken part marked in the text, the player paused to hold the picture.
   await page.locator('.annotation-popover').getByTestId('popover-read-aloud').click()
-  await expect(page.locator('.chunk-annotator .is-active-passage').first()).toBeVisible()
+  await expect.poll(() => spokenText(page)).not.toBe('')
   await page.getByTestId('tts-view').getByTestId('tts-pause').click()
   await page.getByTestId('tts-view').getByText('Voice, language and speed').click()
   await expect(page.getByTestId('tts-rate')).toBeVisible()
@@ -286,9 +292,18 @@ test('public document - Read a selection aloud (#350)', async ({ page }, testInf
   await expect(page.getByTestId('selection-read-aloud')).toBeVisible()
   await save(page, testInfo, 'public-document-read-aloud-button')
   await page.getByTestId('selection-read-aloud').click()
-  await expect(page.locator('.chunk-annotator .is-active-passage')).toBeVisible()
+  await expect.poll(() => spokenText(page)).not.toBe('')
   await page.getByTestId('tts-view').getByTestId('tts-pause').click()
   await save(page, testInfo, 'public-document-read-aloud')
+
+  // Read from here: the estimated share of the allowance, waiting for a confirmation.
+  await page.getByTestId('tts-view').getByTestId('tts-read-here').click()
+  await expect(page.getByTestId('tts-view').getByTestId('tts-estimate')).toBeVisible()
+  await page.getByTestId('tts-view').getByText('Voice, language and speed').click()
+  await expect(page.getByTestId('tts-rate')).toBeVisible()
+  await page.mouse.move(0, 0)
+  await page.waitForTimeout(500) // the settings' unfolding animation, for the picture only
+  await save(page, testInfo, 'public-document-read-from-here-estimate')
 })
 
 test('annotation workspace (#329)', async ({ page, request }, testInfo) => {

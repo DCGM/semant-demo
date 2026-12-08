@@ -16,13 +16,16 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, model_validator
 
-ResponseFormat = Literal["mp3", "wav"]
-WAV_BYTES_PER_SECOND = 24_000 * 2
-"""Gemini's wav: 24 kHz mono 16-bit PCM."""
+ResponseFormat = Literal["mp3", "wav", "pcm"]
+PCM_BYTES_PER_SAMPLE = 2
+"""wav and pcm audio is mono 16-bit: two bytes a sample."""
 MP3_BYTES_PER_SECOND = 128_000 / 8
 """Speech mp3 is at most 128 kbit/s: a lower bound of the duration, so an upper one of cost."""
 RESERVE_SECONDS_PER_CHARACTER = 0.12
 """A generous upper estimate of speech duration per character (about 8 characters a second)."""
+ESTIMATE_SECONDS_PER_CHARACTER = 0.07
+"""A typical speech duration per character (about 14 characters a second), for cost estimates
+shown before a long playback."""
 
 
 class UnsupportedSpeech(ValueError):
@@ -65,12 +68,18 @@ class SpeechPrice(BaseModel):
         """An upper estimate of the cost of ``characters``, reserved before the call."""
         return self.cost(characters, characters * RESERVE_SECONDS_PER_CHARACTER)
 
+    def per_character_estimate(self) -> float:
+        """The typical USD of one character, for the estimate shown before a long playback."""
+        return self.cost(1_000_000, 1_000_000 * ESTIMATE_SECONDS_PER_CHARACTER) / 1_000_000
+
 
 class SpeechModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str
     provider: str
     response_format: ResponseFormat
+    sample_rate: int | None = Field(None, gt=0)
+    """Samples a second of wav and pcm audio (mono 16-bit)."""
     language_option: str | None = None
     """``<provider slug>.<option>`` of OpenRouter's ``provider.options`` naming the language."""
     price: SpeechPrice
@@ -82,11 +91,15 @@ class SpeechModel(BaseModel):
             raise ValueError("Every language of a speech model lists at least one voice")
         if self.language_option is not None and self.language_option.count(".") != 1:
             raise ValueError("language_option is '<provider slug>.<option>'")
+        if self.response_format != "mp3" and self.sample_rate is None:
+            raise ValueError("wav and pcm speech models give their sample_rate")
         return self
 
     def audio_seconds(self, audio_bytes: int) -> float:
-        per_second = WAV_BYTES_PER_SECOND if self.response_format == "wav" else MP3_BYTES_PER_SECOND
-        return audio_bytes / per_second
+        if self.response_format == "mp3":
+            return audio_bytes / MP3_BYTES_PER_SECOND
+        assert self.sample_rate is not None
+        return audio_bytes / (self.sample_rate * PCM_BYTES_PER_SAMPLE)
 
     def provider_options(self, language: str) -> dict | None:
         """OpenRouter's ``provider`` request field naming ``language``, when the provider takes one."""

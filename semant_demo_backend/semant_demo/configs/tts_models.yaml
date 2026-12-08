@@ -1,39 +1,67 @@
-# Read aloud (#350): the speech models, voices and languages the server allows.
+# Read aloud (#350): the hosted speech models, voices and languages the server allows.
 # Called through OpenRouter's OpenAI-compatible POST {OPENAI_API_URL}/audio/speech, which
-# returns raw audio. Desk review 2026-12-07; revalidate against
-# GET https://openrouter.ai/api/v1/audio/speech/models before changing.
+# returns raw audio. Desk review 2026-12-08 of
+# GET https://openrouter.ai/api/v1/audio/speech/models/<model id> and
+# https://openrouter.ai/docs/guides/overview/multimodal/tts; revalidate before changing.
+# The browser's own speech (native TTS) is not listed here: it runs in the browser, is no
+# provider synthesis and uses no AI allowance.
 #
 # - languages: ISO 639-1 codes the model may speak, each with the reviewed preset voices
 #   for it (the first is the default). OpenRouter's voice lists carry no language, so this
 #   table is the source; a language with no voice is not offered for the model.
+# - response_format: what is asked of the provider. `pcm` (16-bit little-endian mono at
+#   `sample_rate`) is wrapped into wav by the server, as browsers do not play raw pcm.
 # - language_option: the provider option that names the language, when the provider takes
 #   one (OpenRouter has no top-level language field); otherwise the text and the voice decide.
 # - price: OpenRouter's listed price. `per_character` of input text, or `per_token`
 #   (USD per token of input text and of output audio, with `output_tokens_per_second` to
 #   estimate the audio tokens from its duration). OpenRouter reports no cost for a raw-audio
 #   response, so every charge is this estimate; it is not a bill.
-default: elevenlabs/eleven-flash-v2.5
+default: qwen/qwen-audio-3.1-tts-flash
 models:
-  elevenlabs/eleven-flash-v2.5:
-    label: ElevenLabs Flash v2.5
-    provider: elevenlabs
+  qwen/qwen-audio-3.1-tts-flash:
+    label: Qwen-Audio-3.1-TTS Flash
+    provider: alibaba
     response_format: mp3
-    language_option: elevenlabs.language_code
     price:
-      per_character: 0.00004
-    # Multilingual voices: every voice speaks every language of the model.
+      per_token:
+        input: 0.00000023
+        output: 0.00000187
+        # Not published: a generous upper estimate (the Qwen TTS codec runs at 12.5 Hz).
+        output_tokens_per_second: 50
+        input_chars_per_token: 4
+    # Voices with a language suffix speak that language; the English list is the catalog's
+    # English-named voices. OpenRouter publishes no per-language voice list for Qwen.
     languages:
-      cs: [sarah, george, alice, brian, laura, daniel, matilda, will]
-      sk: [sarah, george, alice, brian, laura, daniel, matilda, will]
-      pl: [sarah, george, alice, brian, laura, daniel, matilda, will]
-      de: [sarah, george, alice, brian, laura, daniel, matilda, will]
-      en: [sarah, george, alice, brian, laura, daniel, matilda, will]
-      fr: [sarah, george, alice, brian, laura, daniel, matilda, will]
+      cs: [qwen-audio-3.1-tts-flash-jitrenka_cs]
+      sk: [qwen-audio-3.1-tts-flash-iskra_sk]
+      pl: [qwen-audio-3.1-tts-flash-zorza_pl]
+      de: [qwen-audio-3.1-tts-flash-lerche_de]
+      fr: [qwen-audio-3.1-tts-flash-aube_fr]
+      en: [Emily_v3.1, Eric_v3.1, Luna_v3.1, Brian_v3.1, Ava_v3.1, David_v3.1]
+  heygen/heygen-voice-1-turbo:
+    label: HeyGen Voice Turbo
+    provider: heygen
+    # pcm only, 44.1 kHz mono; mp3 or a speed other than 1 is refused (400).
+    response_format: pcm
+    sample_rate: 44100
+    language_option: heygen.language
+    price:
+      per_character: 0.000004
+    # Multilingual voices (39 languages, not listed per voice): the language option names it.
+    languages:
+      cs: [nadine, bram, tabitha, gareth, noelle, lucian]
+      sk: [nadine, bram, tabitha, gareth, noelle, lucian]
+      pl: [nadine, bram, tabitha, gareth, noelle, lucian]
+      de: [nadine, bram, tabitha, gareth, noelle, lucian]
+      en: [nadine, bram, tabitha, gareth, noelle, lucian]
+      fr: [nadine, bram, tabitha, gareth, noelle, lucian]
   google/gemini-3.8-flash-lite-tts:
-    label: Google Gemini 3.8 Flash-Lite TTS
+    label: Gemini 3.8 Flash-Lite TTS
     provider: google
-    # Gemini rejects mp3; wav is 24 kHz mono 16-bit PCM.
+    # Gemini rejects mp3; wav is 24 kHz mono 16-bit PCM. The language is detected from the text.
     response_format: wav
+    sample_rate: 24000
     price:
       per_token:
         input: 0.0000005
@@ -47,28 +75,15 @@ models:
       de: [Kore, Puck, Charon, Aoede, Leda, Orus]
       en: [Kore, Puck, Charon, Aoede, Leda, Orus]
       fr: [Kore, Puck, Charon, Aoede, Leda, Orus]
-  mistralai/voxtral-mini-tts-3-0:
-    label: Mistral Voxtral TTS 3
-    provider: mistral
-    response_format: mp3
-    price:
-      per_character: 0.000013
-    # Mistral documents no Czech or Slovak preset voice (cloning only): not offered.
-    languages:
-      en: [voice_478, voice_485, voice_447, voice_3150, voice_1787, voice_1788]
-      de: [voice_481]
-      fr: [voice_592, voice_589, voice_3137, voice_3141]
-      pl: [voice_3154]
 voice_labels:
-  voice_478: Sheila (US)
-  voice_485: Rob (US)
-  voice_447: Margaret (US)
-  voice_3150: James (US)
-  voice_1787: Mary (UK)
-  voice_1788: David (UK)
-  voice_481: Heidi
-  voice_592: Marie
-  voice_589: Lea
-  voice_3137: Manon
-  voice_3141: Camille
-  voice_3154: Leon
+  qwen-audio-3.1-tts-flash-jitrenka_cs: Jitřenka
+  qwen-audio-3.1-tts-flash-iskra_sk: Iskra
+  qwen-audio-3.1-tts-flash-zorza_pl: Zorza
+  qwen-audio-3.1-tts-flash-lerche_de: Lerche
+  qwen-audio-3.1-tts-flash-aube_fr: Aube
+  Emily_v3.1: Emily
+  Eric_v3.1: Eric
+  Luna_v3.1: Luna
+  Brian_v3.1: Brian
+  Ava_v3.1: Ava
+  David_v3.1: David

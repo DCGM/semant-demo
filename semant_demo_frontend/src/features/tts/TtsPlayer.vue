@@ -27,17 +27,35 @@
         @click="tts.resume()"
       />
       <q-btn
-        v-else-if="!tts.active && tts.item"
+        v-else-if="!tts.active && tts.status !== 'confirm' && tts.item"
         flat dense round size="sm" icon="replay" color="primary" :aria-label="`Read again: ${label}`"
         data-testid="tts-replay"
-        @click="tts.play(tts.item)"
-      />
+        @click="tts.replayItem()"
+      >
+        <q-tooltip>{{ replayHint }}</q-tooltip>
+      </q-btn>
       <q-btn
-        v-if="tts.active"
+        v-if="tts.active || tts.status === 'confirm'"
         flat dense round size="sm" icon="stop" color="grey-8" aria-label="Stop reading aloud"
         data-testid="tts-stop"
         @click="tts.stop()"
       />
+    </div>
+    <!-- A long playback states its estimated allowance use first and waits for a confirmation. -->
+    <div v-if="tts.status === 'confirm' && tts.estimate" class="q-mt-xs" role="alert" data-testid="tts-confirm">
+      <div class="text-caption text-grey-9" data-testid="tts-estimate">{{ estimateText }}</div>
+      <div class="row q-gutter-x-sm q-mt-xs">
+        <q-btn
+          dense unelevated no-caps size="sm" color="primary" icon="play_arrow" label="Read aloud"
+          data-testid="tts-confirm-play"
+          @click="tts.confirm()"
+        />
+        <q-btn
+          dense flat no-caps size="sm" color="grey-8" label="Cancel"
+          data-testid="tts-confirm-cancel"
+          @click="tts.stop()"
+        />
+      </div>
     </div>
     <q-linear-progress
       v-if="tts.textProgress !== null && tts.active"
@@ -47,9 +65,6 @@
       class="q-mt-xs"
       data-testid="tts-progress"
     />
-    <div v-if="tts.choice?.fallback && !compact" class="text-caption text-grey-8 q-mt-xs" data-testid="tts-fallback">
-      {{ tts.choice.fallback }}
-    </div>
     <q-banner v-if="tts.status === 'error' && !compact" dense rounded class="bg-red-1 text-grey-9 q-mt-xs" role="alert" data-testid="tts-error">
       {{ tts.error }}
     </q-banner>
@@ -77,14 +92,36 @@ const label = computed(() => {
 
 const statusText = computed(() => {
   const spoken = tts.choice ? ` · ${speechLanguageName(tts.choice.language)}, ${tts.choice.model.label}` : ''
+  const again = tts.replaying ? ' (again, from memory)' : ''
   switch (tts.status) {
+    case 'confirm': return 'Waiting for your confirmation.'
     case 'loading': return tts.segment ? `Preparing part ${tts.segment + 1}…` : 'Preparing the audio…'
-    case 'playing': return `Reading part ${tts.segment}${spoken}`
+    case 'playing': return `Reading part ${tts.segment}${spoken}${again}`
     case 'paused': return `Paused at part ${tts.segment}${spoken}`
     case 'ended': return 'Finished.'
     case 'error': return 'Stopped.'
     default: return 'Stopped.'
   }
+})
+
+const replayHint = computed(() => tts.item && tts.canReplay(tts.item)
+  ? 'Play again from this tab\'s memory: no new AI request.'
+  : 'Read again.')
+
+const percent = (value: number) => value < 1 ? 'less than 1 %' : `about ${Math.round(value)} %`
+
+/** The estimate of a long playback: its length and its share of today's AI allowance. */
+const estimateText = computed(() => {
+  const e = tts.estimate
+  if (!e) return ''
+  const length = `${e.complete ? '' : 'More than '}${e.characters.toLocaleString('en')} characters`
+  if (e.percent === null) return `${length} with ${e.modelLabel}. Each part read uses some of today's AI allowance.`
+  const left = e.leftPercent === null ? '' : ` (${Math.round(e.leftPercent)} % left)`
+  const short = e.leftPercent !== null && e.percent > e.leftPercent
+    ? ' That is more than is left today: reading stops when the allowance runs out.'
+    : ''
+  return `${length} with ${e.modelLabel}: ${percent(e.percent)} of today's AI allowance${left}. ` +
+    `Only the parts you listen to are charged.${short}`
 })
 </script>
 

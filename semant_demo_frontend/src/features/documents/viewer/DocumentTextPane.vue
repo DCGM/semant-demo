@@ -38,7 +38,7 @@
 </template>
 
 <script setup lang="ts" generic="T extends TextChunk">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Tag } from 'src/generated/api'
 import ChunkAnnotator from 'src/features/annotations/ChunkAnnotator.vue'
 import type { ProjectedSpan } from 'src/features/annotations/useAnnotations'
@@ -66,6 +66,12 @@ const props = withDefaults(defineProps<{
   activeRange?: ChunkRange | null
   /** The active passage is placed approximately; it is marked so. */
   activeApproximate?: boolean
+  /**
+   * The part being read aloud (#350): marked without changing the rendered text (the CSS Custom
+   * Highlight API), so a selection the reader makes meanwhile is kept as the mark moves on.
+   * Where the browser lacks the API it is shown as the active passage instead.
+   */
+  spokenRange?: ChunkRange | null
   /** Per chunk: its part on the page shown next to the text and where pages begin in it. */
   pageMarks?: Record<string, ChunkPageMarks> | null
   chunkClass?: ChunkClass<T>
@@ -78,6 +84,7 @@ const props = withDefaults(defineProps<{
   citedChunkId: null,
   activeRange: null,
   activeApproximate: false,
+  spokenRange: null,
   pageMarks: null,
   chunkClass: undefined
 })
@@ -96,7 +103,15 @@ const NO_BREAKS: PageBreakMark[] = []
 
 const root = ref<HTMLElement | null>(null)
 const paragraphs = computed(() => groupParagraphs(props.chunks))
-const activeByChunk = computed(() => props.activeRange ? rangeByChunk(props.activeRange, props.chunks) : {})
+/** The registry of named highlights (maplike; this TypeScript lib does not declare its methods). */
+interface Highlights { set (name: string, highlight: Highlight): void, get (name: string): Highlight | undefined, delete (name: string): boolean }
+const highlights: Highlights | null = typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined'
+  ? CSS.highlights as unknown as Highlights
+  : null
+const canHighlight = highlights !== null
+/** The active passage: the one given, else (without the Highlight API) the part read aloud. */
+const shownActive = computed(() => props.activeRange ?? (canHighlight ? null : props.spokenRange))
+const activeByChunk = computed(() => shownActive.value ? rangeByChunk(shownActive.value, props.chunks) : {})
 
 /** A DOM position as a canonical text position, when it is in this pane's text. */
 function pointAt (node: Node | null, offset: number): TextPoint | null {
@@ -196,6 +211,68 @@ function firstVisibleChunk (eligible: (chunkId: string) => boolean = () => true)
   return null
 }
 
+// ── The part read aloud, as a highlight of the text's DOM ranges ──
+const SPOKEN_HIGHLIGHT = 'semant-spoken'
+let spokenHighlight: Highlight | null = null
+
+/** The text node and offset in it of the UTF-16 `offset` of a chunk (`closing`: an end point). */
+function domPoint (chunkEl: HTMLElement, offset: number, closing: boolean): [Node, number] | null {
+  for (const seg of Array.from(chunkEl.querySelectorAll<HTMLElement>('.text-segment'))) {
+    const start = Number(seg.dataset.start)
+    const end = Number(seg.dataset.end)
+    if (offset < start || offset > end || (!closing && offset === end)) continue
+    const node = Array.from(seg.childNodes).find(n => n.nodeType === Node.TEXT_NODE)
+    if (node) return [node, Math.min(offset - start, (node.textContent ?? '').length)]
+  }
+  return null
+}
+
+function updateSpokenHighlight () {
+  if (!canHighlight) return
+  const ranges: Range[] = []
+  const spoken = props.spokenRange
+  if (spoken && root.value) {
+    for (const [chunkId, part] of Object.entries(rangeByChunk(spoken, props.chunks))) {
+      const chunkEl = chunkElement(chunkId)
+      const from = chunkEl && domPoint(chunkEl, part.start, false)
+      const to = chunkEl && domPoint(chunkEl, part.end, true)
+      if (!from || !to) continue
+      const range = document.createRange()
+      range.setStart(...from)
+      range.setEnd(...to)
+      ranges.push(range)
+    }
+  }
+  if (ranges.length) {
+    spokenHighlight = new Highlight(...ranges)
+    highlights!.set(SPOKEN_HIGHLIGHT, spokenHighlight)
+  } else if (spokenHighlight && highlights!.get(SPOKEN_HIGHLIGHT) === spokenHighlight) {
+    highlights!.delete(SPOKEN_HIGHLIGHT)
+    spokenHighlight = null
+  }
+}
+
+// The text's nodes are replaced when its marks change (a selection, a tag, the scan's page):
+// the highlight is drawn again on the new ones.
+let observer: MutationObserver | null = null
+let frame = 0
+const scheduleHighlight = () => {
+  if (frame) return
+  frame = requestAnimationFrame(() => { frame = 0; updateSpokenHighlight() })
+}
+watch(() => [props.spokenRange, props.chunks], scheduleHighlight, { flush: 'post' })
+onMounted(() => {
+  if (!canHighlight || !root.value) return
+  observer = new MutationObserver(() => { if (props.spokenRange || spokenHighlight) scheduleHighlight() })
+  observer.observe(root.value, { childList: true, subtree: true, characterData: true })
+  scheduleHighlight()
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  if (frame) cancelAnimationFrame(frame)
+  if (spokenHighlight && highlights?.get(SPOKEN_HIGHLIGHT) === spokenHighlight) highlights.delete(SPOKEN_HIGHLIGHT)
+})
+
 defineExpose({ root, scrollToChunk, scrollToRange, revealRange, firstVisibleChunk })
 </script>
 
@@ -253,4 +330,15 @@ defineExpose({ root, scrollToChunk, scrollToRange, revealRange, firstVisibleChun
   box-shadow: inset 3px 0 0 #fbbf24;
 }
 
+</style>
+
+<style>
+/* The part read aloud (#350), drawn by the CSS Custom Highlight API over the unchanged text. */
+::highlight(semant-spoken) {
+  background-color: rgba(250, 204, 21, 0.38);
+}
+
+.body--dark ::highlight(semant-spoken) {
+  background-color: rgba(250, 204, 21, 0.3);
+}
 </style>

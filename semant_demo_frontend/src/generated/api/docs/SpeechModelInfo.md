@@ -10,6 +10,7 @@ Name | Type
 `label` | string
 `provider` | string
 `languages` | [Array&lt;SpeechLanguage&gt;](SpeechLanguage.md)
+`estimatedUsdPerCharacter` | number
 
 ## Example
 
@@ -22,6 +23,7 @@ const example = {
   "label": null,
   "provider": null,
   "languages": null,
+  "estimatedUsdPerCharacter": null,
 } satisfies SpeechModelInfo
 
 console.log(example)

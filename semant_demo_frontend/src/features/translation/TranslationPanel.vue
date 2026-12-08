@@ -89,7 +89,7 @@
               <q-btn
                 flat dense no-caps size="sm" color="primary"
                 :icon="tts.playingEntry(entry.id, 'translation') ? 'stop' : 'volume_up'"
-                :label="tts.playingEntry(entry.id, 'translation') ? 'Stop' : 'Listen to translation'"
+                :label="tts.playingEntry(entry.id, 'translation') ? 'Stop' : `Listen to translation (${languageName(entry.target) ?? entry.target})`"
                 data-testid="translation-listen-translation"
                 @click="toggleTranslation(entry)"
               />
@@ -107,7 +107,8 @@
       </ol>
       <div class="text-caption text-grey-7 q-mt-sm">
         Machine translation by AI; it may contain errors. The original is the source. Kept only in this browser tab.
-        Listening sends the original or the translation to an AI speech service.
+        Listening with a hosted voice sends the original or the translation to an AI speech service;
+        the translation is read in its own language.
       </div>
     </template>
   </div>
@@ -161,7 +162,7 @@ const tts = useTtsStore()
 function toggleOriginal (entry: TranslationEntry) {
   if (tts.playingEntry(entry.id, 'original')) return tts.stop()
   const { source } = entry
-  void tts.play({
+  void tts.start({
     kind: 'original',
     documentId: source.documentId,
     collectionId: source.collectionId,
@@ -170,14 +171,15 @@ function toggleOriginal (entry: TranslationEntry) {
     end: source.end,
     languageHint: source.languageHint ?? null,
     scope: 'Translated passage',
-    entryId: entry.id
+    entryId: entry.id,
+    characters: source.text.length
   })
 }
 
 function toggleTranslation (entry: TranslationEntry) {
   if (tts.playingEntry(entry.id, 'translation')) return tts.stop()
   if (!entry.result) return
-  void tts.play({ kind: 'translation', text: entry.result.translation, language: entry.target, entryId: entry.id })
+  void tts.start({ kind: 'translation', text: entry.result.translation, language: entry.target, entryId: entry.id })
 }
 
 /** The page shows the exact source range again, loading its passages if needed. */

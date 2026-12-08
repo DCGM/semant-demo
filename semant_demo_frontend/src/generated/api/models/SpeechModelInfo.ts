@@ -51,6 +51,12 @@ export interface SpeechModelInfo {
      * @memberof SpeechModelInfo
      */
     languages: Array<SpeechLanguage>;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechModelInfo
+     */
+    estimatedUsdPerCharacter: number;
 }
 
 /**
@@ -61,6 +67,7 @@ export function instanceOfSpeechModelInfo(value: object): value is SpeechModelIn
     if (!('label' in value) || value['label'] === undefined) return false;
     if (!('provider' in value) || value['provider'] === undefined) return false;
     if (!('languages' in value) || value['languages'] === undefined) return false;
+    if (!('estimatedUsdPerCharacter' in value) || value['estimatedUsdPerCharacter'] === undefined) return false;
     return true;
 }
 
@@ -78,6 +85,7 @@ export function SpeechModelInfoFromJSONTyped(json: any, ignoreDiscriminator: boo
         'label': json['label'],
         'provider': json['provider'],
         'languages': ((json['languages'] as Array<any>).map(SpeechLanguageFromJSON)),
+        'estimatedUsdPerCharacter': json['estimated_usd_per_character'],
     };
 }
 
@@ -96,6 +104,7 @@ export function SpeechModelInfoToJSONTyped(value?: SpeechModelInfo | null, ignor
         'label': value['label'],
         'provider': value['provider'],
         'languages': ((value['languages'] as Array<any>).map(SpeechLanguageToJSON)),
+        'estimated_usd_per_character': value['estimatedUsdPerCharacter'],
     };
 }
 

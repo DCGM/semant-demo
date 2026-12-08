@@ -1,8 +1,10 @@
 """Cutting text into speech segments and preparing it for synthesis (#350); no I/O.
 
-A segment ends at a sentence end where one lies in the second half of the allowed length,
-otherwise at a space, otherwise at the length itself (never inside a surrogate pair: Python
-indices are code points). Offsets here are Python string indices; callers convert to and from
+A segment is made of whole units where it can: it ends at the last paragraph end, else the last
+sentence end, that leaves it at least ``MIN_UNIT_SHARE`` of the allowed length; a sentence longer
+than that may run on to ``SENTENCE_OVERRUN`` times the length to end where it ends. Otherwise it
+ends at a space, otherwise at the length itself (never inside a surrogate pair: Python indices
+are code points). Offsets here are Python string indices; callers convert to and from
 the UTF-16 offsets of the API (``annotations.offsets``).
 
 ``speech_text`` is what is sent to the provider: line-end hyphenation joined and whitespace
@@ -15,10 +17,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 _SENTENCE_END = re.compile(r"[.!?…;:][\"'»«“”’)\]]*(?=\s)")
+_PARAGRAPH_END = re.compile(r"\n\s*\n|(?<=[.!?…:;\"'»“”’)\]])[ \t]*\n")
 _HYPHENATED_BREAK = re.compile(r"(?<=\w)[-¬]\s*\n\s*(?=\w)")
 _SPACE = re.compile(r"\s+")
-MIN_SENTENCE_SHARE = 0.5
-"""A sentence end before this share of the allowed length is not used: the segment would be short."""
+MIN_UNIT_SHARE = 0.3
+"""A paragraph or sentence end before this share of the allowed length is not used: the segment
+(and the part highlighted in the reader) would be very short."""
+PARAGRAPH_SEPARATOR = "\n\n"
+"""Between joined texts at a paragraph end: a paragraph end of ``cut``."""
+SENTENCE_OVERRUN = 1.3
+"""A segment may run on to this many times its allowed length to end at a sentence end."""
 
 
 def speech_text(text: str) -> str:
@@ -34,14 +42,22 @@ def skip_space(text: str, start: int) -> int:
 
 
 def cut(text: str, start: int, limit: int) -> int:
-    """Where the segment of ``text`` from ``start`` (at most ``limit`` characters) ends."""
+    """Where the segment of ``text`` from ``start`` (about ``limit`` characters) ends."""
     end = start + limit
     if end >= len(text):
         return len(text)
+    shortest = limit * MIN_UNIT_SHARE
     window = text[start:end + 1]  # one more: a sentence end right at the limit, followed by a space
-    ends = [m.end() for m in _SENTENCE_END.finditer(window) if m.end() <= limit]
-    if ends and ends[-1] >= limit * MIN_SENTENCE_SHARE:
-        return start + ends[-1]
+    paragraphs = [m.start() for m in _PARAGRAPH_END.finditer(window) if shortest <= m.start() <= limit]
+    if paragraphs:
+        return start + paragraphs[-1]
+    sentences = [m.end() for m in _SENTENCE_END.finditer(window) if shortest <= m.end() <= limit]
+    if sentences:
+        return start + sentences[-1]
+    longer = text[start:start + int(limit * SENTENCE_OVERRUN) + 1]
+    overrun = next((m.end() for m in _SENTENCE_END.finditer(longer, limit) if m.end() < len(longer)), None)
+    if overrun is not None:
+        return start + overrun
     space = window.rfind(" ", 0, limit + 1)
     if space <= 0:
         space = max(window.rfind("\n", 0, limit + 1), window.rfind("\t", 0, limit + 1))
@@ -60,7 +76,7 @@ class Piece:
 
 
 class Joined:
-    """Consecutive texts (e.g. a document's chunks) joined for segmenting, with a separator after
+    """Consecutive texts (e.g. a document's chunks) joined for segmenting, with a blank line after
     each one that ``breaks`` (a paragraph end); every joined index maps back to a piece."""
 
     def __init__(self, parts: Sequence[tuple[object, str, int, int, bool]]):
@@ -73,8 +89,8 @@ class Joined:
             pieces.append(text[start:end])
             offset += end - start
             if breaks and index + 1 < len(parts):
-                pieces.append("\n")
-                offset += 1
+                pieces.append(PARAGRAPH_SEPARATOR)
+                offset += len(PARAGRAPH_SEPARATOR)
         self.text = "".join(pieces)
 
     def locate(self, index: int, *, closing: bool) -> tuple[Piece, int]:

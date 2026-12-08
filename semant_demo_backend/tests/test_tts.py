@@ -14,14 +14,14 @@ import pytest
 from pydantic import ValidationError
 
 from semant_demo.adapters.sql.quota import usd_to_micro
-from semant_demo.adapters.tts.openrouter import SpeechAudio, SpeechProviderError
+from semant_demo.adapters.tts.openrouter import SpeechAudio, SpeechProviderError, pcm_as_wav
 from semant_demo.config import Config
 from semant_demo.core.errors import InvalidRequestError, NotFoundError
 from semant_demo.features.quota.service import QuotaExhausted
 from semant_demo.features.tts import service
 from semant_demo.features.tts.catalog import SpeechPrice, TtsCatalog, UnsupportedSpeech
 from semant_demo.features.tts.schemas import (
-    MAX_TEXT_CHARS, DocumentPosition, DocumentSource, SpeechSegmentRequest, TextSource)
+    MAX_TEXT_CHARS, DocumentPosition, DocumentSource, SpeechSegmentRequest, SpeechTextRequest, TextSource)
 from semant_demo.features.tts.segments import Joined, cut, speech_text
 from semant_demo.features.tts.service import SpeechService, TtsSettings
 from tests.test_chat.test_document_chat import FakeDocuments
@@ -29,20 +29,25 @@ from tests.test_quota.test_ai_routes import ai, assert_refused  # noqa: F401 (th
 from tests.test_summarization.test_document_service import COLLECTION, DOCUMENT, OTHER, OWNER, FakeCollections, chunk
 
 CATALOG = TtsCatalog.load(Config().TTS_MODELS_CONFIG)
-ELEVEN, GEMINI, MISTRAL = "elevenlabs/eleven-flash-v2.5", "google/gemini-3.8-flash-lite-tts", \
-    "mistralai/voxtral-mini-tts-3-0"
+QWEN, HEYGEN, GEMINI = "qwen/qwen-audio-3.1-tts-flash", "heygen/heygen-voice-1-turbo", \
+    "google/gemini-3.8-flash-lite-tts"
+QWEN_CS = "qwen-audio-3.1-tts-flash-jitrenka_cs"
 
 
 #################
 # Segments      #
 #################
 
-def test_a_segment_ends_at_a_sentence_end_in_its_second_half_else_at_a_space():
+def test_a_segment_ends_at_a_paragraph_or_sentence_end_else_at_a_space():
     text = "První věta je tady. Druhá věta pokračuje dál a dál bez konce"
 
     assert cut(text, 0, 30) == len("První věta je tady.")
-    assert cut(text, 0, 15) == len("První věta je")  # the sentence end lies beyond: the last space
+    assert cut(text, 0, 15) == len("První věta je tady.")  # a sentence may run on a little to end
+    assert cut(text, 0, 12) == len("První věta")  # too far: the last space
     assert cut("Krátká. " + "slovo " * 10, 0, 40) == 37  # an early sentence end is not used
+    paragraphs = "Nadpis kapitoly.\nPrvní odstavec má větu. A ještě jednu větu tady."
+    assert cut(paragraphs, 0, 60) == len("Nadpis kapitoly.\nPrvní odstavec má větu.")  # the last sentence end
+    assert cut("Úvod a nadpis\n\nText pokračuje. Dále a dále bez konce", 0, 40) == len("Úvod a nadpis")
     assert cut("x" * 50, 0, 20) == 20  # no space at all: the limit
     assert cut(text, 0, 500) == len(text)
 
@@ -55,12 +60,12 @@ def test_speech_text_joins_words_split_across_lines_and_collapses_whitespace():
 def test_a_joined_text_maps_its_indices_back_to_the_pieces():
     joined = Joined([("a", "xxAhoj", 2, 6, True), ("b", "světe", 0, 5, False), ("c", "!", 0, 1, False)])
 
-    assert joined.text == "Ahoj\nsvěte!"
+    assert joined.text == "Ahoj\n\nsvěte!"
     assert joined.locate(4, closing=True) == (joined.pieces[0], 6)  # the end of "Ahoj"
-    assert joined.locate(4, closing=False) == (joined.pieces[1], 0)  # the separator: the next start
-    assert joined.locate(10, closing=True) == (joined.pieces[1], 5)
-    assert joined.locate(10, closing=False) == (joined.pieces[2], 0)
-    assert joined.locate(11, closing=True) == (joined.pieces[2], 1)
+    assert joined.locate(5, closing=False) == (joined.pieces[1], 0)  # the separator: the next start
+    assert joined.locate(11, closing=True) == (joined.pieces[1], 5)
+    assert joined.locate(11, closing=False) == (joined.pieces[2], 0)
+    assert joined.locate(12, closing=True) == (joined.pieces[2], 1)
 
 
 #################
@@ -68,13 +73,14 @@ def test_a_joined_text_maps_its_indices_back_to_the_pieces():
 #################
 
 def test_the_catalog_allows_only_listed_combinations_and_never_substitutes():
-    assert CATALOG.select(ELEVEN, "cs").voice == "sarah"
-    assert CATALOG.select(MISTRAL, "de").voice == "voice_481"
+    assert CATALOG.default == QWEN
+    assert CATALOG.select(QWEN, "cs").voice == QWEN_CS
+    assert CATALOG.select(HEYGEN, "de").voice == "nadine"
     assert CATALOG.select(GEMINI, "sk", "Puck").voice == "Puck"
-    with pytest.raises(UnsupportedSpeech, match="no voice for the language 'cs'"):
-        CATALOG.select(MISTRAL, "cs")  # Mistral documents no Czech preset voice
+    with pytest.raises(UnsupportedSpeech, match="no voice for the language 'it'"):
+        CATALOG.select(QWEN, "it")
     with pytest.raises(UnsupportedSpeech, match="no voice 'Kore'"):
-        CATALOG.select(ELEVEN, "cs", "Kore")
+        CATALOG.select(QWEN, "cs", "Kore")  # a voice of another model is never taken
     with pytest.raises(UnsupportedSpeech, match="not offered"):
         CATALOG.select("openai/gpt-audio", "en")
 
@@ -86,8 +92,11 @@ def test_prices_per_character_and_per_token_estimate_costs_and_reservations():
     assert per_character.cost(100, 99.0) == pytest.approx(0.004)
     assert per_token.cost(400, 10.0) == pytest.approx(100 * 0.0000005 + 250 * 0.000006)
     assert per_token.reservation(400) >= per_token.cost(400, 400 / 15)  # covers fast speech too
-    assert CATALOG.models[ELEVEN].provider_options("cs") == {"options": {"elevenlabs": {"language_code": "cs"}}}
+    assert CATALOG.models[HEYGEN].provider_options("cs") == {"options": {"heygen": {"language": "cs"}}}
     assert CATALOG.models[GEMINI].provider_options("cs") is None
+    assert CATALOG.models[HEYGEN].audio_seconds(44_100 * 2) == pytest.approx(1.0)
+    assert per_character.per_character_estimate() == pytest.approx(0.00004)
+    assert 0 < CATALOG.models[QWEN].price.per_character_estimate() < CATALOG.models[QWEN].price.reservation(1)
     with pytest.raises(ValidationError):
         SpeechPrice(per_character=0.1, per_token={"input": 1, "output": 1, "output_tokens_per_second": 1})
 
@@ -148,7 +157,7 @@ async def test_a_paragraph_end_separates_chunks_and_the_last_segment_has_no_next
     first, second = chunk(0, text="Nadpis"), chunk(1, text="Text.")
     segment = await read(FakeDocuments([first, second]), source(first))
 
-    assert segment.text == "Nadpis\nText."
+    assert segment.text == "Nadpis\n\nText."
     assert speech_text(segment.text) == "Nadpis Text."
     assert segment.next_position is None
 
@@ -177,7 +186,7 @@ async def test_a_public_document_is_read_whole_and_an_end_bounds_the_reading():
     bounded = await read(documents, source(first, start := 2, end=7 + 3, collection=None), limit=3, user=None)
     past = await read(documents, source(first, end=7 + 3, collection=None, position=(second, 3)), user=None)
 
-    assert segment.text == "Jedna. \nDvě" and speech_text(segment.text) == "Jedna. Dvě"
+    assert segment.text == "Jedna. \n\nDvě" and speech_text(segment.text) == "Jedna. Dvě"
     assert (segment.document_range.end, segment.document_range.end_order) == (10, 1)
     assert segment.next_position is None
     assert bounded.text == "dna" and bounded.document_range.start == start
@@ -191,7 +200,7 @@ async def test_a_whole_document_is_read_from_the_first_chunk_of_its_scope():
 
     segment = await read(FakeDocuments([outside, first, second]), whole)
 
-    assert segment.text == "První.\nDruhá." and segment.document_range.chunk_id == first.id
+    assert segment.text == "První.\n\nDruhá." and segment.document_range.chunk_id == first.id
     with pytest.raises(ValidationError):
         DocumentSource(document_id=DOCUMENT, start=3)
 
@@ -252,8 +261,8 @@ class FakeSpeech:
         self.result = result or SpeechAudio(b"\x00" * 16_000, "audio/mpeg", "gen-1")
         self.calls = []
 
-    async def synthesize(self, model, text, voice, response_format, provider=None):
-        self.calls.append((model, text, voice, response_format, provider))
+    async def synthesize(self, model, text, voice, response_format, provider=None, sample_rate=None):
+        self.calls.append((model, text, voice, response_format, provider, sample_rate))
         if isinstance(self.result, BaseException):
             raise self.result
         if callable(self.result):
@@ -291,7 +300,7 @@ def speech_service(speech) -> SpeechService:
 
 
 def text_request(text="Farář psal kroniku. Hejtman přijel.", **fields) -> SpeechSegmentRequest:
-    return SpeechSegmentRequest(**{"source": {"kind": "text", "text": text}, "model": ELEVEN, "language": "cs",
+    return SpeechSegmentRequest(**{"source": {"kind": "text", "text": text}, "model": HEYGEN, "language": "cs",
                                    "playback_id": "playback-1", "playback_rate": 1.25, **fields})
 
 
@@ -302,18 +311,18 @@ async def test_a_spoken_segment_is_charged_at_its_estimated_cost_and_recorded_wi
     response = await service.synthesize_segment(tts, text_request(), budget)
 
     assert base64.b64decode(response.audio) == b"\x00" * 16_000
-    assert (response.media_type, response.voice, response.characters) == ("audio/mpeg", "sarah", 35)
-    assert speech.calls == [(ELEVEN, "Farář psal kroniku. Hejtman přijel.", "sarah", "mp3",
-                             {"options": {"elevenlabs": {"language_code": "cs"}}})]
+    assert (response.media_type, response.voice, response.characters) == ("audio/mpeg", "nadine", 35)
+    assert speech.calls == [(HEYGEN, "Farář psal kroniku. Hejtman přijel.", "nadine", "pcm",
+                             {"options": {"heygen": {"language": "cs"}}}, 44_100)]
     [(feature, reserve)] = budget.admitted
-    assert feature == "tts" and reserve == pytest.approx(35 * 0.00004)
+    assert feature == "tts" and reserve == pytest.approx(35 * 0.000004)
     [(_, [call])] = budget.settled
-    assert (call.outcome, call.cost_source, call.cost_usd) == ("success", "price", pytest.approx(35 * 0.00004))
+    assert (call.outcome, call.cost_source, call.cost_usd) == ("success", "price", pytest.approx(35 * 0.000004))
     [event] = tts.events.events
     assert (event.status, event.input_mode, event.document_id, event.chunk_ids) == ("success", "text", None, None)
-    assert (event.model, event.voice, event.language, event.playback_rate) == (ELEVEN, "sarah", "cs", 1.25)
+    assert (event.model, event.voice, event.language, event.playback_rate) == (HEYGEN, "nadine", "cs", 1.25)
     assert (event.generation_id, event.audio_bytes, event.cost_micro_usd, event.quota_operation_id) == \
-        ("gen-1", 16_000, usd_to_micro(35 * 0.00004), "op-1")
+        ("gen-1", 16_000, usd_to_micro(35 * 0.000004), "op-1")
     assert event.text_fingerprint == TtsSettings(600, 250, b"key").fingerprint("Farář psal kroniku. Hejtman přijel.")
     assert "Farář" not in repr(event)
 
@@ -386,14 +395,14 @@ async def test_an_unsupported_combination_is_refused_before_reading_or_charging(
     budget, tts = FakeBudget(), speech_service(FakeSpeech())
 
     with pytest.raises(UnsupportedSpeech):
-        await service.synthesize_segment(tts, text_request(model=MISTRAL), budget)
+        await service.synthesize_segment(tts, text_request(language="it"), budget)
 
     assert budget.admitted == [] and tts.events.events == []
 
 
 async def test_a_document_segment_is_recorded_with_its_source_reference():
     first = chunk(0, text="Farář psal kroniku.")
-    request = SpeechSegmentRequest(source=source(first), model=MISTRAL, language="de", playback_id="playback-2",
+    request = SpeechSegmentRequest(source=source(first), model=QWEN, language="de", playback_id="playback-2",
                                    source_language="ces")
     tts = speech_service(FakeSpeech())
 
@@ -404,7 +413,54 @@ async def test_a_document_segment_is_recorded_with_its_source_reference():
     [event] = tts.events.events
     assert (event.input_mode, event.document_id, event.collection_id, event.chunk_ids) == \
         ("canonical_source", str(DOCUMENT), str(COLLECTION), [str(first.id)])
-    assert (event.start_offset, event.end_offset, event.source_language, event.voice) == (0, 19, "ces", "voice_481")
+    assert (event.start_offset, event.end_offset, event.source_language, event.voice) == (0, 19, "ces", "qwen-audio-3.1-tts-flash-lerche_de")
+
+
+#####################################
+# Text for the browser, and lengths #
+#####################################
+
+async def test_the_browser_gets_the_segment_text_without_synthesis_charge_or_record():
+    first, second = chunk(0, text="Farář psal-\nkroniku. "), chunk(1, text="Hejtman přijel.")
+    speech = FakeSpeech()
+    tts = speech_service(speech)
+
+    answer = await service.text_segment(tts, SpeechTextRequest(source=source(first)), FakeDocuments([first, second]),
+                                        FakeCollections(), OWNER)
+
+    assert answer.text == "Farář psalkroniku. Hejtman přijel."  # as spoken: the hyphenation joined
+    assert answer.document_range.chunk_id == first.id and answer.next_position is None
+    assert speech.calls == [] and tts.events.events == []
+    with pytest.raises(NotFoundError):
+        await service.text_segment(tts, SpeechTextRequest(source=source(first, collection=None)), PrivateDocuments([first]),
+                                   FakeCollections(), None)
+
+
+async def test_the_length_of_a_source_counts_what_would_be_spoken_in_the_callers_scope():
+    first, outside, after = chunk(0, text="Ve  sbírce. "), chunk(1, text="Mimo.", in_user_collection=False), \
+        chunk(2, text="Zase ve sbírce.")
+    documents = FakeDocuments([first, outside, after])
+
+    whole = await service.source_length(DocumentSource(document_id=DOCUMENT, collection_id=COLLECTION), documents,
+                                        FakeCollections(), OWNER)
+    from_here = await service.source_length(source(after, 5), documents, FakeCollections(), OWNER)
+    ranged = await service.source_length(source(first, 0, end=6), documents, FakeCollections(), OWNER)
+    text = await service.source_length(TextSource(text="Jedna  dvě", offset=7), documents, FakeCollections(), OWNER)
+
+    assert (whole.characters, whole.complete) == (len("Ve sbírce.") + len("Zase ve sbírce."), True)
+    assert from_here.characters == len("ve sbírce.")
+    assert ranged.characters == len("Ve sb")  # "Ve  sb", spoken with one space
+    assert text.characters == len("dvě")
+    with pytest.raises(NotFoundError):
+        await service.source_length(source(outside), documents, FakeCollections(), OWNER)
+
+
+def test_raw_pcm_is_wrapped_into_a_playable_wav():
+    wav = pcm_as_wav(b"\x00\x00" * 441, 44_100)
+
+    assert wav[:4] == b"RIFF" and wav[8:16] == b"WAVEfmt "
+    assert int.from_bytes(wav[24:28], "little") == 44_100 and int.from_bytes(wav[40:44], "little") == 882
+    assert len(wav) == 44 + 882
 
 
 #################
@@ -413,7 +469,7 @@ async def test_a_document_segment_is_recorded_with_its_source_reference():
 
 async def test_the_routes_read_a_text_aloud_for_anyone_and_meter_and_record_each_segment(ai):  # noqa: F811
     account, headers = await ai.account()
-    body = {"source": {"kind": "text", "text": "Farář psal kroniku. " * 20}, "model": ELEVEN, "language": "cs",
+    body = {"source": {"kind": "text", "text": "Farář psal kroniku. " * 20}, "model": QWEN, "language": "cs",
             "playback_id": "route-playback"}
 
     capabilities = await ai.client.get("/api/tts/capabilities")
@@ -421,7 +477,8 @@ async def test_the_routes_read_a_text_aloud_for_anyone_and_meter_and_record_each
     second = await ai.client.post("/api/tts/segment", headers=headers, json={
         **body, "segment_index": 1, "source": {**body["source"], "offset": first.json()["next_offset"]}})
     anonymous = await ai.client.post("/api/tts/segment", json={**body, "model": GEMINI, "voice": "Puck"})
-    unsupported = await ai.client.post("/api/tts/segment", json={**body, "model": MISTRAL}, headers=headers)
+    unsupported = await ai.client.post("/api/tts/segment", json={**body, "language": "it"}, headers=headers)
+    pcm = await ai.client.post("/api/tts/segment", json={**body, "model": HEYGEN}, headers=headers)
     both = await ai.client.post("/api/tts/segment", headers=headers, json={
         **body, "source": {**body["source"], "document_id": str(DOCUMENT)}})
     await ai.exhaust(account)
@@ -429,25 +486,41 @@ async def test_the_routes_read_a_text_aloud_for_anyone_and_meter_and_record_each
 
     assert capabilities.status_code == 200
     caps = capabilities.json()
-    assert caps["default_model"] == ELEVEN and caps["available"] is True
-    mistral = next(m for m in caps["models"] if m["id"] == MISTRAL)
-    assert "cs" not in [language["code"] for language in mistral["languages"]]
+    assert caps["default_model"] == QWEN and caps["available"] is True
+    assert [m["id"] for m in caps["models"]] == [QWEN, HEYGEN, GEMINI]
+    assert all(m["estimated_usd_per_character"] > 0 for m in caps["models"])
     assert first.status_code == 200, first.text
     audio = base64.b64decode(first.json()["audio"])
     assert audio[:4] == b"RIFF" and first.json()["media_type"] == "audio/wav"
     assert first.json()["text_range"]["start"] == 0 and first.json()["characters"] <= 250
     assert second.status_code == 200 and second.json()["next_offset"] is None
     assert anonymous.status_code == 200 and anonymous.json()["voice"] == "Puck"
-    assert unsupported.status_code == 422 and "no voice for the language 'cs'" in unsupported.text
+    assert unsupported.status_code == 422 and "no voice for the language 'it'" in unsupported.text
+    assert pcm.status_code == 200 and pcm.json()["media_type"] == "audio/wav"  # raw pcm comes back as wav
+    assert base64.b64decode(pcm.json()["audio"])[:4] == b"RIFF"
     assert both.status_code == 422
     assert_refused(refused, "account")
-    assert ai.provider.paths.count("/openai/v1/audio/speech") == 3
+    assert ai.provider.paths.count("/openai/v1/audio/speech") == 4
     assert ai.rows("SELECT feature, status FROM llm_quota_operation WHERE feature = 'tts'") == \
-        [("tts", "settled")] * 3
+        [("tts", "settled")] * 4
     rows = ai.rows("SELECT status, input_mode, document_id, principal_kind, segment_index FROM tts_segment_event"
                    " ORDER BY id")
     assert rows == [("success", "text", None, "account", 0), ("success", "text", None, "account", 1),
-                    ("success", "text", None, "guest", 0), ("refused", "text", None, "account", 0)]
+                    ("success", "text", None, "guest", 0), ("success", "text", None, "account", 0),
+                    ("refused", "text", None, "account", 0)]
+
+
+async def test_the_text_and_length_routes_charge_nothing(ai):  # noqa: F811
+    source_body = {"kind": "text", "text": "Farář psal kroniku. " * 20}
+
+    text = await ai.client.post("/api/tts/text", json={"source": source_body})
+    length = await ai.client.post("/api/tts/length", json={"source": source_body})
+
+    assert text.status_code == 200 and text.json()["text"].startswith("Farář psal kroniku.")
+    assert text.json()["next_offset"] is not None
+    assert length.status_code == 200 and length.json() == {"characters": 399, "complete": True}
+    assert ai.provider.paths.count("/openai/v1/audio/speech") == 0
+    assert ai.rows("SELECT COUNT(*) FROM llm_quota_operation WHERE feature = 'tts'") == [(0,)]
 
 
 def test_the_catalog_file_is_valid_and_its_default_speaks_czech_german_and_english():

@@ -34,7 +34,7 @@
         v-if="tts.capabilities && !tts.capabilities.available"
         dense rounded class="bg-grey-2 text-grey-9 q-mb-sm" data-testid="tts-unavailable"
       >
-        Read aloud is not set up on this server.
+        Hosted speech models are not set up on this server; the browser voice can still read aloud.
       </q-banner>
       <TtsPlayer v-if="tts.item" class="q-mb-sm" />
       <div v-else class="text-body2 text-grey-8 q-mb-sm" data-testid="tts-empty">
@@ -54,7 +54,7 @@
             data-testid="tts-read-here"
             @click="tools.requestReading('here', documentId, collectionId)"
           >
-            <q-tooltip>Read aloud from the first passage you see</q-tooltip>
+            <q-tooltip>Read aloud from the first passage you see; the estimated allowance use is shown first</q-tooltip>
           </q-btn>
           <q-btn
             no-caps flat color="primary" icon="article" label="Read the whole document"
@@ -64,11 +64,23 @@
         </template>
       </div>
 
+      <!-- Reading does not translate: listening in another language goes through Translate. -->
+      <div class="row items-center no-wrap q-mt-sm text-caption text-grey-8" data-testid="tts-translate-hint">
+        <q-icon name="translate" size="16px" class="q-mr-xs" />
+        <span class="col">To hear the text in another language, translate it and choose Listen to translation.</span>
+        <q-btn
+          flat dense no-caps size="sm" color="primary" label="Translate"
+          data-testid="tts-go-translate"
+          @click="tools.show('translate')"
+        />
+      </div>
+
       <TtsSettings class="q-mt-sm" :language-hint="languageHint" />
       <div class="text-caption text-grey-7 q-mt-sm" data-testid="tts-disclosure">
-        Read aloud by an AI speech service: the text being read (the original passage, or a translation)
-        is sent to the provider of the chosen model through OpenRouter. The audio plays in this tab only
-        and is not saved.
+        With a hosted model, the text being read (the original passage, or a translation) is sent to
+        the provider of the chosen model through OpenRouter, and each part uses some of today's AI
+        allowance. The browser voice reads on this device. The audio plays in this tab only and is
+        not saved; a short finished reading stays in this tab's memory so it can be played again.
       </div>
     </div>
   </div>
@@ -95,7 +107,7 @@ const props = withDefaults(defineProps<{
   selection?: TranslationSource | null
   /** The shown document's language metadata (the default spoken language of originals). */
   languageHint?: string | null
-  /** Whether the page can read aloud from its reading position (the full reader). */
+  /** Whether the page can read aloud from its reading position and the whole document. */
   canReadDocument?: boolean
   translateEmptyText?: string
   listenEmptyText?: string
@@ -116,7 +128,7 @@ onMounted(() => { void tts.loadCapabilities() })
 function readSelection () {
   const source = props.selection
   if (!source) return
-  void tts.play({
+  void tts.start({
     kind: 'original',
     documentId: source.documentId,
     collectionId: source.collectionId,
@@ -124,7 +136,8 @@ function readSelection () {
     start: source.start,
     end: source.end,
     languageHint: source.languageHint ?? props.languageHint,
-    scope: 'Selection'
+    scope: 'Selection',
+    characters: source.text.length
   })
 }
 </script>

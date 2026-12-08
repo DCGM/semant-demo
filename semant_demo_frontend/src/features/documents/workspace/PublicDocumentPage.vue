@@ -60,6 +60,7 @@
           :cited-chunk-id="citedChunkId"
           :active-range="activeRange"
           :active-approximate="!!sync.textFocus.value?.approximate"
+          :spoken-range="spokenRange"
           :page-marks="sync.pageMarks.value"
           @text-click="onTextClick"
           @select="onTextSelect"
@@ -87,8 +88,8 @@
       </section>
     </DocumentWorkspace>
 
-    <!-- Translate (#349) and Read aloud (#350): a text selection's actions, beside it until the
-         reader clicks or scrolls. -->
+    <!-- Translate (#349) and Read aloud (#350): a text selection's actions, beside it while the
+         selection is there and in view (they follow it as the text scrolls). -->
     <Teleport to="body">
       <div
         v-if="selected"
@@ -122,10 +123,11 @@
       <LanguageToolsPanel
         :document-id="documentId"
         :collection-id="collectionId"
-        :selection="selected?.source ?? null"
+        :selection="selectionSource"
         :language-hint="documentData?.language ?? null"
+        can-read-document
         translate-empty-text="Select text in the document, then choose Translate beside it. Only the selected text is translated."
-        listen-empty-text="Select text and choose Read aloud beside it, or listen to a translation from the Translate view."
+        listen-empty-text="Select text and choose Read aloud beside it, read from the first passage you see, or listen to a translation from the Translate view."
       />
     </RightSidebarPanel>
     <RightSidebarPanel :id="DOCUMENT_SIDEBAR_PANELS.metadata" label="Document" icon="description" :order="2">
@@ -242,7 +244,7 @@ const back = computed(() => returnLink(route.query.from))
 const pageId = computed(() => typeof route.query.page === 'string' ? route.query.page : null)
 const firstOrder = computed(() => text.chunks.value[0]?.order ?? 0)
 const activeRange = computed(() =>
-  citedRange.value && linkedRange.value ? linkedRange.value : spokenRange.value ?? sync.textFocus.value?.range ?? linkedRange.value)
+  citedRange.value && linkedRange.value ? linkedRange.value : sync.textFocus.value?.range ?? linkedRange.value)
 /** The subtitle and byline, after the title in the header. */
 const detail = computed(() => {
   const d = documentData.value
@@ -307,6 +309,7 @@ function onLine (target: ScanTarget) {
 
 function onTextClick (point: TextPoint | null) {
   selected.value = null
+  selectionSource.value = null
   if (!point) return
   showInteractionOnScan({ chunkId: point.chunkId, start: point.charOffset, end: point.charOffset }, { markLine: true })
 }
@@ -316,7 +319,11 @@ function onTextSelect ({ start, end }: TextSelection, e: MouseEvent) {
   selected.value = null
   if (!range) return
   showInteractionOnScan(range)
-  if (range.end > range.start) selected.value = { source: translationSource(range), ...buttonPlace(e) }
+  if (range.end > range.start) {
+    const source = translationSource(range)
+    selectionSource.value = source
+    selected.value = { source, ...buttonPlace(e) }
+  }
 }
 
 // ── Translate (#349) ──
@@ -324,8 +331,10 @@ function onTextSelect ({ start, end }: TextSelection, e: MouseEvent) {
 // daily AI allowance applies), as in the collection reader: the server reads the text itself.
 const translation = useTranslationStore()
 const rightSidebar = useRightSidebarStore()
-/** The current text selection, as a translation source, and where its Translate button is. */
+/** The current text selection's actions: its source and where its buttons are (null: not shown). */
 const selected = shallowRef<{ source: TranslationSource, x: number, y: number } | null>(null)
+/** The last text selection, for the Language tools: kept when its buttons are used or scrolled away. */
+const selectionSource = shallowRef<TranslationSource | null>(null)
 
 function translationSource (range: ChunkRange): TranslationSource {
   const chunks = text.chunks.value
@@ -351,6 +360,49 @@ function buttonPlace (e: MouseEvent): { x: number, y: number } {
   }
 }
 
+/** The browser's selection in the document text, if it is one (not collapsed). */
+function textSelectionRange (): Range | null {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null
+  const range = selection.getRangeAt(0)
+  return textPane.value?.root?.contains(range.commonAncestorContainer) ? range : null
+}
+
+/**
+ * The text scrolled: the selection's buttons follow its end, and hide while it is out of view
+ * (the selection itself stays, also in the Language tools).
+ */
+function placeActions () {
+  const source = selectionSource.value
+  const range = source ? textSelectionRange() : null
+  if (!source || !range) {
+    selected.value = null
+    return
+  }
+  const rects = range.getClientRects()
+  const last = rects[rects.length - 1] ?? range.getBoundingClientRect()
+  const view = textPane.value?.root?.closest('[data-testid="text-scroll"]')?.parentElement?.getBoundingClientRect()
+  const visible = last.bottom > (view?.top ?? 0) && last.top < (view?.bottom ?? window.innerHeight)
+  selected.value = visible
+    ? {
+        source,
+        x: Math.max(8, Math.min(last.right - 40, window.innerWidth - 120)),
+        y: Math.max(8, Math.min(last.bottom + 14, window.innerHeight - 48))
+      }
+    : null
+}
+
+let placing = 0
+function onAnyScroll () {
+  if (!selectionSource.value || placing) return
+  placing = requestAnimationFrame(() => { placing = 0; placeActions() })
+}
+
+/** The selection went (another click, a cleared selection): its buttons go too. */
+function onSelectionChange () {
+  if (selected.value && !textSelectionRange()) selected.value = null
+}
+
 function translateSelection () {
   const source = selected.value?.source
   if (!source) return
@@ -374,7 +426,7 @@ function readSelection () {
   if (!source) return
   selected.value = null
   spokenMark = interactionMark()
-  void tts.play({
+  void tts.start({
     kind: 'original',
     documentId: source.documentId,
     collectionId: source.collectionId,
@@ -382,11 +434,52 @@ function readSelection () {
     start: source.start,
     end: source.end,
     languageHint: source.languageHint ?? null,
-    scope: 'Selection'
+    scope: 'Selection',
+    characters: source.text.length
   })
   languageTools.show('listen')
   rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
 }
+
+/** The first passage the reader sees: in the text when it is shown, else the first on the scan page. */
+function readingPosition (): string | null {
+  if (workspace.shown.value !== 'scan') return textPane.value?.firstVisibleChunk() ?? null
+  const page = sync.currentPageId.value ?? pageId.value
+  const onPage = text.chunks.value.find(c => (c as { startPageId?: string | null }).startPageId === page)
+  return onPage?.id ?? null
+}
+
+/** Reads from the reading position (`here`) or the whole document, after its estimate is confirmed. */
+function readAloud (scope: 'here' | 'document') {
+  const chunkId = scope === 'here' ? readingPosition() : null
+  spokenMark = interactionMark()
+  void tts.start({
+    kind: 'original',
+    documentId: props.documentId,
+    collectionId: collectionId.value,
+    chunkId,
+    start: 0,
+    end: null,
+    languageHint: documentData.value?.language ?? null,
+    scope: chunkId ? 'From here' : 'Document'
+  }, { long: true })
+  languageTools.show('listen')
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
+}
+
+watch(() => languageTools.readingRequest, (request) => {
+  if (request && request.documentId === props.documentId && request.collectionId === collectionId.value) {
+    readAloud(request.scope)
+  }
+})
+
+/** Leaving the document stops reading it aloud and forgets its kept replay. */
+function stopReadingHere () {
+  const item = tts.item
+  if (item?.kind === 'original' && item.documentId !== props.documentId) tts.stop()
+  tts.forgetReplay()
+}
+watch(() => props.documentId, stopReadingHere)
 
 watch(() => tts.spokenRange, async (spoken) => {
   if (!spoken || spoken.documentId !== props.documentId || spoken.collectionId !== collectionId.value) {
@@ -406,16 +499,18 @@ watch(() => tts.spokenRange, async (spoken) => {
 })
 watch(() => tts.active, (active) => { if (!active) spokenMark = -1 })
 
-/** The wheel or a touch scrolls the text: a focus still on its way is cancelled, and the button left behind goes. */
+/** The wheel or a touch scrolls the text: a focus still on its way is cancelled (the selection's buttons follow it). */
 function onTextScroll () {
   sync.cancel()
-  selected.value = null
 }
 
 /** Keys that scroll the page cancel a focus still on its way, like the wheel (not in the scan viewer or a field). */
 function onKeydown (e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
-  if (e.key === 'Escape' && selected.value) selected.value = null
+  if (e.key === 'Escape' && (selected.value || selectionSource.value)) {
+    selected.value = null
+    selectionSource.value = null
+  }
   if (e.key === 'Escape' && (citedChunkId.value || citedRange.value) && !target?.closest?.('input, textarea, [contenteditable]')) {
     ++citationGeneration
     citedChunkId.value = null
@@ -433,6 +528,7 @@ function onKeydown (e: KeyboardEvent) {
 async function open (documentId: string) {
   ++citationGeneration
   selected.value = null
+  selectionSource.value = null
   citedRange.value = false
   following = false
   followPageOnceOpen = false
@@ -582,11 +678,21 @@ watch(() => route.query.view, (view) => {
   workspace.chosen.value = parseMode(view) ?? 'split'
 })
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('scroll', onAnyScroll, { capture: true, passive: true })
+  document.addEventListener('selectionchange', onSelectionChange)
+})
 onBeforeUnmount(() => {
   ++citationGeneration
   selected.value = null
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', onAnyScroll, { capture: true })
+  document.removeEventListener('selectionchange', onSelectionChange)
+  if (placing) cancelAnimationFrame(placing)
+  const item = tts.item
+  if (item?.kind === 'original' && item.documentId === props.documentId) tts.stop()
+  tts.forgetReplay()
   sync.cancel()
   sync.clearCitationScan()
 })

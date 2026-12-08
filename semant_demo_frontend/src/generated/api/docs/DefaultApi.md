@@ -94,7 +94,9 @@ All URIs are relative to *http://localhost*
 | [**textUploadAvailabilityApiTextDocumentsAvailabilityGet**](DefaultApi.md#textuploadavailabilityapitextdocumentsavailabilityget) | **GET** /api/text_documents/availability | Text Upload Availability |
 | [**translateApiTranslationPost**](DefaultApi.md#translateapitranslationpost) | **POST** /api/translation | Translate |
 | [**ttsCapabilitiesApiTtsCapabilitiesGet**](DefaultApi.md#ttscapabilitiesapittscapabilitiesget) | **GET** /api/tts/capabilities | Tts Capabilities |
+| [**ttsLengthApiTtsLengthPost**](DefaultApi.md#ttslengthapittslengthpost) | **POST** /api/tts/length | Tts Length |
 | [**ttsSegmentApiTtsSegmentPost**](DefaultApi.md#ttssegmentapittssegmentpost) | **POST** /api/tts/segment | Tts Segment |
+| [**ttsTextApiTtsTextPost**](DefaultApi.md#ttstextapittstextpost) | **POST** /api/tts/text | Tts Text |
 | [**unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete**](DefaultApi.md#unsharecollectionapiusercollectionscollectionidshareuseriddelete) | **DELETE** /api/user_collections/{collection_id}/share/{user_id} | Unshare Collection |
 | [**updateAttributeApiUserCollectionsCollectionIdAttributesAttributeIdPatch**](DefaultApi.md#updateattributeapiusercollectionscollectionidattributesattributeidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id} | Update Attribute |
 | [**updateAttributeValueApiUserCollectionsCollectionIdAttributesAttributeIdValuesValueIdPatch**](DefaultApi.md#updateattributevalueapiusercollectionscollectionidattributesattributeidvaluesvalueidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id}/values/{value_id} | Update Attribute Value |
@@ -6831,6 +6833,78 @@ No authorization required
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
+## ttsLengthApiTtsLengthPost
+
+> SpeechLengthResponse ttsLengthApiTtsLengthPost(speechLengthRequest)
+
+Tts Length
+
+How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\&#39;s access (404 when it is not readable); nothing is synthesized or charged.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TtsLengthApiTtsLengthPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // SpeechLengthRequest
+    speechLengthRequest: ...,
+  } satisfies TtsLengthApiTtsLengthPostRequest;
+
+  try {
+    const data = await api.ttsLengthApiTtsLengthPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **speechLengthRequest** | [SpeechLengthRequest](SpeechLengthRequest.md) |  | |
+
+### Return type
+
+[**SpeechLengthResponse**](SpeechLengthResponse.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
 ## ttsSegmentApiTtsSegmentPost
 
 > SpeechSegmentResponse ttsSegmentApiTtsSegmentPost(speechSegmentRequest)
@@ -6899,6 +6973,78 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## ttsTextApiTtsTextPost
+
+> SpeechTextResponse ttsTextApiTtsTextPost(speechTextRequest)
+
+Tts Text
+
+The next segment of a source as text, for the browser\&#39;s own speech (#350): the same segments and document access as &#x60;&#x60;/api/tts/segment&#x60;&#x60; (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TtsTextApiTtsTextPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // SpeechTextRequest
+    speechTextRequest: ...,
+  } satisfies TtsTextApiTtsTextPostRequest;
+
+  try {
+    const data = await api.ttsTextApiTtsTextPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **speechTextRequest** | [SpeechTextRequest](SpeechTextRequest.md) |  | |
+
+### Return type
+
+[**SpeechTextResponse**](SpeechTextResponse.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)

@@ -33,7 +33,8 @@ SENTENCES = {
     "de": "Im Jahre 1784 brannte die Kirche des heiligen Wenzel ab.",
     "en": "In the year 1784 the church of Saint Wenceslas burned down.",
 }
-MEDIA_TYPES = {"mp3": {"audio/mpeg", "audio/mp3"}, "wav": {"audio/wav", "audio/x-wav", "audio/wave"}}
+MEDIA_TYPES = {"mp3": {"audio/mpeg", "audio/mp3"}, "wav": {"audio/wav", "audio/x-wav", "audio/wave"},
+               "pcm": {"audio/wav"}}  # wrapped by the adapter
 CASES = [(model_id, language) for model_id, model in CATALOG.models.items() for language in SENTENCES
          if language in model.languages]
 
@@ -45,7 +46,7 @@ async def test_each_model_speaks_each_listed_language_in_its_format(model_id, la
     speech = OpenRouterSpeech(os.environ["OPENAI_API_KEY"], BASE_URL, 60.0)
     try:
         audio = await speech.synthesize(model_id, SENTENCES[language], selection.voice, model.response_format,
-                                        model.provider_options(language))
+                                        model.provider_options(language), model.sample_rate)
     finally:
         await speech.aclose()
 
@@ -54,7 +55,7 @@ async def test_each_model_speaks_each_listed_language_in_its_format(model_id, la
     assert len(audio.audio) > 8_000 and seconds < 30, (len(audio.audio), seconds)
     if folder := os.environ.get("TTS_LIVE_AUDIO_DIR"):
         Path(folder).mkdir(parents=True, exist_ok=True)
-        (Path(folder) / f"{model_id.replace('/', '_')}-{language}.{model.response_format}").write_bytes(audio.audio)
+        (Path(folder) / f"{model_id.replace('/', '_')}-{language}.{'mp3' if model.response_format == 'mp3' else 'wav'}").write_bytes(audio.audio)
 
 
 async def test_every_catalog_voice_is_listed_by_openrouter_for_its_model():

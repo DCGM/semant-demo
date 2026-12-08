@@ -58,6 +58,11 @@ def fake_speech_wav(text: str) -> bytes:
     return header + b"\x80" * samples
 
 
+def fake_speech_pcm(text: str) -> bytes:
+    """Silent raw 16-bit pcm, as long as ``fake_speech_wav`` at 8 kHz (shorter at a higher rate)."""
+    return b"\x00\x00" * max(int(len(text) * FAKE_SPEECH_SECONDS_PER_CHAR * FAKE_SPEECH_RATE), 1)
+
+
 def fake_provider_environ(config_dir: Path, fake_url: str, fake_port: int) -> dict[str, str]:
     """Application settings that point every AI provider at the fakes served on
     ``fake_url`` (port ``fake_port``), with no API keys, so no live or paid provider can be
@@ -373,12 +378,16 @@ def create_fake_provider_app(corpus: Corpus, stream_delay: float = 0.0) -> FastA
 
     @app.post("/openai/v1/audio/speech")
     async def openai_speech(body: dict):
-        """Silent wav audio as long as ``FAKE_SPEECH_SECONDS_PER_CHAR`` per character of the input,
-        whatever format was asked for; a model whose name contains ``fail-speech`` fails (502)."""
+        """Silent audio as long as ``FAKE_SPEECH_SECONDS_PER_CHAR`` per character of the input: raw
+        pcm when pcm is asked for, else wav whatever format was asked for; a model whose name
+        contains ``fail-speech`` fails (502)."""
         if "fail-speech" in str(body.get("model", "")):
             return JSONResponse(status_code=502, content={"error": {"message": "fake speech failure"}})
         if not body.get("input") or not body.get("voice"):
             return JSONResponse(status_code=400, content={"error": {"message": "input and voice are required"}})
+        if body.get("response_format") == "pcm":
+            return Response(content=fake_speech_pcm(str(body["input"])), media_type="audio/pcm",
+                            headers={"x-generation-id": "gen-tts-fake"})
         return Response(content=fake_speech_wav(str(body["input"])), media_type="audio/wav",
                         headers={"x-generation-id": "gen-tts-fake"})
 

@@ -108,8 +108,12 @@ import type {
   ShareCollectionRequest,
   SpanType,
   SpeechCapabilities,
+  SpeechLengthRequest,
+  SpeechLengthResponse,
   SpeechSegmentRequest,
   SpeechSegmentResponse,
+  SpeechTextRequest,
+  SpeechTextResponse,
   SuggestSpansRequest,
   SuggestSpansSelectionRequest,
   SummaryResponse,
@@ -313,10 +317,18 @@ import {
     SpanTypeToJSON,
     SpeechCapabilitiesFromJSON,
     SpeechCapabilitiesToJSON,
+    SpeechLengthRequestFromJSON,
+    SpeechLengthRequestToJSON,
+    SpeechLengthResponseFromJSON,
+    SpeechLengthResponseToJSON,
     SpeechSegmentRequestFromJSON,
     SpeechSegmentRequestToJSON,
     SpeechSegmentResponseFromJSON,
     SpeechSegmentResponseToJSON,
+    SpeechTextRequestFromJSON,
+    SpeechTextRequestToJSON,
+    SpeechTextResponseFromJSON,
+    SpeechTextResponseToJSON,
     SuggestSpansRequestFromJSON,
     SuggestSpansRequestToJSON,
     SuggestSpansSelectionRequestFromJSON,
@@ -791,8 +803,16 @@ export interface TranslateApiTranslationPostRequest {
     translationRequest: TranslationRequest;
 }
 
+export interface TtsLengthApiTtsLengthPostRequest {
+    speechLengthRequest: SpeechLengthRequest;
+}
+
 export interface TtsSegmentApiTtsSegmentPostRequest {
     speechSegmentRequest: SpeechSegmentRequest;
+}
+
+export interface TtsTextApiTtsTextPostRequest {
+    speechTextRequest: SpeechTextRequest;
 }
 
 export interface UnshareCollectionApiUserCollectionsCollectionIdShareUserIdDeleteRequest {
@@ -3231,6 +3251,30 @@ export interface DefaultApiInterface {
     ttsCapabilitiesApiTtsCapabilitiesGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechCapabilities>;
 
     /**
+     * Creates request options for ttsLengthApiTtsLengthPost without sending the request
+     * @param {SpeechLengthRequest} speechLengthRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsLengthApiTtsLengthPostRequestOpts(requestParameters: TtsLengthApiTtsLengthPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\'s access (404 when it is not readable); nothing is synthesized or charged.
+     * @summary Tts Length
+     * @param {SpeechLengthRequest} speechLengthRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsLengthApiTtsLengthPostRaw(requestParameters: TtsLengthApiTtsLengthPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechLengthResponse>>;
+
+    /**
+     * How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\'s access (404 when it is not readable); nothing is synthesized or charged.
+     * Tts Length
+     */
+    ttsLengthApiTtsLengthPost(requestParameters: TtsLengthApiTtsLengthPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechLengthResponse>;
+
+    /**
      * Creates request options for ttsSegmentApiTtsSegmentPost without sending the request
      * @param {SpeechSegmentRequest} speechSegmentRequest 
      * @throws {RequiredError}
@@ -3253,6 +3297,30 @@ export interface DefaultApiInterface {
      * Tts Segment
      */
     ttsSegmentApiTtsSegmentPost(requestParameters: TtsSegmentApiTtsSegmentPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechSegmentResponse>;
+
+    /**
+     * Creates request options for ttsTextApiTtsTextPost without sending the request
+     * @param {SpeechTextRequest} speechTextRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsTextApiTtsTextPostRequestOpts(requestParameters: TtsTextApiTtsTextPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The next segment of a source as text, for the browser\'s own speech (#350): the same segments and document access as ``/api/tts/segment`` (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+     * @summary Tts Text
+     * @param {SpeechTextRequest} speechTextRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsTextApiTtsTextPostRaw(requestParameters: TtsTextApiTtsTextPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechTextResponse>>;
+
+    /**
+     * The next segment of a source as text, for the browser\'s own speech (#350): the same segments and document access as ``/api/tts/segment`` (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+     * Tts Text
+     */
+    ttsTextApiTtsTextPost(requestParameters: TtsTextApiTtsTextPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechTextResponse>;
 
     /**
      * Creates request options for unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete without sending the request
@@ -8805,6 +8873,60 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for ttsLengthApiTtsLengthPost without sending the request
+     */
+    async ttsLengthApiTtsLengthPostRequestOpts(requestParameters: TtsLengthApiTtsLengthPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['speechLengthRequest'] == null) {
+            throw new runtime.RequiredError(
+                'speechLengthRequest',
+                'Required parameter "speechLengthRequest" was null or undefined when calling ttsLengthApiTtsLengthPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/tts/length`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: SpeechLengthRequestToJSON(requestParameters['speechLengthRequest']),
+        };
+    }
+
+    /**
+     * How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\'s access (404 when it is not readable); nothing is synthesized or charged.
+     * Tts Length
+     */
+    async ttsLengthApiTtsLengthPostRaw(requestParameters: TtsLengthApiTtsLengthPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechLengthResponse>> {
+        const requestOptions = await this.ttsLengthApiTtsLengthPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => SpeechLengthResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\'s access (404 when it is not readable); nothing is synthesized or charged.
+     * Tts Length
+     */
+    async ttsLengthApiTtsLengthPost(requestParameters: TtsLengthApiTtsLengthPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechLengthResponse> {
+        const response = await this.ttsLengthApiTtsLengthPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for ttsSegmentApiTtsSegmentPost without sending the request
      */
     async ttsSegmentApiTtsSegmentPostRequestOpts(requestParameters: TtsSegmentApiTtsSegmentPostRequest): Promise<runtime.RequestOpts> {
@@ -8855,6 +8977,60 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async ttsSegmentApiTtsSegmentPost(requestParameters: TtsSegmentApiTtsSegmentPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechSegmentResponse> {
         const response = await this.ttsSegmentApiTtsSegmentPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for ttsTextApiTtsTextPost without sending the request
+     */
+    async ttsTextApiTtsTextPostRequestOpts(requestParameters: TtsTextApiTtsTextPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['speechTextRequest'] == null) {
+            throw new runtime.RequiredError(
+                'speechTextRequest',
+                'Required parameter "speechTextRequest" was null or undefined when calling ttsTextApiTtsTextPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/tts/text`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: SpeechTextRequestToJSON(requestParameters['speechTextRequest']),
+        };
+    }
+
+    /**
+     * The next segment of a source as text, for the browser\'s own speech (#350): the same segments and document access as ``/api/tts/segment`` (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+     * Tts Text
+     */
+    async ttsTextApiTtsTextPostRaw(requestParameters: TtsTextApiTtsTextPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechTextResponse>> {
+        const requestOptions = await this.ttsTextApiTtsTextPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => SpeechTextResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * The next segment of a source as text, for the browser\'s own speech (#350): the same segments and document access as ``/api/tts/segment`` (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+     * Tts Text
+     */
+    async ttsTextApiTtsTextPost(requestParameters: TtsTextApiTtsTextPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechTextResponse> {
+        const response = await this.ttsTextApiTtsTextPostRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

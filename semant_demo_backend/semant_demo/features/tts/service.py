@@ -1,5 +1,10 @@
 """Read aloud (#350): one segment synthesized per request, metered and recorded.
 
+Two more requests read without synthesizing or charging: the text of one segment
+(:func:`text_segment`, for the browser's own speech) and the speakable length of a source
+(:func:`source_length`, for the estimate shown before a long playback). Both read a document
+under the caller's access, as synthesis does.
+
 A playback asks for its segments one after another; each request:
 
 1. checks the model, language and voice against the catalog (``UnsupportedSpeech``, 422);
@@ -43,7 +48,8 @@ from semant_demo.features.quota.service import AllowanceBudget, QuotaExhausted
 from semant_demo.features.tts.catalog import Selection, TtsCatalog
 from semant_demo.features.tts.schemas import (
     MAX_TEXT_CHARS, DocumentPosition, DocumentRange, DocumentSource, SpeechCapabilities, SpeechLanguage,
-    SpeechModelInfo, SpeechSegmentRequest, SpeechSegmentResponse, SpeechVoice, TextRange, TextSource)
+    SpeechLengthResponse, SpeechModelInfo, SpeechSegmentRequest, SpeechSegmentResponse, SpeechTextRequest,
+    SpeechTextResponse, SpeechVoice, TextRange, TextSource)
 from semant_demo.features.tts.segments import Joined, cut, skip_space, speech_text
 from semant_demo.features.user_collections.access import Principal
 
@@ -58,6 +64,8 @@ GONE_TEXT = "The text to read aloud is no longer in this document or collection.
 OUTSIDE_TEXT = "The position to read from lies outside the text of its passage."
 UNORDERED_TEXT = "This passage has no position in the document, so it cannot be read aloud."
 SPEECH_FAILED = "The speech provider could not read this text aloud. Please try again."
+MAX_COUNTED_CHARS = 1_000_000
+"""Most characters :func:`source_length` counts; a longer source is reported as at least this long."""
 
 
 class TtsFailure(Exception):
@@ -100,6 +108,7 @@ def capabilities(service: SpeechService) -> SpeechCapabilities:
     return SpeechCapabilities(
         default_model=service.catalog.default, max_text_chars=MAX_TEXT_CHARS, available=service.speech.configured,
         models=[SpeechModelInfo(id=model_id, label=model.label, provider=model.provider,
+                                estimated_usd_per_character=model.price.per_character_estimate(),
                                 languages=[SpeechLanguage(code=code, voices=[SpeechVoice(id=v, label=labels.get(v, v.title()))
                                                                              for v in voices])
                                            for code, voices in model.languages.items()])
@@ -260,6 +269,71 @@ async def _segment_from(documents: DocumentRepository, scope: documents_service.
                    "end_offset": local_end16, "next_order": next_order})
 
 
+async def read_segment(service: SpeechService, source: TextSource | DocumentSource, segment_index: int,
+                       documents: DocumentRepository | None, collections: UserCollectionRepository | None,
+                       user: Principal | None) -> Segment:
+    """The segment of ``source`` at its position; the first of a playback is the shorter one."""
+    limit = service.settings.first_segment_chars if segment_index == 0 else service.settings.segment_chars
+    if isinstance(source, TextSource):
+        return read_text_segment(source, limit)
+    assert documents is not None and collections is not None
+    return await read_document_segment(documents, collections, user, source, limit)
+
+
+async def text_segment(service: SpeechService, request: SpeechTextRequest, documents: DocumentRepository,
+                       collections: UserCollectionRepository, user: Principal | None) -> SpeechTextResponse:
+    """The next segment of ``request.source`` as the text to speak, for the browser's own speech:
+    no provider, no allowance, no telemetry. The document access errors as for synthesis."""
+    segment = await read_segment(service, request.source, request.segment_index, documents, collections, user)
+    spoken = speech_text(segment.text)
+    if not spoken:
+        return SpeechTextResponse(text="", document_range=segment.document_range, text_range=segment.text_range)
+    return SpeechTextResponse(text=spoken, document_range=segment.document_range, text_range=segment.text_range,
+                              next_position=segment.next_position, next_offset=segment.next_offset)
+
+
+async def source_length(source: TextSource | DocumentSource, documents: DocumentRepository,
+                        collections: UserCollectionRepository, user: Principal | None) -> SpeechLengthResponse:
+    """How many characters reading ``source`` from its position would speak, counted as sent to a
+    provider (at most ``MAX_COUNTED_CHARS``). A document is read in the caller's scope; the playback
+    would cross gaps of a collection scope unless the source has an end, so the count does too."""
+    if isinstance(source, TextSource):
+        text = source.text[code_point_offset(source.text, min(source.offset, text_length(source.text))):]
+        return SpeechLengthResponse(characters=len(speech_text(text)), complete=True)
+    scope = await documents_service.document_scope(documents, collections, user, source.document_id,
+                                                   source.collection_id)
+    index = await documents_service.read_scope_index(documents, scope)
+    if not index.orders:
+        return SpeechLengthResponse(characters=0, complete=True)
+    position = source.position or (DocumentPosition(chunk_id=source.chunk_id, offset=source.start)
+                                   if source.chunk_id is not None else None)
+    ids = list(dict.fromkeys(i for i in (source.chunk_id, position.chunk_id if position else None) if i))
+    if any(chunk_id not in index.chunk_ids for chunk_id in ids):
+        raise NotFoundError(GONE_TEXT)
+    known = await documents.read_chunk_orders(scope.document_id, ids) if ids else {}
+    anchor_order = known.get(source.chunk_id) if source.chunk_id else index.orders[0]
+    order = known.get(position.chunk_id) if position else anchor_order
+    if anchor_order is None or order is None:
+        raise InvalidRequestError(UNORDERED_TEXT)
+    end = None if source.end is None else await _end_point(documents, scope, index, anchor_order, source.end)
+    orders = [o for o in index.orders if o >= order and (end is None or o <= end[0])]
+    if end is not None:  # a range ends at a gap of the scope
+        orders = [o for i, o in enumerate(orders) if o == order + i]
+    characters, complete = 0, True
+    for batch_start in range(0, len(orders), documents_service.MAX_SCOPE_READ):
+        batch = orders[batch_start:batch_start + documents_service.MAX_SCOPE_READ]
+        for chunk in await documents_service.read_scope_chunks(documents, scope, batch):
+            begin = code_point_offset(chunk.text, position.offset) \
+                if position is not None and chunk.order == order and chunk.id == position.chunk_id else 0
+            stop = code_point_offset(chunk.text, end[1]) if end is not None and chunk.order == end[0] \
+                else len(chunk.text)
+            characters += len(speech_text(chunk.text[begin:max(begin, stop)]))
+        if characters >= MAX_COUNTED_CHARS:
+            characters, complete = MAX_COUNTED_CHARS, False
+            break
+    return SpeechLengthResponse(characters=characters, complete=complete)
+
+
 ##########################
 # Synthesizing a segment #
 ##########################
@@ -271,12 +345,7 @@ async def synthesize_segment(service: SpeechService, request: SpeechSegmentReque
     """The next segment of ``request.source`` spoken. Raises ``UnsupportedSpeech`` (422), the
     document access errors, ``QuotaExhausted`` (429) before the provider call, ``TtsFailure``."""
     selection = service.catalog.select(request.model, request.language, request.voice)
-    limit = service.settings.first_segment_chars if request.segment_index == 0 else service.settings.segment_chars
-    if isinstance(request.source, TextSource):
-        segment = read_text_segment(request.source, limit)
-    else:
-        assert documents is not None and collections is not None
-        segment = await read_document_segment(documents, collections, user, request.source, limit)
+    segment = await read_segment(service, request.source, request.segment_index, documents, collections, user)
 
     response = SpeechSegmentResponse(audio=None, media_type=None, model=selection.model_id, voice=selection.voice,
                                      language=selection.language, document_range=segment.document_range,
@@ -298,7 +367,8 @@ async def synthesize_segment(service: SpeechService, request: SpeechSegmentReque
     try:
         audio = await service.speech.synthesize(selection.model_id, spoken, selection.voice,
                                                 selection.model.response_format,
-                                                selection.model.provider_options(selection.language))
+                                                selection.model.provider_options(selection.language),
+                                                selection.model.sample_rate)
     except asyncio.CancelledError:
         # The player gave up the segment (stopped, skipped, left): charge the reservation.
         await asyncio.shield(_settle(service, budget, admission, selection, event, "cancelled", None, started,

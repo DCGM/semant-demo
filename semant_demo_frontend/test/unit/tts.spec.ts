@@ -6,35 +6,43 @@ import { Quasar } from 'quasar'
 import { useUserStore } from 'src/features/auth/userStore'
 import LanguageToolsPanel from 'src/features/languageTools/LanguageToolsPanel.vue'
 import { useLanguageToolsStore } from 'src/features/languageTools/languageToolsStore'
+import { useQuotaStore } from 'src/features/quota/quotaStore'
 import TranslationPanel from 'src/features/translation/TranslationPanel.vue'
 import { useTranslationStore, type TranslationSource } from 'src/features/translation/translationStore'
+import TtsPlayer from 'src/features/tts/TtsPlayer.vue'
+import TtsSettings from 'src/features/tts/TtsSettings.vue'
 import {
   loadPreferences, preferencesKey, savePreferences, speechLanguage, browserSpeechLanguage
 } from 'src/features/tts/ttsPreferences'
-import { audioFactory, useTtsStore, type SpeechItem } from 'src/features/tts/ttsStore'
-import type { UserRead } from 'src/generated/api'
+import {
+  BROWSER_MODEL, PREFETCH_LEAD_SECONDS, audioFactory, browserSpeech, useTtsStore, type SpeechItem
+} from 'src/features/tts/ttsStore'
+import type { QuotaStatusResponse, UserRead } from 'src/generated/api'
 
-// #350: read aloud — preferences, the one player (segments, prefetch, fallback, stop, settings
-// changes), the spoken range for the reader, and the Language tools panel with translation entries.
+// #350: read aloud — preferences, the one player (segments, lazy prefetch, no substitution, stop,
+// settings changes, replay from memory, the estimate of a long playback, the browser's own voice),
+// and the Language tools panel with translation entries.
 
-const ELEVEN = 'elevenlabs/eleven-flash-v2.5'
-const MISTRAL = 'mistralai/voxtral-mini-tts-3-0'
+const QWEN = 'qwen/qwen-audio-3.1-tts-flash'
+const HEYGEN = 'heygen/heygen-voice-1-turbo'
 const CAPABILITIES = {
-  default_model: ELEVEN,
+  default_model: QWEN,
   max_text_chars: 4000,
   available: true,
   models: [
     {
-      id: ELEVEN,
-      label: 'ElevenLabs Flash v2.5',
-      provider: 'elevenlabs',
-      languages: ['cs', 'de', 'en'].map(code => ({ code, voices: [{ id: 'sarah', label: 'Sarah' }, { id: 'george', label: 'George' }] }))
+      id: QWEN,
+      label: 'Qwen-Audio-3.1-TTS Flash',
+      provider: 'alibaba',
+      estimated_usd_per_character: 0.00001,
+      languages: ['cs', 'de', 'en'].map(code => ({ code, voices: [{ id: `jitrenka_${code}`, label: 'Jitřenka' }, { id: `iskra_${code}`, label: 'Iskra' }] }))
     },
     {
-      id: MISTRAL,
-      label: 'Mistral Voxtral TTS 3',
-      provider: 'mistral',
-      languages: [{ code: 'de', voices: [{ id: 'voice_481', label: 'Heidi' }] }]
+      id: HEYGEN,
+      label: 'HeyGen Voice Turbo',
+      provider: 'heygen',
+      estimated_usd_per_character: 0.000004,
+      languages: [{ code: 'de', voices: [{ id: 'nadine', label: 'Nadine' }] }]
     }
   ]
 }
@@ -47,8 +55,8 @@ function segment (fields: Record<string, unknown> = {}) {
   return {
     audio: btoa('RIFF'),
     media_type: 'audio/wav',
-    model: ELEVEN,
-    voice: 'sarah',
+    model: QWEN,
+    voice: 'jitrenka_cs',
     language: 'cs',
     characters: 4,
     document_range: null,
@@ -61,38 +69,68 @@ function segment (fields: Record<string, unknown> = {}) {
 
 // The request bodies are read field by field, as JSON.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-interface Pending { body: Record<string, any>, signal: AbortSignal | null | undefined, answer: (r: Response) => void }
+interface Pending { url: string, body: Record<string, any>, signal: AbortSignal | null | undefined, answer: (r: Response) => void }
 
 class FakeAudio {
   src = ''
   playbackRate = 1
+  duration = 20
+  currentTime = 0
   onended: (() => void) | null = null
   onerror: (() => void) | null = null
+  ontimeupdate: (() => void) | null = null
   play = vi.fn(() => Promise.resolve())
   pause = vi.fn()
+}
+
+class FakeUtterance {
+  voice: unknown = null
+  lang = ''
+  rate = 1
+  onend: (() => void) | null = null
+  onerror: ((e: { error: string }) => void) | null = null
+  text: string
+  constructor (text: string) { this.text = text }
 }
 
 const TRANSLATION: SpeechItem = { kind: 'translation', text: 'Farář psal kroniku. Hejtman přijel.', language: 'ces', entryId: 7 }
 const ORIGINAL: SpeechItem = {
   kind: 'original', documentId: 'd1', collectionId: 'c1', chunkId: 'k1', start: 4, end: 30, languageHint: 'ces', scope: 'Selection'
 }
+const QUOTA = { principal: 'guest', limitUsd: 0.25, usedUsd: 0.05, remainingUsd: 0.2, exhausted: false, nearLimit: false } as unknown as QuotaStatusResponse
 
 describe('read aloud', () => {
   const originalFetch = globalThis.fetch
-  let segments: Pending[]
+  let requests: Pending[]
   let audios: FakeAudio[]
+  let spoken: FakeUtterance[]
+  const synth = { speak: vi.fn((u: FakeUtterance) => spoken.push(u)), cancel: vi.fn(), pause: vi.fn(), resume: vi.fn(), getVoices: vi.fn(() => VOICES), addEventListener: vi.fn() }
+  const VOICES = [{ voiceURI: 'cs-zuzana', name: 'Zuzana', lang: 'cs-CZ', localService: true }]
 
-  async function answer (response: Response) {
+  /** The requests to `path` (`segment`, `text`, `length`) waiting for an answer. */
+  const waiting = (path: string) => requests.filter(r => r.url.endsWith(`/api/tts/${path}`))
+
+  async function answer (response: Response, path = 'segment') {
     await flushPromises()
-    const next = segments.shift()
-    if (!next) throw new Error('no segment request is waiting')
+    const next = waiting(path)[0]
+    if (!next) throw new Error(`no ${path} request is waiting`)
+    requests.splice(requests.indexOf(next), 1)
     next.answer(response)
+    await flushPromises()
+  }
+
+  const audio = () => audios[audios.length - 1]!
+
+  /** The current segment's audio nears its end: the next segment may be asked for. */
+  async function nearEnd () {
+    audio().currentTime = audio().duration - PREFETCH_LEAD_SECONDS + 1
+    audio().ontimeupdate?.()
     await flushPromises()
   }
 
   /** The current segment's audio ends. */
   async function finishAudio () {
-    audios[audios.length - 1]!.onended?.()
+    audio().onended?.()
     await flushPromises()
   }
 
@@ -100,22 +138,25 @@ describe('read aloud', () => {
     setActivePinia(createPinia())
     localStorage.clear()
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['cs-CZ'])
-    segments = []
+    requests = []
     audios = []
+    spoken = []
     vi.spyOn(audioFactory, 'create').mockImplementation(() => {
-      const audio = new FakeAudio()
-      audios.push(audio)
-      return audio as unknown as HTMLAudioElement
+      const created = new FakeAudio()
+      audios.push(created)
+      return created as unknown as HTMLAudioElement
     })
+    vi.spyOn(browserSpeech, 'synth').mockReturnValue(synth as unknown as SpeechSynthesis)
+    vi.spyOn(browserSpeech, 'utterance').mockImplementation(text => new FakeUtterance(text) as unknown as SpeechSynthesisUtterance)
     URL.createObjectURL = vi.fn(() => 'blob:segment')
     URL.revokeObjectURL = vi.fn()
     globalThis.fetch = vi.fn((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const url = String(input)
       if (url.endsWith('/api/tts/capabilities')) return Promise.resolve(json(CAPABILITIES))
-      expect(url).toMatch(/\/api\/tts\/segment$/)
+      expect(url).toMatch(/\/api\/tts\/(segment|text|length)$/)
       return new Promise<Response>((resolve, reject) => {
         init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
-        segments.push({ body: JSON.parse(String(init?.body)), signal: init?.signal, answer: resolve })
+        requests.push({ url, body: JSON.parse(String(init?.body)), signal: init?.signal, answer: resolve })
       })
     }) as typeof fetch
   })
@@ -123,16 +164,17 @@ describe('read aloud', () => {
   afterEach(() => {
     globalThis.fetch = originalFetch
     vi.restoreAllMocks()
+    synth.speak.mockClear()
     localStorage.clear()
     document.body.innerHTML = ''
   })
 
   describe('preferences', () => {
     it('are kept per principal, and invalid saved values fall back to the defaults', () => {
-      savePreferences('u1', { model: MISTRAL, voices: { [`${MISTRAL}|de`]: 'voice_481' }, originalLanguage: 'de', rate: 1.5 })
+      savePreferences('u1', { model: HEYGEN, voices: { [`${HEYGEN}|de`]: 'nadine' }, originalLanguage: 'de', rate: 1.5 })
       localStorage.setItem(preferencesKey(null), JSON.stringify({ model: 3, voices: { x: 1 }, rate: 7 }))
 
-      expect(loadPreferences('u1')).toEqual({ model: MISTRAL, voices: { [`${MISTRAL}|de`]: 'voice_481' }, originalLanguage: 'de', rate: 1.5 })
+      expect(loadPreferences('u1')).toEqual({ model: HEYGEN, voices: { [`${HEYGEN}|de`]: 'nadine' }, originalLanguage: 'de', rate: 1.5 })
       expect(loadPreferences(null)).toEqual({ model: null, voices: {}, originalLanguage: null, rate: 1 })
       expect(loadPreferences('u2').model).toBeNull()
     })
@@ -146,27 +188,31 @@ describe('read aloud', () => {
   })
 
   describe('player', () => {
-    it('reads a translation segment by segment in its target language, asking for the next while one plays', async () => {
+    it('reads a translation in its target language, asking for the next segment only as the current one ends', async () => {
       const tts = useTtsStore()
 
       const done = tts.play(TRANSLATION)
       await flushPromises()
-      expect(segments[0]!.body).toMatchObject({
+      expect(waiting('segment')[0]!.body).toMatchObject({
         source: { kind: 'text', text: TRANSLATION.text, offset: 0 },
-        model: ELEVEN,
+        model: QWEN,
         language: 'cs',
-        voice: 'sarah',
+        voice: 'jitrenka_cs',
         segment_index: 0,
         playback_rate: 1
       })
-      const playbackId = segments[0]!.body.playback_id
+      const playbackId = waiting('segment')[0]!.body.playback_id
       await answer(json(segment({ text_range: { start: 0, end: 19 }, next_offset: 20 })))
 
       expect(tts.status).toBe('playing')
       expect(tts.textProgress).toBeCloseTo(19 / TRANSLATION.text.length)
-      expect(audios[0]!.play).toHaveBeenCalled()
-      // The next segment is on its way while the first plays.
-      expect(segments[0]!.body).toMatchObject({ source: { offset: 20 }, segment_index: 1, playback_id: playbackId })
+      expect(audio().play).toHaveBeenCalled()
+      expect(waiting('segment')).toEqual([]) // nothing is synthesized ahead while most of it is still to be heard
+
+      await nearEnd()
+      expect(waiting('segment')[0]!.body).toMatchObject({ source: { offset: 20 }, segment_index: 1, playback_id: playbackId })
+      await nearEnd()
+      expect(waiting('segment')).toHaveLength(1) // asked for once
 
       await answer(json(segment({ text_range: { start: 20, end: 35 } })))
       await finishAudio()
@@ -174,7 +220,7 @@ describe('read aloud', () => {
       await done
 
       expect(tts.status).toBe('ended')
-      expect(segments).toEqual([])
+      expect(requests).toEqual([])
     })
 
     it('reads an original as a document range and gives the reader the part being spoken', async () => {
@@ -182,7 +228,7 @@ describe('read aloud', () => {
 
       void tts.play(ORIGINAL)
       await flushPromises()
-      expect(segments[0]!.body).toMatchObject({
+      expect(waiting('segment')[0]!.body).toMatchObject({
         source: { kind: 'document', document_id: 'd1', collection_id: 'c1', chunk_id: 'k1', start: 4, end: 30, position: null },
         language: 'cs',
         source_language: 'ces'
@@ -193,20 +239,25 @@ describe('read aloud', () => {
       })))
 
       expect(tts.spokenRange).toEqual({ documentId: 'd1', collectionId: 'c1', chunkId: 'k1', start: 4, end: 18, order: 3, endOrder: 3 })
-      expect(segments[0]!.body.source.position).toEqual({ chunk_id: 'k1', offset: 19 })
+      await finishAudio()
+      expect(waiting('segment')[0]!.body.source.position).toEqual({ chunk_id: 'k1', offset: 19 })
 
       tts.stop()
       expect(tts.spokenRange).toBeNull()
     })
 
-    it('falls back visibly to a model that speaks the language, never silently', async () => {
+    it('never reads with another model than the chosen one', async () => {
       const tts = useTtsStore()
       await tts.loadCapabilities()
-      tts.setModel(MISTRAL)
+      tts.setModel(HEYGEN)
 
-      expect(tts.choose('cs')).toMatchObject({ voice: 'sarah', fallback: 'Mistral Voxtral TTS 3 has no Czech voice; reading with ElevenLabs Flash v2.5.' })
-      expect(tts.choose('de')).toMatchObject({ voice: 'voice_481', fallback: null })
-      expect(tts.choose('fr')).toBeNull()
+      expect(tts.choose('cs')).toBeNull()
+      expect(tts.choose('de')).toMatchObject({ voice: 'nadine' })
+      await tts.play(TRANSLATION)
+
+      expect(tts.status).toBe('error')
+      expect(tts.error).toBe('HeyGen Voice Turbo has no Czech voice. Choose another model.')
+      expect(requests).toEqual([])
     })
 
     it('stops: abandons the request and the audio, and asks for nothing more', async () => {
@@ -214,13 +265,14 @@ describe('read aloud', () => {
       void tts.play(TRANSLATION)
       await flushPromises()
       await answer(json(segment({ next_offset: 20 })))
-      const prefetch = segments[0]!
+      await nearEnd()
+      const prefetch = waiting('segment')[0]!
 
       tts.stop()
       await flushPromises()
 
       expect(prefetch.signal?.aborted).toBe(true)
-      expect(audios[0]!.pause).toHaveBeenCalled()
+      expect(audio().pause).toHaveBeenCalled()
       expect(tts.status).toBe('idle')
     })
 
@@ -229,15 +281,16 @@ describe('read aloud', () => {
       void tts.play(TRANSLATION)
       await flushPromises()
       await answer(json(segment({ next_offset: 20 })))
+      await nearEnd()
 
-      tts.setVoice(ELEVEN, 'cs', 'george')
+      tts.setVoice(QWEN, 'cs', 'iskra_cs')
       tts.setRate(1.5)
-      expect(audios[0]!.playbackRate).toBe(1.5)
+      expect(audio().playbackRate).toBe(1.5)
       await answer(json(segment({ next_offset: 30 }))) // asked for with the old voice
       await finishAudio()
 
       // The segment asked for with the old voice is asked for again with the new one.
-      expect(segments[0]!.body).toMatchObject({ voice: 'george', source: { offset: 20 }, segment_index: 1, playback_rate: 1.5 })
+      expect(waiting('segment')[0]!.body).toMatchObject({ voice: 'iskra_cs', source: { offset: 20 }, segment_index: 1, playback_rate: 1.5 })
       expect(JSON.parse(localStorage.getItem(preferencesKey(null))!)).toMatchObject({ rate: 1.5 })
     })
 
@@ -257,6 +310,116 @@ describe('read aloud', () => {
       expect(tts.status).toBe('idle')
       expect(tts.item).toBeNull()
     })
+
+    it('reads a short finished playback again from memory, without a request, until the account changes', async () => {
+      const tts = useTtsStore()
+      const done = tts.play(TRANSLATION)
+      await flushPromises()
+      await answer(json(segment({ text_range: { start: 0, end: 35 } })))
+      await finishAudio()
+      await done
+      expect(tts.canReplay(TRANSLATION)).toBe(true)
+
+      tts.replayItem()
+      await flushPromises()
+      expect(tts.status).toBe('playing')
+      expect(tts.replaying).toBe(true)
+      expect(requests).toEqual([])
+      expect(audio().play).toHaveBeenCalledTimes(2)
+      await finishAudio()
+      expect(tts.status).toBe('ended')
+
+      tts.setVoice(QWEN, 'cs', 'iskra_cs')
+      expect(tts.canReplay(TRANSLATION)).toBe(false) // other settings: read anew
+      tts.setVoice(QWEN, 'cs', 'jitrenka_cs')
+      expect(tts.canReplay(TRANSLATION)).toBe(true)
+      useUserStore().user = { id: 'u9' } as UserRead
+      await flushPromises()
+      expect(tts.canReplay(TRANSLATION)).toBe(false)
+    })
+
+    it('does not keep a long playback for replay', async () => {
+      const tts = useTtsStore()
+      const done = tts.play(TRANSLATION)
+      await flushPromises()
+      await answer(json(segment({ characters: 5000 })))
+      await finishAudio()
+      await done
+
+      expect(tts.status).toBe('ended')
+      expect(tts.canReplay(TRANSLATION)).toBe(false)
+    })
+
+    it('shows the estimated allowance use of a long playback and starts it only when confirmed', async () => {
+      useQuotaStore().status = QUOTA
+      const tts = useTtsStore()
+      const document: SpeechItem = { ...ORIGINAL, chunkId: null, start: 0, end: null, scope: 'Document' }
+
+      void tts.start(document, { long: true })
+      await flushPromises()
+      expect(waiting('length')[0]!.body).toMatchObject({ source: { kind: 'document', document_id: 'd1', chunk_id: null } })
+      await answer(json({ characters: 5000, complete: true }), 'length')
+
+      expect(tts.status).toBe('confirm')
+      expect(tts.estimate).toMatchObject({ characters: 5000, percent: 20, leftPercent: 80, modelLabel: 'Qwen-Audio-3.1-TTS Flash' })
+      expect(waiting('segment')).toEqual([])
+
+      tts.confirm()
+      await flushPromises()
+      expect(waiting('segment')).toHaveLength(1)
+    })
+
+    it('starts a short reading at once, and a costly one only after a confirmation', async () => {
+      useQuotaStore().status = QUOTA
+      const tts = useTtsStore()
+
+      void tts.start({ ...ORIGINAL, characters: 30 })
+      await flushPromises()
+      expect(waiting('length')).toEqual([])
+      expect(waiting('segment')).toHaveLength(1)
+
+      void tts.start({ ...ORIGINAL, characters: 2000 }) // 2000 × 0.00001 USD: 8 % of the allowance
+      await flushPromises()
+      expect(tts.status).toBe('confirm')
+      expect(tts.estimate?.percent).toBeCloseTo(8)
+    })
+
+    it('reads with the browser voice: text from the server, spoken on the device, no AI operation', async () => {
+      const tts = useTtsStore()
+      await tts.loadCapabilities()
+      tts.setModel(BROWSER_MODEL)
+      expect(tts.choose('cs')).toMatchObject({ voice: 'cs-zuzana' })
+
+      void tts.start(TRANSLATION)
+      await flushPromises()
+      expect(waiting('length')).toEqual([])
+      expect(waiting('text')[0]!.body).toEqual({ source: { kind: 'text', text: TRANSLATION.text, offset: 0 }, segment_index: 0 })
+      await answer(json({ text: 'Farář psal kroniku.', text_range: { start: 0, end: 19 }, next_offset: 20 }), 'text')
+
+      expect(spoken[0]).toMatchObject({ text: 'Farář psal kroniku.', lang: 'cs-CZ', rate: 1 })
+      expect(waiting('text')[0]!.body).toMatchObject({ source: { offset: 20 }, segment_index: 1 }) // free: asked at once
+      await answer(json({ text: 'Hejtman přijel.', text_range: { start: 20, end: 35 } }), 'text')
+      spoken[0]!.onend?.()
+      await flushPromises()
+      expect(spoken[1]!.text).toBe('Hejtman přijel.')
+      spoken[1]!.onend?.()
+      await flushPromises()
+
+      expect(tts.status).toBe('ended')
+      expect(waiting('segment')).toEqual([])
+    })
+
+    it('says so when the browser has no voice for the language, without using a hosted model', async () => {
+      const tts = useTtsStore()
+      await tts.loadCapabilities()
+      tts.setModel(BROWSER_MODEL)
+
+      await tts.start({ ...TRANSLATION, language: 'deu' })
+
+      expect(tts.status).toBe('error')
+      expect(tts.error).toContain('This browser has no German voice')
+      expect(requests).toEqual([])
+    })
   })
 
   describe('Language tools', () => {
@@ -264,7 +427,7 @@ describe('read aloud', () => {
       documentId: 'd1', collectionId: 'c1', chunkId: 'k1', start: 4, end: 30, order: 0, endOrder: 0, text: 'Farář psal kroniku', languageHint: 'ces'
     }
 
-    function mountPanel (component: typeof LanguageToolsPanel | typeof TranslationPanel, props: Record<string, unknown> = {}) {
+    function mountPanel (component: typeof LanguageToolsPanel | typeof TranslationPanel | typeof TtsSettings | typeof TtsPlayer, props: Record<string, unknown> = {}) {
       return mount(component, { props: { documentId: 'd1', collectionId: 'c1', ...props }, global: { plugins: [Quasar] } })
     }
 
@@ -275,12 +438,13 @@ describe('read aloud', () => {
 
       await wrapper.get('[data-testid="translation-listen-original"]').trigger('click')
       await flushPromises()
-      expect(segments.at(-1)!.body).toMatchObject({ source: { kind: 'document', chunk_id: 'k1', start: 4, end: 30 }, language: 'cs' })
+      expect(waiting('segment').at(-1)!.body).toMatchObject({ source: { kind: 'document', chunk_id: 'k1', start: 4, end: 30 }, language: 'cs' })
       expect(wrapper.get('[data-testid="translation-listen-original"]').text()).toContain('Stop')
+      expect(wrapper.get('[data-testid="translation-listen-translation"]').text()).toContain('Listen to translation (German)')
 
       await wrapper.get('[data-testid="translation-listen-translation"]').trigger('click')
       await flushPromises()
-      expect(segments.at(-1)!.body).toMatchObject({ source: { kind: 'text', text: 'Der Pfarrer schrieb die Chronik' }, language: 'de' })
+      expect(waiting('segment').at(-1)!.body).toMatchObject({ source: { kind: 'text', text: 'Der Pfarrer schrieb die Chronik' }, language: 'de' })
       expect(wrapper.get('[data-testid="translation-listen-original"]').text()).toContain('Listen to original')
     })
 
@@ -305,6 +469,33 @@ describe('read aloud', () => {
       await wrapper.get('[data-testid="tts-read-here"]').trigger('click')
       expect(tools.readingRequest).toMatchObject({ scope: 'here', documentId: 'd1', collectionId: 'c1' })
       expect(wrapper.get('[data-testid="tts-disclosure"]').text()).toContain('sent to the provider')
+
+      await wrapper.get('[data-testid="tts-go-translate"]').trigger('click')
+      expect(tools.view).toBe('translate')
+    })
+
+    it('names the language setting for what it does: pronunciation, not translation', async () => {
+      const wrapper = mountPanel(TtsSettings)
+      await useTtsStore().loadCapabilities()
+      await wrapper.get('.q-item').trigger('click') // unfold the settings
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('Source text language')
+      expect(wrapper.text()).toContain('It is not translated')
+      expect(wrapper.text()).not.toContain('Read originals in')
+    })
+
+    it('asks before a long playback, showing its share of the allowance', async () => {
+      useQuotaStore().status = QUOTA
+      const wrapper = mountPanel(TtsPlayer)
+      void useTtsStore().start({ ...ORIGINAL, chunkId: 'k1', end: null, scope: 'From here' }, { long: true })
+      await flushPromises()
+      await answer(json({ characters: 300, complete: false }), 'length')
+
+      expect(wrapper.get('[data-testid="tts-estimate"]').text())
+        .toBe('More than 300 characters with Qwen-Audio-3.1-TTS Flash: about 1 % of today\'s AI allowance (80 % left). Only the parts you listen to are charged.')
+      await wrapper.get('[data-testid="tts-confirm-cancel"]').trigger('click')
+      expect(useTtsStore().status).toBe('idle')
     })
   })
 })

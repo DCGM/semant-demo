@@ -1,4 +1,6 @@
-"""Read aloud API (#350): capabilities and one synthesized segment at a time.
+"""Read aloud API (#350): capabilities, one synthesized segment at a time, the text of one segment
+(for the browser's own speech, which needs no provider) and the length of a source (for the
+estimate shown before a long playback).
 
 A segment request names its source in one of two exclusive modes:
 
@@ -93,6 +95,28 @@ class SpeechSegmentRequest(BaseModel):
     """The browser's playback speed (telemetry only; never sent to the provider)."""
 
 
+class SpeechTextRequest(BaseModel):
+    """The next segment of a source, as text: what the browser's own speech reads. Nothing is
+    synthesized or charged; a document is read under the caller's access, as for audio."""
+    model_config = ConfigDict(extra="forbid")
+    source: SpeechSource
+    segment_index: int = Field(0, ge=0, le=100_000)
+    """0 for the first segment of a playback, which is shorter for a quick start."""
+
+
+class SpeechLengthRequest(BaseModel):
+    """A source whose speakable length is asked for, before it is read aloud."""
+    model_config = ConfigDict(extra="forbid")
+    source: SpeechSource
+
+
+class SpeechLengthResponse(BaseModel):
+    characters: int
+    """Characters that would be spoken (as sent to a provider) from the source's position on."""
+    complete: bool
+    """False: the source is longer than was counted (``characters`` is a lower bound)."""
+
+
 class DocumentRange(BaseModel):
     """The spoken part of a document, as the reader's ranges: from ``start`` to ``end`` (UTF-16, from
     the start of ``chunk_id``; ``end`` may run on into the following chunks), and the orders of the
@@ -126,6 +150,15 @@ class SpeechSegmentResponse(BaseModel):
     """Characters synthesized."""
 
 
+class SpeechTextResponse(BaseModel):
+    text: str
+    """The segment as spoken (hyphenation joined, whitespace collapsed); empty at the end."""
+    document_range: DocumentRange | None = None
+    text_range: TextRange | None = None
+    next_position: DocumentPosition | None = None
+    next_offset: int | None = None
+
+
 class SpeechVoice(BaseModel):
     id: str
     label: str
@@ -141,6 +174,8 @@ class SpeechModelInfo(BaseModel):
     label: str
     provider: str
     languages: list[SpeechLanguage]
+    estimated_usd_per_character: float
+    """A typical cost of one spoken character (an estimate from the listed price, not a bill)."""
 
 
 class SpeechCapabilities(BaseModel):

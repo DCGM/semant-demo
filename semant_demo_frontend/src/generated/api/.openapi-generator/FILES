@@ -170,9 +170,13 @@ docs/SpanChatMessage.md
 docs/SpanType.md
 docs/SpeechCapabilities.md
 docs/SpeechLanguage.md
+docs/SpeechLengthRequest.md
+docs/SpeechLengthResponse.md
 docs/SpeechModelInfo.md
 docs/SpeechSegmentRequest.md
 docs/SpeechSegmentResponse.md
+docs/SpeechTextRequest.md
+docs/SpeechTextResponse.md
 docs/SpeechVoice.md
 docs/StepFailure.md
 docs/SuggestSpansRequest.md
@@ -375,9 +379,13 @@ models/SpanChatMessage.ts
 models/SpanType.ts
 models/SpeechCapabilities.ts
 models/SpeechLanguage.ts
+models/SpeechLengthRequest.ts
+models/SpeechLengthResponse.ts
 models/SpeechModelInfo.ts
 models/SpeechSegmentRequest.ts
 models/SpeechSegmentResponse.ts
+models/SpeechTextRequest.ts
+models/SpeechTextResponse.ts
 models/SpeechVoice.ts
 models/StepFailure.ts
 models/SuggestSpansRequest.ts

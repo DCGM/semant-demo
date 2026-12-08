@@ -31,7 +31,8 @@
         :model-value="tts.preferences.originalLanguage"
         :options="languageOptions"
         emit-value map-options dense outlined options-dense
-        label="Read originals in"
+        label="Source text language"
+        hint="How the original text is pronounced. It is not translated: to hear another language, translate the text and choose Listen to translation."
         data-testid="tts-language"
         @update:model-value="tts.setOriginalLanguage"
       />
@@ -53,7 +54,8 @@
         @update:model-value="tts.setRate"
       />
       <div class="text-caption text-grey-7">
-        Changes apply from the next part read; the speed applies at once.
+        Changes apply from the next part read. Hosted models use today's AI allowance; the browser
+        voice is free and speaks on this device, with the voices your system offers.
       </div>
     </div>
   </q-expansion-item>
@@ -64,9 +66,10 @@ import { computed } from 'vue'
 import { RATES, speechLanguageName } from './ttsPreferences'
 import { useTtsStore } from './ttsStore'
 
-// Read aloud settings (#350), compact and folded by default: the speech model, the language
-// originals are read in, the voice and the speed, kept in this browser. Models that cannot speak
-// the current language stay listed with a note; reading then falls back visibly to one that can.
+// Read aloud settings (#350), compact and folded by default: the speech model (hosted, using the
+// AI allowance, or the browser's own voices), the language source text is pronounced in, the
+// voice and the speed, kept in this browser. Models that cannot speak the current language stay
+// listed with a note; another model is never used instead.
 const props = withDefaults(defineProps<{
   /** The shown document's language metadata, for the voices offered before anything plays. */
   languageHint?: string | null
@@ -74,54 +77,45 @@ const props = withDefaults(defineProps<{
 
 const tts = useTtsStore()
 
-/** The language the voices are for: the current item's, else the language originals are read in. */
+/** The language the voices are for: the current item's, else the language source text is pronounced in. */
 const language = computed(() => {
   if (tts.item) return tts.languageOf(tts.item)
   return tts.originalLanguage(props.languageHint)
 })
 const languageLabel = computed(() => speechLanguageName(language.value))
 
-const modelId = computed(() => {
-  const caps = tts.capabilities
-  if (!caps) return null
-  return caps.models.some(m => m.id === tts.preferences.model) ? tts.preferences.model : caps.defaultModel
-})
+const modelId = computed(() => tts.model?.id ?? null)
 
-const modelOptions = computed(() => (tts.capabilities?.models ?? []).map(model => ({
+const modelOptions = computed(() => tts.models.map(model => ({
   label: model.label,
   value: model.id,
-  note: model.languages.some(l => l.code === language.value)
-    ? null
-    : `No ${languageLabel.value} voice`
+  note: [
+    model.hosted ? 'Uses the AI allowance' : 'Free, on this device',
+    model.languages[language.value]?.length ? null : `no ${languageLabel.value} voice`
+  ].filter(Boolean).join(' · ')
 })))
 
-const unsupported = computed(() => {
-  const option = modelOptions.value.find(o => o.value === modelId.value)
-  return option?.note ? `${option.label} has no ${languageLabel.value} voice: another model reads ${languageLabel.value}.` : null
-})
+const unsupported = computed(() => tts.model && !tts.choose(language.value)
+  ? tts.unavailableReason(language.value)
+  : null)
 
 const choice = computed(() => tts.choose(language.value))
 const voice = computed(() => choice.value?.voice ?? null)
-const voiceOptions = computed(() => {
-  const model = choice.value?.model
-  return (model?.languages.find(l => l.code === language.value)?.voices ?? []).map(v => ({ label: v.label, value: v.id }))
-})
+const voiceOptions = computed(() =>
+  (choice.value?.model.languages[language.value] ?? []).map(v => ({ label: v.label, value: v.id })))
 
 function setVoice (id: string) {
   if (choice.value) tts.setVoice(choice.value.model.id, language.value, id)
 }
 
 const languageOptions = computed(() => [
-  { label: 'The document\'s language', value: null },
+  { label: 'The document\'s language (automatic)', value: null },
   ...tts.languages.map(code => ({ label: speechLanguageName(code), value: code }))
 ])
 
 const rateOptions = RATES.map(rate => ({ label: `${rate}×`, value: rate }))
 
-const summary = computed(() => {
-  const model = tts.capabilities?.models.find(m => m.id === modelId.value)
-  return [model?.label, `${tts.preferences.rate}×`].filter(Boolean).join(' · ')
-})
+const summary = computed(() => [tts.model?.label, `${tts.preferences.rate}×`].filter(Boolean).join(' · '))
 </script>
 
 <style scoped>

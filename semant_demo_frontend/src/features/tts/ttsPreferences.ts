@@ -1,17 +1,21 @@
 /**
  * Read aloud preferences (#350), kept in this browser only and per principal (an account, or
- * the anonymous reader), so switching accounts does not mix them: the speech model, the voice
- * chosen for each model and language, the language originals are read in (automatic: the
- * document's language) and the playback speed. The server's catalog stays authoritative: a
+ * the anonymous reader), so switching accounts does not mix them: the speech model (a hosted one,
+ * or `BROWSER_MODEL`, the browser's own voices), the voice chosen for each model and language, the
+ * language source text is pronounced in (automatic: the document's language; it is never
+ * translated) and the playback speed. The server's catalog stays authoritative: a
  * saved model or voice it no longer offers falls back, visibly, to a valid one.
  */
 
+/** The model id of the browser's own speech synthesis (no provider, no AI allowance). */
+export const BROWSER_MODEL = 'browser'
+
 export interface TtsPreferences {
-  /** The chosen model; null: the server's default. */
+  /** The chosen model (a hosted model's id or `BROWSER_MODEL`); null: the server's default. */
   model: string | null
   /** The voice chosen per `model|language`. */
   voices: Record<string, string>
-  /** The language originals are read in; null: the document's language. */
+  /** The language source text is pronounced in; null: the document's language. */
   originalLanguage: string | null
   /** The browser's playback speed (never a new synthesis). */
   rate: number
@@ -75,6 +79,9 @@ export function speechLanguage (code: string | null | undefined): string | null 
 const NAMES: Record<string, string> = {
   cs: 'Czech', sk: 'Slovak', en: 'English', de: 'German', pl: 'Polish', fr: 'French'
 }
+
+/** The languages read aloud when the server's catalog cannot be read (the browser's voices still speak). */
+export const SPEECH_LANGUAGES = Object.keys(NAMES)
 
 /** The English name of a speech language, or its code. */
 export const speechLanguageName = (code: string) => NAMES[code] ?? code

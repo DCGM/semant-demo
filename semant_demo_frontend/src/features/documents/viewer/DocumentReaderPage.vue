@@ -98,7 +98,8 @@
             :annotation="textAnnotation"
             :chunk-class="chunkClass"
             :cited-chunk-id="citedChunkId"
-            :active-range="citedRange ?? spokenRange ?? scanSync.sync.textFocus.value?.range ?? null"
+            :active-range="citedRange ?? scanSync.sync.textFocus.value?.range ?? null"
+            :spoken-range="spokenRange"
             :active-approximate="!!scanSync.sync.textFocus.value?.approximate"
             :page-marks="scanSync.sync.pageMarks.value"
             :reveal-inset="READER_COVERED_TOP"
@@ -1091,15 +1092,15 @@ function documentLanguage (): string | null {
   return shown?.id === props.documentId ? shown.language ?? null : null
 }
 
-function startReading (speech: Omit<OriginalSpeech, 'kind' | 'languageHint' | 'documentId' | 'collectionId'>) {
+function startReading (speech: Omit<OriginalSpeech, 'kind' | 'languageHint' | 'documentId' | 'collectionId'>, long = false) {
   spokenMark = interactionMark()
-  void tts.play({
+  void tts.start({
     kind: 'original',
     documentId: props.documentId,
     collectionId: props.collectionId,
     languageHint: documentLanguage(),
     ...speech
-  })
+  }, { long })
   languageTools.show('listen')
   rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
 }
@@ -1108,7 +1109,9 @@ function onReadSelectionAloud () {
   const focus = offeredFocus.value
   if (!focus) return
   popoverHiddenFor.value = annotations.selection.value
-  startReading({ chunkId: focus.chunkId, start: focus.start, end: focus.end, scope: 'Selection' })
+  startReading({
+    chunkId: focus.chunkId, start: focus.start, end: focus.end, scope: 'Selection', characters: focus.text.length
+  })
 }
 
 /** The first collection passage the reader sees: in the text when it is shown, else on the scan page. */
@@ -1122,7 +1125,7 @@ function readingPosition (): string | null {
 /** Reads from the reading position (`here`) or the whole document (from its first collection passage). */
 function readAloud (scope: 'here' | 'document') {
   const chunkId = scope === 'here' ? readingPosition() : null
-  startReading({ chunkId, start: 0, end: null, scope: chunkId ? 'From here' : 'Document' })
+  startReading({ chunkId, start: 0, end: null, scope: chunkId ? 'From here' : 'Document' }, true)
 }
 
 watch(() => languageTools.readingRequest, (request) => {
@@ -1164,6 +1167,7 @@ function stopReadingElsewhere () {
   if (item?.kind === 'original' && (item.documentId !== props.documentId || item.collectionId !== props.collectionId)) {
     tts.stop()
   }
+  tts.forgetReplay()
 }
 watch(() => [props.documentId, props.collectionId], stopReadingElsewhere)
 onBeforeUnmount(() => {
