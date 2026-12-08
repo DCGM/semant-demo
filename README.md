@@ -15,11 +15,11 @@ What the project aims for, and for whom: [VISION.md](docs/VISION.md).
 | Feature | What a user can do |
 |---|---|
 | **Search and Explore** | Text, vector or hybrid search over the corpus, as passages or as documents, with bibliographic and passage filters, and charts of what matched ([Explore](docs/EXPLORATION.md), [filters](docs/SEARCH_FILTERS.md)) |
-| **Document reader** | Read a document's text beside its page scans, line by line, and translate a passage ([page layout](docs/PAGE_LAYOUT.md)) |
-| **AI chats and summaries** | Ask about selected search results or a document, summarize them, and chat with the public corpus in the Chat Assistant; answers cite their sources ([AI chats](docs/CHAT.md)) |
+| **Document reader** | Read a document's text beside its page scans, with line-level correspondence where available, and translate a passage ([page layout](docs/PAGE_LAYOUT.md)) |
+| **AI chats and summaries** | Ask about ranked search results (all or a selected subset) or a document's content within a collection, summarize them, and chat with the public corpus in the Chat Assistant; answers cite their sources ([AI chats](docs/CHAT.md)) |
 | **Collections** | Gather documents and passages, upload private text documents, and share a collection with other users ([text upload](docs/TEXT_UPLOAD.md)) |
 | **Annotations** | Mark text spans with a collection's tags, review them in the collection's annotation workspace, describe them with attributes, and get AI tagging suggestions and a "discuss this span" chat |
-| **Export** | Download a collection with its annotations, provenance and passages as a ZIP of JSON, or annotations as CSV ([export format](docs/EXPORT_FORMAT.md)) |
+| **Export** | Download a collection with its annotations, provenance and passages as a ZIP of JSON, or filtered annotations as CSV or JSON ([export format](docs/EXPORT_FORMAT.md)) |
 | **Corpus overview** | Statistics of the public corpus |
 | **MCP endpoint** | Let a personal AI client search and read the public corpus ([MCP](docs/MCP.md)) |
 | **Feedback** | Send feedback from inside the application |
@@ -43,7 +43,7 @@ Start from the task; each guide says what it covers in its first paragraph.
 | Make a change and open a PR | [Contributing](CONTRIBUTING.md): the shared contract, checks and the [testing contract](CONTRIBUTING.md#4-testing-contract) |
 | Choose, draft or refine an issue | [Issue workflow](docs/ISSUE_WORKFLOW.md); for users without technical knowledge, the [user-feedback guide](docs/USER_FEEDBACK_ISSUES.md) |
 | Find my way around the code | [Architecture](docs/ARCHITECTURE.md): system overview, [repository layout](docs/ARCHITECTURE.md#repository-layout), [design principles](docs/ARCHITECTURE.md#design-principles), module map and feature sections; [decisions (ADRs)](docs/adr/README.md) |
-| Work on Search, Explore or the AI chats | [Explore](docs/EXPLORATION.md), [search filters](docs/SEARCH_FILTERS.md), [AI chats](docs/CHAT.md), [right sidebar panels](docs/RIGHT_SIDEBAR.md), [model selection](docs/LLM_MODEL_SELECTION_2026-10.md) |
+| Work on Search, Explore or the AI chats | [Explore](docs/EXPLORATION.md), [search filters](docs/SEARCH_FILTERS.md), [AI chats](docs/CHAT.md), [right sidebar panels](docs/RIGHT_SIDEBAR.md), [LLM gateway](docs/ARCHITECTURE.md#llm-gateway-adaptersllm) and [model configuration](semant_demo_backend/semant_demo/configs/llm_models.yaml) |
 | Work on annotations, uploads or export | Annotation sections of [Architecture](docs/ARCHITECTURE.md#tags-and-tag-spans-featuresannotations-adaptersweaviatespanspy-adaptersweaviatetagspy), [text upload](docs/TEXT_UPLOAD.md), [export format](docs/EXPORT_FORMAT.md), [page layout](docs/PAGE_LAYOUT.md) |
 | Change the UI | [UI guidelines](docs/UI_GUIDELINES.md) and their [change checklist](docs/UI_GUIDELINES.md#ui-change-checklist) |
 | Understand stored data | [Database](docs/DATABASE.md): Weaviate collections and SQL tables |

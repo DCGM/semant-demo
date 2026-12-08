@@ -86,8 +86,9 @@ backend `users/`, and request dependency providers in `routes/dependencies.py`. 
 
 ## Design principles
 
-Constraints that hold across features. Each names the decision that adopted it; change one only
-through a new or amended ADR, not incidentally in a feature PR.
+These principles describe established architectural constraints. Do not change confirmed
+architectural decisions incidentally in a feature PR. Resolve material changes with a
+maintainer and update the applicable decisions and documentation.
 
 - **One feature-oriented application.** One FastAPI application organized by feature, with
   explicit request dependencies and application-lifespan resources; storage and external
