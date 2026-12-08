@@ -397,15 +397,14 @@ describe('useScopedChat', () => {
       expect(chat.messages.value.map(m => m.text)).toEqual(['Q1', 'Letters [doc1].'])
     })
 
-    it('has no summaries: a summary is refused without a request', async () => {
-      const logged = muteConsole('error')
+    it('has no summaries: a summary is refused without a request or a message', async () => {
       const { chat } = mountCollectionChat()
 
       await chat.summarize(SummaryLength.short)
 
       expect(requests).toEqual([])
-      expect(chat.messages.value[1].status).toBe('error')
-      expect(logged).toHaveBeenCalled()
+      expect(chat.messages.value).toEqual([])
+      expect(loadConversation(collectionChatKey('u1', 'c1'))).toBeNull()
     })
   })
 
