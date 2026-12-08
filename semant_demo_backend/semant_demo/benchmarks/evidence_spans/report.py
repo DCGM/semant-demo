@@ -96,7 +96,7 @@ def render(pairs: dict[str, Pair], labelled: Labelled, runs: dict[str, tuple[dic
     slices = {
         "same language": lambda p: p.query_language == p.chunk_language,
         "cross-language": lambda p: p.query_language != p.chunk_language,
-        **{f"OCR {quality}": (lambda p, q=quality: p.attributes.get("ocr_quality") == q)
+        **{f"OCR {quality}": (lambda p, q=quality: str(p.attributes.get("ocr_quality")) == q)
            for quality in sorted({str(p.attributes["ocr_quality"]) for p in pairs.values()
                                   if p.attributes.get("ocr_quality") is not None})},
     }

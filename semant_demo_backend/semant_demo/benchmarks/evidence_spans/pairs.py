@@ -58,28 +58,37 @@ def build_pairs(dataset: Dataset, limit: int, seed: int, min_grade: int = 2) -> 
 
 def check_labels(pairs: dict[str, Pair], labels: Iterable[Label]) -> dict[str, tuple[Label, list[tuple[int, int]]]]:
     """The labelled pairs (not ``todo``) with their evidence spans. Raises ``ContractError`` naming
-    every label of an unknown pair, an ``evidence`` label without quotes or a quote that does not
-    occur verbatim in its passage, so the labeller can correct them."""
-    from semant_demo.benchmarks.evidence_spans.records import locate
+    every problem, so the labeller can correct them: a label of an unknown pair or a second label
+    of a pair, an ``evidence`` label without quotes, a ``document_level`` one with quotes, and a
+    quote that does not occur verbatim in its passage or occurs more than once (quote more of it)."""
+    from semant_demo.benchmarks.evidence_spans.records import occurrences
 
-    found, problems = {}, []
+    found, seen, problems = {}, set(), []
     for label in labels:
         pair = pairs.get(label.pair_id)
         if pair is None:
             problems.append(f"{label.pair_id}: no such pair")
             continue
+        if label.pair_id in seen:
+            problems.append(f"{label.pair_id}: labelled twice")
+            continue
+        seen.add(label.pair_id)
         if label.status == "todo":
             continue
         spans = []
+        if label.status == "document_level" and label.quotes:
+            problems.append(f"{label.pair_id}: document_level with quotes")
         if label.status == "evidence":
             if not label.quotes:
                 problems.append(f"{label.pair_id}: evidence without quotes")
             for quote in label.quotes:
-                span = locate(pair.text, quote)
-                if span is None:
+                where = occurrences(pair.text, quote)
+                if not where:
                     problems.append(f"{label.pair_id}: quote not found verbatim: {quote[:40]!r}")
+                elif len(where) > 1:
+                    problems.append(f"{label.pair_id}: quote occurs {len(where)} times, quote more: {quote[:40]!r}")
                 else:
-                    spans.append(span)
+                    spans.append(where[0])
         found[label.pair_id] = (label, spans)
     if problems:
         raise ContractError("labels: " + "; ".join(problems))

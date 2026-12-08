@@ -21,8 +21,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from semant_demo.benchmarks.evidence_spans.lexical import bm25_lower, search_terms, term_spans
-from semant_demo.benchmarks.evidence_spans.records import Pair, Prediction, Span, locate
+from semant_demo.benchmarks.evidence_spans.lexical import search_terms, term_matches, term_spans
+from semant_demo.benchmarks.evidence_spans.records import Pair, Prediction, Span, occurrences
 from semant_demo.benchmarks.evidence_spans.sentences import sentences
 from semant_demo.benchmarks.search_relevance.llm import InvalidReply
 
@@ -72,11 +72,10 @@ class LexicalSentence:
         return {"method": self.name, "rule": "the sentence with the most distinct query words; none without one"}
 
     async def mark(self, pair: Pair) -> Prediction:
-        terms = search_terms(pair.query)
-        words = term_spans(pair.text, terms, pair.joins)
+        matches = term_matches(pair.text, search_terms(pair.query), pair.joins)
         best: tuple[int, Span] | None = None
         for sentence in sentences(pair.text):
-            found = {bm25_lower(pair.text[s:e]) for s, e in words if sentence[0] <= s and e <= sentence[1]}
+            found = {term for (s, e), term in matches if sentence[0] <= s and e <= sentence[1]}
             if found and (best is None or len(found) > best[0]):
                 best = (len(found), sentence)
         return Prediction(pair_id=pair.pair_id, method=self.name, spans=(best[1],) if best else ())
@@ -116,10 +115,15 @@ class SentenceSimilarity:
 
     async def mark(self, pair: Pair) -> Prediction:
         spans = sentences(pair.text)
-        if pair.query not in self._queries:
-            self._queries[pair.query] = await self.embedder.embed_query(pair.query)
-        query = self._queries[pair.query]
-        embedded = await self.embedder.embed_documents([pair.text[s:e] for s, e in spans])
+        if not spans:
+            return Prediction(pair_id=pair.pair_id, method=self.name, details={"sentences": [], "scores": []})
+        try:
+            if pair.query not in self._queries:
+                self._queries[pair.query] = await self.embedder.embed_query(pair.query)
+            query = self._queries[pair.query]
+            embedded = await self.embedder.embed_documents([pair.text[s:e] for s, e in spans])
+        except Exception as e:  # a failed call: the pair marks nothing, the run goes on
+            return Prediction(pair_id=pair.pair_id, method=self.name, error=f"embedding_failed: {type(e).__name__}")
         scores = [round(cosine(query, vector), 6) for vector in embedded]
         return Prediction(pair_id=pair.pair_id, method=self.name, spans=standout_sentence(spans, scores, self.margin),
                           details={"sentences": [list(span) for span in spans], "scores": scores})
@@ -143,11 +147,9 @@ def quotes_messages(pair: Pair) -> list[dict[str, str]]:
 
 def parse_quotes(reply: str) -> list[str]:
     """The quotes of a reply; raises ``InvalidReply`` (a message without text) when it has none."""
-    body = reply.strip()
-    if body.startswith("```"):
-        body = body.strip("`").removeprefix("json").strip()
+    start, end = reply.find("{"), reply.rfind("}")  # the object, whatever fence or words surround it
     try:
-        data = json.loads(body)
+        data = json.loads(reply[start:end + 1]) if 0 <= start < end else None
     except json.JSONDecodeError:
         raise InvalidReply("not JSON") from None
     quotes = data.get("quotes") if isinstance(data, dict) else None
@@ -171,15 +173,16 @@ class VerbatimQuotes:
         quotes, reason = await self.ask(quotes_messages(pair))
         if quotes is None:
             return Prediction(pair_id=pair.pair_id, method=self.name, error=reason)
-        spans, rejected = [], []
+        spans: set[Span] = set()
+        rejected, repeated = [], 0
         for quote in quotes:
-            span = locate(pair.text, quote)
-            if span is None:
+            found = occurrences(pair.text, quote)
+            if not found:
                 rejected.append(quote)
-            elif span not in spans:
-                spans.append(span)
+            repeated += len(found) > 1  # an integration would mark every occurrence too
+            spans.update(found)
         return Prediction(pair_id=pair.pair_id, method=self.name, spans=tuple(sorted(spans)),
-                          details={"returned": len(quotes), "rejected": rejected})
+                          details={"returned": len(quotes), "rejected": rejected, "repeated": repeated})
 
 
 @dataclass

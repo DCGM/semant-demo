@@ -65,14 +65,26 @@ class Prediction(_Record):
     """Why the method gave no answer (a failed call); the pair then counts as marking nothing."""
 
 
+def occurrences(text: str, quote: str) -> list[Span]:
+    """Where ``quote`` occurs verbatim in ``text``, stripped: as given, else composed (NFC), since
+    a model or a labeller may compose a passage stored decomposed, or copy it as stored. The text
+    never changes, so the spans are offsets of exactly it."""
+    for wanted in dict.fromkeys((quote.strip(), unicodedata.normalize("NFC", quote).strip())):
+        if not wanted:
+            continue
+        found, start = [], text.find(wanted)
+        while start >= 0:
+            found.append((start, start + len(wanted)))
+            start = text.find(wanted, start + len(wanted))
+        if found:
+            return found
+    return []
+
+
 def locate(text: str, quote: str) -> Span | None:
-    """Where ``quote`` occurs verbatim in ``text`` (its first occurrence), or None. The quote is
-    composed (NFC) and stripped; the text never changes, so the span is an offset of exactly it."""
-    wanted = unicodedata.normalize("NFC", quote).strip()
-    if not wanted:
-        return None
-    start = text.find(wanted)
-    return None if start < 0 else (start, start + len(wanted))
+    """The first occurrence of ``quote`` (``occurrences``), or None."""
+    found = occurrences(text, quote)
+    return found[0] if found else None
 
 
 def overlaps(a: Span, b: Span) -> bool:

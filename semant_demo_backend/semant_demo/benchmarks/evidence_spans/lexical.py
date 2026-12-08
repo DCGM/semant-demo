@@ -37,28 +37,33 @@ def search_terms(query: str) -> list[str]:
     return list(terms)
 
 
-def term_spans(text: str, terms: Sequence[str], joins: Sequence[int] = ()) -> list[Span]:
-    """The words of ``text`` that are one of ``terms``, split at ``joins``; touching parts of one
-    word are one span."""
+def term_matches(text: str, terms: Sequence[str], joins: Sequence[int] = ()) -> list[tuple[Span, str]]:
+    """Every word (or part of a word split at ``joins``) of ``text`` that is one of ``terms``, with
+    the term, in text order."""
     wanted = set(terms)
-    spans: list[Span] = []
-
-    def mark(start: int, end: int) -> None:
-        if spans and spans[-1][1] == start:
-            spans[-1] = (spans[-1][0], end)
-        else:
-            spans.append((start, end))
-
+    found: list[tuple[Span, str]] = []
     following = 0  # the first join not before the current word
     for match in WORD.finditer(text):
         start, end = match.span()
         while following < len(joins) and joins[following] <= start:
             following += 1
+        bounds = []
         while following < len(joins) and joins[following] < end:
-            if bm25_lower(text[start:joins[following]]) in wanted:
-                mark(start, joins[following])
+            bounds.append((start, joins[following]))
             start = joins[following]
             following += 1
-        if bm25_lower(text[start:end]) in wanted:
-            mark(start, end)
+        for s, e in bounds + [(start, end)]:
+            if (term := bm25_lower(text[s:e])) in wanted:
+                found.append(((s, e), term))
+    return found
+
+
+def term_spans(text: str, terms: Sequence[str], joins: Sequence[int] = ()) -> list[Span]:
+    """The marks of ``term_matches``; touching parts of one word are one span, as the browser shows."""
+    spans: list[Span] = []
+    for (start, end), _ in term_matches(text, terms, joins):
+        if spans and spans[-1][1] == start:
+            spans[-1] = (spans[-1][0], end)
+        else:
+            spans.append((start, end))
     return spans

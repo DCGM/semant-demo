@@ -23,16 +23,17 @@ from semant_demo.benchmarks.search_relevance.contracts import (
 from semant_demo.benchmarks.search_relevance.llm import Refused
 
 REPOSITORY = Path(__file__).resolve().parents[4]
+BACKEND = REPOSITORY / "semant_demo_backend"
 LEXICAL = ("lexical-words", "lexical-sentence")
 MODEL_METHODS = ("sentence-similarity", "verbatim-quotes")
 
 
 def outside_repository(path: Path) -> Path:
-    """``path``, refused (``ContractError``) when it is inside this repository: pairs, labels,
-    predictions and reports hold corpus text, which is never committed."""
+    """``path``, refused (``ContractError``) inside a git working tree (this checkout, another one
+    or a worktree of it): pairs, labels, predictions and reports hold corpus text, never committed."""
     resolved = path.expanduser().resolve()
-    if (REPOSITORY / ".git").exists() and resolved.is_relative_to(REPOSITORY):
-        raise ContractError(f"{path}: inside the repository; corpus text is kept outside it")
+    if any((folder / ".git").exists() for folder in (resolved, *resolved.parents)):
+        raise ContractError(f"{path}: inside a git working tree; corpus text is kept outside any repository")
     return resolved
 
 
@@ -78,17 +79,26 @@ def _method(name: str, args):
         raise Refused(f"{name} calls a model: pass --allow-model-calls, and only as #926's open decisions allow")
     if args.config is None:
         raise Refused(f"{name} needs --config (semant_demo/configs/evidence_spike.yaml)")
+    from pydantic import ValidationError
+
     from semant_demo.benchmarks.evidence_spans.config import QUOTES_FEATURE, load_config
     from semant_demo.config import Config
 
-    config, sha = load_config(args.config)
+    try:
+        config, sha = load_config(args.config)
+    except (OSError, ValidationError, ValueError) as e:
+        raise Refused(f"{args.config}: {type(e).__name__}: {e}") from None
     args.config_sha256, args.concurrency = sha, config.concurrency
     if name == "sentence-similarity":
         from semant_demo.bootstrap import create_embedder
         from semant_demo.features.search.vectors import load_search_vectors_settings
 
         section = config.sentence_similarity
-        settings = load_search_vectors_settings(section.search_vectors)
+        vectors_file = section.search_vectors if section.search_vectors.is_absolute() else BACKEND / section.search_vectors
+        try:
+            settings = load_search_vectors_settings(vectors_file)
+        except (OSError, ValidationError, ValueError) as e:
+            raise Refused(f"{vectors_file}: {type(e).__name__}: {e}") from None
         wanted = section.vector or settings.default
         vector = next((v for v in settings.vectors if v.id == wanted), None)
         if vector is None:
@@ -107,7 +117,10 @@ def _method(name: str, args):
 
     async def call(messages):
         return await ask(llm, QUOTES_FEATURE, messages, methods.parse_quotes)
-    return methods.VerbatimQuotes(call, provenance), lambda: usage.totals["cost_usd"]
+    def cost() -> float | None:
+        """The cost so far; unknown once a call's price was (a model the price table lacks)."""
+        return None if usage.totals["unknown_cost_calls"] else usage.totals["cost_usd"]
+    return methods.VerbatimQuotes(call, provenance), cost
 
 
 async def cmd_predict(args) -> dict:

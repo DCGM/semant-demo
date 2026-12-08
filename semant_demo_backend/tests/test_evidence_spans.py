@@ -86,9 +86,25 @@ def test_labels_locate_quotes_verbatim_and_report_every_problem():
     assert "x: no such pair" in str(error.value)
 
 
-def test_a_quote_is_found_composed_and_stripped_in_the_unchanged_text():
+def test_labels_refuse_repeated_quotes_second_labels_and_quotes_on_document_level():
+    text = "Lhota vyhořela. Hasiči z obce Lhota přijeli pozdě."
+    pairs = {"a": pair(text, pair_id="a")}
+    for labels, problem in [
+        ([Label(pair_id="a", status="evidence", quotes=("Lhota",))], "a: quote occurs 2 times, quote more"),
+        ([Label(pair_id="a", status="document_level"), Label(pair_id="a")], "a: labelled twice"),
+        ([Label(pair_id="a", status="document_level", quotes=("Lhota",))], "a: document_level with quotes"),
+    ]:
+        with pytest.raises(ContractError, match=problem):
+            check_labels(pairs, labels)
+    assert check_labels(pairs, [Label(pair_id="a", status="evidence", quotes=("obce Lhota",))])["a"][1] == [(25, 35)]
+
+
+def test_a_quote_is_found_as_given_or_composed_in_the_unchanged_text():
     text = "Pan Beneš přijel."
     assert locate(text, unicodedata.normalize("NFD", " Beneš ")) == (4, 9)
+    decomposed = unicodedata.normalize("NFD", text)  # a passage stored decomposed: copied as stored, or composed
+    assert locate(decomposed, decomposed[4:10]) == (4, 10)
+    assert locate(decomposed, "Beneš") is None  # composed, it is not in the decomposed text (nor for BM25)
     assert locate(text, "Beneš přijel!") is None
     assert locate(text, "  ") is None
     assert locate("a b a b", "a b") == (0, 3)  # the first occurrence
@@ -167,6 +183,10 @@ async def test_lexical_methods_mark_words_and_the_sentence_with_most_of_them():
     sentence = await LexicalSentence().mark(p)
     assert [TEXT[s:e] for s, e in sentence.spans] == ["Bylo rozhodnuto postavit novou školu u kostela."]
     assert (await LexicalSentence().mark(pair(TEXT, query="železnice"))).spans == ()
+    # Two terms in one word split at a join count as two, not as the shown word.
+    joined = "V obci Masaryk zde byl. Pan Novák a pan Masaryk přijeli spolu."
+    two = await LexicalSentence().mark(pair(joined, query="mas aryk novák", joins=(10,)))
+    assert [joined[s:e] for s, e in two.spans] == ["V obci Masaryk zde byl."]
 
 
 class FakeEmbedder:
@@ -197,6 +217,30 @@ async def test_sentence_similarity_marks_a_sentence_that_stands_out():
     assert standout_sentence([[0, 5]], [0.9], 0.0) == ()  # one sentence: marking all of it says nothing
 
 
+class FailingEmbedder(FakeEmbedder):
+    async def embed_documents(self, texts):
+        raise TimeoutError
+
+
+async def test_a_failed_embedding_marks_nothing_and_the_run_goes_on():
+    method = SentenceSimilarity(FailingEmbedder(), margin=0.05, vector={"id": "fake"})
+    predictions, _ = await mark_pages(method, [pair(TEXT, pair_id="a"), pair(TEXT, pair_id="b")], concurrency=2)
+    assert [(p.spans, p.error) for p in predictions] == [((), "embedding_failed: TimeoutError")] * 2
+    blank = FakeEmbedder()
+    marked = await SentenceSimilarity(blank, margin=0.05, vector={}).mark(pair("   ", pair_id="c"))
+    assert marked.spans == () and marked.error is None and blank.document_calls == 0  # no empty request
+
+
+async def test_a_repeated_quote_marks_every_occurrence_and_is_counted():
+    text = "Lhota vyhořela. Hasiči z obce Lhota přijeli pozdě."
+
+    async def ask(messages):
+        return ["Lhota"], None
+
+    marked = await VerbatimQuotes(ask, {}).mark(pair(text))
+    assert marked.spans == ((0, 5), (30, 35)) and marked.details["repeated"] == 1
+
+
 async def test_verbatim_quotes_keep_only_quotes_found_in_the_passage():
     replies = {"p1": (["Bylo rozhodnuto postavit novou školu", "postavit školu", "Bylo rozhodnuto postavit novou školu"],
                       None),
@@ -210,7 +254,7 @@ async def test_verbatim_quotes_keep_only_quotes_found_in_the_passage():
     method = VerbatimQuotes(ask, {"model": "fake"})
     marked = await method.mark(pair(TEXT, query="škola"))
     assert [TEXT[s:e] for s, e in marked.spans] == ["Bylo rozhodnuto postavit novou školu"]
-    assert marked.details == {"returned": 3, "rejected": ["postavit školu"]}
+    assert marked.details == {"returned": 3, "rejected": ["postavit školu"], "repeated": 0}
     failed = await method.mark(pair("Jiný text bez toho slova.", query="škola", pair_id="p2"))
     assert failed.spans == () and failed.error == "model_failed: ReadTimeout"
     assert "Copy every quote exactly" in asked[0][0]["content"] and "Passage:\n" + TEXT in asked[0][1]["content"]
@@ -220,6 +264,7 @@ async def test_verbatim_quotes_keep_only_quotes_found_in_the_passage():
 def test_quote_replies_are_parsed_or_refused_without_text():
     assert parse_quotes('```json\n{"quotes": ["a", "b"]}\n```') == ["a", "b"]
     assert parse_quotes('{"quotes": ["1", "2", "3", "4"]}') == ["1", "2", "3"]
+    assert parse_quotes('Here they are:\n```JSON\n{"quotes": ["a"]}\n```') == ["a"]
     for reply in ("Sure! Here", '{"quotes": "a"}', '["a"]', '{"quotes": [1]}'):
         with pytest.raises(InvalidReply):
             parse_quotes(reply)
@@ -271,9 +316,13 @@ def test_measures_count_hits_misses_unmarked_and_misleading_marks():
 # Commands #
 ############
 
-def test_outputs_inside_the_repository_are_refused(tmp_path):
-    with pytest.raises(ContractError, match="inside the repository"):
+def test_outputs_inside_a_git_working_tree_are_refused(tmp_path):
+    with pytest.raises(ContractError, match="inside a git working tree"):
         cli.outside_repository(Path(__file__).parent / "pairs.jsonl")
+    other = tmp_path / "other-checkout"
+    (other / ".git").mkdir(parents=True)  # another checkout, or a worktree (whose .git is a file)
+    with pytest.raises(ContractError, match="inside a git working tree"):
+        cli.outside_repository(other / "evidence/pairs.jsonl")
     assert cli.outside_repository(tmp_path / "pairs.jsonl") == (tmp_path / "pairs.jsonl").resolve()
 
 
@@ -309,6 +358,18 @@ def test_the_commands_from_a_dataset_to_a_report(dataset, tmp_path, capsys):
     assert "| lexical-words | 5 |" in report and "| lexical-sentence | 5 |" in report
     assert "## Examples" in report and "{{" in report
     assert json.loads(capsys.readouterr().out)["methods"] == ["lexical-sentence", "lexical-words"]
+
+
+def test_slices_by_ocr_quality_of_any_scalar_type(dataset):
+    pairs = {p.pair_id: p.model_copy(update={"attributes": {"ocr_quality": i % 2}})
+             for i, p in enumerate(build_pairs(dataset, limit=4, seed=1))}
+    labels = [Label(pair_id=k, status="evidence", quotes=(p.text,)) for k, p in pairs.items()]
+    labelled = check_labels(pairs, labels)
+    runs = {"lexical-words": ({"pages": []}, {k: Prediction(pair_id=k, method="lexical-words", spans=((0, 1),))
+                                              for k in pairs})}
+    report = render(pairs, labelled, runs, {})
+    assert "| method | same language | cross-language | OCR 0 | OCR 1 |" in report
+    assert report.count("100% of 2") == 2  # each OCR value holds two pairs, all hits
 
 
 def test_a_report_without_examples_quotes_no_passage(dataset, tmp_path):
