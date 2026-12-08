@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { Quasar } from 'quasar'
 import { computed, ref } from 'vue'
 
@@ -9,7 +9,8 @@ import type { SpanChatMessage } from 'src/features/annotations/useSpanDiscussion
 
 // Following the end of a conversation about a span (#679 review): a streaming answer is followed
 // only while the conversation is at its end; scrolled up, an arrow returns there; a new message
-// scrolls to the end anyway. jsdom has no layout, so the scroll metrics are stubbed.
+// scrolls to the end anyway. jsdom has no layout, so the scroll metrics are stubbed; the clock is
+// faked, so the component's render throttle is controlled, never waited out.
 
 function fakeDiscussion () {
   const messages = ref<SpanChatMessage[]>([])
@@ -45,6 +46,10 @@ function stubScroll (el: HTMLElement, clientHeight = 100) {
 }
 
 describe('SpanDiscussionChat scrolling', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
+  afterEach(() => { vi.useRealTimers() })
+  enableAutoUnmount(afterEach) // also after a failed check: no component or throttle timer left over
+
   async function setup () {
     const { messages, streaming, discussion } = fakeDiscussion()
     const wrapper = mount(SpanDiscussionChat, { props: { discussion }, global: { plugins: [Quasar] }, attachTo: document.body })
@@ -55,8 +60,9 @@ describe('SpanDiscussionChat scrolling', () => {
     await flushPromises()
     return { wrapper, list, messages }
   }
-  /** A streamed answer is rendered at most every 100 ms (the pieces held back after that). */
-  const rendered = async () => { await new Promise(resolve => setTimeout(resolve, 120)); await flushPromises() }
+  /** A streamed answer is rendered at most every STREAM_RENDER_MS; with the clock stopped, a piece
+   * is always held back. This fires the component's timer, whatever its length, to render it. */
+  const rendered = async () => { vi.runOnlyPendingTimers(); await flushPromises() }
   const end = (list: HTMLElement) => list.scrollHeight - list.clientHeight
   const toEnd = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="span-discussion-to-end"]')
 
@@ -69,7 +75,6 @@ describe('SpanDiscussionChat scrolling', () => {
     expect(list.scrollTop).toBeGreaterThan(before)
     expect(list.scrollTop).toBe(end(list))
     expect(toEnd(wrapper).exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('stops following when scrolled up, offers the way back, and a new message scrolls anyway', async () => {
@@ -79,8 +84,7 @@ describe('SpanDiscussionChat scrolling', () => {
     expect(toEnd(wrapper).exists()).toBe(true)
 
     messages.value[1].content += ' and more'
-    // The piece arrives within STREAM_RENDER_MS of "Start", so it is held back and rendered by a
-    // timer: wait for it, or it lands (90 px taller) during a later step and races its check.
+    // Held back (the clock has not moved since "Start"): render it, or it would land later, 90 px taller.
     await rendered()
     expect(list.scrollTop).toBe(10) // left where the user reads
     expect(toEnd(wrapper).exists()).toBe(true)
@@ -94,6 +98,5 @@ describe('SpanDiscussionChat scrolling', () => {
     messages.value.push({ role: 'user', content: 'Next?' })
     await flushPromises()
     expect(list.scrollTop).toBe(end(list))
-    wrapper.unmount()
   })
 })
