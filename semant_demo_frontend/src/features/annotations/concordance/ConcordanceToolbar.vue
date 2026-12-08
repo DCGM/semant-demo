@@ -72,6 +72,7 @@
             :label="option.label"
             :aria-pressed="statusActive(option.value) ? 'true' : 'false'"
             :aria-disabled="statusLocked(option.value) ? 'true' : undefined"
+            :ripple="!statusLocked(option.value)"
             :data-testid="`concordance-status-${option.value}`"
             @click="toggleType(option.value, !statusActive(option.value))"
           >
@@ -912,6 +913,11 @@ const shownLabel = computed(() => {
  */
 .concordance-toolbar__status :deep(.concordance-toolbar__status-btn--locked) {
   cursor: not-allowed;
+}
+
+/* Nor does it light up on hover or ripple as if a click did something; keyboard focus still shows. */
+.concordance-toolbar__status :deep(.concordance-toolbar__status-btn--locked:hover:not(:focus-visible) > .q-focus-helper) {
+  opacity: 0;
 }
 
 .concordance-toolbar__more-group {
