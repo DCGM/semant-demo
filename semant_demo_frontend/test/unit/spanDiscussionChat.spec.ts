@@ -49,10 +49,8 @@ describe('SpanDiscussionChat scrolling', () => {
   // The clock stands still: Vue skips a handler attached at the same Date.now() as the event, so an
   // event that bubbles through several Vue listeners needs vi.advanceTimersByTime(1) before it.
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
-  // Unmounted (also after a failed check) before the real clock returns, so the component clears
-  // its throttle timer on the fake one. afterEach hooks run in the order they are registered.
-  enableAutoUnmount(afterEach)
   afterEach(() => { vi.useRealTimers() })
+  enableAutoUnmount(afterEach) // also after a failed check
 
   async function setup () {
     const { messages, streaming, discussion } = fakeDiscussion()
@@ -64,13 +62,18 @@ describe('SpanDiscussionChat scrolling', () => {
     await flushPromises()
     return { wrapper, list, messages }
   }
-  /** A streamed answer is rendered at most every STREAM_RENDER_MS; with the clock stopped, the
-   * streamed `piece` is always held back (checked). This fires the component's timer, whatever its
-   * length, and checks that the piece is then rendered. */
+  /** The component renders a streamed answer at most every STREAM_RENDER_MS (checked here, never
+   * waited out: the clock is fake). */
+  const STREAM_RENDER_MS = 100
+  /** With the clock stopped since the last render, the streamed `piece` is held back until the
+   * throttle window has passed, and rendered then. */
   const rendered = async (list: HTMLElement, piece: string) => {
     await flushPromises()
     expect(list.textContent).not.toContain(piece)
-    vi.runOnlyPendingTimers()
+    vi.advanceTimersByTime(STREAM_RENDER_MS - 1)
+    await flushPromises()
+    expect(list.textContent).not.toContain(piece) // still within the window
+    vi.advanceTimersByTime(1)
     await flushPromises()
     expect(list.textContent).toContain(piece)
   }
