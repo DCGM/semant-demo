@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue'
+import { DiscussAnnotationsRequestToJSON, type AnnotationResultSet } from 'src/generated/api'
 import { createContextGuard } from 'src/shared/api'
 import useSpanDiscussion, { type Discussion, type DiscussionEndpoint } from './useSpanDiscussion'
 
@@ -6,11 +7,7 @@ import useSpanDiscussion, { type Discussion, type DiscussionEndpoint } from './u
 export type SetScope = 'selection' | 'filters'
 
 /** How the set was resolved (#664): every match, or a ranked top `k`. */
-export interface SetResult {
-  kind: 'complete' | 'top_k'
-  mode?: string
-  k?: number | null
-}
+export type SetResult = Pick<AnnotationResultSet, 'kind' | 'mode' | 'k'>
 
 /** A conversation's fixed set: resolved when it starts and sent unchanged with every turn. */
 export interface AnnotationSet {
@@ -26,11 +23,12 @@ export interface AnnotationSet {
 
 export const SET_ENDPOINT: DiscussionEndpoint<AnnotationSet> = {
   path: '/ai/discuss_annotations',
-  body: (set, messages) => ({
-    collection_id: set.collectionId,
+  // The generated request type and serializer, so the wire fields follow the backend schema.
+  body: (set, messages) => DiscussAnnotationsRequestToJSON({
+    collectionId: set.collectionId,
     scope: set.scope,
-    annotation_ids: set.ids,
-    result: { kind: set.result.kind, ...(set.result.mode ? { mode: set.result.mode } : {}), k: set.result.k ?? null },
+    annotationIds: set.ids,
+    result: { kind: set.result.kind, mode: set.result.mode, k: set.result.k ?? null },
     seed: set.seed,
     messages
   })
@@ -52,54 +50,71 @@ export function useAnnotationSetChat (resolve: (scope: SetScope) => Promise<Anno
     selection: useSpanDiscussion(SET_ENDPOINT),
     filters: useSpanDiscussion(SET_ENDPOINT)
   }
-  const sessions = createContextGuard()
-  /** The scope whose set is being resolved. */
-  const resolving = ref<SetScope | null>(null)
+  /** Per scope: a newer resolution, Stop, a restart or `clear()` drops a pending one. */
+  const pending: Record<SetScope, ReturnType<typeof createContextGuard>> = {
+    selection: createContextGuard(),
+    filters: createContextGuard()
+  }
+  /** The scopes whose set is being resolved. */
+  const resolving = ref<Record<SetScope, boolean>>({ selection: false, filters: false })
   const resolveError = ref<Record<SetScope, string | null>>({ selection: null, filters: null })
+
+  function drop (scope: SetScope) {
+    pending[scope].enter()
+    resolving.value[scope] = false
+  }
 
   async function ask (scope: SetScope, text: string) {
     const discussion = discussions[scope]
-    if (!text.trim() || resolving.value || discussion.isStreaming.value) return
+    if (!text.trim() || resolving.value[scope] || discussion.isStreaming.value) return
     if (!discussion.context.value) {
-      const inSession = sessions.capture()
-      resolving.value = scope
+      pending[scope].enter()
+      const current = pending[scope].capture()
+      resolving.value[scope] = true
       resolveError.value[scope] = null
       try {
         const set = await resolve(scope)
-        if (!inSession()) return
+        if (!current()) return
         discussion.reset({ ...set, seed: set.seed || newSeed() })
       } catch (e) {
-        if (inSession()) resolveError.value[scope] = (e as { message?: string })?.message || 'The annotations could not be resolved.'
+        if (current()) resolveError.value[scope] = (e as { message?: string })?.message || 'The annotations could not be resolved.'
         return
       } finally {
-        if (inSession()) resolving.value = null
+        if (current()) resolving.value[scope] = false
       }
     }
     await discussion.send(text)
   }
 
-  const views: Record<SetScope, Discussion> = {
-    selection: { ...discussions.selection, send: (text: string) => ask('selection', text) },
-    filters: { ...discussions.filters, send: (text: string) => ask('filters', text) }
-  }
+  /** The conversation as the chat view takes it: while its set is resolved it is busy (input
+   * disabled, Stop drops the resolution), and its `send` resolves the set first. */
+  const view = (scope: SetScope): Discussion => ({
+    ...discussions[scope],
+    isStreaming: computed(() => discussions[scope].isStreaming.value || resolving.value[scope]),
+    cancel: () => {
+      drop(scope)
+      discussions[scope].cancel()
+    },
+    send: (text: string) => ask(scope, text)
+  })
+  const views: Record<SetScope, Discussion> = { selection: view('selection'), filters: view('filters') }
 
   /** A new conversation in `scope`: its set is resolved again with the next question. */
   function restart (scope: SetScope) {
+    drop(scope)
     discussions[scope].reset(null)
     resolveError.value[scope] = null
   }
 
   /** Ends both conversations; a set still being resolved is dropped. */
   function clear () {
-    sessions.enter()
-    resolving.value = null
     restart('selection')
     restart('filters')
   }
 
   function cancel () {
-    discussions.selection.cancel()
-    discussions.filters.cancel()
+    views.selection.cancel()
+    views.filters.cancel()
   }
 
   return {

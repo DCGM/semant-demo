@@ -49,6 +49,9 @@
         <div v-if="coverageText" class="text-caption text-grey-8 q-mt-xs" data-testid="annotation-set-coverage">
           {{ coverageText }}
         </div>
+        <div v-else-if="setChat.resolving.value[scope]" class="text-caption text-grey-7 q-mt-xs" role="status" data-testid="annotation-set-resolving">
+          Finding the annotations…
+        </div>
         <div v-else-if="!set && available" class="text-caption text-grey-7 q-mt-xs">
           The set is fixed when you ask the first question; later changes do not change it.
         </div>

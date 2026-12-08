@@ -252,7 +252,7 @@ async def test_the_history_is_bounded():
     discussion = await prepare(FakeStore(rows), request([rows[0].id], messages=turns), provider,
                                budget=SetChatBudget(history_limit=4))
     [_ async for _ in discussion.deltas()]
-    assert [t["content"] for t in provider.calls[0][1]] == ["11", "12", "13", "14"]
+    assert [t["content"] for t in provider.calls[0][1]] == ["12", "13", "14"]  # starts with a question
 
 
 async def test_the_stream_sends_coverage_first_then_text_citations_and_done():
@@ -275,3 +275,29 @@ async def test_a_failing_provider_ends_the_stream_with_a_fixed_error():
     events = [json.loads(line) async for line in _set_stream(discussion, FakeOperation(None))]
     assert events[-1] == {"error": STREAM_FAILED_MESSAGE}
     assert not any("done" in e or "citations" in e for e in events)
+
+
+def test_the_history_is_bounded_by_characters_newest_first_starting_with_a_question():
+    from semant_demo.features.annotations.schemas import SpanChatMessage
+    turns = [SpanChatMessage(role="user" if i % 2 == 0 else "assistant", content=str(i) * 10) for i in range(7)]
+    kept = set_chat.truncate_history(turns, 12, 35)
+    assert [m.content[0] for m in kept] == ["4", "5", "6"]  # "3" (assistant) would start it
+    huge = [SpanChatMessage(role="user", content="x" * 100)]
+    assert set_chat.truncate_history(huge, 12, 10) == huge  # the question always
+
+
+async def test_a_worst_case_turn_stays_below_the_input_limit():
+    """Full evidence and history at the default budget, estimated as the gateway does (#978 review)."""
+    from semant_demo.adapters.llm.models import ModelCatalog
+    from semant_demo.adapters.llm.usage import CHARS_PER_TOKEN
+    from semant_demo.config import SCRIPT_PATH
+    catalog = ModelCatalog.load(SCRIPT_PATH / "configs" / "llm_models.yaml")
+    max_input = catalog.policy("annotation_chat").limits.max_input_tokens
+    rows = [row("š" * 300, document=DOCUMENTS[i % 3]) for i in range(400)]
+    long_turns = [{"role": "user" if i % 2 == 0 else "assistant", "content": "ř" * 6200} for i in range(13)]
+    provider = FakeStreamingChat()
+    discussion = await prepare(FakeStore(rows), request([r.id for r in rows], messages=long_turns), provider)
+    [_ async for _ in discussion.deltas()]
+    instructions, turns = provider.calls[0]
+    chars = len(instructions) + sum(len(t["content"]) for t in turns)
+    assert chars / CHARS_PER_TOKEN < max_input

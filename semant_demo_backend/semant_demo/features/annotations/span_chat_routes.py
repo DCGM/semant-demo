@@ -97,7 +97,8 @@ def set_chat_budget(config: Config) -> SetChatBudget:
     return SetChatBudget(input_chars=config.ANNOTATION_CHAT_INPUT_CHARS,
                          max_annotations=config.ANNOTATION_CHAT_MAX_ANNOTATIONS,
                          context_chars=config.ANNOTATION_CHAT_CONTEXT_CHARS,
-                         history_limit=config.ANNOTATION_CHAT_HISTORY_LIMIT)
+                         history_limit=config.ANNOTATION_CHAT_HISTORY_LIMIT,
+                         history_chars=config.ANNOTATION_CHAT_HISTORY_CHARS)
 
 
 async def _set_stream(discussion: SetDiscussion, operation: OperationScope) -> AsyncGenerator[bytes, None]:

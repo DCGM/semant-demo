@@ -145,12 +145,17 @@ def fake_judgement(prompt: str) -> str:
 def fake_chat_answer(messages: list[dict[str, Any]]) -> str:
     """Names how many ``[docN]`` passages the last user message holds and cites the last
     one, so a test can tell which subset of results was sent (citations are numbered per
-    prompt). The system prompt is ignored: it shows example labels. A chunk title request
+    prompt). The system prompt is ignored (it shows example labels), except that an annotation-set
+    discussion (#978) gets ``Fake answer about N annotation(s); first [A1], last [AN].``. A chunk title request
     gets ``fake_title`` of its excerpt, a contextual translation ``fake_reader_translation``; the
     search benchmark generator's requests get ``fake_intent``, ``fake_translation`` and
     ``fake_judgement``."""
     user_messages = [m for m in messages if m.get("role") == "user"]
     prompt = str(user_messages[-1].get("content", "")) if user_messages else ""
+    system = next((str(m.get("content", "")) for m in messages if m.get("role") == "system"), "")
+    if "\n<annotations>\n" in system:  # an annotation-set discussion (#978): cites its first and last label
+        annotations = re.findall(r"^\[(A[0-9]+)]", system.rsplit("\n<annotations>\n", 1)[1], re.MULTILINE)
+        return f"Fake answer about {len(annotations)} annotation(s); first [{annotations[0]}], last [{annotations[-1]}]."
     if TITLE_EXCERPT in prompt:
         return fake_title(prompt.split(TITLE_EXCERPT, 1)[1].rsplit(TITLE_INSTRUCTION, 1)[0])
     if prompt.startswith(TRANSLATION_REQUEST):

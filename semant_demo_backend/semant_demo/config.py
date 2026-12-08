@@ -196,6 +196,8 @@ class Config:
         self.ANNOTATION_CHAT_MAX_ANNOTATIONS = int(env.get("ANNOTATION_CHAT_MAX_ANNOTATIONS", 150))
         self.ANNOTATION_CHAT_CONTEXT_CHARS = int(env.get("ANNOTATION_CHAT_CONTEXT_CHARS", 160))
         self.ANNOTATION_CHAT_HISTORY_LIMIT = int(env.get("ANNOTATION_CHAT_HISTORY_LIMIT", 12))
+        # Characters of that history at most (newest first), so a turn fits the feature's input limit.
+        self.ANNOTATION_CHAT_HISTORY_CHARS = int(env.get("ANNOTATION_CHAT_HISTORY_CHARS", 24000))
 
         # Corpus overview (#254): seconds a computed overview is served before it is computed again.
         self.CORPUS_OVERVIEW_MAX_AGE = float(env.get("CORPUS_OVERVIEW_MAX_AGE", 600.0))

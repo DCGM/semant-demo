@@ -843,7 +843,7 @@ async function resolveChatSet (scope: SetScope): Promise<AnnotationSet> {
   if (scope === 'selection') {
     // The checked annotations, also those on other pages or hidden by the filters; never widened.
     if (!selection.size) throw new Error('No annotations are selected.')
-    return { scope, collectionId: cid, ids: [...selection.ids], result: { kind: 'complete' }, seed: 0, source: '' }
+    return { scope, collectionId: cid, ids: [...selection.ids], result: { kind: ResultKind.complete }, seed: 0, source: '' }
   }
   const resolved = await store.resolveMatches()
   if (!resolved.ids.length) throw new Error('No annotations match the current filters.')
@@ -852,7 +852,7 @@ async function resolveChatSet (scope: SetScope): Promise<AnnotationSet> {
     scope,
     collectionId: cid,
     ids: resolved.ids,
-    result: result?.kind === ResultKind.topK ? { kind: 'top_k', mode: result.mode, k: result.k ?? null } : { kind: 'complete' },
+    result: result?.kind === ResultKind.topK ? { kind: ResultKind.topK, mode: result.mode, k: result.k ?? null } : { kind: ResultKind.complete },
     seed: 0,
     source: resolved.key
   }

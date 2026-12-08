@@ -230,8 +230,9 @@ The annotation-set discussion (#978, `AnnotationChatEvent`) sends first `coverag
 `used`, `method`: `all`, `stratified` or `ranked`, `seed`, `missing`, `unavailable`) with `sources`,
 the labels the model may cite (`A1`, `A2`… → annotation ids), then `delta`s, then `citations`
 (the labels the finished answer cited and how many citations named labels it was not given) and
-`done`. The panel links only labels of the answer's own `sources` (`annotationCitations.ts`); others
-stay text, with a note how many. The evidence fences each annotation's text and the block's
+`done`. Citations are read the same way on both sides: every `A<n>` inside a bracketed group
+(`[A3]`, `[A3, A7]`, `[see A3]`). The panel links only labels of the answer's own `sources`
+(`annotationCitations.ts`); others stay text, with a note how many (the server's count). The evidence fences each annotation's text and the block's
 delimiters cannot be written inside it; the instructions say the annotations are quoted data, so
 text in an annotation does not change the scope, the labels or the events.
 
@@ -255,7 +256,10 @@ text in an annotation does not change the scope, the labels or the events.
   while the workspace page is open; the set (its ids, how it was resolved and the sample's seed) is
   fixed when the first question is sent and sent unchanged with every question, so a change of the
   selection or filters only offers a new conversation. Another collection, signing out or another
-  user ends both; the server uses the last `ANNOTATION_CHAT_HISTORY_LIMIT` messages.
+  user ends both; the server uses the last `ANNOTATION_CHAT_HISTORY_LIMIT` messages, at most
+  `ANNOTATION_CHAT_HISTORY_CHARS` characters. An annotation edited since the set was fixed is read
+  as it is now (e.g. with its new tag); one deleted or whose source left the collection is reported
+  as not read.
 
 The document chat gives the history its own budget (`DOCUMENT_CHAT_HISTORY_TOKENS`), and so does
 the Search chat about many results (`SEARCH_CHAT_HISTORY_TOKENS`); with up to 20 results it gets
@@ -276,6 +280,7 @@ the room left after them. All send the newest exchanges first.
 | Chunks per document summary | 40 | `chunk_limit`, `configs/document_summarizer.yaml` |
 | Span discussion | context window, history, temperature | `SPAN_CHAT_*` ([DEPLOYMENT.md](DEPLOYMENT.md)) |
 | Annotation-set evidence per question | 40,000 characters, at most 150 annotations, 160 context characters per side | `ANNOTATION_CHAT_INPUT_CHARS`, `ANNOTATION_CHAT_MAX_ANNOTATIONS`, `ANNOTATION_CHAT_CONTEXT_CHARS` |
+| History per annotation-set question | 12 messages, 24,000 characters (newest first, starting with a question) | `ANNOTATION_CHAT_HISTORY_LIMIT`, `ANNOTATION_CHAT_HISTORY_CHARS` |
 
 ## Planned
 

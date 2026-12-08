@@ -1704,7 +1704,9 @@ test('the AI Chat panel discusses the open annotation, one conversation per anno
   await useViewport(page, 'wide')
   await openWorkspace(page)
   const ai = page.locator('[data-sidebar-panel="annotation-ai"]')
-  await expect(sidebarPanelButton(page, 'AI Chat')).toHaveAttribute('aria-disabled', 'true') // until a row is open
+  // Enabled with matching annotations (#978), but not the default panel while no row is open.
+  await expect(sidebarPanelButton(page, 'AI Chat')).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(sidebarPanelButton(page, 'AI Chat')).not.toHaveAttribute('aria-current', 'true')
 
   // The first row opens Annotation; the AI Chat chosen then stays while other rows are opened.
   await row(page, 'Jan Novák').click()
@@ -1732,4 +1734,42 @@ test('the AI Chat panel discusses the open annotation, one conversation per anno
   await sidebarPanelButton(page, 'Annotation').click()
   await row(page, 'Brně').click()
   await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-current', 'true')
+})
+
+test('the AI Chat asks about selected annotations and a citation opens one outside the filters (#978)', async ({ page }) => {
+  await useViewport(page, 'wide')
+  await openWorkspace(page)
+  const ai = page.locator('[data-sidebar-panel="annotation-ai"]')
+
+  // Two annotations selected, then filters that show only one of them.
+  await row(page, 'Jan Novák').getByRole('checkbox').click()
+  await row(page, 'Brně').getByRole('checkbox').click()
+  await expect(page.getByTestId('concordance-selected')).toHaveText('2 selected')
+  await page.getByLabel('Contains words', { exact: true }).fill('nová')
+  await expect(rows(page)).toHaveCount(1)
+  const scroll = await page.evaluate(() => window.scrollY)
+
+  await sidebarPanelButton(page, 'AI Chat').click()
+  await ai.getByTestId('annotation-chat-scope').getByRole('button', { name: /Selected/ }).click()
+  await expect(ai.getByTestId('annotation-set-label')).toHaveText('About 2 selected annotations')
+  const input = ai.getByRole('textbox', { name: 'Ask about the selected annotations' })
+  await input.fill('What do they have in common?')
+  await input.press('Enter')
+  // The e2e profile's fake LLM (tests/fake_providers.py::fake_chat_answer) cites the first and last label.
+  await expect(ai.getByTestId('span-discussion-answer')).toContainText('Fake answer about 2 annotation(s)')
+  await expect(ai.getByTestId('annotation-set-coverage')).toHaveText('All 2 annotations were used.')
+
+  // A2, Brně, is hidden by the filters: it opens in Annotation; selection, filters and list stay.
+  await ai.getByRole('button', { name: 'Open annotation A2' }).click()
+  await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByTestId('annotation-context-text')).toContainText('Brně')
+  await expect(page.getByTestId('concordance-selected')).toHaveText('2 selected')
+  await expect(page.getByLabel('Contains words', { exact: true })).toHaveValue('nová')
+  await expect(rows(page)).toHaveCount(1)
+  expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+
+  // The conversation keeps its scope and answer.
+  await sidebarPanelButton(page, 'AI Chat').click()
+  await expect(ai.getByTestId('annotation-set-label')).toHaveText('About 2 selected annotations')
+  await expect(ai.getByTestId('span-discussion-answer')).toContainText('Fake answer about 2 annotation(s)')
 })

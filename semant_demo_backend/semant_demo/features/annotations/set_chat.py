@@ -96,6 +96,10 @@ class SetChatBudget:
     """Stored context characters kept on each side of an annotation's text."""
     history_limit: int = 12
     """Most recent user/assistant messages sent."""
+    history_chars: int = 24_000
+    """Characters of those messages at most (the newest first; the question itself always). With the
+    evidence and instructions, a turn stays below the ``annotation_chat`` input limit (24,000 tokens
+    estimated at 4 characters each): about 1,700 + 42,000 + 24,000 characters, ~17,000 tokens."""
 
 
 @dataclass
@@ -218,7 +222,9 @@ async def assemble_evidence(store: AnnotationStore, definitions: AttributeReposi
     found = await _read_rows(store, cid, ids)
     rows = [found[i] for i in ids if i in found]
     chunks = list({r.chunkId for r in rows if r.chunkId is not None})
-    linked = await store.collections.chunk_ids_in_collection(chunks, cid) if chunks else set()
+    linked: set[UUID] = set()
+    for offset in range(0, len(chunks), READ_PAGE):
+        linked |= await store.collections.chunk_ids_in_collection(chunks[offset:offset + READ_PAGE], cid)
     readable = [r for r in rows if r.chunkId in linked and text_current(r) and r.text]
     missing, unavailable = len(ids) - len(rows), len(rows) - len(readable)
     if not readable:
@@ -288,8 +294,20 @@ def _describe_set(scope: AnnotationChatScope, result: AnnotationResultSet, cover
     return f"SET:\n{what}\n{given}"
 
 
-def _truncate_history(messages: list[SpanChatMessage], limit: int) -> list[SpanChatMessage]:
-    return list(messages[-max(1, limit):])
+def truncate_history(messages: list[SpanChatMessage], limit: int, chars: int) -> list[SpanChatMessage]:
+    """The newest messages, at most ``limit`` and ``chars`` characters together; the last (the
+    question) always. The kept history starts with a user message."""
+    kept: list[SpanChatMessage] = []
+    size = 0
+    for message in reversed(messages[-max(1, limit):]):
+        if kept and size + len(message.content) > chars:
+            break
+        kept.append(message)
+        size += len(message.content)
+    kept.reverse()
+    while len(kept) > 1 and kept[0].role != "user":
+        kept.pop(0)
+    return kept
 
 
 @dataclass
@@ -299,6 +317,7 @@ class SetDiscussion:
     evidence: Evidence
     messages: list[SpanChatMessage]
     history_limit: int
+    history_chars: int
     reply: list[str] = field(default_factory=list)
 
     def instructions(self) -> str:
@@ -307,7 +326,7 @@ class SetDiscussion:
     async def deltas(self) -> AsyncGenerator[str, None]:
         """Plain text deltas of the reply (kept in ``reply`` for ``citations``)."""
         turns = [{"role": m.role, "content": m.content}
-                 for m in _truncate_history(self.messages, self.history_limit)]
+                 for m in truncate_history(self.messages, self.history_limit, self.history_chars)]
         async with aclosing(self.provider.stream(self.instructions(), turns)) as deltas:
             async for delta in deltas:
                 self.reply.append(delta)
@@ -331,4 +350,4 @@ async def prepare_set_discussion(store: AnnotationStore, definitions: AttributeR
     cid = await service.use_tenant(store, grant)
     evidence = await assemble_evidence(store, definitions, cid, request, budget)
     return SetDiscussion(provider=provider, evidence=evidence, messages=list(request.messages),
-                         history_limit=budget.history_limit)
+                         history_limit=budget.history_limit, history_chars=budget.history_chars)

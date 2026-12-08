@@ -31,10 +31,17 @@ describe('linkAnnotationCitations', () => {
     const out = linkAnnotationCitations(html, { A1: 'x1', A2: 'x2' })
     expect(out).toContain('[<button type="button" class="annotation-cite" data-annotation-id="x1" aria-label="Open annotation A1">A1</button>]')
     expect(out).toContain('data-annotation-id="x2"')
-    expect(out).toContain(', A9]')
+    expect(out).toContain('</button>, A9]')
     expect(out).toContain('not [A9] or')
     expect(out).toContain('<code>[A1]</code>')
     expect(linkAnnotationCitations(html, undefined)).toBe(html)
+  })
+
+  it('reads citations as the server does: any label inside a bracketed group', () => {
+    const out = linkAnnotationCitations('<p>[see A1] and [A1–A2]</p>', { A1: 'x1', A2: 'x2' })
+    expect(out.match(/class="annotation-cite"/g)).toHaveLength(3)
+    expect(out).toContain('[see <button')
+    expect(out).toContain('</button>–<button')
   })
 })
 
@@ -47,7 +54,9 @@ describe('useAnnotationSetChat', () => {
     let release!: (set: AnnotationSet) => void
     const chat = useAnnotationSetChat(() => new Promise(resolve => { release = resolve }))
     const asking = chat.conversation('filters').send('Q')
-    expect(chat.resolving.value).toBe('filters')
+    expect(chat.resolving.value.filters).toBe(true)
+    expect(chat.conversation('filters').isStreaming.value).toBe(true) // the input waits
+    expect(chat.conversation('selection').isStreaming.value).toBe(false)
     chat.clear()
     release({ scope: 'filters', collectionId: 'c1', ids: ['r1'], result: { kind: 'complete' }, seed: 0, source: '' })
     await asking
