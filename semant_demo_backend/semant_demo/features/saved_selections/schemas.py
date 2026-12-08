@@ -38,6 +38,9 @@ class LiveQuery(BaseModel):
     def _sort_attribute(self) -> "LiveQuery":
         if (self.sort == AnnotationSort.attribute) != (self.sort_attribute is not None):
             raise ValueError("sort_attribute is required with the attribute sort and refused otherwise")
+        if self.filters.annotation_ids is not None:
+            # A live filter is evaluated again on open; a fixed set of annotations is no live filter (#825).
+            raise ValueError("A live filter keeps no fixed annotations: remove the annotation_ids filter")
         return self
 
 

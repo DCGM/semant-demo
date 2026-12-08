@@ -122,6 +122,12 @@ export interface AnnotationFacetsRequest {
      * @type {Array<string>}
      * @memberof AnnotationFacetsRequest
      */
+    annotationIds?: Array<string> | null;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof AnnotationFacetsRequest
+     */
     facets: Array<string>;
     /**
      * 
@@ -167,6 +173,7 @@ export function AnnotationFacetsRequestFromJSONTyped(json: any, ignoreDiscrimina
         'attributeValues': json['attribute_values'] == null ? undefined : json['attribute_values'],
         'attributeUnassigned': json['attribute_unassigned'] == null ? undefined : json['attribute_unassigned'],
         'near': json['near'] == null ? undefined : NearFilterFromJSON(json['near']),
+        'annotationIds': json['annotation_ids'] == null ? undefined : json['annotation_ids'],
         'facets': json['facets'],
         'ranking': json['ranking'] == null ? undefined : AnnotationRankingFromJSON(json['ranking']),
         'selfExclusion': json['self_exclusion'] == null ? undefined : json['self_exclusion'],
@@ -194,6 +201,7 @@ export function AnnotationFacetsRequestToJSONTyped(value?: AnnotationFacetsReque
         'attribute_values': value['attributeValues'],
         'attribute_unassigned': value['attributeUnassigned'],
         'near': NearFilterToJSON(value['near']),
+        'annotation_ids': value['annotationIds'],
         'facets': value['facets'],
         'ranking': AnnotationRankingToJSON(value['ranking']),
         'self_exclusion': value['selfExclusion'],

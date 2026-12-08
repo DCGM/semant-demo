@@ -946,7 +946,11 @@ def _concordance_query(tag_ids: list[Id] | None, types: list[SpanType] | None, t
 
 def _filters_query(filters: AnnotationFilters, ids: list[UUID] | None = None) -> AnnotationQuery:
     """The stored-field conditions of an annotation query (#663); its document filters are
-    applied to the annotated documents (``_annotated_documents``)."""
+    applied to the annotated documents (``_annotated_documents``). ``ids`` and the query's own
+    ``annotation_ids`` (#821) both restrict it: only annotations in both."""
+    if filters.annotation_ids is not None:
+        fixed = list(dict.fromkeys(filters.annotation_ids))
+        ids = fixed if ids is None else [i for i in ids if i in set(fixed)]
     return _concordance_query(filters.tag_ids, filters.types, filters.q, ids, filters.attribute_values,
                               filters.attribute_unassigned, filters.text_scope)
 

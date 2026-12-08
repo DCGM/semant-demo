@@ -14,6 +14,8 @@ All URIs are relative to *http://localhost*
 | [**chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost**](DefaultApi.md#chataboutdocumentapiusercollectionscollectioniddocumentsdocumentidchatpost) | **POST** /api/user_collections/{collection_id}/documents/{document_id}/chat | Chat About Document |
 | [**chatAboutSearchResultsApiSearchChatPost**](DefaultApi.md#chataboutsearchresultsapisearchchatpost) | **POST** /api/search/chat | Chat About Search Results |
 | [**collectionPassagesApiAnalyticsCollectionPassagesPost**](DefaultApi.md#collectionpassagesapianalyticscollectionpassagespost) | **POST** /api/analytics/collection/passages | Collection Passages |
+| [**compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost**](DefaultApi.md#comparecollectionannotationsapiusercollectionscollectionidannotationscomparepost) | **POST** /api/user_collections/{collection_id}/annotations/compare | Compare Collection Annotations |
+| [**comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost**](DefaultApi.md#comparisonannotationidsapiusercollectionscollectionidannotationscompareidspost) | **POST** /api/user_collections/{collection_id}/annotations/compare/ids | Comparison Annotation Ids |
 | [**corpusDistributionsApiAnalyticsCorpusDistributionsPost**](DefaultApi.md#corpusdistributionsapianalyticscorpusdistributionspost) | **POST** /api/analytics/corpus/distributions | Corpus Distributions |
 | [**corpusLibraryYearsApiAnalyticsCorpusLibraryYearsPost**](DefaultApi.md#corpuslibraryyearsapianalyticscorpuslibraryyearspost) | **POST** /api/analytics/corpus/library-years | Corpus Library Years |
 | [**corpusOverviewApiAnalyticsCorpusOverviewGet**](DefaultApi.md#corpusoverviewapianalyticscorpusoverviewget) | **GET** /api/analytics/corpus/overview | Corpus Overview |
@@ -64,6 +66,7 @@ All URIs are relative to *http://localhost*
 | [**listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet**](DefaultApi.md#listcollectionannotationsapiusercollectionscollectionidannotationsget) | **GET** /api/user_collections/{collection_id}/annotations | List Collection Annotations |
 | [**listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet**](DefaultApi.md#listsavedselectionsapiusercollectionscollectionidsavedselectionsget) | **GET** /api/user_collections/{collection_id}/saved-selections | List Saved Selections |
 | [**listSuggestionRunsApiAiSuggestionRunsGet**](DefaultApi.md#listsuggestionrunsapiaisuggestionrunsget) | **GET** /api/ai/suggestion_runs | List Suggestion Runs |
+| [**queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost**](DefaultApi.md#querycollectionannotationsapiusercollectionscollectionidannotationsquerypost) | **POST** /api/user_collections/{collection_id}/annotations/query | Query Collection Annotations |
 | [**questionApiQuestionPost**](DefaultApi.md#questionapiquestionpost) | **POST** /api/question | Question |
 | [**ragChatApiRagChatPost**](DefaultApi.md#ragchatapiragchatpost) | **POST** /api/rag/chat | Rag Chat |
 | [**rankedResultsDistributionsApiAnalyticsResultsDistributionsPost**](DefaultApi.md#rankedresultsdistributionsapianalyticsresultsdistributionspost) | **POST** /api/analytics/results/distributions | Ranked Results Distributions |
@@ -884,6 +887,156 @@ example().catch(console.error);
 ### Return type
 
 [**CollectionPassages**](CollectionPassages.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost
+
+> AnnotationComparison compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost(collectionId, annotationComparisonRequest)
+
+Compare Collection Annotations
+
+Two subsets of the collection\&#39;s annotations compared (#821): each a lexical annotation query or a fixed set of annotation ids. How many annotations each holds and how many both (subsets may overlap), and each dimension of &#x60;&#x60;facets&#x60;&#x60; counted in subset &#x60;&#x60;a&#x60;&#x60;, subset &#x60;&#x60;b&#x60;&#x60; and in both. Ranked subsets are refused (400).
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // AnnotationComparisonRequest
+    annotationComparisonRequest: ...,
+  } satisfies CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest;
+
+  try {
+    const data = await api.compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **annotationComparisonRequest** | [AnnotationComparisonRequest](AnnotationComparisonRequest.md) |  | |
+
+### Return type
+
+[**AnnotationComparison**](AnnotationComparison.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost
+
+> AnnotationIds comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost(collectionId, annotationComparisonIdsRequest)
+
+Comparison Annotation Ids
+
+The ids of one part of a comparison (#821): &#x60;&#x60;a&#x60;&#x60;, &#x60;&#x60;b&#x60;&#x60;, &#x60;&#x60;both&#x60;&#x60;, &#x60;&#x60;a_only&#x60;&#x60; or &#x60;&#x60;b_only&#x60;&#x60;, of one value of &#x60;&#x60;facet&#x60;&#x60; when given (no &#x60;&#x60;value&#x60;&#x60;: its Missing line), exactly the annotations counted there. At most 5,000; more is refused (400), never truncated.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // AnnotationComparisonIdsRequest
+    annotationComparisonIdsRequest: ...,
+  } satisfies ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest;
+
+  try {
+    const data = await api.comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **annotationComparisonIdsRequest** | [AnnotationComparisonIdsRequest](AnnotationComparisonIdsRequest.md) |  | |
+
+### Return type
+
+[**AnnotationIds**](AnnotationIds.md)
 
 ### Authorization
 
@@ -4626,6 +4779,81 @@ example().catch(console.error);
 ### HTTP request headers
 
 - **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost
+
+> AnnotationPage queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost(collectionId, annotationListRequest)
+
+Query Collection Annotations
+
+The GET list of the annotation query as a request body (#821), for a query restricted to more &#x60;&#x60;annotation_ids&#x60;&#x60; than a URL can carry (at most 5,000): the same rows, order, paging and errors.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // AnnotationListRequest
+    annotationListRequest: ...,
+  } satisfies QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest;
+
+  try {
+    const data = await api.queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **annotationListRequest** | [AnnotationListRequest](AnnotationListRequest.md) |  | |
+
+### Return type
+
+[**AnnotationPage**](AnnotationPage.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
 - **Accept**: `application/json`
 
 

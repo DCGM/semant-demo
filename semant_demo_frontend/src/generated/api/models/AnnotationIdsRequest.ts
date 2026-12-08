@@ -121,6 +121,12 @@ export interface AnnotationIdsRequest {
      * @type {Array<string>}
      * @memberof AnnotationIdsRequest
      */
+    annotationIds?: Array<string> | null;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof AnnotationIdsRequest
+     */
     within?: Array<string> | null;
     /**
      * 
@@ -159,6 +165,7 @@ export function AnnotationIdsRequestFromJSONTyped(json: any, ignoreDiscriminator
         'attributeValues': json['attribute_values'] == null ? undefined : json['attribute_values'],
         'attributeUnassigned': json['attribute_unassigned'] == null ? undefined : json['attribute_unassigned'],
         'near': json['near'] == null ? undefined : NearFilterFromJSON(json['near']),
+        'annotationIds': json['annotation_ids'] == null ? undefined : json['annotation_ids'],
         'within': json['within'] == null ? undefined : json['within'],
         'ranking': json['ranking'] == null ? undefined : AnnotationRankingFromJSON(json['ranking']),
     };
@@ -185,6 +192,7 @@ export function AnnotationIdsRequestToJSONTyped(value?: AnnotationIdsRequest | n
         'attribute_values': value['attributeValues'],
         'attribute_unassigned': value['attributeUnassigned'],
         'near': NearFilterToJSON(value['near']),
+        'annotation_ids': value['annotationIds'],
         'within': value['within'],
         'ranking': AnnotationRankingToJSON(value['ranking']),
     };
