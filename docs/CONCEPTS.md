@@ -28,8 +28,8 @@ For digitised sources, OCR is the text representation obtained from page images.
 The document reader lets researchers read that text and inspect the corresponding
 scans. The correspondence can be exact at line level, approximate, or unavailable;
 the source image can expose OCR errors. Display transformations, translation and
-AI-generated explanations are distinct from the original stored text. An uploaded
-plain-text document can have no page images at all.
+AI-generated explanations are distinct from the original stored text. Uploaded
+plain-text documents are text-only; no page images are invented for them.
 
 Three kinds of description have different meanings:
 
@@ -189,7 +189,7 @@ material it is permitted and intended to work on for the current task. Its
 | --- | --- |
 | Search chat and summary | The passage search's ranked results, or the user's explicit selection within them. Not all records matching the query or filters. |
 | Document chat and summary | The document's passages included in the active collection, not necessarily the entire document visible in the reader. |
-| Discuss this span | The active annotation, its tag and limited surrounding source context. That context can extend beyond included passages, but the annotation's source must still be available through the collection. |
+| Discuss this span | The active annotation, its tag and limited surrounding source context. That context can extend beyond included passages, but the annotation's anchor passage must still belong to the collection. |
 | Chat Assistant (corpus Q&A) | Retrieves from the public corpus, narrowed by its filters; some configured strategies may also use separately identified web sources. |
 
 Small scopes can fit substantially or entirely in the model's input; larger ones
@@ -202,7 +202,7 @@ Opening a citation does not change the selection. Summary actions currently use 
 bounded initial part of their scope, not necessarily a synthesis of all its text.
 
 A citation connects an answer to a supporting source; it helps the reader verify
-an interpretation but does not guarantee its correctness. Coverage information
+an interpretation but does not guarantee its correctness. Contextual chat's coverage information
 distinguishes all, partial and retrieved evidence. Questions with sparse or
 incomplete evidence cannot establish an exhaustive conclusion. AI assistance is
 also limited by provider availability and daily AI allowances.

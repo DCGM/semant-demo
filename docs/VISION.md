@@ -149,7 +149,7 @@ This is not a parallel backlog or a commitment to a specific release.
 The research extends beyond the demonstration application. The original source
 material comes from digitised library collections (Kramerius); OCR and logical page
 segmentation work, including PERO OCR and TextBite, help turn page images into
-searchable text. The application uses the resulting text, not a claim that every
+searchable text. The application works with the resulting text; not every
 upstream analysis is available for every document. Current data preparation and
 maintenance are described in [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md) and
 [PAGE_LAYOUT.md](PAGE_LAYOUT.md).
