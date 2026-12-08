@@ -660,9 +660,9 @@ New chunks are added by the append-only import
   chunks get `false` (not public until derived from their document, #793).
 - **What it never does.** It never changes the schema or an existing object, and writes no document
   metadata, `yearIssued`, vectors or annotations.
-- **Afterwards.** `metadata_sync` fills the documents, `chunk_year` the chunk years,
+- **Afterwards.** `metadata_sync` fills the documents, `chunk_year --document-ids` the chunk years,
   `chunk_document_public --document-ids` the chunk visibility (after `metadata_sync`),
-  `chunk_titles` (after `metadata_sync`) the chunk titles and `data_tools/embedder` the
+  `chunk_titles --documents-from` (after `metadata_sync`) the chunk titles and `data_tools/embedder` the
   `Qwen3_Embedding_0_6B` vectors.
 
 The input format, the plan per document and the procedure are in
