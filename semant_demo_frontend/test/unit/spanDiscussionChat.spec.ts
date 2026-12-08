@@ -49,8 +49,11 @@ describe('SpanDiscussionChat scrolling', () => {
   // The clock stands still: Vue skips a handler attached at the same Date.now() as the event, so an
   // event that bubbles through several Vue listeners needs vi.advanceTimersByTime(1) before it.
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
-  enableAutoUnmount(afterEach) // also after a failed check; registered first, to unmount on the fake clock
-  afterEach(() => { vi.useRealTimers() })
+  // One hook, so the order is explicit: unmount (also after a failed check) on the fake clock, then
+  // restore the real one, even if unmounting throws.
+  enableAutoUnmount(unmountAll => afterEach(() => {
+    try { unmountAll() } finally { vi.useRealTimers() }
+  }))
 
   async function setup () {
     const { messages, streaming, discussion } = fakeDiscussion()
@@ -99,7 +102,8 @@ describe('SpanDiscussionChat scrolling', () => {
     expect(toEnd(wrapper).exists()).toBe(true)
 
     messages.value[1].content += ' and more'
-    // Held back (the clock has not moved since "Start"): render it, or it would land later, 90 px taller.
+    // Held back (the clock has not moved since "Start"): render it, so the check below runs after
+    // the conversation has grown, as it would for a user reading earlier messages.
     await rendered(list, 'and more')
     expect(list.scrollTop).toBe(10) // left where the user reads
     expect(toEnd(wrapper).exists()).toBe(true)
