@@ -176,7 +176,7 @@ type ChatAsk = { question: string, history: ChatTurn[] } | { summarize: SummaryL
 /** The route and body of a request about `scope` (generated request models, so a schema change breaks the type check here). */
 function chatRequest (scope: ChatScope, ask: ChatAsk, focus: ChatFocus | null): { path: string, body: unknown } {
   if (scope.kind === 'collection') {
-    if ('summarize' in ask) throw new Error('A collection chat has no summaries.')
+    if ('summarize' in ask) throw new Error('A collection chat has no summaries.') // refused by summarize()
     return {
       path: `/user_collections/${encodeURIComponent(scope.collectionId)}/chat`,
       body: CollectionChatRequestToJSON(ask)
@@ -449,6 +449,8 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
    * turn's chunk ids.
    */
   async function summarize (length: SummaryLength): Promise<void> {
+    // A collection is not summarized (#247): refused before the conversation is touched.
+    if (scope()?.kind === 'collection') return
     await runTurn(summaryPrompt(length), turn => stream({ summarize: length }, null, turn))
   }
 

@@ -225,6 +225,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+import { useQuasar } from 'quasar'
 import { useUserStore } from 'src/features/auth/userStore'
 import { collectionExploreLocation, exploreCollection } from 'src/features/explore/exploreHandoff'
 import { useUserCollectionsStore } from './userCollectionsStore'
@@ -380,15 +381,31 @@ const COLLECTION_CHAT_QUESTIONS = [
   'What is this collection about?',
   'Which documents does it hold, and from when?'
 ]
-const collectionChatShown = computed(() => collectionLoaded.value && $route.name !== 'collectionAnnotations')
+// The collection whose chat is shown: kept while it reloads (the Overview tab reloads it on each
+// visit), so the panel, a typed question and an open passage stay.
+const chatCollectionId = ref<string | null>(null)
+watch(collectionLoaded, (loaded) => { if (loaded) chatCollectionId.value = collectionId.value }, { immediate: true })
+const onAnnotations = computed(() => $route.name === 'collectionAnnotations')
+const collectionChatShown = computed(() => chatCollectionId.value === collectionId.value && !onAnnotations.value)
 const collectionChat = useScopedChat((): CollectionChatScope | null =>
   collectionId.value ? { kind: 'collection', collectionId: collectionId.value } : null, {
   storageKey: (scope) => userStore.getUserId ? collectionChatKey(String(userStore.getUserId), scope.collectionId) : null
 })
 
+// The tab's content is the task: when the panel appears, the sidebar the shell opens for it is
+// reduced to its rail of icons (as on the Annotations tab); choosing the panel expands it.
+const $q = useQuasar()
+const rightSidebar = useRightSidebarStore()
+watch(collectionChatShown, async (shown) => {
+  if (!shown) return
+  await nextTick() // after the shell's own open-on-first-panel
+  if (rightSidebar.open && !$q.screen.lt.md) rightSidebar.miniState = true
+}, { flush: 'post' })
+// The Annotations tab has no collection chat panel, so no Stop: a running answer stops there.
+watch(onAnnotations, (annotations) => { if (annotations) collectionChat.stop() })
+
 // A citation opens its passage in the Document panel, read through the collection (a document
 // that is not public is readable only through it, #279).
-const rightSidebar = useRightSidebarStore()
 const chunkContext = reactive(useChunkContext())
 const chatSource = shallowRef<ChatSource | null>(null)
 async function showChatSource (source: ChatSource) {

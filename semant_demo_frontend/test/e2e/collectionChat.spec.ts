@@ -10,7 +10,8 @@ import { apiToken, ensureLoggedIn, fixture, logOut, sidebarPanelButton } from '.
 // and the gazette's.
 
 const CHAT_URL = /\/api\/user_collections\/[^/]+\/chat$/
-const ANSWER = /^Fake summary of \d+ passage\(s\); last \[S1]\.$/
+// The answer's text; the note under it (passages found, facts read) follows in the same element.
+const ANSWER = /^Fake summary of \d+ passage\(s\); last \[S1]\./
 const answers = (page: Page) => page.getByTestId('chat-answer')
 const chatPanel = (page: Page) => page.locator('[data-sidebar-panel="collection-chat"]')
 const storedChats = (page: Page) =>
