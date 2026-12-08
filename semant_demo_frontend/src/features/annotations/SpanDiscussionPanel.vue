@@ -48,7 +48,7 @@
 
 <script setup lang="ts">
 import SpanDiscussionChat from './SpanDiscussionChat.vue'
-import type useSpanDiscussion from './useSpanDiscussion'
+import type { Discussion } from './useSpanDiscussion'
 
 /**
  * The annotation workspace's *AI* sidebar panel (#679): a conversation about the open
@@ -56,7 +56,7 @@ import type useSpanDiscussion from './useSpanDiscussion'
  * (keeping one per annotation); this panel shows which annotation it is about.
  */
 withDefaults(defineProps<{
-  discussion: ReturnType<typeof useSpanDiscussion>
+  discussion: Discussion
   tagName?: string | null
   tagColor?: string | null
   spanText?: string | null

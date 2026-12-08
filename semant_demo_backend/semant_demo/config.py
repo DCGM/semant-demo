@@ -187,6 +187,16 @@ class Config:
         # (system + context + last N exchanges).
         self.SPAN_CHAT_HISTORY_LIMIT = int(env.get("SPAN_CHAT_HISTORY_LIMIT", 20))
 
+        # Annotation-set discussion (#978); its model is the annotation_chat feature's tier.
+        self.ANNOTATION_CHAT_TEMPERATURE = float(env.get("ANNOTATION_CHAT_TEMPERATURE", 0.3))
+        self.ANNOTATION_CHAT_MAX_TOKENS = int(env.get("ANNOTATION_CHAT_MAX_TOKENS", 1536))
+        # Evidence of one turn: characters of the annotation block, annotations at most, and stored
+        # context characters on each side of an annotation. A larger set is sampled (and disclosed).
+        self.ANNOTATION_CHAT_INPUT_CHARS = int(env.get("ANNOTATION_CHAT_INPUT_CHARS", 40000))
+        self.ANNOTATION_CHAT_MAX_ANNOTATIONS = int(env.get("ANNOTATION_CHAT_MAX_ANNOTATIONS", 150))
+        self.ANNOTATION_CHAT_CONTEXT_CHARS = int(env.get("ANNOTATION_CHAT_CONTEXT_CHARS", 160))
+        self.ANNOTATION_CHAT_HISTORY_LIMIT = int(env.get("ANNOTATION_CHAT_HISTORY_LIMIT", 12))
+
         # Corpus overview (#254): seconds a computed overview is served before it is computed again.
         self.CORPUS_OVERVIEW_MAX_AGE = float(env.get("CORPUS_OVERVIEW_MAX_AGE", 600.0))
 

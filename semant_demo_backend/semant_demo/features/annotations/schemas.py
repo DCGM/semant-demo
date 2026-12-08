@@ -1082,6 +1082,85 @@ class SpanChatDelta(BaseModel):
     error: str | None = None
 
 
+class AnnotationChatScope(str, Enum):
+    """Which annotations of the workspace a set discussion is about (#978)."""
+    selection = "selection"
+    """The checked annotations (also on other pages)."""
+    filters = "filters"
+    """Every annotation the query matched (a ranked query: its top ``k``)."""
+
+
+class SamplingMethod(str, Enum):
+    """How the annotations given to the model were chosen from the set (#978)."""
+    all = "all"
+    """Every readable annotation of the set fits the input budget."""
+    stratified = "stratified"
+    """Over budget: in turn from each document, in an order drawn with ``seed``."""
+    ranked = "ranked"
+    """Over budget, a ranked (top-k) set: the most relevant first."""
+
+
+class DiscussAnnotationsRequest(BaseModel):
+    """
+    Request body for ``POST /api/ai/discuss_annotations`` (#978): a question about a fixed set of
+    the collection's annotations. The client resolves the set when its conversation starts and
+    sends the same ids (and ``seed``) with every turn, with the full chat history; the server
+    reads the evidence again each turn.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    collection_id: UUID
+    scope: AnnotationChatScope
+    annotation_ids: list[UUID] = Field(min_length=1, max_length=MAX_RESOLVED_IDS)
+    """The set; for a ranked (top-k) set in relevance order."""
+    result: AnnotationResultSet = Field(default_factory=AnnotationResultSet)
+    """What the set was resolved as (#664): a ``top_k`` set is described to the model as the
+    top ``k``, not as every match."""
+    seed: int = Field(default=0, ge=0, le=2**31 - 1)
+    """The sample of an over-budget set; the same seed gives the same sample."""
+    messages: list[SpanChatMessage] = Field(min_length=1)
+
+
+class AnnotationCitation(BaseModel):
+    """A label the model may cite (``A1``, ``A2``, ...) and the annotation it stands for."""
+    label: str
+    annotation_id: UUID
+
+
+class AnnotationSetCoverage(BaseModel):
+    """Which of the set the model was given (#978); nothing is left out silently."""
+    requested: int
+    """Annotations in the set."""
+    used: int
+    """Given to the model (``A1`` ... ``A<used>``)."""
+    method: SamplingMethod
+    seed: int | None = None
+    """``stratified``: the seed of the sample."""
+    missing: int = 0
+    """No annotation of the collection any more (deleted, or not this collection's)."""
+    unavailable: int = 0
+    """Their source left the collection, or their text is not available (yet): not read."""
+
+
+class CitationCheck(BaseModel):
+    """The labels the finished reply cites, validated against those it was given."""
+    cited: list[str] = []
+    """Known labels, in order of first citation."""
+    dropped: int = 0
+    """Citations of labels it was not given (counted, never linked)."""
+
+
+class AnnotationChatEvent(BaseModel):
+    """One NDJSON event of an annotation-set discussion: first ``coverage`` with ``sources``,
+    then ``delta`` text, then ``citations`` and ``done``; ``error`` after the stream started."""
+    coverage: AnnotationSetCoverage | None = None
+    sources: list[AnnotationCitation] | None = None
+    delta: str | None = None
+    citations: CitationCheck | None = None
+    done: bool | None = None
+    error: str | None = None
+
+
 ##########################
 # CSV export (#719)      #
 ##########################

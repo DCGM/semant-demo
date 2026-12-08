@@ -10,7 +10,7 @@
         <div v-if="messages.length === 0 && !isStreaming" class="suggested" role="group" aria-label="Suggested questions">
           <div class="msg-role suggested__label" aria-hidden="true">Suggested</div>
           <button
-            v-for="(prompt, i) in SUGGESTED_PROMPTS"
+            v-for="(prompt, i) in prompts"
             :key="i"
             type="button"
             class="suggested__item"
@@ -33,10 +33,15 @@
             <div
               v-else
               class="msg-content msg-content--markdown"
+              @click="onAnswerClick"
               :class="{ 'msg-content--streaming': isStreaming && i === messages.length - 1 }"
               :aria-busy="isStreaming && i === messages.length - 1 ? 'true' : undefined"
               v-html="answerHtml(m, isStreaming && i === messages.length - 1)"
             />
+            <!-- An answer about an annotation set: citations of labels it was not given stay text. -->
+            <div v-if="m.dropped" class="text-caption text-grey-7 q-mt-xs" data-testid="span-discussion-dropped">
+              {{ m.dropped === 1 ? '1 citation of an annotation that was not given is not linked.' : `${m.dropped} citations of annotations that were not given are not linked.` }}
+            </div>
             <!-- Stopped by the user or by opening another annotation: what arrived, not a whole answer. -->
             <div v-if="m.stopped" class="text-caption text-grey-7 q-mt-xs" data-testid="span-discussion-stopped">
               {{ m.content ? 'Stopped.' : 'Stopped before any answer.' }}
@@ -80,8 +85,8 @@
         dense
         :autofocus="autofocus"
         autogrow
-        placeholder="Ask about this span..."
-        aria-label="Ask about this span"
+        :placeholder="placeholder"
+        :aria-label="placeholder.replace(/\.+$/, '')"
         :disable="isStreaming"
         @keydown.enter.exact.prevent="onSubmit"
         @keydown.enter.shift.exact.stop
@@ -121,8 +126,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 import { renderAnswerMarkdown } from 'src/shared/markdown'
-import type { SpanChatMessage } from './useSpanDiscussion'
-import type useSpanDiscussion from './useSpanDiscussion'
+import { linkAnnotationCitations } from './annotationCitations'
+import type { Discussion, SpanChatMessage } from './useSpanDiscussion'
 
 /**
  * The conversation about one span: messages, suggested prompts and the input. Its state is
@@ -130,9 +135,17 @@ import type useSpanDiscussion from './useSpanDiscussion'
  * its open annotation, #679), so the owner decides when a conversation starts or ends.
  */
 const props = withDefaults(defineProps<{
-  discussion: ReturnType<typeof useSpanDiscussion>
+  discussion: Discussion
   autofocus?: boolean
-}>(), { autofocus: false })
+  /** Suggested questions of an empty conversation; the span's by default. */
+  suggestions?: readonly string[] | null
+  placeholder?: string
+}>(), { autofocus: false, suggestions: null, placeholder: 'Ask about this span...' })
+
+const emit = defineEmits<{
+  /** A cited annotation of an answer about an annotation set (#978) was clicked. */
+  cite: [annotationId: string]
+}>()
 
 const messages = computed(() => props.discussion.messages.value)
 const isStreaming = computed(() => props.discussion.isStreaming.value)
@@ -149,24 +162,32 @@ const SUGGESTED_PROMPTS = [
   'Explain the wider context: what is the surrounding passage about, and how does the highlighted text relate to it?'
 ]
 
+const prompts = computed(() => props.suggestions ?? SUGGESTED_PROMPTS)
+
+function onAnswerClick (event: MouseEvent) {
+  const button = (event.target as HTMLElement | null)?.closest?.('.annotation-cite') as HTMLElement | null
+  const id = button?.dataset.annotationId
+  if (id) emit('cite', id)
+}
+
 // Each answer's Markdown is rendered once per content, so a streamed piece does not render the
 // earlier answers again; the streamed answer itself at most every STREAM_RENDER_MS, the pieces
 // held back then rendered by a timer (`renderTick`), and whole when it ends.
 const STREAM_RENDER_MS = 100
-const rendered = new WeakMap<SpanChatMessage, { content: string, html: string, at: number }>()
+const rendered = new WeakMap<SpanChatMessage, { content: string, sources: SpanChatMessage['sources'], html: string, at: number }>()
 const renderTick = ref(0)
 let renderTimer: ReturnType<typeof setTimeout> | null = null
 function answerHtml (m: SpanChatMessage, streaming: boolean): string {
   void renderTick.value // re-rendered when held-back pieces are due
   const cached = rendered.get(m)
   const now = Date.now()
-  if (cached && cached.content === m.content) return cached.html
+  if (cached && cached.content === m.content && cached.sources === m.sources) return cached.html
   if (cached && streaming && now - cached.at < STREAM_RENDER_MS) {
     renderTimer ??= setTimeout(() => { renderTimer = null; renderTick.value++ }, STREAM_RENDER_MS - (now - cached.at))
     return cached.html
   }
-  const html = renderAnswerMarkdown(m.content)
-  rendered.set(m, { content: m.content, html, at: now })
+  const html = linkAnnotationCitations(renderAnswerMarkdown(m.content), m.sources)
+  rendered.set(m, { content: m.content, sources: m.sources, html, at: now })
   return html
 }
 onBeforeUnmount(() => { if (renderTimer) clearTimeout(renderTimer) })
@@ -372,6 +393,24 @@ const onSuggestionClick = async (prompt: string) => {
   border-left: 3px solid #bdbdbd;
   padding-left: 8px;
   color: #555;
+}
+
+.msg-content--markdown :deep(.annotation-cite) {
+  display: inline;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: #1565c0;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.msg-content--markdown :deep(.annotation-cite:focus-visible) {
+  outline: 2px solid #1565c0;
+  outline-offset: 1px;
+  border-radius: 2px;
 }
 
 .msg-user .msg-bubble {

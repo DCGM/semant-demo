@@ -17,6 +17,7 @@ the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
 | **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
+| **Annotation-set discussion** (#978) | the same *AI Chat* panel of the annotation workspace, scope *Selected* or *All filtered* | `POST /api/ai/discuss_annotations` | a fixed set of the collection's annotations: the checked ones, or every match of the query (a ranked query: its top k) | all of the set if it fits the budget, otherwise a seeded sample spread over documents (a ranked set: its most relevant), disclosed | `annotation_chat` |
 | **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
 | **Collection chat** (#247) | collection pages but Annotations (AI Chat panel; Annotations: a later PR of #247) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
 
@@ -87,6 +88,7 @@ Rules every chat follows:
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
+| An annotation set (#978) | the stored text, left/right context, tag with its definition, status, origin, accepted attribute values and document title/year of each annotation of the set the client sends (at most 5,000 ids, resolved when the conversation started); the source text around them is not read | `set_chat.py` (collection access; each id read from the collection's tenant; only annotations whose chunk is still linked to the collection and whose text is current; the others counted as `missing` / `unavailable`, never replaced; none readable: 404) | annotation-set discussion |
 | Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant |
 
 ### Search chat: results, evidence, context and citations
@@ -224,6 +226,15 @@ still linked to the collection. The conversation is not a live region: a finishe
 announced once to screen readers, and the streamed answer's Markdown is rendered at most every
 100 ms.
 
+The annotation-set discussion (#978, `AnnotationChatEvent`) sends first `coverage` (`requested`,
+`used`, `method`: `all`, `stratified` or `ranked`, `seed`, `missing`, `unavailable`) with `sources`,
+the labels the model may cite (`A1`, `A2`… → annotation ids), then `delta`s, then `citations`
+(the labels the finished answer cited and how many citations named labels it was not given) and
+`done`. The panel links only labels of the answer's own `sources` (`annotationCitations.ts`); others
+stay text, with a note how many. The evidence fences each annotation's text and the block's
+delimiters cannot be written inside it; the instructions say the annotations are quoted data, so
+text in an annotation does not change the scope, the labels or the events.
+
 ## Conversations
 
 - **Search chat:** in memory only; a new search or selection starts a new one.
@@ -240,6 +251,11 @@ announced once to screen readers, and the streamed answer's Markdown is rendered
   not), and leaving the page, signing out or another signed-in user forgets them all (a late
   answer of the old session is dropped). An annotation whose source left the collection (*Source
   unavailable*) offers no conversation; its kept one continues if the source returns.
+- **Annotation-set discussion:** in memory, one conversation per scope (*Selected*, *All filtered*)
+  while the workspace page is open; the set (its ids, how it was resolved and the sample's seed) is
+  fixed when the first question is sent and sent unchanged with every question, so a change of the
+  selection or filters only offers a new conversation. Another collection, signing out or another
+  user ends both; the server uses the last `ANNOTATION_CHAT_HISTORY_LIMIT` messages.
 
 The document chat gives the history its own budget (`DOCUMENT_CHAT_HISTORY_TOKENS`), and so does
 the Search chat about many results (`SEARCH_CHAT_HISTORY_TOKENS`); with up to 20 results it gets
@@ -259,15 +275,16 @@ the room left after them. All send the newest exchanges first.
 | Input, output and calls per feature | e.g. `context_chat`: 48,000 in, 1,536 out, 2 calls | `configs/llm_models.yaml` |
 | Chunks per document summary | 40 | `chunk_limit`, `configs/document_summarizer.yaml` |
 | Span discussion | context window, history, temperature | `SPAN_CHAT_*` ([DEPLOYMENT.md](DEPLOYMENT.md)) |
+| Annotation-set evidence per question | 40,000 characters, at most 150 annotations, 160 context characters per side | `ANNOTATION_CHAT_INPUT_CHARS`, `ANNOTATION_CHAT_MAX_ANNOTATIONS`, `ANNOTATION_CHAT_CONTEXT_CHARS` |
 
 ## Planned
 
 **Span discussion and contextual chat stay separate for now** (decided on #897): the annotation
 workspace's *AI Chat* reuses the span discussion (its own route, stream format, prompt and
 in-memory history) rather than the contextual chat's scopes, strategies and citations, so both
-can stabilize without blocking each other. It answers about the open annotation only, without
-citations, and proposes no edits. Consolidating the chat UI and infrastructure, questions about
-selected or all filtered annotations (#339) and workspace actions with an explicit review step
+can stabilize without blocking each other. It answers about the open annotation, or (#978) about
+the selected or all filtered annotations with their own `A` citations, and proposes no edits.
+Consolidating the chat UI and infrastructure, computed statistics (#979), quality checks (#980) and workspace actions with an explicit review step
 (#336) are drafted in [#938](https://github.com/DCGM/semant-demo/issues/938); a cheap
 single-annotation discussion should stay possible.
 

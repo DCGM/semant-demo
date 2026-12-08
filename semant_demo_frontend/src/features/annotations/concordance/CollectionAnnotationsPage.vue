@@ -481,16 +481,25 @@
       </ChunkContextPanel>
     </RightSidebarPanel>
 
-    <!-- Asking AI about the open annotation (#679): one conversation per annotation, as Annotation
-         available once a row is open. The workspace's only AI panel; #339 widens its scope. -->
-    <RightSidebarPanel :id="AI_PANEL_ID" label="AI Chat" icon="forum" :order="2" :disabled="!selection.focused" :busy="discussion.isStreaming.value" fill>
-      <SpanDiscussionPanel
-        :discussion="discussion"
+    <!-- Asking AI (#679, #978): about the open annotation (one conversation per annotation), the
+         checked annotations or every filtered annotation. The workspace's only AI panel. -->
+    <RightSidebarPanel :id="AI_PANEL_ID" label="AI Chat" icon="forum" :order="2"
+      :disabled="!selection.focused && !selection.size && !store.total"
+      :busy="discussion.isStreaming.value || setChat.isStreaming.value" fill>
+      <AnnotationChatPanel
+        v-model:scope="chatScope"
+        :open-discussion="discussion"
+        :set-chat="setChat"
+        :selection-count="selection.size"
+        :filtered-count="store.page ? store.total : null"
+        :top-k="rankedTopK"
+        :stale="setStale"
         :tag-name="focusedTag?.name ?? null"
         :tag-color="focusedTag?.color ?? null"
         :span-text="selection.focused?.text ?? null"
         :edited="discussionEdited"
         :empty-text="discussionEmptyText"
+        @cite="openCited"
       />
     </RightSidebarPanel>
 
@@ -531,7 +540,7 @@ import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from '
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
-  RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type Attribute, type AttributeAssignResult
+  ResultKind, RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type Attribute, type AttributeAssignResult
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, errorStatus } from 'src/shared/api'
 import { spanWriteWarning } from 'src/shared/writeOutcome'
@@ -540,7 +549,8 @@ import { useTagSpansRepository } from 'src/features/annotations/useTagSpansRepos
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
-import SpanDiscussionPanel from 'src/features/annotations/SpanDiscussionPanel.vue'
+import AnnotationChatPanel, { type ChatScope } from 'src/features/annotations/AnnotationChatPanel.vue'
+import { useAnnotationSetChat, type AnnotationSet, type SetScope } from 'src/features/annotations/useAnnotationSetChat'
 import useSpanDiscussion from 'src/features/annotations/useSpanDiscussion'
 import { useSpanConversations } from 'src/features/annotations/spanConversations'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
@@ -798,6 +808,81 @@ watch(() => [userStore.getUserId ?? null, collectionId.value, selection.focused?
   discussion.reset(open, kept.messages)
 }, { immediate: true })
 onBeforeUnmount(() => discussion.cancel())
+
+// Conversations about annotation sets (#978): the checked annotations or every annotation the
+// query matches, resolved when the first question is sent and then fixed. A change of the selection
+// or the filters offers a new conversation; another collection or account ends both.
+const setChat = useAnnotationSetChat(resolveChatSet)
+/** The scope the user chose (or whose conversation they started); until then it follows the
+ * workspace: the open annotation, else the selection, else the filtered annotations. */
+const chosenScope = ref<ChatScope | null>(null)
+const chatScope = computed<ChatScope>({
+  get: () => chosenScope.value ?? (selection.focused ? 'open' : selection.size ? 'selection' : 'filters'),
+  set: (scope) => { chosenScope.value = scope }
+})
+watch(() => [!!setChat.set('selection'), !!setChat.set('filters')] as const, ([selected, filtered]) => {
+  if (!chosenScope.value && (selected || filtered)) chosenScope.value = selected ? 'selection' : 'filters'
+})
+const rankedTopK = computed(() => {
+  const result = store.page?.result
+  return result?.kind === ResultKind.topK ? { k: result.k ?? store.total, mode: result.mode ?? 'ranked' } : null
+})
+const sameMembers = (ids: readonly string[], current: ReadonlySet<string>) =>
+  ids.length === current.size && ids.every(id => current.has(id))
+const setStale = computed<Record<SetScope, boolean>>(() => {
+  const selected = setChat.set('selection')
+  const filtered = setChat.set('filters')
+  return {
+    selection: !!selected && !sameMembers(selected.ids, selection.ids),
+    filters: !!filtered && filtered.source !== store.queryKey
+  }
+})
+async function resolveChatSet (scope: SetScope): Promise<AnnotationSet> {
+  const cid = collectionId.value
+  if (!cid) throw new Error('No collection is open.')
+  if (scope === 'selection') {
+    // The checked annotations, also those on other pages or hidden by the filters; never widened.
+    if (!selection.size) throw new Error('No annotations are selected.')
+    return { scope, collectionId: cid, ids: [...selection.ids], result: { kind: 'complete' }, seed: 0, source: '' }
+  }
+  const resolved = await store.resolveMatches()
+  if (!resolved.ids.length) throw new Error('No annotations match the current filters.')
+  const result = resolved.result
+  return {
+    scope,
+    collectionId: cid,
+    ids: resolved.ids,
+    result: result?.kind === ResultKind.topK ? { kind: 'top_k', mode: result.mode, k: result.k ?? null } : { kind: 'complete' },
+    seed: 0,
+    source: resolved.key
+  }
+}
+watch(() => [userStore.getUserId ?? null, collectionId.value] as const, (now, old) => {
+  if (old && (now[0] !== old[0] || now[1] !== old[1])) {
+    setChat.clear()
+    chosenScope.value = null
+  }
+})
+onBeforeUnmount(() => setChat.cancel())
+
+/** Opens an annotation an answer cites in the Annotation panel, read as it is now, whether or not
+ * this page or the filters list it; the selection, filters, page and conversation stay (#978). */
+async function openCited (id: string) {
+  try {
+    const row = store.rows.find(r => r.id === id) ?? await store.readRow(id)
+    if (!row) {
+      $q.notify({ type: 'warning', message: 'This annotation no longer exists.' })
+      return
+    }
+    const opened = openContext(row)
+    await nextTick() // the Annotation panel is enabled once a row is open
+    rightSidebar.activate(CONTEXT_PANEL_ID)
+    await opened
+  } catch (e) {
+    console.error('Reading the cited annotation failed', e)
+    $q.notify({ type: 'negative', message: 'The annotation could not be read.' })
+  }
+}
 
 // A long annotated text shows its first lines; the whole span is also marked in the passage.
 // Its height is animated between those lines and the whole text (capped, then scrolled).

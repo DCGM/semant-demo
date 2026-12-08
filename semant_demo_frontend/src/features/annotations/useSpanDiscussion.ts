@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 import { captureSession, createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quotaRefusalOf, reportAiOperation } from 'src/shared/api'
 
 /**
@@ -23,6 +23,16 @@ import { captureSession, createContextGuard, isAbortError, postNdjson, quotaRefu
 
 export type SpanChatRole = 'user' | 'assistant'
 
+/** Which of an annotation set an answer was given (`AnnotationSetCoverage` of the stream, #978). */
+export interface AnnotationSetCoverage {
+  requested: number
+  used: number
+  method: 'all' | 'stratified' | 'ranked'
+  seed?: number | null
+  missing?: number
+  unavailable?: number
+}
+
 export interface SpanChatMessage {
   role: SpanChatRole
   content: string
@@ -30,6 +40,12 @@ export interface SpanChatMessage {
   stopped?: boolean
   /** An assistant reply that ended unexpectedly (failed, or the stream closed early): incomplete. */
   interrupted?: boolean
+  /** An answer about an annotation set (#978): the labels it may cite (`A1` → annotation id). */
+  sources?: Record<string, string>
+  /** An answer about an annotation set: which of the set it was given. */
+  coverage?: AnnotationSetCoverage
+  /** An answer about an annotation set: citations of labels it was not given (not linked). */
+  dropped?: number
 }
 
 export const INTERRUPTED = 'The answer was interrupted.'
@@ -56,13 +72,47 @@ interface ReplyLine {
   delta?: string
   done?: boolean
   error?: string
+  /** Annotation-set discussions (#978): sent first, then `citations` before `done`. */
+  coverage?: AnnotationSetCoverage
+  sources?: { label: string, annotation_id: string }[]
+  citations?: { cited?: string[], dropped?: number }
 }
 
-export function useSpanDiscussion() {
+/** Where a conversation's turns go: the route and the request body of a turn. */
+export interface DiscussionEndpoint<Context> {
+  path: string
+  body: (context: Context, history: { role: SpanChatRole, content: string }[]) => unknown
+}
+
+/** The open annotation's conversation (`POST /api/ai/discuss_span`, #679). */
+export const SPAN_ENDPOINT: DiscussionEndpoint<SpanChatStartArgs> = {
+  path: '/ai/discuss_span',
+  body: (context, messages) => ({ collection_id: context.collectionId, span_id: context.spanId, messages })
+}
+
+const copyMessage = (m: SpanChatMessage): SpanChatMessage => ({
+  role: m.role,
+  content: m.content,
+  ...(m.stopped ? { stopped: true } : {}),
+  ...(m.interrupted ? { interrupted: true } : {}),
+  ...(m.sources ? { sources: { ...m.sources } } : {}),
+  ...(m.coverage ? { coverage: { ...m.coverage } } : {}),
+  ...(m.dropped ? { dropped: m.dropped } : {})
+})
+
+export { copyMessage }
+
+/**
+ * A conversation sent to `endpoint`: the open annotation's (the default) or, with another
+ * endpoint and context, one about an annotation set (#978).
+ */
+export function useSpanDiscussion<Context = SpanChatStartArgs>(
+  endpoint: DiscussionEndpoint<Context> = SPAN_ENDPOINT as unknown as DiscussionEndpoint<Context>
+) {
   const messages = ref<SpanChatMessage[]>([])
   const isStreaming = ref(false)
   const error = ref<string | null>(null)
-  const context = ref<SpanChatStartArgs | null>(null)
+  const context = ref(null) as Ref<Context | null>
   const conversation = createContextGuard()
   const turn = createContextGuard()
   let activeAbort: AbortController | null = null
@@ -73,15 +123,10 @@ export function useSpanDiscussion() {
    * cannot touch it. `history` continues an earlier conversation about that span (the annotation
    * workspace keeps them per annotation, #679); its messages are copied.
    */
-  const reset = (ctx: SpanChatStartArgs | null = null, history: readonly SpanChatMessage[] = []) => {
+  const reset = (ctx: Context | null = null, history: readonly SpanChatMessage[] = []) => {
     cancel()
     conversation.enter()
-    messages.value = history.map((m) => ({
-      role: m.role,
-      content: m.content,
-      ...(m.stopped ? { stopped: true } : {}),
-      ...(m.interrupted ? { interrupted: true } : {})
-    }))
+    messages.value = history.map(copyMessage)
     error.value = null
     context.value = ctx
   }
@@ -131,8 +176,8 @@ export function useSpanDiscussion() {
     activeAbort = abort
 
     try {
-      const body = { collection_id: context.value.collectionId, span_id: context.value.spanId, messages: history }
-      await postNdjson('/ai/discuss_span', body, {
+      const body = endpoint.body(context.value, history)
+      await postNdjson(endpoint.path, body, {
         signal: abort.signal,
         onValue: (value) => {
           if (!isCurrentTurn()) return
@@ -146,6 +191,9 @@ export function useSpanDiscussion() {
             done = true
             return
           }
+          if (line.coverage) reply.coverage = line.coverage
+          if (line.sources) reply.sources = Object.fromEntries(line.sources.map(s => [s.label, s.annotation_id]))
+          if (line.citations?.dropped) reply.dropped = line.citations.dropped
           if (line.delta) reply.content += line.delta
         },
         onInvalid: (line, e) => console.warn('useSpanDiscussion: malformed NDJSON line', line, e)
@@ -198,5 +246,9 @@ export function useSpanDiscussion() {
     send
   }
 }
+
+/** A conversation of any context, as the chat view shows it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Discussion = ReturnType<typeof useSpanDiscussion<any>>
 
 export default useSpanDiscussion

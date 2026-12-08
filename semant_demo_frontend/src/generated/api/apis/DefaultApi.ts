@@ -53,6 +53,7 @@ import type {
   DeleteAutoSpansResponse,
   DeleteSpansForTagsRequest,
   DeleteSpansForTagsResponse,
+  DiscussAnnotationsRequest,
   DiscussSpanRequest,
   DistanceUnit,
   Document,
@@ -200,6 +201,8 @@ import {
     DeleteSpansForTagsRequestToJSON,
     DeleteSpansForTagsResponseFromJSON,
     DeleteSpansForTagsResponseToJSON,
+    DiscussAnnotationsRequestFromJSON,
+    DiscussAnnotationsRequestToJSON,
     DiscussSpanRequestFromJSON,
     DiscussSpanRequestToJSON,
     DistanceUnitFromJSON,
@@ -480,6 +483,10 @@ export interface DeleteTagSpanApiTagSpansSpanIdDeleteRequest {
     spanId: string;
     collectionId: string;
     expectedVersion?: number | null;
+}
+
+export interface DiscussAnnotationsApiAiDiscussAnnotationsPostRequest {
+    discussAnnotationsRequest: DiscussAnnotationsRequest;
 }
 
 export interface DiscussSpanApiAiDiscussSpanPostRequest {
@@ -1578,6 +1585,30 @@ export interface DefaultApiInterface {
      * Delete Tag Span
      */
     deleteTagSpanApiTagSpansSpanIdDelete(requestParameters: DeleteTagSpanApiTagSpansSpanIdDeleteRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<WriteResult>;
+
+    /**
+     * Creates request options for discussAnnotationsApiAiDiscussAnnotationsPost without sending the request
+     * @param {DiscussAnnotationsRequest} discussAnnotationsRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    discussAnnotationsApiAiDiscussAnnotationsPostRequestOpts(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Stream an assistant reply about a fixed set of the collection\'s annotations (#978) as ``AnnotationChatEvent`` NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and ``done``.  The set\'s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+     * @summary Discuss Annotations
+     * @param {DiscussAnnotationsRequest} discussAnnotationsRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    discussAnnotationsApiAiDiscussAnnotationsPostRaw(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
+
+    /**
+     * Stream an assistant reply about a fixed set of the collection\'s annotations (#978) as ``AnnotationChatEvent`` NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and ``done``.  The set\'s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+     * Discuss Annotations
+     */
+    discussAnnotationsApiAiDiscussAnnotationsPost(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
      * Creates request options for discussSpanApiAiDiscussSpanPost without sending the request
@@ -5122,6 +5153,59 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     async deleteTagSpanApiTagSpansSpanIdDelete(requestParameters: DeleteTagSpanApiTagSpansSpanIdDeleteRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<WriteResult> {
         const response = await this.deleteTagSpanApiTagSpansSpanIdDeleteRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * Creates request options for discussAnnotationsApiAiDiscussAnnotationsPost without sending the request
+     */
+    async discussAnnotationsApiAiDiscussAnnotationsPostRequestOpts(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['discussAnnotationsRequest'] == null) {
+            throw new runtime.RequiredError(
+                'discussAnnotationsRequest',
+                'Required parameter "discussAnnotationsRequest" was null or undefined when calling discussAnnotationsApiAiDiscussAnnotationsPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/ai/discuss_annotations`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: DiscussAnnotationsRequestToJSON(requestParameters['discussAnnotationsRequest']),
+        };
+    }
+
+    /**
+     * Stream an assistant reply about a fixed set of the collection\'s annotations (#978) as ``AnnotationChatEvent`` NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and ``done``.  The set\'s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+     * Discuss Annotations
+     */
+    async discussAnnotationsApiAiDiscussAnnotationsPostRaw(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.discussAnnotationsApiAiDiscussAnnotationsPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Stream an assistant reply about a fixed set of the collection\'s annotations (#978) as ``AnnotationChatEvent`` NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and ``done``.  The set\'s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+     * Discuss Annotations
+     */
+    async discussAnnotationsApiAiDiscussAnnotationsPost(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.discussAnnotationsApiAiDiscussAnnotationsPostRaw(requestParameters, initOverrides);
     }
 
     /**
