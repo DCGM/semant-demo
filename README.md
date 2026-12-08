@@ -8,7 +8,8 @@ models about them with citations back to the source text.
 > **Project ID:** DH23P03OVV060 (NAKI III programme)
 > **Consortium:** Brno University of Technology · Moravian Library · Masaryk University
 
-What the project aims for, and for whom: [VISION.md](docs/VISION.md).
+What the project aims for, and for whom: [VISION.md](docs/VISION.md). How the application's
+current concepts and research workflows fit together: [CONCEPTS.md](docs/CONCEPTS.md).
 
 ## What it offers
 
@@ -38,7 +39,8 @@ Start from the task; each guide says what it covers in its first paragraph.
 
 | I want to… | Read |
 |---|---|
-| Understand what the application is for and where it is going | [Vision](docs/VISION.md); a proposed [collection annotation workspace](docs/COLLECTION_ANNOTATION_WORKSPACE_VISION.md) (early draft) |
+| Understand the application and its research workflows | [Concepts](docs/CONCEPTS.md): current terminology, source and collection scope, annotations and AI evidence |
+| Understand why the project exists and where it is going | [Vision](docs/VISION.md); the proposed [collection annotation and analysis workspace](docs/COLLECTION_ANNOTATION_WORKSPACE_VISION.md) |
 | Run the application locally or run the tests | [Local development](docs/DEVELOPMENT.md#1-quick-start-the-seeded-local-application): prerequisites, `make setup`, the seeded application (`make dev-up`); no project data, GPU or credentials needed |
 | Make a change and open a PR | [Contributing](CONTRIBUTING.md): the shared contract, checks and the [testing contract](CONTRIBUTING.md#4-testing-contract) |
 | Choose, draft or refine an issue | [Issue workflow](docs/ISSUE_WORKFLOW.md); for users without technical knowledge, the [user-feedback guide](docs/USER_FEEDBACK_ISSUES.md) |

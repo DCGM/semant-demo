@@ -1,7 +1,8 @@
 # Architecture
 
 This document describes the implemented application architecture and the
-[design principles](#design-principles) it keeps. Adopted decisions and their reasons are in
+[design principles](#design-principles) it keeps. For the implementation-independent
+research concepts and project goals, see [CONCEPTS.md](CONCEPTS.md) and [VISION.md](VISION.md). Adopted decisions and their reasons are in
 the [ADRs](adr/README.md), and outstanding work is in [TODO.md](TODO.md). Historical design and
 delivery records are [archived](archive/refactor-2026/README.md), including the original
 [target architecture](archive/refactor-2026/TARGET_ARCHITECTURE.md) of the 2026 refactor.

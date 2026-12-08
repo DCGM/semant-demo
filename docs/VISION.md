@@ -1,8 +1,25 @@
 # Project Vision & Purpose
 
+This document explains why semANT exists, whose research it supports and the direction
+of the project. It is not a feature inventory or an implementation plan. For the
+application's current concepts and capabilities, see [CONCEPTS.md](CONCEPTS.md);
+for the technical system, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Overview
 
-**semANT** (_Sémantický průzkumník textového kulturního dědictví_) is a research project (NAKI III, ID DH23P03OVV060) developing tools for semantic exploration of Czech textual cultural heritage. The demonstration application **Quezio** is the primary user-facing deliverable: an interactive web platform for searching, analysing and annotating large collections of digitised historical documents.
+**semANT** (_Sémantický průzkumník textového kulturního dědictví_) is a research project
+(NAKI III, ID DH23P03OVV060) developing tools for semantic exploration of Czech textual
+cultural heritage. Its primary user-facing deliverable, **Quezio** (semANT demo), is an
+interactive web application for searching, reading, analysing and annotating digitised
+historical documents.
+
+Digitisation makes many historical sources available, but a researcher cannot read
+an entire library to find a theme, compare its treatment across publications, or
+follow its changes over time. Exact words are often only one clue: historical
+terminology, different languages, changes in spelling and OCR errors complicate the
+search. Meaning-based retrieval can help find relevant material that a word search
+misses. It is complementary to, not a replacement for, precise textual search and
+close reading.
 
 The project consortium comprises:
 
@@ -12,74 +29,133 @@ The project consortium comprises:
 
 ## Goals
 
-1. **Unified semantic search** over hundreds of thousands of digitised document pages — combining classical full-text (BM25), vector-similarity and hybrid retrieval.
-2. **AI-assisted document analysis** — automatic summarisation, retrieval-augmented question answering (RAG), and topic/tag discovery.
-3. **Collaborative annotation** — users can create collections, apply tags (manually or via LLM propagation), and share results.
-4. **Accessible research tool** — designed for historians, literary scholars, digital humanists, librarians, and students who need to work with large corpora without deep technical skills.
+1. **Discovery at corpus scale.** Combine word-based and semantic retrieval with
+   bibliographic and textual evidence, so researchers can both locate known material
+   and discover less obvious sources.
+2. **AI-assisted understanding.** Help researchers orient themselves in long texts
+   and large sets of documents, ask questions grounded in sources, and discover
+   themes and occurrences worth investigating.
+3. **Collaborative annotation and analysis.** Support building a research collection,
+   defining phenomena of interest, identifying and reviewing their occurrences,
+   comparing them systematically and sharing or exporting the resulting evidence.
+4. **Accessibility.** Make these methods useful to historians, literary scholars,
+   digital humanists, librarians and students without requiring programming or
+   machine-learning expertise.
 
-## Data Pipeline
+## Research philosophy
 
-The application consumes documents produced by an upstream processing chain:
+- **From distant reading to close reading and back.** Large-scale discovery,
+  statistics and suggested patterns are starting points for investigation. Researchers
+  must be able to return to individual passages and their original documents to
+  interpret a pattern, check an exception or refine a question.
+- **Keep evidence connected to its source.** Bibliographic information, the OCR text
+  and, where available, original page images are complementary. OCR is a working
+  representation of the source, not a guarantee of its wording. Generated text,
+  similarity scores and classifications must not be confused with the source itself.
+- **Research questions determine the scope.** A search result, a selected research
+  collection and the evidence actually examined by an AI tool are different things.
+  Counts, comparisons and generated answers should make their scope and limitations
+  understandable rather than imply comprehensive coverage.
+- **Researcher-defined meaning and scholarly judgement.** Tags and categories express
+  the researcher's questions, not a single universal interpretation of the corpus.
+  AI can suggest examples, groupings or interpretations and make review less
+  laborious. Suggestions are not established research findings; researchers decide
+  what to accept and how to interpret it.
+- **Iterative, shareable work.** Researchers should be able to narrow or broaden their
+  investigation, inspect and correct their evidence, collaborate and take useful
+  results into other analysis tools. Not every exploratory step needs to become a
+  permanent research artifact.
 
-```
-Kramerius digital libraries
-        │
-        ▼
-   Download images + bibliographic metadata
-        │
-        ▼
-   PERO OCR  →  TextBite (logical page segmentation)
-        │
-        ▼
-   Text Chunking (cross-page blocks, ~paragraph level)
-        │
-        ▼
-   Named Entity Recognition (persons, places, institutions, …)
-        │
-        ▼
-   Embedding generation (Qwen/Qwen3-Embedding-0.6B)
-        │
-        ▼
-   Weaviate insertion (append-only import, semant_demo.maintenance.chunk_ingest)
-```
-
-Each chunk stored in Weaviate carries its text, vector embedding, NER annotations, and a reference to its parent document with full bibliographic metadata.
+These are product aims and principles, not claims that every current feature fulfils
+them completely. The project's work on retrieval, OCR and document structure, topic
+discovery, summarisation, Czech-language models, user experience and bias supports
+both the application and the evaluation of its methods.
 
 ## Target Users (Personas)
 
-### Media Historian / Analyst
-Studies how press shaped public values. Needs to compare document sets (e.g. party newspapers vs tabloids), track topics across time, and export tagged results. Typical workflow: create a collection filtered by metadata → discover tags → propagate across corpus → visualise on timeline.
+The following are research needs and illustrative workflows, not a list of promised
+features.
 
-### Literary Scholar
-Analyses themes, narrative structures and rhetorical patterns in fiction. Needs sentiment-like clustering, temporal visualisations, and the ability to distinguish authors/genres via metadata filtering.
+### Media historian / analyst
 
-### Art Historian / Curator
-Researches material for exhibitions. Needs to combine full-text and semantic search, locate mentions of specific artists or movements, and collect relevant passages into user collections with notes.
+Studies how the press shaped public values. Needs to compare sets of documents (for
+example party newspapers and tabloids), follow themes over time, identify how
+different voices frame an issue and export tagged evidence. A typical research path
+starts with metadata and text search, continues through collecting and reviewing
+occurrences of a theme, and ends with comparing their distribution and reading
+representative or exceptional examples.
+
+### Literary scholar
+
+Analyses themes, narrative structures and rhetorical patterns in fiction. Needs to
+compare authors, genres and periods, discover different ways a phenomenon is
+expressed, and distinguish occurrences that are similar in subject but different in
+function or stance.
+
+### Art historian / curator
+
+Researches material for exhibitions. Needs to combine exact searches for artists,
+movements and names with searches by meaning, gather relevant passages and keep
+their bibliographic and visual context available for later interpretation.
 
 ### Student
-Researches assignments using digitised primary sources. Needs simple natural-language queries with clear source citations.
 
-### Digital Humanities Researcher
-Uses advanced features: semantic similarity, AI-assisted tagging, RAG-based cross-document Q&A, and export of visualisations and data subsets.
+Investigates a question using digitised primary sources. Needs an approachable way
+to formulate a query, identify relevant passages, understand the source and verify
+an AI-assisted answer through its references.
 
-## Planned Capabilities (Roadmap)
+### Digital humanities researcher
 
-The following features are planned or in early prototype stages (what runs today is described
-in [ARCHITECTURE.md](ARCHITECTURE.md); an agentic RAG configuration and Topicer-based span
-suggestions already exist as prototypes):
+Uses semantic similarity, systematic coding of passages, AI-assisted annotation,
+cross-document questions and quantitative analysis. Needs explicit evidence scopes,
+reviewable classifications, usable exports and the ability to investigate the
+limitations and biases of the methods rather than take model output at face value.
 
-- **Agentic search & agentic RAG** — multi-step autonomous retrieval pipelines
-- **Topic discovery** — unsupervised topic modelling over collections
-- **Zero-shot / few-shot tagging** — tag propagation with minimal user examples (Topicer module)
-- **Similarity navigation** — select text → find similar passages, optionally constrained by topic
-- **Advanced visualisations** — word clouds, temporal distributions, co-occurrence graphs
-- **Discussion / annotation sharing** — collaborative comments on text passages
-- **Export** — tagged data, visualisations, permanent links to query results
+## Long-term direction
+
+The aim is an interconnected research workspace, not a collection of unrelated AI
+demonstrations. Corpus discovery should lead naturally to reading and assembling
+evidence; annotation should lead to comparing evidence and refining the inquiry.
+
+Directions for continued research and development include:
+
+- More effective discovery and navigation by meaning and wording, including
+  multi-step retrieval and the investigation of related passages.
+- Faithful AI-assisted interpretation and synthesis at document and collection
+  scale, with transparent evidence coverage.
+- More powerful annotation and analysis of research-specific phenomena, including
+  topic discovery, learning from reviewed examples and exploring alternative
+  groupings. Visualisations and quantitative comparisons should support inspection
+  of the underlying text, not replace it.
+- Better ways to preserve, revisit, share and export research work, while keeping
+  temporary exploration distinct from accepted research data.
+- Guidance and usable workflows for nontechnical researchers, informed by evaluation
+  with the intended users.
+
+Some foundations already exist. The
+[collection annotation and analysis workspace vision](COLLECTION_ANNOTATION_WORKSPACE_VISION.md)
+describes the broader direction as a discussion proposal, including capabilities
+beyond today's workspace. [CONCEPTS.md](CONCEPTS.md) describes the implemented
+subset. Current work, experiments and unresolved decisions belong in the
+[issue tracker](https://github.com/DCGM/semant-demo/issues), including
+[Explore (#346)](https://github.com/DCGM/semant-demo/issues/346),
+[collection annotation and analysis (#311)](https://github.com/DCGM/semant-demo/issues/311),
+[document and collection summaries (draft #357)](https://github.com/DCGM/semant-demo/issues/357)
+and the [user manual (#382)](https://github.com/DCGM/semant-demo/issues/382).
+This is not a parallel backlog or a commitment to a specific release.
 
 ## Related Project Outputs
 
+The research extends beyond the demonstration application. The original source
+material comes from digitised library collections (Kramerius); OCR and logical page
+segmentation work, including PERO OCR and TextBite, help turn page images into
+searchable text. The application uses the resulting text, not a claim that every
+upstream analysis is available for every document. Current data preparation and
+maintenance are described in [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md) and
+[PAGE_LAYOUT.md](PAGE_LAYOUT.md).
+
 | Output | Description |
-|---|---|
+| --- | --- |
 | **Topicer** | Software for unsupervised topic discovery and zero/few/many-shot topic tagging |
 | **TextBite** | Logical page segmentation for historical Czech documents |
 | **TextJuicer** | Summarisation model evaluation and distillation |
@@ -88,11 +164,12 @@ suggestions already exist as prototypes):
 
 ## Design Inspirations
 
-The UI and feature set draws from:
+These systems informed the project's thinking about research interfaces; the list
+is not a specification of matching functionality:
 
-- **Newton Media** — topic/tag sidebar, entity filtering (must/may/must-not)
-- **Kramerius / Polona** — faceted search, temporal filters, author/keyword autocomplete
-- **WebLyzard** — association clouds, trend charts with events, geographic maps
+- **Newton Media** — topic/tag navigation and entity filtering
+- **Kramerius / Polona** — faceted search, temporal filters and bibliographic navigation
+- **WebLyzard** — association clouds, trend charts and geographic visualisations
 - **WolframAlpha** — structured data display and export
-- **Voyant Tools** — word frequency trends, dispersion plots
-- **Atlas.ti / CATMA / Taguette** — qualitative coding tools for document annotation
+- **Voyant Tools** — word frequency trends and dispersion plots
+- **Atlas.ti / CATMA / Taguette** — qualitative coding and document annotation
