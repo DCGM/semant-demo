@@ -33,8 +33,9 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   // restoring its panel), the active panel is the default one: the lowest `order` among the
   // enabled panels, whatever order they registered in (Vue mounts panels in its own order).
   let activeIsDefault = true
-  // The rail may mark the active panel (#898): it was chosen, or (the default one) it was
-  // shown in the expanded sidebar.
+  // The rail may mark the active panel (#898): it was chosen, or (the default one) the user
+  // expanded the sidebar on it. Not when the sidebar started expanded and the page collapsed
+  // it (the annotation workspace, collection pages).
   const chosen = ref(false)
   const open = ref(false)
   const miniState = ref(false)
@@ -55,13 +56,18 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   const activePanel = computed(() => sortedPanels.value.find(p => p.id === activePanelId.value) ?? null)
   // The panel the rail marks as active (#898): none while the sidebar is collapsed and no
   // panel was chosen, so the rail does not look as if the default panel had been picked.
-  // Expanding the sidebar shows the default panel, and from then on it is marked.
+  // The user expanding the sidebar shows the default panel, and from then on it is marked.
   const markedPanelId = computed(() => expanded.value || chosen.value ? activePanelId.value : null)
 
   function useDefault () {
     activePanelId.value = fallbackId()
     activeIsDefault = true
-    chosen.value = expanded.value
+    chosen.value = false
+  }
+
+  // the user expanded the sidebar: the panel shown is from then on marked on the rail
+  function markIfExpanded () {
+    if (expanded.value && activePanelId.value !== null) chosen.value = true
   }
 
   /**
@@ -123,16 +129,14 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
     }
   })
 
-  watch(expanded, (value) => {
-    if (value) chosen.value = true
-  })
-
   function toggleOpen () {
     open.value = !open.value
+    markIfExpanded()
   }
 
   function toggleMiniState () {
     miniState.value = !miniState.value
+    markIfExpanded()
   }
 
   return {

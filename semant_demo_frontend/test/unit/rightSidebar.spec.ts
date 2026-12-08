@@ -125,6 +125,17 @@ describe('rightSidebarStore', () => {
     expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', 'stats'])
   })
 
+  it('does not mark the default when the page collapses a sidebar that started expanded (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('stats', 0))
+    sidebar.open = true // the shell opens it on a wide screen
+    await nextTick()
+    expect(sidebar.markedPanelId).toBe('stats') // shown, so marked
+    sidebar.miniState = true // then the page starts it collapsed
+    await nextTick()
+    expect(sidebar.markedPanelId).toBe(null)
+  })
+
   it('unmarks when a chosen panel gives way to an unseen default while collapsed (#898)', async () => {
     const sidebar = useRightSidebarStore()
     sidebar.register(panel('stats', 0))

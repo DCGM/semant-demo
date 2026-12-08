@@ -88,8 +88,10 @@ Notes on the implementation:
 - The rail marks a panel as active (highlighted, `aria-current="true"`, `markedPanelId`)
   only once it was chosen or shown (#898): while the sidebar is collapsed to its rail and no
   panel was chosen (e.g. the annotation workspace and collection pages start so), no icon is
-  marked, so the first click reads as "open this panel". Expanding the sidebar (the double
-  chevron, or an open sidebar) shows the default panel, which stays marked from then on.
+  marked, so the first click reads as "open this panel". While the sidebar is expanded its
+  panel is marked; when the user expands it (the double chevron, the header's toggle) on the
+  default panel, that panel stays marked from then on. A sidebar that starts expanded and
+  is collapsed by the page does not count.
 - `register()` returns the function that removes exactly that registration. A second panel
   with an id that is already registered is refused with a warning, and removing it does
   not remove the first one.
