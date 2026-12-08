@@ -24,8 +24,11 @@ Prerequisites (Linux; tested on Ubuntu 22.04 with Docker 27), installed **before
   `make docker-check` diagnoses it.
 - **Java 11+** only for API client generation and drift (`make api-check`, part of `make check`;
   [frontend guide](../semant_demo_frontend/README.md#api-client-generation)).
-- **Network** for the first `make setup` (pip, npm), the first generator run (its jar) and the
-  first Weaviate image pull; afterwards the checks and the local application work offline.
+- **Network** for the first `make setup` (pip, npm), the first generator run (its jar), the
+  first Weaviate image pull and the first Playwright Chromium headless shell download (browser
+  tests). The usual checks and the local application work offline once their required
+  dependencies and artifacts are available; dependency updates and lock regeneration may
+  require network access.
 
 From the repository root:
 
@@ -38,8 +41,9 @@ make dev-frontend   # terminal 2: Quasar dev server with hot module replacement 
 
 **Already set up?** After a pull, a branch switch or in another worktree, `make deps-check`
 says whether `.venv` and `node_modules` still match their locks and prints the repair
-(usually `make setup`); every check, test and launcher runs it first. Several checkouts can
-share one `.venv` ([parallel checkouts](#2-lifecycle-reset-and-safety)).
+(usually `make setup`); application checks, test targets and development launchers check
+their relevant dependencies before running (the standalone documentation check needs neither).
+Several checkouts can share one `.venv` ([parallel checkouts](#2-lifecycle-reset-and-safety)).
 **Next:** which tests to run is in the [testing contract](../CONTRIBUTING.md#4-testing-contract)
 and [section 4](#4-testing-versus-development-data); what the fixture corpus contains, and its
 deliberate Unicode cases, in the [corpus quick reference](../semant_demo_backend/tests/fixtures/CORPUS.md).
