@@ -49,8 +49,8 @@ describe('SpanDiscussionChat scrolling', () => {
   // The clock stands still: Vue skips a handler attached at the same Date.now() as the event, so an
   // event that bubbles through several Vue listeners needs vi.advanceTimersByTime(1) before it.
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
+  enableAutoUnmount(afterEach) // also after a failed check; registered first, to unmount on the fake clock
   afterEach(() => { vi.useRealTimers() })
-  enableAutoUnmount(afterEach) // also after a failed check
 
   async function setup () {
     const { messages, streaming, discussion } = fakeDiscussion()
@@ -62,11 +62,12 @@ describe('SpanDiscussionChat scrolling', () => {
     await flushPromises()
     return { wrapper, list, messages }
   }
-  /** The component renders a streamed answer at most every STREAM_RENDER_MS (checked here, never
-   * waited out: the clock is fake). */
+  /** SpanDiscussionChat's STREAM_RENDER_MS (a copy: change both): it renders a streamed answer at
+   * most this often. Checked here, never waited out: the clock is fake. */
   const STREAM_RENDER_MS = 100
-  /** With the clock stopped since the last render, the streamed `piece` is held back until the
-   * throttle window has passed, and rendered then. */
+  /** The streamed `piece` is held back until the throttle window has passed, and rendered then.
+   * The window counts from the answer's last render: the clock must not move between that render
+   * and this call (no vi.advanceTimersByTime in between). */
   const rendered = async (list: HTMLElement, piece: string) => {
     await flushPromises()
     expect(list.textContent).not.toContain(piece)
