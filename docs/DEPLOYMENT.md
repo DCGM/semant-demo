@@ -59,7 +59,16 @@ explicitly authorized [snapshot workflow](DEVELOPMENT.md#5-advanced-an-authorize
 
 ### 1. Weaviate
 
-Start an empty Weaviate for building a database:
+Start a Weaviate. It starts empty, and **no supported command creates the application's
+collections** (`Chunks`, `Documents`, `UserCollection`, ...): the canonical schema definition
+and its check are still open ([#128](https://github.com/DCGM/semant-demo/issues/128), with the
+deployment preflight [#176](https://github.com/DCGM/semant-demo/issues/176)). A standalone
+corpus database therefore starts from an existing store with the schema in place, for example a
+restored `backup-filesystem` backup or an offline copy of the data directory, used with
+explicit authorization. `weaviate_utils/build_db/create_schema.py` is a legacy script that
+first drops every application collection; it is not a supported bootstrap
+([weaviate_utils/README](../weaviate_utils/README.md)). The development and test stores build
+their schema from test fixtures, which are not a production schema either.
 
 ```bash
 cd weaviate_utils
@@ -82,10 +91,18 @@ development Weaviate of `make dev-up` uses 8180/50151 and does not conflict.
 ### 2. Data Ingestion
 
 Add chunks with the append-only import `python -m semant_demo.maintenance.chunk_ingest`
-into the existing collections, then fill the document metadata and the derived data; the
-commands, input format and safety rules are in
+into the existing collections, then fill the document metadata and the derived data. Follow the
+[ingestion runbook](INGESTION_RUNBOOK.md), which orders the steps, scopes them to the import's
+document list and lists the checks; the commands, input format and safety rules are in
 [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#chunk-import-chunk_ingest-313). The import never
-creates the schema.
+creates the schema: it refuses a missing collection, property or type before any write.
+
+The supported schema commands only add properties to existing collections:
+`classification_provenance_schema --apply` (before the first import),
+`chunk_summary_schema --apply` and `metadata_sync --add-library-property`; `chunk_year --write`,
+`chunk_document_public --write` and `chunk_have_vector --write` declare their own property when
+it is missing. The multi-tenant `Annotation` collection is created by
+the [annotation migration](DATA_MAINTENANCE.md#annotation-migration-annotation_migration-327).
 
 A store whose search filters on chunk visibility needs `Chunks.documentPublic` declared,
 backfilled and audited before that application is deployed

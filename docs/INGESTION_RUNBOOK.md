@@ -66,7 +66,7 @@ written).
 
 | Check | Command or source | Expect |
 | --- | --- | --- |
-| The target | the endpoint each command prints; the aliases and collections of `Chunks` and `Documents` | the store you are authorized to write |
+| The target | the endpoint each command prints; the aliases and collections of `Chunks` and `Documents` | the store you are authorized to write, with both collections already present: no supported command creates them (#128), and `chunk_ingest` refuses a missing collection or property |
 | Classification status declared | `python -m semant_demo.maintenance.classification_provenance_schema` | exit 0 ([status](DATA_MAINTENANCE.md#chunk-classification-status-classification_provenance_schema-590); production: #832) |
 | Stored vectors listed | the collection schema (`GET /v1/schema/Chunks`): `haveVector` and the target named vector in `vectorConfig`; the last successful audit of this store and vector | `haveVector` declared as `text[]`, the vector present, and a successful audit ([`haveVector`](DATA_MAINTENANCE.md#stored-named-vectors-on-chunks-chunk_have_vector-805)) |
 | Summary properties declared | `python -m semant_demo.maintenance.chunk_summary_schema` | exit 0 ([summaries](DATA_MAINTENANCE.md#document-chunk-value-summaries-chunk_summary_schema-chunk_summaries-529)) |
@@ -174,9 +174,11 @@ python -m semant_demo.maintenance.chunk_titles --write --confirm-endpoint HOST:P
     --report "$RUN_DIR/titles.json"
 ```
 
-- After step 3 (it uses the document titles). Without `--documents-from` it selects every
-  untitled chunk in the store, also outside the import. With it, the chunks of `replayed`
-  documents (step 2) are selected too if they have no title.
+- After step 3 (it uses the document titles). Always give `--documents-from`: without it the
+  command selects every untitled chunk in the store, including the backlog outside the import
+  (#87), and sends them all to the model. With it, the chunks of `replayed` documents (step 2)
+  are selected too if they have no title. The check reports the selection: expect at most the
+  import's chunks.
 - Both modes need the catalog tier's provider settings, the check included: for the vLLM catalog
   this means `OPENAI_API_KEY` (the catalog's header says which value).
 - A vLLM server needs the model's recommended sampling. `Qwen/Qwen3.5-9B` ships no generation
@@ -209,7 +211,11 @@ python -m semant_demo.maintenance.chunk_titles --write --confirm-endpoint HOST:P
 )
 ```
 
-It selects the chunks whose `haveVector` lacks the vector's name, whichever import added them.
+It selects the chunks whose `haveVector` lacks the vector's name, whichever import added them;
+it takes no document list. Compare the first check's `selected` count with the `chunks_inserted`
+of step 2's write summaries. A larger count means older chunks still lack the vector: the run
+would embed them too. Decide, and record in the run record, whether to include them before
+running.
 Until it runs, the new chunks are missing from vector and hybrid search.
 Chunks with empty text get no vector: every run skips them and reports them as empty inputs,
 and the check does not count them, so it exits 0. Step 9 reports them in `vectors`.
@@ -231,6 +237,10 @@ While more than `max_excluded` chunks are to embed, the check reads the whole co
 
 - After step 4: an API model without `include_restricted_documents` selects only public
   chunks, and the import created every new chunk not public.
+- Like the embedder it takes no document list: it selects every `UNPROCESSED` chunk, also older
+  ones. If the first check's `selected` count exceeds step 2's `chunks_inserted`, decide and
+  record whether to classify them as well (with an API model, each one is a paid call) before
+  running.
 - A local model also classifies the chunks of documents that are not public. An API model
   leaves them `UNPROCESSED`, and its check does not count them (it counts what a run would
   select); step 9 reports them. Keep the run summary (the model's fingerprint) for the record.
@@ -336,9 +346,9 @@ Post it on the issue of the import (not in these docs), with the reports attache
 | 2 chunk_ingest | check / write / check | | new, append, replayed, rejected, blocked; documents listed | |
 | 3 metadata_sync | report / apply | | resolved, unresolved, libraries inferred | |
 | 4 chunk_year, chunk_document_public | write / check | | documents verified, chunks updated, missing documents, failures | |
-| 5 chunk_titles | write | | titled, deferred, failed | |
-| 6 embedder | check / run / check | | embedded, empty inputs | |
-| 7 classifier | check / run / check | | classified, left UNPROCESSED | |
+| 5 chunk_titles | check / write | | selected, titled, deferred, failed | |
+| 6 embedder | check / run / check | | selected (vs. chunks inserted), embedded, empty inputs | |
+| 7 classifier | check / run / check | | selected (vs. chunks inserted), classified, left UNPROCESSED | |
 | 8 chunk_summaries | write / dry-run | | never computed, changed, unchanged, written, failed, missing documents | |
 | 9 import_status | report | | incomplete per stage, gaps, index sampled / missed | |
 | 10 API sample | | | documents checked | |
@@ -357,7 +367,7 @@ file name, as the table says; `chunk_ingest` takes the same `CHECKPOINT`.
 | 2 `chunk_ingest --write` | the same command with the same `CHECKPOINT` resumes and retries `blocked` documents |
 | 3 `metadata_sync --apply` | writes only where the stored values still equal the report's; a new `--report` plans the rest |
 | 4 `chunk_year`, `chunk_document_public` | the same command with the same checkpoint and document list resumes and retries failures; a finished checkpoint is refused, so a new pass takes a new name. Only differing chunks of the listed documents are written |
-| 5 `chunk_titles` | selects the chunks still untitled (no checkpoint) |
+| 5 `chunk_titles` | the same command with the same `--documents-from` list selects the listed documents' chunks still untitled (no checkpoint) |
 | 6 embedder | selects the chunks still without the vector |
 | 7 classifier | selects the chunks still `UNPROCESSED` |
 | 8 `chunk_summaries` | run it again with the same document list and a new report: it recomputes only the listed documents' summaries and writes only changed or previously uncomputed summaries |
