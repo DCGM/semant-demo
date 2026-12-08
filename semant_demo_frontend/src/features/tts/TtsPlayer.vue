@@ -46,12 +46,12 @@
       <div class="text-caption text-grey-9" data-testid="tts-estimate">{{ estimateText }}</div>
       <div class="row q-gutter-x-sm q-mt-xs">
         <q-btn
-          dense unelevated no-caps size="sm" color="primary" icon="play_arrow" label="Read aloud"
+          dense unelevated no-caps color="primary" icon="play_arrow" label="Read aloud" class="q-px-sm"
           data-testid="tts-confirm-play"
           @click="tts.confirm()"
         />
         <q-btn
-          dense flat no-caps size="sm" color="grey-8" label="Cancel"
+          dense flat no-caps color="grey-8" label="Cancel" class="q-px-sm"
           data-testid="tts-confirm-cancel"
           @click="tts.stop()"
         />

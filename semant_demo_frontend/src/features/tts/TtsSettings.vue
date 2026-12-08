@@ -32,10 +32,13 @@
         :options="languageOptions"
         emit-value map-options dense outlined options-dense
         label="Source text language"
-        hint="How the original text is pronounced. It is not translated: to hear another language, translate the text and choose Listen to translation."
         data-testid="tts-language"
         @update:model-value="tts.setOriginalLanguage"
       />
+      <div class="text-caption text-grey-7" data-testid="tts-language-note">
+        How the original text is pronounced. It is not translated: to hear another language,
+        translate the text and choose Listen to translation.
+      </div>
       <q-select
         v-if="voiceOptions.length"
         :model-value="voice"
