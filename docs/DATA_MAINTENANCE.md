@@ -931,8 +931,11 @@ flowchart LR
    ([`chunk_have_vector`](#stored-named-vectors-on-chunks-chunk_have_vector-805)). `--check`
    counts the chunks still without the vector, read-only. The flag confirms the host and port,
    not the collection: check `collection` in the config too. It takes no document list: it
-   also embeds older chunks still without the vector. Compare the check's `selected` count with
-   the import's `chunks_inserted` before a run.
+   can also embed older chunks still without the vector. Compare the check's `selected` count
+   with the import's `chunks_inserted` as a warning, not proof of scope: an equal or smaller
+   count can still include older chunks. Explicitly authorize and record the potentially
+   store-wide selection, including model input permissions and resource use, before running.
+   If broader processing is not authorized, stop (see [runbook step 6](INGESTION_RUNBOOK.md#6-vectors-data_toolsembedder)).
 5. `data_tools/meta_data_enrichment` (with `--confirm-endpoint`) classifies the new chunks. The
    import marks them `classification_provenance=UNPROCESSED`
    ([status](#chunk-classification-status-classification_provenance_schema-590)); a run selects
@@ -945,14 +948,23 @@ flowchart LR
    and the import creates every new chunk not public, so a run straight after the import selects
    none of them (they stay `UNPROCESSED` for a later run). A local model, or
    `include_restricted_documents: true`, also selects the chunks of documents that are not public.
-   Like the embedder it takes no document list: it also classifies older `UNPROCESSED` chunks,
-   so compare the check's `selected` count with the import's `chunks_inserted` before a run.
+   Like the embedder it takes no import document list: it can also classify older
+   `UNPROCESSED` chunks subject to configured filters and document rights. Compare the
+   check's `selected` count with the import's `chunks_inserted` as a warning, not scope
+   verification. Explicitly authorize and record the potentially store-wide selection and
+   provider permissions and costs before running, even if the count is small. If broader
+   processing is not authorized, stop. Plan how to identify affected documents outside
+   the import for the separate summary refresh (see [runbook step 7](INGESTION_RUNBOOK.md#7-classification-data_toolsmeta_data_enrichment)).
 6. `chunk_summaries --write --document-ids CHECKPOINT.documents.txt` is the final pass, after
    the classification, since it summarizes the chunks' classifications. Until it runs, the new
    documents have no summaries and match no chunk filter. A run before the classification (e.g.
    for the language filter) is only interim: the import is not complete while the classification
-   is pending. Without `--document-ids` it is a full-corpus pass, which an import does not need
-   (#909).
+   is pending. If classification changed chunks of documents outside the import list, their
+   summaries may be stale; identify those documents and perform a separately authorized
+   scoped summary write and verification as in [runbook step 8](INGESTION_RUNBOOK.md#8-document-summaries-chunk_summaries).
+   If the IDs cannot be established, record the outstanding work and agree on a separate
+   maintenance plan. Without `--document-ids` it is a full-corpus pass, which an import does
+   not need (#909); do not broaden it implicitly.
 7. `import_status --document-ids CHECKPOINT.documents.txt` checks, read-only, that every step
    above reached the imported documents and that the index finds their vectors
    ([Import status](#import-status-import_status-884)).
