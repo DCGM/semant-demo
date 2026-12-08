@@ -85,6 +85,11 @@ Notes on the implementation:
   order the panels registered in (Vue mounts them in its own order, not in template order).
   A chosen panel stays active when other panels register; when the active panel goes, the
   lowest-ordered one left becomes the default again.
+- The rail marks a panel as active (highlighted, `aria-current="true"`, `markedPanelId`)
+  only once it was chosen or shown (#898): while the sidebar is collapsed to its rail and no
+  panel was chosen (e.g. the annotation workspace and collection pages start so), no icon is
+  marked, so the first click reads as "open this panel". Expanding the sidebar (the double
+  chevron, or an open sidebar) shows the default panel, which stays marked from then on.
 - `register()` returns the function that removes exactly that registration. A second panel
   with an id that is already registered is refused with a warning, and removing it does
   not remove the first one.
@@ -216,7 +221,8 @@ rightSidebar.activate('search-chat')
 |--------|-------------|
 | `sortedPanels` | Registered panels ordered by `order` (`id`, `label`, `icon`, `order`, `busy`). |
 | `hasPanels` | Whether at least one panel is registered. Controls the visibility of the sidebar. |
-| `activePanelId`, `activePanel` | The currently shown panel (its rail item has `aria-current="true"`). |
+| `activePanelId`, `activePanel` | The panel an expanded sidebar shows (the default one until a panel is chosen). |
+| `markedPanelId` | The panel the rail marks active (`aria-current="true"`): `activePanelId` once chosen or shown expanded, otherwise `null`. |
 | `open` | Whether the drawer is open (toggled by the button in the header). |
 | `miniState` | Whether only the icon rail is shown. |
 | `activate(id)` | Shows the given registered panel, opens the sidebar and leaves the mini state. |

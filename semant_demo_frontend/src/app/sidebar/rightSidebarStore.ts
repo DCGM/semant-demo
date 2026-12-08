@@ -33,8 +33,13 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   // restoring its panel), the active panel is the default one: the lowest `order` among the
   // enabled panels, whatever order they registered in (Vue mounts panels in its own order).
   let activeIsDefault = true
+  // The rail may mark the active panel (#898): it was chosen, or (the default one) it was
+  // shown in the expanded sidebar.
+  const chosen = ref(false)
   const open = ref(false)
   const miniState = ref(false)
+  // the panel area is visible (not only the rail)
+  const expanded = computed(() => open.value && !miniState.value)
   // element the panels teleport their content into; set by the shell once mounted
   const targetEl = shallowRef<HTMLElement | null>(null)
 
@@ -48,6 +53,16 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   const fallbackId = () => sortedPanels.value.find(p => !p.disabled)?.id ?? null
   const hasPanels = computed(() => panels.value.length > 0)
   const activePanel = computed(() => sortedPanels.value.find(p => p.id === activePanelId.value) ?? null)
+  // The panel the rail marks as active (#898): none while the sidebar is collapsed and no
+  // panel was chosen, so the rail does not look as if the default panel had been picked.
+  // Expanding the sidebar shows the default panel, and from then on it is marked.
+  const markedPanelId = computed(() => expanded.value || chosen.value ? activePanelId.value : null)
+
+  function useDefault () {
+    activePanelId.value = fallbackId()
+    activeIsDefault = true
+    chosen.value = expanded.value
+  }
 
   /**
    * Adds a panel; returns the function that removes it again. A second panel with an id
@@ -62,8 +77,7 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
     const owner = Symbol(panel.id)
     panels.value.push({ panel, owner })
     if (activePanelId.value === null || activeIsDefault) {
-      activePanelId.value = fallbackId()
-      activeIsDefault = true
+      useDefault()
     }
     return () => unregister(owner)
   }
@@ -73,8 +87,7 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
     if (!removed) return
     panels.value = panels.value.filter(p => p.owner !== owner)
     if (activePanelId.value === removed.panel.id) {
-      activePanelId.value = fallbackId()
-      activeIsDefault = true
+      useDefault()
     }
     if (!hasPanels.value) {
       // the state is not remembered between pages
@@ -87,6 +100,7 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
     if (!panels.value.some(p => p.panel.id === id && !p.panel.disabled)) return
     activePanelId.value = id
     activeIsDefault = false
+    chosen.value = true
   }
 
   // brings the panel to front and makes sure it is visible
@@ -102,9 +116,15 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   watch(sortedPanels, () => {
     const active = sortedPanels.value.find(p => p.id === activePanelId.value)
     if (!active || active.disabled || activeIsDefault) {
-      activePanelId.value = fallbackId()
-      activeIsDefault = true
+      // the default panel that was already shown stays marked
+      const seen = activeIsDefault && chosen.value && active?.id === fallbackId()
+      useDefault()
+      if (seen) chosen.value = true
     }
+  })
+
+  watch(expanded, (value) => {
+    if (value) chosen.value = true
   })
 
   function toggleOpen () {
@@ -120,6 +140,7 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
     hasPanels,
     activePanelId,
     activePanel,
+    markedPanelId,
     open,
     miniState,
     targetEl,

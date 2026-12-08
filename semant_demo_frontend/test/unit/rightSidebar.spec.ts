@@ -92,6 +92,50 @@ describe('rightSidebarStore', () => {
     expect(sidebar.activePanelId).toBe('b')
   })
 
+  it('marks no rail icon while collapsed with nothing chosen (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('stats', 0))
+    sidebar.register(panel('export', 1))
+    sidebar.open = true
+    sidebar.miniState = true // e.g. the annotation workspace starts collapsed
+    await nextTick()
+    // the default is what an expanded sidebar would show, but it is not marked
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', null])
+
+    sidebar.activate('export') // a click on a rail icon
+    expect([sidebar.miniState, sidebar.activePanelId, sidebar.markedPanelId]).toEqual([false, 'export', 'export'])
+    sidebar.miniState = true
+    expect(sidebar.markedPanelId).toBe('export')
+  })
+
+  it('marks the default panel once the expanded sidebar has shown it (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    const stats = reactive({ ...panel('stats', 0), busy: false })
+    sidebar.register(stats)
+    sidebar.register(panel('export', 1))
+    sidebar.open = true
+    sidebar.miniState = true
+    await nextTick()
+    sidebar.toggleMiniState() // the double chevron
+    expect(sidebar.markedPanelId).toBe('stats')
+    await nextTick()
+    sidebar.toggleMiniState()
+    stats.busy = true // other panel changes keep the mark
+    await nextTick()
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', 'stats'])
+  })
+
+  it('unmarks when a chosen panel gives way to an unseen default while collapsed (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('stats', 0))
+    const removeDetail = sidebar.register(panel('detail', 1))
+    sidebar.activate('detail')
+    sidebar.miniState = true
+    await nextTick()
+    removeDetail()
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', null])
+  })
+
   it('forgets the mini state when the last panel goes', () => {
     const sidebar = useRightSidebarStore()
     const remove = sidebar.register(panel('a'))
