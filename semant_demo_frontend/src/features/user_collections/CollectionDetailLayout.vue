@@ -161,13 +161,70 @@
 
     <q-separator spaced="sm" size="1.7px" />
     <router-view />
+
+    <!-- AI Chat about the collection (#247), on every tab but Annotations, which has its own
+         annotation chat until the two are joined. fill: the conversation scrolls; the
+         controls and the question input stay in view. -->
+    <RightSidebarPanel
+      v-if="collectionChatShown"
+      :id="COLLECTION_CHAT_PANEL_ID"
+      label="AI Chat"
+      icon="forum"
+      :busy="collectionChat.streaming.value"
+      fill
+    >
+      <!-- keyed: another collection gets a fresh panel, so a typed question is not asked about it -->
+      <ScopedChatPanel
+        :key="collectionId"
+        :messages="collectionChat.messages.value"
+        :streaming="collectionChat.streaming.value"
+        scope-label="Asking about this collection"
+        empty-text="Ask about this collection: what its documents say, or its documents, tags and statistics. Answers cite passages as S1, S2…; click one to open it in the Document panel."
+        input-label="Ask about this collection"
+        :suggested-questions="COLLECTION_CHAT_QUESTIONS"
+        :coverage-text="collectionCoverageText"
+        @ask="(question: string) => collectionChat.ask(question)"
+        @stop="collectionChat.stop"
+        @cite="showChatSource"
+        @new-conversation="collectionChat.reset"
+      />
+    </RightSidebarPanel>
+
+    <!-- A cited passage in its document; registered once a citation is opened, so AI Chat stays the default panel. -->
+    <RightSidebarPanel
+      v-if="collectionChatShown && chatSource"
+      :id="COLLECTION_CONTEXT_PANEL_ID"
+      label="Document"
+      icon="menu_book"
+      :order="1"
+      v-slot="{ visible }"
+    >
+      <ChunkContextPanel
+        :visible="visible"
+        :target-chunk-id="chunkContext.target?.chunkId ?? null"
+        :document="chunkContext.document"
+        :chunks="chunkContext.chunks"
+        :has-before="chunkContext.hasBefore"
+        :has-after="chunkContext.hasAfter"
+        :focus-request="chunkContext.focusRequest"
+        :loading="chunkContext.loading"
+        :extending="chunkContext.extending"
+        :error="chunkContext.error"
+        :open-link="chatSourceLink"
+        :target-label="`S${chatSource.label}`"
+        return-label="Return to cited passage"
+        @extend="chunkContext.extend"
+        @reload="chunkContext.load"
+        @return="chunkContext.focus"
+      />
+    </RightSidebarPanel>
   </q-page>
 </template>
 
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { useUserStore } from 'src/features/auth/userStore'
 import { collectionExploreLocation, exploreCollection } from 'src/features/explore/exploreHandoff'
 import { useUserCollectionsStore } from './userCollectionsStore'
@@ -175,6 +232,14 @@ import useColorPicker from 'src/shared/useColorPicker'
 import { collectionRights } from './permissions'
 import BackLink from 'src/shared/ui/BackLink.vue'
 import { overlayOpen } from 'src/shared/overlays'
+import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
+import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
+import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
+import useScopedChat, { type ChatSource, type CollectionChatScope } from 'src/features/chat/useScopedChat'
+import { collectionChatKey } from 'src/features/chat/chatStorage'
+import { collectionCoverageText } from 'src/features/chat/chatCoverage'
+import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
+import { useChunkContext } from 'src/features/documents/useChunkContext'
 
 const $route = useRoute()
 const collectionsStore = useUserCollectionsStore()
@@ -303,6 +368,52 @@ const submitColorEdit = async () => {
 
   closeColor()
 }
+
+// AI Chat about the collection (#247): its passages, searched for each question, and the facts
+// the server's plan asks for. One conversation per collection, kept in this browser for the
+// signed-in user like the document chat (ADR 0012 decision 1); *New conversation* forgets it.
+// Shown once the collection has loaded (its access is checked again on every request). The
+// Annotations tab keeps its own annotation chat for now (#247: joined in a later PR).
+const COLLECTION_CHAT_PANEL_ID = 'collection-chat'
+const COLLECTION_CONTEXT_PANEL_ID = 'collection-chat-context'
+const COLLECTION_CHAT_QUESTIONS = [
+  'What is this collection about?',
+  'Which documents does it hold, and from when?'
+]
+const collectionChatShown = computed(() => collectionLoaded.value && $route.name !== 'collectionAnnotations')
+const collectionChat = useScopedChat((): CollectionChatScope | null =>
+  collectionId.value ? { kind: 'collection', collectionId: collectionId.value } : null, {
+  storageKey: (scope) => userStore.getUserId ? collectionChatKey(String(userStore.getUserId), scope.collectionId) : null
+})
+
+// A citation opens its passage in the Document panel, read through the collection (a document
+// that is not public is readable only through it, #279).
+const rightSidebar = useRightSidebarStore()
+const chunkContext = reactive(useChunkContext())
+const chatSource = shallowRef<ChatSource | null>(null)
+async function showChatSource (source: ChatSource) {
+  chatSource.value = source
+  const opening = chunkContext.open({ documentId: source.documentId, chunkId: source.chunkId, collectionId: collectionId.value })
+  await nextTick() // the panel registers when the first citation is opened
+  rightSidebar.activate(COLLECTION_CONTEXT_PANEL_ID)
+  await opening
+}
+// The collection's document view at the cited passage.
+const chatSourceLink = computed((): RouteLocationRaw | null => {
+  const source = chatSource.value
+  if (!source) return null
+  return {
+    name: 'documentDetailV1',
+    params: { collectionId: collectionId.value, documentId: source.documentId },
+    query: { chunk: source.chunkId, ...(source.order != null ? { order: String(source.order) } : {}) }
+  }
+})
+// A passage belongs to its conversation: another one (another collection or user, *New
+// conversation*, a restored one) closes it. A question adds to the same conversation.
+watch(() => collectionChat.messages.value, () => {
+  chunkContext.clear()
+  chatSource.value = null
+})
 
 onMounted(async () => {
   await fetchCollection(collectionId.value)

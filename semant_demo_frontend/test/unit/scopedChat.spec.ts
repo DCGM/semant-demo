@@ -3,7 +3,7 @@ import { effectScope, nextTick, ref } from 'vue'
 
 import { SummaryLength } from 'src/generated/api'
 import useScopedChat, { chatTokens, historyTurns, type ChatMessage, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
-import { documentChatKey, loadConversation } from 'src/features/chat/chatStorage'
+import { collectionChatKey, documentChatKey, loadConversation } from 'src/features/chat/chatStorage'
 import { muteConsole } from './console'
 
 // Document chat (#248) and Search chat (#245), ADR 0012: the composable's stream handling,
@@ -336,6 +336,77 @@ describe('useScopedChat', () => {
     await asking
 
     expect([chat.messages.value, chat.streaming.value]).toEqual([[], false])
+  })
+
+  describe('collection chat (#247)', () => {
+    beforeEach(() => localStorage.clear())
+    afterEach(() => localStorage.clear())
+
+    function mountCollectionChat () {
+      const collectionId = ref('c1')
+      const scope = effectScope()
+      const chat = scope.run(() => useScopedChat(() => ({ kind: 'collection' as const, collectionId: collectionId.value }), {
+        storageKey: (s) => collectionChatKey('u1', s.collectionId)
+      }))!
+      return { chat, collectionId, scope }
+    }
+
+    async function answerAbout (chat: { ask: (text: string) => Promise<void> }, text: string) {
+      const asking = chat.ask(text)
+      await flush()
+      const stream = streams[streams.length - 1]
+      stream.push({ event: 'delta', text: 'Letters [doc1].' })
+      stream.push({ event: 'sources', sources: [wireSource(1, 'k1')] })
+      stream.push({
+        event: 'end', coverage: 'retrieved', used_chunks: 3, total_chunks: 200, retrieval: 'search', facts: ['stats', 'documents']
+      })
+      stream.close()
+      await asking
+    }
+
+    it('asks the collection\'s route without a selection and keeps the facts the answer read', async () => {
+      const { chat } = mountCollectionChat()
+
+      const asked = chat.ask('Which documents?', {
+        kind: 'selection', tag: null, request: { kind: 'selection', chunkId: 'k1', start: 3, end: 9 }
+      })
+      await flush()
+      streams[0].push({ event: 'delta', text: 'Two.' })
+      streams[0].push({ event: 'sources', sources: [] })
+      streams[0].push({ event: 'end', coverage: 'retrieved', used_chunks: 0, total_chunks: 200, retrieval: null, facts: ['documents'] })
+      streams[0].close()
+      await asked
+
+      expect(requests[0].url).toMatch(/\/user_collections\/c1\/chat$/)
+      expect(requests[0].body).toEqual({ question: 'Which documents?', history: [] })
+      expect(chat.messages.value[0].focus).toBeUndefined()
+      expect(chat.messages.value[1].coverage).toEqual({ coverage: 'retrieved', usedChunks: 0, totalChunks: 200, facts: ['documents'] })
+    })
+
+    it('keeps one conversation per collection in the browser, apart from another collection\'s', async () => {
+      const first = mountCollectionChat()
+      await answerAbout(first.chat, 'Q1')
+      expect(loadConversation(collectionChatKey('u1', 'c1'))?.[1].coverage?.facts).toEqual(['stats', 'documents'])
+
+      first.collectionId.value = 'c2'
+      await nextTick()
+      expect(first.chat.messages.value).toEqual([])
+      first.scope.stop()
+
+      const { chat } = mountCollectionChat()
+      expect(chat.messages.value.map(m => m.text)).toEqual(['Q1', 'Letters [doc1].'])
+    })
+
+    it('has no summaries: a summary is refused without a request', async () => {
+      const logged = muteConsole('error')
+      const { chat } = mountCollectionChat()
+
+      await chat.summarize(SummaryLength.short)
+
+      expect(requests).toEqual([])
+      expect(chat.messages.value[1].status).toBe('error')
+      expect(logged).toHaveBeenCalled()
+    })
   })
 
   describe('summarize', () => {
