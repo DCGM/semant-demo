@@ -59,10 +59,13 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   // The user expanding the sidebar shows the default panel, and from then on it is marked.
   const markedPanelId = computed(() => expanded.value || chosen.value ? activePanelId.value : null)
 
+  // a default panel the user already saw expanded stays marked
   function useDefault () {
-    activePanelId.value = fallbackId()
+    const id = fallbackId()
+    const seen = activeIsDefault && chosen.value && activePanelId.value === id
+    activePanelId.value = id
     activeIsDefault = true
-    chosen.value = false
+    chosen.value = seen
   }
 
   // the user expanded the sidebar: the panel shown is from then on marked on the rail
@@ -122,10 +125,7 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   watch(sortedPanels, () => {
     const active = sortedPanels.value.find(p => p.id === activePanelId.value)
     if (!active || active.disabled || activeIsDefault) {
-      // the default panel that was already shown stays marked
-      const seen = activeIsDefault && chosen.value && active?.id === fallbackId()
       useDefault()
-      if (seen) chosen.value = true
     }
   })
 

@@ -125,6 +125,18 @@ describe('rightSidebarStore', () => {
     expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', 'stats'])
   })
 
+  it('keeps the seen default marked when a later panel registers, also after the header toggle (#898)', () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('stats', 0))
+    sidebar.toggleOpen() // the header's toggle (phones)
+    expect(sidebar.markedPanelId).toBe('stats')
+    sidebar.toggleOpen()
+    sidebar.register(panel('export', 1)) // the default stays, so does its mark
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', 'stats'])
+    sidebar.register(panel('first', -1)) // a new default the user has not seen is not marked
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['first', null])
+  })
+
   it('does not mark the default when the page collapses a sidebar that started expanded (#898)', async () => {
     const sidebar = useRightSidebarStore()
     sidebar.register(panel('stats', 0))
