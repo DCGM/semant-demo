@@ -1,15 +1,17 @@
 # Contributing to SemANT
 
 These rules apply to humans and agents. `main` is the base and target for routine PRs.
-New contributors: [Start here](docs/START_HERE.md). Issue preparation and ownership:
+New contributors: the [README](README.md#documentation) routes by task, and
+[DEVELOPMENT.md](docs/DEVELOPMENT.md#1-quick-start-the-seeded-local-application) sets up the
+local application and tests. Issue preparation and ownership:
 [Issue workflow](docs/ISSUE_WORKFLOW.md). This file is the shared implementation contract;
 linked guides hold task-specific procedures, not additional mandatory reading for every PR.
 
 ## 1. Working on a change
 
 Read the affected code, callers and tests, the module map and relevant feature sections of
-[ARCHITECTURE.md](docs/ARCHITECTURE.md), and applicable constraints in
-[TARGET_ARCHITECTURE.md](docs/TARGET_ARCHITECTURE.md), [ADRs](docs/adr/README.md) and
+[ARCHITECTURE.md](docs/ARCHITECTURE.md), and applicable constraints in its
+[design principles](docs/ARCHITECTURE.md#design-principles), the [ADRs](docs/adr/README.md) and
 [active follow-ups](docs/TODO.md). Do not read unrelated guides by default or treat
 [historical plans](docs/archive/refactor-2026/README.md) as current acceptance criteria.
 Resolve material uncertainty before implementation; do not reopen confirmed decisions

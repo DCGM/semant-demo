@@ -1,10 +1,10 @@
 # Architecture
 
-This document describes the implemented application architecture. Ongoing design
-principles are in [TARGET_ARCHITECTURE.md](TARGET_ARCHITECTURE.md), adopted
-decisions in the [ADRs](adr/README.md), and outstanding work in
-[TODO.md](TODO.md). Historical design and delivery records are
-[archived](archive/refactor-2026/README.md).
+This document describes the implemented application architecture and the
+[design principles](#design-principles) it keeps. Adopted decisions and their reasons are in
+the [ADRs](adr/README.md), and outstanding work is in [TODO.md](TODO.md). Historical design and
+delivery records are [archived](archive/refactor-2026/README.md), including the original
+[target architecture](archive/refactor-2026/TARGET_ARCHITECTURE.md) of the 2026 refactor.
 
 ## System Overview
 
@@ -51,6 +51,75 @@ Which store holds what: [DATABASE.md](DATABASE.md). Deployed endpoints, ports an
 legacy Gemma embedding service (`embedding_service/`, below): [DEPLOYMENT.md](DEPLOYMENT.md). The
 Kramerius metadata mirror (external PostgreSQL) is read only by maintenance commands
 ([DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)), not by the running application.
+
+### Repository layout
+
+| Directory | Contents |
+|---|---|
+| `semant_demo_backend/` | the FastAPI application (`semant_demo/`, [module map](#module-map)), its maintenance commands (`semant_demo/maintenance/`, [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)) and tests (`tests/`, `tests/integration/`) |
+| `semant_demo_frontend/` | the Vue/Quasar SPA ([Frontend](#3-frontend-semant_demo_frontend)); `src/generated/` is the generated API client |
+| `data_tools/` | offline corpus tools run by maintainers: `embedder/` (chunk vectors) and `meta_data_enrichment/` (chunk classification) |
+| `deploy/` | Docker Compose stacks, Dockerfiles and environment templates ([deploy/README.md](../deploy/README.md)) |
+| `embedding_service/` | the former Gemma embedding service, not deployed ([below](#1-embedding-service-embedding_service)) |
+| `weaviate_utils/` | older standalone Weaviate scripts, some destructive ([below](#4-weaviate--utilities-repository-root-weaviate_utils)) |
+| `scripts/` | development and CI helpers: the throwaway test Weaviate, lock and dependency checks, the documentation link check |
+| `docs/` | the guides; `docs/adr/` the decisions, `docs/archive/` historical records |
+
+### Following one feature through the code: Search
+
+Every feature has the same shape: backend `features/<feature>/`, frontend
+`src/features/<feature>/`, external clients in backend `adapters/`. Authentication lives in
+backend `users/`, and request dependency providers in `routes/dependencies.py`. For Search:
+
+1. The page is `semant_demo_frontend/src/features/search/SearchPage.vue`; navigation is in
+   `src/router/routes.ts`.
+2. Requests go through `src/shared/api/` and the generated TypeScript client
+   (`src/generated/api/`, regenerated with `make api-generate`, **never edited by hand**). The
+   backend's OpenAPI schema (`/docs` on a running backend) is the authoritative API description.
+3. `main.py` creates the FastAPI application; `routes/__init__.py` registers
+   `features/search/routes.py`.
+4. `features/search/service.py` checks access and coordinates retrieval; the Weaviate adapter
+   `adapters/weaviate/search.py` runs the queries ([Search Pipeline](#search-pipeline)).
+5. Tests: start with `tests/test_search_service.py`; real-store tests are under
+   `tests/integration/`, browser tests under `semant_demo_frontend/test/e2e/`. Which to run:
+   the [testing contract](../CONTRIBUTING.md#4-testing-contract).
+
+## Design principles
+
+These principles describe established architectural constraints. Do not change confirmed
+architectural decisions incidentally in a feature PR. Resolve material changes with a
+maintainer and update the applicable decisions and documentation.
+
+- **One feature-oriented application.** One FastAPI application organized by feature, with
+  explicit request dependencies and application-lifespan resources; storage and external
+  provider calls belong in `adapters/`. Add layers or interfaces only for a demonstrated problem
+  ([ADR 0001](adr/0001-simple-feature-monolith.md)).
+- **Services authorize.** Services enforce collection- and resource-level rights; routes do not
+  ([ADR 0007](adr/0007-access-and-collaboration.md) defines what shared users may change).
+- **Annotations are spans.** Annotations are stored in Weaviate as spans only, in one tenant per
+  collection; chunks hold no tag projection ([ADR 0013](adr/0013-no-chunk-tag-references.md)).
+- **Partial writes are reported, not rolled back.** A write whose later steps (derived data,
+  vectors) fail is answered as **partial**, not as a success
+  ([ADR 0002](adr/0002-best-effort-writes.md)).
+- **AI work is request-scoped.** Proposal generation streams progressive results and can be
+  cancelled; there is no implicit durable job system
+  ([ADR 0003](adr/0003-request-scoped-ai.md); durable bulk jobs were not planned,
+  [#43](https://github.com/DCGM/semant-demo/issues/43)). Suggestion runs keep a persistent
+  history, not a job queue ([ADR 0010](adr/0010-annotation-provenance-and-edit-versions.md)).
+  Concurrency across several AI requests is an accepted limit
+  ([#227](https://github.com/DCGM/semant-demo/issues/227), [TODO.md](TODO.md)).
+- **Source text is canonical.** Corpus text, document ids and UTF-16 span coordinates are
+  preserved. Line-level text-to-scan correspondence comes from stored PAGE-derived layout files
+  and chunk anchors ([PAGE_LAYOUT.md](PAGE_LAYOUT.md)); stored polygons or other geometry are
+  future work ([ADR 0006](adr/0006-context-and-text.md)).
+- **Frontend state is partitioned.** State is kept per user, collection and document, and late
+  responses are rejected. The Search chat's scope is decision Q3 of the
+  [ADR index](adr/README.md#confirmed-decisions).
+- **Data repair is reviewed maintenance.** Data and index repairs are explicit, reviewed
+  maintenance commands ([DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)), not application behavior.
+- **Tests and CI gate `main`.** Deterministic offline fast tests, real-store integration tests
+  and small browser smoke tests; passing CI and the generated API client drift check are
+  required before merging to protected `main` ([CONTRIBUTING](../CONTRIBUTING.md)).
 
 ## Component Details
 
