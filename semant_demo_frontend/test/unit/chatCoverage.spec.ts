@@ -59,5 +59,7 @@ describe('collectionCoverageText', () => {
       "No passage of the 300 in the collection was found for this question. Also read the collection's statistics and documents list.")
     expect(text(0, null, ['stats', 'tags', 'documents'])).toBe("Based on the collection's statistics, tags and documents list.")
     expect(text(0, null)).toBe("Based on the collection's name and description only.")
+    expect(collectionCoverageText({ coverage: 'retrieved', usedChunks: 0, totalChunks: 0, retrieval: 'search', facts: ['stats'] }))
+      .toBe("The collection has no passages to search. Also read the collection's statistics.")
   })
 })

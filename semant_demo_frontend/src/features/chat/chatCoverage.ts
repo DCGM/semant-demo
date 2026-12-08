@@ -63,6 +63,7 @@ export function collectionCoverageText (coverage: ChatCoverage): string {
   const read = facts.length ? `the collection's ${factList(facts)}` : ''
   if (!retrieval) return read ? `Based on ${read}.` : "Based on the collection's name and description only."
   const also = read ? ` Also read ${read}.` : ''
+  if (total === 0) return `The collection has no passages to search.${also}`
   if (used === 0) return `No passage of the ${total} in the collection was found for this question.${also}`
   return `Based on ${plural(used, 'passage')} found for this question, of the ${total} in the collection.${also}`
 }
