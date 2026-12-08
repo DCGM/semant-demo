@@ -38,7 +38,10 @@ These are deliberate test cases, not assumptions about production text:
 
 - **Decomposed (NFD) characters.** `letters_2` writes `Zdeňku` with `n` + combining caron
   (U+030C), and `gazette_1` writes `Café` with `e` + combining acute accent (U+0301). Do not
-  compare them with precomposed literals unless the test normalizes both sides.
+  compare them with precomposed literals unless the test normalizes both sides. The fake
+  embedder hashes the exact text, so normalizing a query before embedding changes its vector:
+  a vector test that searches one of these chunks by its own decomposed text would no longer
+  find it (#927).
 - **Non-BMP character.** `letters_2` ends with 😀 (U+1F600), one Python code point but two
   JavaScript UTF-16 code units.
 - **Span offsets** are Python code-point indices. Every fixture span ends before any non-BMP

@@ -1,6 +1,8 @@
 # ADR 0009 - Derived annotation text, positions and vectors
 
-Status: proposed with #328 (implementation in review); store rollout pending an operator step.
+Status: accepted and implemented (#328, #463). Schema and backfill on production and the
+shared test store since 2026-10-25 ([deployment record](https://github.com/DCGM/semant-demo/issues/328#issuecomment-6397032790));
+another store needs the operator steps in [DATA_MAINTENANCE.md](../DATA_MAINTENANCE.md#annotation-derived-data-annotation_enrichment-328).
 Amended 2026-10-23 by #463: absolute document positions from stored chunk positions replace
 continuity segments, and span writes read only the chunks around the span.
 Date: 2026-10-18. Refines ADR 0006 (canonical text) and ADR 0008 (annotation storage) for the

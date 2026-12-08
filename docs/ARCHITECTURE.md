@@ -1,43 +1,125 @@
 # Architecture
 
-This document describes the implemented application architecture. Ongoing design
-principles are in [TARGET_ARCHITECTURE.md](TARGET_ARCHITECTURE.md), adopted
-decisions in the [ADRs](adr/README.md), and outstanding work in
-[TODO.md](TODO.md). Historical design and delivery records are
-[archived](archive/refactor-2026/README.md).
+This document describes the implemented application architecture and the
+[design principles](#design-principles) it keeps. Adopted decisions and their reasons are in
+the [ADRs](adr/README.md), and outstanding work is in [TODO.md](TODO.md). Historical design and
+delivery records are [archived](archive/refactor-2026/README.md), including the original
+[target architecture](archive/refactor-2026/TARGET_ARCHITECTURE.md) of the 2026 refactor.
 
 ## System Overview
 
-One FastAPI backend and one Vue/Quasar frontend, alongside separately deployed services
-(Weaviate, the embedding service, Ollama, Topicer) and external AI APIs:
+One FastAPI backend and one Vue/Quasar frontend. The backend owns all application state in two
+stores and calls separately deployed services and external AI APIs:
 
 ```mermaid
 flowchart TB
-    subgraph User
-        Browser[Browser - Vue/Quasar SPA]
+    Browser["Browser - Vue/Quasar SPA"]
+
+    subgraph App["Application"]
+        BE["Backend API<br/>(FastAPI)"]
     end
 
-    subgraph Services
-        BE["Backend API<br/>(FastAPI :8000)"]
-        EMB["Embedding Service<br/>(FastAPI :8001)"]
-        WV["Weaviate<br/>(:8080 HTTP / :50051 gRPC)"]
-        OLLAMA["Ollama<br/>(:11434)"]
+    subgraph Stores["Durable state (owned by the backend)"]
+        WV["Weaviate<br/>documents, chunks, vectors, tags,<br/>user collections, annotation tenants"]
+        SQL["SQL database (SQLite tasks.db)<br/>users, feedback, LLM allowance ledger,<br/>AI run history, attributes, saved filters"]
+        PAGES["Page assets (files)<br/>scans, layout files, thumbnails"]
     end
 
-    subgraph External
-        OPENAI[OpenAI API]
-        GOOGLE[Google Gemini API]
-        DDG[DuckDuckGo - web search]
+    subgraph Services["Separately deployed services"]
+        EMB["Embedder<br/>(OpenAI-compatible; deployed: Qwen3 on vLLM)"]
+        TOP["Topicer<br/>(AI span suggestions)"]
+        OLLAMA["Ollama (optional LLM tiers)"]
     end
 
-    Browser -- "REST /api/*" --> BE
-    BE -- "POST /embed_query, /embed_documents" --> EMB
-    BE -- "gRPC + HTTP" --> WV
-    BE -- "chat/generate" --> OLLAMA
-    BE -- "chat.completions" --> OPENAI
-    BE -- "generateContent" --> GOOGLE
-    BE -- "DDGS search" --> DDG
+    subgraph External["External APIs"]
+        LLM["LLM APIs<br/>(OpenAI-compatible, Google Gemini)"]
+        DDG["DuckDuckGo - web search (RAG)"]
+    end
+
+    Browser -- "REST / NDJSON /api/*" --> BE
+    BE --> WV
+    BE --> SQL
+    BE -- "reads" --> PAGES
+    BE -- "embeddings" --> EMB
+    BE -- "suggestions" --> TOP
+    BE -- "chat / generate" --> OLLAMA
+    BE -- "chat / generate" --> LLM
+    BE -- "search" --> DDG
 ```
+
+Which store holds what: [DATABASE.md](DATABASE.md). Deployed endpoints, ports and the optional
+legacy Gemma embedding service (`embedding_service/`, below): [DEPLOYMENT.md](DEPLOYMENT.md). The
+Kramerius metadata mirror (external PostgreSQL) is read only by maintenance commands
+([DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)), not by the running application.
+
+### Repository layout
+
+| Directory | Contents |
+|---|---|
+| `semant_demo_backend/` | the FastAPI application (`semant_demo/`, [module map](#module-map)), its maintenance commands (`semant_demo/maintenance/`, [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)) and tests (`tests/`, `tests/integration/`) |
+| `semant_demo_frontend/` | the Vue/Quasar SPA ([Frontend](#3-frontend-semant_demo_frontend)); `src/generated/` is the generated API client |
+| `data_tools/` | offline corpus tools run by maintainers: `embedder/` (chunk vectors) and `meta_data_enrichment/` (chunk classification) |
+| `deploy/` | Docker Compose stacks, Dockerfiles and environment templates ([deploy/README.md](../deploy/README.md)) |
+| `embedding_service/` | the former Gemma embedding service, not deployed ([below](#1-embedding-service-embedding_service)) |
+| `weaviate_utils/` | older standalone Weaviate scripts, some destructive ([below](#4-weaviate--utilities-repository-root-weaviate_utils)) |
+| `scripts/` | development and CI helpers: the throwaway test Weaviate, lock and dependency checks, the documentation link check |
+| `docs/` | the guides; `docs/adr/` the decisions, `docs/archive/` historical records |
+
+### Following one feature through the code: Search
+
+Every feature has the same shape: backend `features/<feature>/`, frontend
+`src/features/<feature>/`, external clients in backend `adapters/`. Authentication lives in
+backend `users/`, and request dependency providers in `routes/dependencies.py`. For Search:
+
+1. The page is `semant_demo_frontend/src/features/search/SearchPage.vue`; navigation is in
+   `src/router/routes.ts`.
+2. Requests go through `src/shared/api/` and the generated TypeScript client
+   (`src/generated/api/`, regenerated with `make api-generate`, **never edited by hand**). The
+   backend's OpenAPI schema (`/docs` on a running backend) is the authoritative API description.
+3. `main.py` creates the FastAPI application; `routes/__init__.py` registers
+   `features/search/routes.py`.
+4. `features/search/service.py` checks access and coordinates retrieval; the Weaviate adapter
+   `adapters/weaviate/search.py` runs the queries ([Search Pipeline](#search-pipeline)).
+5. Tests: start with `tests/test_search_service.py`; real-store tests are under
+   `tests/integration/`, browser tests under `semant_demo_frontend/test/e2e/`. Which to run:
+   the [testing contract](../CONTRIBUTING.md#4-testing-contract).
+
+## Design principles
+
+These principles describe established architectural constraints. Do not change confirmed
+architectural decisions incidentally in a feature PR. Resolve material changes with a
+maintainer and update the applicable decisions and documentation.
+
+- **One feature-oriented application.** One FastAPI application organized by feature, with
+  explicit request dependencies and application-lifespan resources; storage and external
+  provider calls belong in `adapters/`. Add layers or interfaces only for a demonstrated problem
+  ([ADR 0001](adr/0001-simple-feature-monolith.md)).
+- **Services authorize.** Services enforce collection- and resource-level rights; routes do not
+  ([ADR 0007](adr/0007-access-and-collaboration.md) defines what shared users may change).
+- **Annotations are spans.** Annotations are stored in Weaviate as spans only, in one tenant per
+  collection; chunks hold no tag projection ([ADR 0013](adr/0013-no-chunk-tag-references.md)).
+- **Partial writes are reported, not rolled back.** A write whose later steps (derived data,
+  vectors) fail is answered as **partial**, not as a success
+  ([ADR 0002](adr/0002-best-effort-writes.md)).
+- **AI work is request-scoped.** Proposal generation streams progressive results and can be
+  cancelled; there is no implicit durable job system
+  ([ADR 0003](adr/0003-request-scoped-ai.md); durable bulk jobs were not planned,
+  [#43](https://github.com/DCGM/semant-demo/issues/43)). Suggestion runs keep a persistent
+  history, not a job queue ([ADR 0010](adr/0010-annotation-provenance-and-edit-versions.md)).
+  Concurrency across several AI requests is an accepted limit
+  ([#227](https://github.com/DCGM/semant-demo/issues/227), [TODO.md](TODO.md)).
+- **Source text is canonical.** Corpus text, document ids and UTF-16 span coordinates are
+  preserved. Line-level text-to-scan correspondence comes from stored PAGE-derived layout files
+  and chunk anchors ([PAGE_LAYOUT.md](PAGE_LAYOUT.md)); stored polygons or other geometry are
+  future work ([ADR 0006](adr/0006-context-and-text.md)).
+- **Frontend state is partitioned.** State is kept per user, collection and document, and late
+  responses are rejected. The Search chat's scope is decision Q3 of the
+  [ADR index](adr/README.md#confirmed-decisions).
+- **Data repair is reviewed maintenance.** Data and index repairs are explicit, reviewed
+  maintenance commands ([DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)), not application behavior.
+- **Tests and CI gate `main`.** Deterministic offline fast tests, real-store integration tests
+  and small browser smoke tests; passing CI and the generated API client drift check are
+  required before merging to protected `main` ([CONTRIBUTING](../CONTRIBUTING.md)).
 
 ## Component Details
 
@@ -192,7 +274,7 @@ A `Config` class that reads settings once, at construction, from the process env
 - **Document chat** — `DOCUMENT_CHAT_WHOLE_MAX_CHUNKS` (100, 0 to 200), `DOCUMENT_CHAT_EVIDENCE_TOKENS` (10000, 1000 to 40000) and `DOCUMENT_CHAT_HISTORY_TOKENS` (8000, 0 to 40000): when a document is sent whole, how many tokens of passages are chosen for a question otherwise, and the history budget (*Document chat* below, #843)
 - **Search vectors** — `SEARCH_VECTORS_CONFIG` (the configured Weaviate named vectors and their query embedding; see *Search vectors* below) and `EMBEDDING_API_KEY` (bearer key of OpenAI-compatible embedding endpoints; empty sends none); `EMBEDDING_SERVICE_HOST` / `_PORT` locate the embedding service
 - **RAG** — config directory path
-- **Annotation vector** — `ANNOTATION_VECTOR_CONFIG` (default `configs/annotation_vector_qwen.yaml`, empty: none): the contextual vector of span annotations ([below](#annotation-derived-data-328))
+- **Annotation vector** — `ANNOTATION_VECTOR_CONFIG` (default `configs/annotation_vector_qwen.yaml`, empty: none): the contextual vector of span annotations ([below](#annotation-derived-data-328-463))
 - **Annotation tenants** — `ANNOTATION_TENANT_TOUCH_SECONDS` (60), `ANNOTATION_TENANT_IDLE_SECONDS` (3600) and `ANNOTATION_TENANT_DEACTIVATION_ENABLED` (false) for the recorded tenant use and the idle deactivation ([below](#annotation-storage-one-tenant-per-collection-327))
 - **AI assistance** — `TOPICER_URL` / `TOPICER_CONFIG_NAME` / `TOPICER_TIMEOUT` for the external Topicer span-proposal service, `TOPICER_MAX_CHUNKS_PER_TAG` (40) and `TOPICER_RESERVE_USD_PER_CHUNK` ($0.005) for its per-tag limit and daily-allowance reservations ([below](#daily-llm-allowances-featuresquota-adapterssqlquotapy)); `SPAN_CHAT_TEMPERATURE`, `SPAN_CHAT_MAX_TOKENS`, `SPAN_CHAT_CONTEXT_CHARS`, `SPAN_CHAT_HISTORY_LIMIT` for the "discuss this span" chat (its model is the `span_chat` tier)
 
@@ -315,7 +397,7 @@ sequenceDiagram
     participant LLM as LLM
 
     FE->>BE: POST /api/search {query, type, vector?, filters...}
-    Note over BE: resolve the search vector (default if none), check collection and tag access, validate filters
+    Note over BE: resolve the search vector (default if none), check collection access, validate filters
     alt hybrid or vector search
         BE->>EMB: embed the query with the vector's model
         EMB-->>BE: embedding vector

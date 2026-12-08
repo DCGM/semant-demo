@@ -18,7 +18,7 @@ the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
 | **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
-| **Collection chat** (#247) | collection pages (panel: second PR of #247) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
+| **Collection chat** (#247) | collection pages but Annotations (AI Chat panel; Annotations: a later PR of #247) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
 
 Not chats, but related:
 
@@ -88,6 +88,35 @@ Rules every chat follows:
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
 | Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant |
+
+### Search chat: results, evidence, context and citations
+
+Five things are kept apart in the Search chat ([ADR 0006](adr/0006-context-and-text.md#search-chat---confirmed),
+[ADR 0012](adr/0012-contextual-chat.md) decision 3):
+
+1. **Allowed result set** (the scope): the selected results, or, with none selected, all the
+   search's results (its whole ranking, also those not loaded). The server reads them again
+   under the search's criteria and collection; it never reruns the query or adds other results.
+2. **Evidence**: the results an answer is given and may cite. Up to 20 results: all of them, the
+   first that fit. More: the results a planning call finds within the set, or its best-ranked
+   ones (*plan once*, below). A summary: the first 20.
+3. **Context neighbours**: when the plan searched, each found result comes with one neighbouring
+   chunk on each side from its document, shown as its `Before:` / `After:` text (user decision,
+   #930). A neighbour need not be a result nor match the search's filters, but is read only from
+   the document's scope for the search (the collection's chunks of the document, or a public
+   document's). It is not numbered, so a fact from it cites its result; it never joins the
+   result set or the selection. Up to 20 results and the `top` action read no neighbours.
+4. **Citation target**: always a result of the set (`S1`, `S2`… in the panel).
+5. **UI selection and focus**: clicking a citation scrolls to and highlights its result (on wide
+   screens) and opens it in the Document panel; a result not loaded only opens there. It never
+   checks or unchecks a result: only the user changes the selection, and that is a scope change.
+
+Example: a search filtered to Hungarian returns 50 ranked results, with none selected.
+With the default threshold of 20, a question may trigger the `search` action within those
+results. If it finds a Hungarian passage followed by a Czech chunk in the document's
+scope, the Czech text may be given to the model as context. The answer cites the Hungarian
+result for a fact from the Czech text; the Czech chunk does not become a result, a source
+of its own or part of the selection.
 
 ## Strategies
 
@@ -200,6 +229,9 @@ announced once to screen readers, and the streamed answer's Markdown is rendered
 - **Search chat:** in memory only; a new search or selection starts a new one.
 - **Document chat:** kept in this browser per signed-in user and document of a collection (the
   20 most recently used, 30 days, removed on sign-out; `chatStorage.ts`).
+- **Collection chat:** the same, one per collection (`collectionChatKey`), and the same on every
+  collection tab that shows it; the 20 most recently used count the document and collection
+  conversations together.
 - **Span discussion and Chat assistant:** in memory, sent whole with each question; the server
   uses the last `SPAN_CHAT_HISTORY_LIMIT` or `RAG_HISTORY_LIMIT` messages. The dialog's
   conversation ends when it closes. The annotation workspace keeps one conversation per

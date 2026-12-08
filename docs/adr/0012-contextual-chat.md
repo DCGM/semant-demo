@@ -1,9 +1,18 @@
 # ADR 0012 - Contextual chat in the right sidebar
 
-Status: proposed with #243. Product decisions made by a maintainer on 2026-11-02; the
-technical contract below is the target. Delivery starts with a small document chat
-prototype (#248, see Delivery); this ADR is refined from what users say about it before
-Search and collection chat are built.
+Status: accepted (proposed with #243; product decisions made by a maintainer on 2026-11-02,
+later amendments dated below). Implementation is partial:
+
+| Part | State |
+|---|---|
+| Document chat and summary (#248, #843, #651) | implemented |
+| Search chat and summary (#245, #931, #651) | implemented |
+| Collection chat (#247) | implemented (#949 backend, plan once, not model tools; sidebar panel on the collection pages but Annotations); the Annotations tab planned |
+
+The current behaviour is described in [CHAT.md](../CHAT.md); where this ADR's technical
+contract below differs from it (it was written as the target before delivery), CHAT.md and
+the code are current.
+
 Date: 2026-11-02. Parent: #104. Refines ADR 0003 (request-scoped AI) and ADR 0006 (search
 chat scope) without changing the confirmed Q3 decision; implemented by #245 (Search),
 #247 (collection) and #248 (document).
@@ -63,6 +72,9 @@ the backend. Already in place:
      more searches only within them (one planning call: queries within the results, or their
      best-ranked ones) and the answer says how many it used. A summary is of the first 20
      (2026-12-04). *Load more* does not change the scope.
+   - A question that searches within the results may show a found result with its
+     neighbouring chunks as that result's context, not as further results (ADR 0006
+     amendment, #930); see [CHAT.md](../CHAT.md#search-chat-results-evidence-context-and-citations).
    - A citation shows its result and opens it in the Document panel; it never selects the
      result, which would change the scope.
    - Any selection change is a scope change (decision 1), including unchecking the last
@@ -72,7 +84,9 @@ the backend. Already in place:
    - **Summary is part of the chat** (maintainer, 2026-11-11; this replaces "the Summary
      panel stays a separate tool" with a *Discuss in chat* action). One *AI Chat* panel on
      Search and in the document reader: the suggested messages *Summarize briefly* and
-     *Summarize in detail* (always shown) summarize exactly the chat's scope, and the
+     *Summarize in detail* (always shown) summarize the chat's scope (bounded: a search
+     summary reads its first 20 results, a document summary the document's first
+     `chunk_limit` chunks in the collection, each saying when it covers only part), and the
      summary is the conversation's answer to that message, its citations the answer's
      sources, so follow-up questions ask about it. Each page also suggests a few questions
      of its own while the conversation is empty. The summary scopes Focused/Broader/Extensive are gone; the document summary
@@ -203,8 +217,9 @@ the backend. Already in place:
 - A scope change, a new question replacing a running one, or unmount aborts the request
   through `createContextGuard()`; a late event cannot reach the new conversation. After a
   scope change the panel keeps the old messages with the notice of decision 1.
-- Citations use the conversation-wide `S` labels of #246. Search: a citation selects its
-  result and opens it in the Document panel (#244). Collection: the Document panel, with a
+- Citations use the conversation-wide `S` labels of #246. Search: a citation scrolls to and
+  highlights its result and opens it in the Document panel (#244); it never changes the
+  selection, which would change the scope (decision 3). Collection: the Document panel, with a
   link to open the document in the reader. Document: the reader scrolls to the chunk and
   highlights it, as summary citations do (#249), without touching an open annotation or
   selection.

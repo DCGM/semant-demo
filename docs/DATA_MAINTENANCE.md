@@ -440,13 +440,16 @@ python -m semant_demo.maintenance.chunk_titles --write --confirm-endpoint HOST:P
   the command again, which may generate a few titles again.
 - **Selection.** By default every chunk without a title, whichever way it was added: a pass over
   all chunks in id order that checks the stored title in the command (no filter on `title`,
-  which the `word` tokenization of production's `Chunks.title` refuses for an empty value). No
-  document list is needed after an import ([#596](https://github.com/DCGM/semant-demo/issues/596)).
-  On a store with older untitled chunks (the backlog,
-  [#87](https://github.com/DCGM/semant-demo/issues/87)) the default covers them too: read the
-  selection size from `--check` first. `--documents`/`--documents-from FILE` (one id per line;
-  a document of any number of chunks, #937) and `--chunks`/`--chunks-from` optionally narrow the
-  selection; `--regenerate` (explicit
+  which the `word` tokenization of production's `Chunks.title` refuses for an empty value). On a
+  store with older untitled chunks (the backlog,
+  [#87](https://github.com/DCGM/semant-demo/issues/87)) the default covers them too, so use it
+  only for a deliberate backlog run and read the selection size from `--check` first.
+  `--documents`/`--documents-from FILE` (one id per line; a document of any number of chunks,
+  #937) and `--chunks`/`--chunks-from` narrow the selection. **After an import, pass the import's
+  list** (`--documents-from CHECKPOINT.documents.txt`,
+  [runbook](INGESTION_RUNBOOK.md#5-chunk-titles-chunk_titles)), so that the run titles only the
+  imported documents' chunks (#956; the default without a list, #596, would title the backlog
+  too); `--regenerate` (explicit
   selection only) also replaces existing titles. Chunks that have a title are otherwise skipped,
   so a rerun makes no model calls. If a per-chunk marker of completed stages is introduced
   ([#590](https://github.com/DCGM/semant-demo/issues/590)), the default may select by it
@@ -894,7 +897,7 @@ flowchart LR
   ingest["chunk_ingest --write"] --> meta["metadata_sync<br/>--document-ids"]
   meta --> year["chunk_year<br/>--document-ids"]
   meta --> vis["chunk_document_public<br/>--document-ids"]
-  meta --> titles["chunk_titles"]
+  meta --> titles["chunk_titles<br/>--documents-from"]
   ingest --> emb["data_tools/embedder"]
   vis --> cls["data_tools/<br/>meta_data_enrichment"]
   cls --> sum["chunk_summaries<br/>--document-ids"]
@@ -915,17 +918,24 @@ flowchart LR
    (`public`) to the chunks, which the import created not public
    ([visibility](#document-visibility-on-chunks-chunk_document_public-793)); it needs the
    metadata too.
-3. `chunk_titles --write` generates the new chunks' titles (every untitled chunk; no document
-   list); after `metadata_sync`, since it uses the document titles
-   ([Chunk titles](#chunk-titles-chunk_titles-575)). It defers the chunks of documents that are
-   not public (e.g. an `unresolved` one) unless `--include-restricted-documents` is given.
+3. `chunk_titles --write --documents-from CHECKPOINT.documents.txt` generates the titles of the
+   listed documents' untitled chunks; after `metadata_sync`, since it uses the document titles
+   ([Chunk titles](#chunk-titles-chunk_titles-575)). Without the list it selects every untitled
+   chunk in the store, including older chunks outside the import (#87), and sends them all to the
+   model. It defers the chunks of documents that are not public (e.g. an `unresolved` one) unless
+   `--include-restricted-documents` is given.
 4. `data_tools/embedder` (with `--confirm-endpoint`) computes the `Qwen3_Embedding_0_6B`
    vectors; until then the new chunks are missing from vector and hybrid search. It reads only
    the chunks whose `haveVector` lacks the name (#816), which the import leaves without a list,
    and adds the name with each vector; the store needs the property
    ([`chunk_have_vector`](#stored-named-vectors-on-chunks-chunk_have_vector-805)). `--check`
    counts the chunks still without the vector, read-only. The flag confirms the host and port,
-   not the collection: check `collection` in the config too.
+   not the collection: check `collection` in the config too. It takes no document list: it
+   can also embed older chunks still without the vector. Compare the check's `selected` count
+   with the import's `chunks_inserted` as a warning, not proof of scope: an equal or smaller
+   count can still include older chunks. Explicitly authorize and record the potentially
+   store-wide selection, including model input permissions and resource use, before running.
+   If broader processing is not authorized, stop (see [runbook step 6](INGESTION_RUNBOOK.md#6-vectors-data_toolsembedder)).
 5. `data_tools/meta_data_enrichment` (with `--confirm-endpoint`) classifies the new chunks. The
    import marks them `classification_provenance=UNPROCESSED`
    ([status](#chunk-classification-status-classification_provenance_schema-590)); a run selects
@@ -938,12 +948,23 @@ flowchart LR
    and the import creates every new chunk not public, so a run straight after the import selects
    none of them (they stay `UNPROCESSED` for a later run). A local model, or
    `include_restricted_documents: true`, also selects the chunks of documents that are not public.
+   Like the embedder it takes no import document list: it can also classify older
+   `UNPROCESSED` chunks subject to configured filters and document rights. Compare the
+   check's `selected` count with the import's `chunks_inserted` as a warning, not scope
+   verification. Explicitly authorize and record the potentially store-wide selection and
+   provider permissions and costs before running, even if the count is small. If broader
+   processing is not authorized, stop. Plan how to identify affected documents outside
+   the import for the separate summary refresh (see [runbook step 7](INGESTION_RUNBOOK.md#7-classification-data_toolsmeta_data_enrichment)).
 6. `chunk_summaries --write --document-ids CHECKPOINT.documents.txt` is the final pass, after
    the classification, since it summarizes the chunks' classifications. Until it runs, the new
    documents have no summaries and match no chunk filter. A run before the classification (e.g.
    for the language filter) is only interim: the import is not complete while the classification
-   is pending. Without `--document-ids` it is a full-corpus pass, which an import does not need
-   (#909).
+   is pending. If classification changed chunks of documents outside the import list, their
+   summaries may be stale; identify those documents and perform a separately authorized
+   scoped summary write and verification as in [runbook step 8](INGESTION_RUNBOOK.md#8-document-summaries-chunk_summaries).
+   If the IDs cannot be established, record the outstanding work and agree on a separate
+   maintenance plan. Without `--document-ids` it is a full-corpus pass, which an import does
+   not need (#909); do not broaden it implicitly.
 7. `import_status --document-ids CHECKPOINT.documents.txt` checks, read-only, that every step
    above reached the imported documents and that the index finds their vectors
    ([Import status](#import-status-import_status-884)).
@@ -968,7 +989,9 @@ The import does none of this, nor anything to existing annotations: their positi
 and context near the former document end keeps its old right boundary.
 
 Procedure on a shared store (authorized per task):
-1. Once per store, before its first import: `classification_provenance_schema --apply`
+1. Once per store, before its first import: the collections must already exist (nothing here
+   creates them, [#128](https://github.com/DCGM/semant-demo/issues/128)), and
+   `classification_provenance_schema --apply`
    ([status](#chunk-classification-status-classification_provenance_schema-590)); otherwise
    `--check` and `--write` are refused.
 2. Back up.

@@ -53,7 +53,7 @@ async def run_stages(stages, *, leave_out: str | None = None) -> list[UUID]:
     if leave_out != "visibility":
         await stages.visibility(document_list)
     if leave_out != "titles":
-        await stages.titles_run()
+        await stages.titles_run(document_list)
     if leave_out != "vectors":
         await stages.embed()
     if leave_out != "classification":
