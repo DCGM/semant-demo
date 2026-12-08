@@ -46,9 +46,13 @@ function stubScroll (el: HTMLElement, clientHeight = 100) {
 }
 
 describe('SpanDiscussionChat scrolling', () => {
+  // The clock stands still: Vue skips a handler attached at the same Date.now() as the event, so an
+  // event that bubbles through several Vue listeners needs vi.advanceTimersByTime(1) before it.
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
+  // Unmounted (also after a failed check) before the real clock returns, so the component clears
+  // its throttle timer on the fake one. afterEach hooks run in the order they are registered.
+  enableAutoUnmount(afterEach)
   afterEach(() => { vi.useRealTimers() })
-  enableAutoUnmount(afterEach) // also after a failed check: no component or throttle timer left over
 
   async function setup () {
     const { messages, streaming, discussion } = fakeDiscussion()
@@ -60,9 +64,16 @@ describe('SpanDiscussionChat scrolling', () => {
     await flushPromises()
     return { wrapper, list, messages }
   }
-  /** A streamed answer is rendered at most every STREAM_RENDER_MS; with the clock stopped, a piece
-   * is always held back. This fires the component's timer, whatever its length, to render it. */
-  const rendered = async () => { vi.runOnlyPendingTimers(); await flushPromises() }
+  /** A streamed answer is rendered at most every STREAM_RENDER_MS; with the clock stopped, the
+   * streamed `piece` is always held back (checked). This fires the component's timer, whatever its
+   * length, and checks that the piece is then rendered. */
+  const rendered = async (list: HTMLElement, piece: string) => {
+    await flushPromises()
+    expect(list.textContent).not.toContain(piece)
+    vi.runOnlyPendingTimers()
+    await flushPromises()
+    expect(list.textContent).toContain(piece)
+  }
   const end = (list: HTMLElement) => list.scrollHeight - list.clientHeight
   const toEnd = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="span-discussion-to-end"]')
 
@@ -71,7 +82,7 @@ describe('SpanDiscussionChat scrolling', () => {
     expect(list.scrollTop).toBe(end(list)) // a new message scrolled to the end
     const before = list.scrollTop
     messages.value[1].content += ' and more'
-    await rendered()
+    await rendered(list, 'and more')
     expect(list.scrollTop).toBeGreaterThan(before)
     expect(list.scrollTop).toBe(end(list))
     expect(toEnd(wrapper).exists()).toBe(false)
@@ -85,7 +96,7 @@ describe('SpanDiscussionChat scrolling', () => {
 
     messages.value[1].content += ' and more'
     // Held back (the clock has not moved since "Start"): render it, or it would land later, 90 px taller.
-    await rendered()
+    await rendered(list, 'and more')
     expect(list.scrollTop).toBe(10) // left where the user reads
     expect(toEnd(wrapper).exists()).toBe(true)
 
