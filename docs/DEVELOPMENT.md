@@ -13,8 +13,24 @@ realistic database snapshot is an optional, explicitly authorized advanced workf
 
 ## 1. Quick start: the seeded local application
 
-Prerequisites (Linux; tested on Ubuntu 22.04 with Docker 27): **Python 3.12, Node.js 22, npm, Make,
-Docker** (your user can run `docker`) and `curl`. From the repository root:
+Prerequisites (Linux; tested on Ubuntu 22.04 with Docker 27), installed **before** `make setup`:
+
+- **Python 3.12, Node.js 22, npm, Make and `curl`.**
+- **ICU headers and `pkg-config`**: `make setup` builds PyICU (Czech sort keys, #666) from source
+  and fails without them. Debian/Ubuntu: `sudo apt-get install libicu-dev pkg-config`; macOS and
+  details: [backend guide](../semant_demo_backend/README.md#installation-and-checks).
+- **Docker** (your user can run `docker`) for the local application, integration and browser
+  tests; fast tests need none ([which checks need Docker](#which-checks-need-docker)).
+  `make docker-check` diagnoses it.
+- **Java 11+** only for API client generation and drift (`make api-check`, part of `make check`;
+  [frontend guide](../semant_demo_frontend/README.md#api-client-generation)).
+- **Network** for the first `make setup` (pip, npm), the first generator run (its jar), the
+  first Weaviate image pull and the first Playwright Chromium headless shell download (browser
+  tests). The usual checks and the local application work offline once their required
+  dependencies and artifacts are available; dependency updates and lock regeneration may
+  require network access.
+
+From the repository root:
 
 ```bash
 make setup          # once, and after dependency changes: .venv and node_modules
@@ -22,6 +38,15 @@ make dev-up         # start the development Weaviate; seed it and SQLite on firs
 make dev-backend    # terminal 1: fake AI providers + backend with --reload on :8000
 make dev-frontend   # terminal 2: Quasar dev server with hot module replacement on :9000
 ```
+
+**Already set up?** After a pull, a branch switch or in another worktree, `make deps-check`
+says whether `.venv` and `node_modules` still match their locks and prints the repair
+(usually `make setup`); application checks, test targets and development launchers check
+their relevant dependencies before running (the standalone documentation check needs neither).
+Several checkouts can share one `.venv` ([parallel checkouts](#2-lifecycle-reset-and-safety)).
+**Next:** which tests to run is in the [testing contract](../CONTRIBUTING.md#4-testing-contract)
+and [section 4](#4-testing-versus-development-data); what the fixture corpus contains, and its
+deliberate Unicode cases, in the [corpus quick reference](../semant_demo_backend/tests/fixtures/CORPUS.md).
 
 Open <http://localhost:9000> (use `localhost`, not `127.0.0.1`: the backend allows only
 the origin `http://localhost:9000`) and log in with one of the seeded accounts:
@@ -199,6 +224,7 @@ three ports apart. The development instance above stays one per machine.
 | `docker-preflight: the Docker daemon is not available` | The CLI works but the daemon is stopped, unreachable (`DOCKER_HOST`, `docker context`) or your user may not use its socket. Start Docker Desktop or `sudo systemctl start docker`, or join the `docker` group. |
 | `docker-preflight: the Docker daemon did not answer within 10 s` | The daemon is starting or hung (seen with Docker Desktop). Wait or restart it; `SEMANT_DOCKER_TIMEOUT=<seconds>` allows a slow one. Every probe and the read-only queries of the local-dev commands (`make dev-status` too) are bounded. |
 | `docker-preflight: could not pull cr.weaviate.io/...:1.40.1` | Docker works; the registry is blocked or down. See [Docker and the Weaviate image](#docker-and-the-weaviate-image). |
+| `make setup` fails building `pyicu` (a message about `pkg-config` or `icu-i18n`) | The ICU headers or `pkg-config` are missing: install them ([prerequisites](#1-quick-start-the-seeded-local-application)) and run `make setup` again. There is no tested procedure without root; an `icu` stub that lets other tests import is not a PyICU install, so report the collation tests and `make deps-check` as not run. |
 | `... does not match semant_demo_backend/requirements-dev.lock` or `Frontend dependencies ... do not match package-lock.json` | `.venv` / `node_modules` predate a lock change (pull or branch switch). Run the printed repair command (`make setup`, or `npm ci` in `semant_demo_frontend`). `make deps-check` repeats the check without running anything else. |
 
 `make dev-status` shows the state of both stores; `scripts/local-dev.sh logs` the
