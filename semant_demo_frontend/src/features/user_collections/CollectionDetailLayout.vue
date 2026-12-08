@@ -244,7 +244,7 @@ import { useChunkContext } from 'src/features/documents/useChunkContext'
 
 const $route = useRoute()
 const collectionsStore = useUserCollectionsStore()
-const { activeCollection, loadedCollectionId } = storeToRefs(collectionsStore)
+const { activeCollection, loadedCollectionId, loading: collectionLoading } = storeToRefs(collectionsStore)
 const { fetchCollection, updateCollection } = collectionsStore
 
 const isEditingName = ref(false)
@@ -381,10 +381,14 @@ const COLLECTION_CHAT_QUESTIONS = [
   'What is this collection about?',
   'Which documents does it hold, and from when?'
 ]
-// The collection whose chat is shown: kept while it reloads (the Overview tab reloads it on each
-// visit), so the panel, a typed question and an open passage stay.
+// The collection whose chat is shown: set when a load of this visit has finished (never from the
+// store's state of an earlier visit), cleared when one fails (gone, no longer shared), and kept
+// while it reloads (the Overview tab reloads it on each visit), so the panel, a typed question
+// and an open passage stay.
 const chatCollectionId = ref<string | null>(null)
-watch(collectionLoaded, (loaded) => { if (loaded) chatCollectionId.value = collectionId.value }, { immediate: true })
+watch(collectionLoading, (loading) => {
+  if (!loading) chatCollectionId.value = collectionLoaded.value ? collectionId.value : null
+})
 const onAnnotations = computed(() => $route.name === 'collectionAnnotations')
 const collectionChatShown = computed(() => chatCollectionId.value === collectionId.value && !onAnnotations.value)
 const collectionChat = useScopedChat((): CollectionChatScope | null =>

@@ -52,6 +52,13 @@ test('an answer cites the collection\'s passages, and a citation opens one in th
   // Opened in the collection's document view at the cited passage.
   await page.getByTestId('chunk-context-open').click()
   await expect(page).toHaveURL(new RegExp(`/collections/${fixture.collection('chronicles').id}/documents/[^/?]+/v1\\?.*chunk=`))
+
+  // Back in the collection, the chat comes once the collection has loaded again, and the sidebar
+  // starts as its rail of icons (the tab's content keeps its width).
+  await page.goBack()
+  await expect(page.getByTestId('explore-collection')).toBeEnabled()
+  await expect(sidebarPanelButton(page, 'AI Chat')).toBeVisible()
+  await expect(page.locator('.q-drawer--right')).toHaveClass(/q-drawer--mini/)
 })
 
 test('the chat is on every collection tab but Annotations, and keeps its conversation across them', async ({ page }) => {
