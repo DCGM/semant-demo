@@ -195,6 +195,8 @@ class Config:
         self.ANNOTATION_CHAT_INPUT_CHARS = int(env.get("ANNOTATION_CHAT_INPUT_CHARS", 40000))
         self.ANNOTATION_CHAT_MAX_ANNOTATIONS = int(env.get("ANNOTATION_CHAT_MAX_ANNOTATIONS", 150))
         self.ANNOTATION_CHAT_CONTEXT_CHARS = int(env.get("ANNOTATION_CHAT_CONTEXT_CHARS", 160))
+        # Characters of one annotation's text at most; longer texts are shortened visibly.
+        self.ANNOTATION_CHAT_TEXT_CHARS = int(env.get("ANNOTATION_CHAT_TEXT_CHARS", 4000))
         self.ANNOTATION_CHAT_HISTORY_LIMIT = int(env.get("ANNOTATION_CHAT_HISTORY_LIMIT", 12))
         # Characters of that history at most (newest first), so a turn fits the feature's input limit.
         self.ANNOTATION_CHAT_HISTORY_CHARS = int(env.get("ANNOTATION_CHAT_HISTORY_CHARS", 24000))

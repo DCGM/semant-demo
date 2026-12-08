@@ -484,7 +484,8 @@
     <!-- Asking AI (#679, #978): about the open annotation (one conversation per annotation), the
          checked annotations or every filtered annotation. The workspace's only AI panel. -->
     <RightSidebarPanel :id="AI_PANEL_ID" label="AI Chat" icon="forum" :order="2"
-      :disabled="!selection.focused && !selection.size && !store.total" :not-default="!selection.focused"
+      :disabled="!selection.focused && !selection.size && !store.total && !setChat.set('selection') && !setChat.set('filters')"
+      :not-default="!selection.focused"
       :busy="discussion.isStreaming.value || setChat.isStreaming.value" fill>
       <AnnotationChatPanel
         v-model:scope="chatScope"
@@ -865,23 +866,11 @@ watch(() => [userStore.getUserId ?? null, collectionId.value] as const, (now, ol
 })
 onBeforeUnmount(() => setChat.cancel())
 
-/** Opens an annotation an answer cites in the Annotation panel, read as it is now, whether or not
- * this page or the filters list it; the selection, filters, page and conversation stay (#978). */
-async function openCited (id: string) {
-  try {
-    const row = store.rows.find(r => r.id === id) ?? await store.readRow(id)
-    if (!row) {
-      $q.notify({ type: 'warning', message: 'This annotation no longer exists.' })
-      return
-    }
-    const opened = openContext(row)
-    await nextTick() // the Annotation panel is enabled once a row is open
-    rightSidebar.activate(CONTEXT_PANEL_ID)
-    await opened
-  } catch (e) {
-    console.error('Reading the cited annotation failed', e)
-    $q.notify({ type: 'negative', message: 'The annotation could not be read.' })
-  }
+/** Opens an annotation an answer cites in the Annotation panel (the chat shows a set scope, so
+ * `openContext` shows Annotation), as listed on this page or read as it is now when the page or
+ * the filters do not list it; the selection, filters, page and conversation stay (#978). */
+function openCited (id: string) {
+  return openById(id, 'cited', store.rows.find(r => r.id === id))
 }
 
 // A long annotated text shows its first lines; the whole span is also marked in the passage.
@@ -969,19 +958,26 @@ async function openContext (row: AnnotationListRow) {
   // the sidebar is a rail or a closed overlay) the row's context is shown, as the review shortcuts
   // need it.
   const inView = (id: string) => rightSidebar.activePanelId === id && rightSidebar.open && !rightSidebar.miniState
-  if (!(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !inView(AI_PANEL_ID)) rightSidebar.activate(CONTEXT_PANEL_ID)
+  // A set conversation (#978) is not about the opened row: Annotation shows it.
+  const keepChat = inView(AI_PANEL_ID) && chatScope.value === 'open'
+  if (!(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !keepChat) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
 
 /** Opens a neighbor that made a row match the proximity filter (#333), read as it is now; it need
  * not be listed. */
-async function openNeighbor (id: string) {
+function openNeighbor (id: string) {
+  return openById(id, 'neighbor')
+}
+
+/** Opens the annotation `id` (`listed`, or read as it is now); says so when it no longer exists. */
+async function openById (id: string, what: string, listed?: AnnotationListRow) {
   try {
-    const row = await store.readRow(id)
+    const row = listed ?? await store.readRow(id)
     if (row) await openContext(row)
     else $q.notify({ type: 'warning', message: 'This annotation no longer exists.' })
   } catch (e) {
-    console.error('Reading the neighbor annotation failed', e)
+    console.error(`Reading the ${what} annotation failed`, e)
     $q.notify({ type: 'negative', message: 'The annotation could not be read.' })
   }
 }

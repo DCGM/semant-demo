@@ -1140,6 +1140,8 @@ class AnnotationSetCoverage(BaseModel):
     """No annotation of the collection any more (deleted, or not this collection's)."""
     unavailable: int = 0
     """Their source left the collection, or their text is not available (yet): not read."""
+    clipped: int = 0
+    """Of those used, annotations whose text was shortened to fit (marked for the model)."""
 
 
 class CitationCheck(BaseModel):

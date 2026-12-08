@@ -23,7 +23,8 @@ import { captureSession, createContextGuard, isAbortError, postNdjson, quotaRefu
 
 export type SpanChatRole = 'user' | 'assistant'
 
-/** Which of an annotation set an answer was given (`AnnotationSetCoverage` of the stream, #978). */
+/** Which of an annotation set an answer was given (#978). Written here because stream events are not
+ * in the OpenAPI schema: keep it in step with the backend's `schemas.AnnotationSetCoverage`. */
 export interface AnnotationSetCoverage {
   requested: number
   used: number
@@ -31,6 +32,8 @@ export interface AnnotationSetCoverage {
   seed?: number | null
   missing?: number
   unavailable?: number
+  /** Of those used, annotations whose text was shortened to fit. */
+  clipped?: number
 }
 
 export interface SpanChatMessage {

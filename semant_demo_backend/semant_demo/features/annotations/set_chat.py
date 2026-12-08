@@ -55,6 +55,9 @@ from semant_demo.features.user_collections.access import Principal, ResourceNotF
 logger = logging.getLogger(__name__)
 
 NOTHING_READABLE = "None of these annotations can be read any more."
+CLIPPED = "…[clipped]"
+"""Ends an annotation text (or tag definition) shortened to fit the budget; the model is told."""
+TAG_DEFINITION_CHARS = 500
 READ_PAGE = 500
 """Annotations read per query (well below Weaviate's per-query maximum)."""
 
@@ -75,6 +78,7 @@ SYSTEM_PROMPT = (
     "- Base every statement about the annotations on them, and cite the annotations you rely on "
     "by their label in square brackets, e.g. [A3] or [A3][A7]. Cite only labels you were given; "
     "never invent labels.\n"
+    f"- A text ending with {CLIPPED} was shortened: do not draw conclusions from what it lacks.\n"
     "- If only a sample of the set is given (stated below), say so when it matters and do not "
     "present your observations as covering the whole set.\n"
     "- Do not state exact counts, percentages or distributions of the whole set as facts; describe "
@@ -94,6 +98,9 @@ class SetChatBudget:
     """Annotations given at most, however short."""
     context_chars: int = 160
     """Stored context characters kept on each side of an annotation's text."""
+    text_chars: int = 4_000
+    """Characters of one annotation's text at most; a longer text is shortened visibly (``CLIPPED``)
+    and counted, so one long annotation never takes the budget (span text has no length limit)."""
     history_limit: int = 12
     """Most recent user/assistant messages sent."""
     history_chars: int = 24_000
@@ -141,9 +148,14 @@ def _clip_right(text: str | None, chars: int) -> str:
     return (text[:chars] + "…") if len(text) > chars else text
 
 
+def _clip_text(text: str | None, chars: int) -> str:
+    text = text or ""
+    return text[:max(0, chars)] + CLIPPED if len(text) > chars else text
+
+
 def format_annotation(label: str, row: AnnotationRow, tags: dict[UUID, Tag], documents: dict[UUID, Document],
-                      attributes: list[Attribute], context_chars: int) -> str:
-    """One annotation of the evidence block."""
+                      attributes: list[Attribute], context_chars: int, text_chars: int = 4_000) -> str:
+    """One annotation of the evidence block; its text at most ``text_chars`` (then ``CLIPPED``)."""
     tag = tags.get(row.tagId) if row.tagId else None
     document = documents.get(row.documentId) if row.documentId else None
     head = [f"[{label}]", f"tag: {_neutral(tag.name) if tag else 'unknown'}",
@@ -158,7 +170,7 @@ def format_annotation(label: str, row: AnnotationRow, tags: dict[UUID, Tag], doc
         lines.append("attributes: " + "; ".join(attribute_lines))
     left = _neutral(_clip_left(row.leftContext, context_chars))
     right = _neutral(_clip_right(row.rightContext, context_chars))
-    lines.append(f"{left}<<<{_neutral(row.text)}>>>{right}")
+    lines.append(f"{left}<<<{_neutral(_clip_text(row.text, text_chars))}>>>{right}")
     return "\n".join(lines)
 
 
@@ -167,7 +179,7 @@ def _tag_section(rows: list[AnnotationRow], tags: dict[UUID, Tag]) -> str:
     lines = ["TAGS:"]
     for tag_id in used:
         tag = tags[tag_id]
-        definition = _neutral(tag.definition) if tag.definition else "(no definition)"
+        definition = _neutral(_clip_text(tag.definition, TAG_DEFINITION_CHARS)) if tag.definition else "(no definition)"
         lines.append(f"- {_neutral(tag.name)}: {definition}")
     return "\n".join(lines)
 
@@ -244,9 +256,10 @@ async def assemble_evidence(store: AnnotationStore, definitions: AttributeReposi
         size = len(_tag_section(order, tags))
         for row in order:
             label = f"A{len(chosen) + 1}"
-            block = format_annotation(label, row, tags, documents, attributes, budget.context_chars)
-            if chosen and size + len(block) + 2 > budget.input_chars:
-                break
+            block = format_annotation(label, row, tags, documents, attributes, budget.context_chars,
+                                      budget.text_chars)
+            if size + len(block) + 2 > budget.input_chars:
+                continue  # a shorter one later may still fit; never over the budget
             chosen.append((label, row, block))
             size += len(block) + 2
         return chosen
@@ -256,13 +269,16 @@ async def assemble_evidence(store: AnnotationStore, definitions: AttributeReposi
         if not sample:
             sample = sample_order(readable, ranked=ranked, seed=request.seed)
         used = fit(sample)
+    if not used:  # the budget is smaller than one annotation (a misconfiguration)
+        raise InvalidRequestError("The annotations do not fit the input budget of the AI chat.")
     blocks = [block for _, _, block in used]
+    clipped = sum(1 for _, row, _ in used if len(row.text or "") > budget.text_chars)
 
     everything = len(used) == len(readable)
     method = SamplingMethod.all if everything else SamplingMethod.ranked if ranked else SamplingMethod.stratified
     coverage = AnnotationSetCoverage(requested=len(ids), used=len(used), method=method,
                                      seed=request.seed if method == SamplingMethod.stratified else None,
-                                     missing=missing, unavailable=unavailable)
+                                     missing=missing, unavailable=unavailable, clipped=clipped)
     # Only the tags of the annotations given.
     tag_section = _tag_section([r for _, r, _ in used], tags)
     block = "\n".join([_describe_set(request.scope, request.result, coverage), "", tag_section, "",

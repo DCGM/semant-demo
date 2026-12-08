@@ -301,3 +301,29 @@ async def test_a_worst_case_turn_stays_below_the_input_limit():
     instructions, turns = provider.calls[0]
     chars = len(instructions) + sum(len(t["content"]) for t in turns)
     assert chars / CHARS_PER_TOKEN < max_input
+
+
+async def test_one_long_annotation_is_shortened_visibly_and_never_breaks_the_budget():
+    """Span text has no length limit (#978 review): a text longer than the whole budget."""
+    huge = row("dlouhý " * 20_000, document=DOCUMENTS[0])
+    others = [row(f"short {i}", document=DOCUMENTS[1 + i % 2]) for i in range(5)]
+    budget = SetChatBudget(input_chars=6_000, text_chars=2_000)
+    discussion = await prepare(FakeStore([huge, *others]), request([huge.id, *(r.id for r in others)]),
+                               budget=budget)
+    block = discussion.evidence.block
+    annotations = block.split("<annotations>")[1]
+    assert len(annotations) < budget.input_chars
+    assert set_chat.CLIPPED in annotations and set_chat.CLIPPED in set_chat.SYSTEM_PROMPT
+    coverage = discussion.evidence.coverage
+    assert (coverage.used, coverage.clipped, coverage.method) == (6, 1, SamplingMethod.all)
+
+
+async def test_a_block_that_does_not_fit_is_skipped_not_the_rest_of_the_sample():
+    long_first = row("x" * 1_600, document=DOCUMENTS[0])  # fits text_chars, not the room left
+    short = [row(f"s{i}", document=DOCUMENTS[1]) for i in range(4)]
+    budget = SetChatBudget(input_chars=1_700, text_chars=2_000)
+    discussion = await prepare(FakeStore([long_first, *short]), request([long_first.id, *(r.id for r in short)]),
+                               budget=budget)
+    used = {s.annotation_id for s in discussion.evidence.sources}
+    assert used == {r.id for r in short}  # later, shorter annotations are still given
+    assert discussion.evidence.coverage.method == SamplingMethod.stratified

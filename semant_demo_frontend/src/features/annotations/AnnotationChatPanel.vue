@@ -178,9 +178,12 @@ const coverageText = computed(() => {
     : latest.method === 'ranked'
       ? `Used ${n(latest.used)} of ${n(readable)}: the most relevant (the input limit).`
       : `Used ${n(latest.used)} of ${n(readable)}: a random sample across documents (the input limit).`
-  return unread
+  const clipped = latest.clipped
+    ? ` ${plural(latest.clipped, 'long annotation')} ${latest.clipped === 1 ? 'was' : 'were'} shortened.`
+    : ''
+  return (unread
     ? `${used} ${plural(unread, 'annotation')} can no longer be read (deleted, or the source left the collection) and ${unread === 1 ? 'was' : 'were'} left out.`
-    : used
+    : used) + clipped
 })
 </script>
 

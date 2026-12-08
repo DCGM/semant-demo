@@ -97,6 +97,7 @@ def set_chat_budget(config: Config) -> SetChatBudget:
     return SetChatBudget(input_chars=config.ANNOTATION_CHAT_INPUT_CHARS,
                          max_annotations=config.ANNOTATION_CHAT_MAX_ANNOTATIONS,
                          context_chars=config.ANNOTATION_CHAT_CONTEXT_CHARS,
+                         text_chars=config.ANNOTATION_CHAT_TEXT_CHARS,
                          history_limit=config.ANNOTATION_CHAT_HISTORY_LIMIT,
                          history_chars=config.ANNOTATION_CHAT_HISTORY_CHARS)
 

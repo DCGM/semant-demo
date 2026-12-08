@@ -52,7 +52,8 @@ async def test_a_mixed_set_is_read_reported_and_labeled(store, ids, corpus, api_
 
     assert response.status_code == 200, response.text
     events = [json.loads(line) for line in response.text.splitlines()]
-    assert events[0]["coverage"] == {"requested": 3, "used": 1, "method": "all", "missing": 1, "unavailable": 1}
+    assert events[0]["coverage"] == {"requested": 3, "used": 1, "method": "all", "missing": 1, "unavailable": 1,
+                                    "clipped": 0}
     assert events[0]["sources"] == [{"label": "A1", "annotation_id": str(cross)}]
     assert events[-2:] == [{"citations": {"cited": ["A1"], "dropped": 1}}, {"done": True}]
     instructions, turns = chat.calls[0]

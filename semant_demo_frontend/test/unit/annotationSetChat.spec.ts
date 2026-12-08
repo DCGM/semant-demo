@@ -267,4 +267,45 @@ describe('the AI Chat about an annotation set', () => {
     expect(selection.focused?.id).toBe(onPage.dataset.annotationId)
     wrapper.unmount()
   })
+
+  it('stays available while it holds a set conversation, also when nothing matches any more', async () => {
+    const { wrapper, sidebar } = await mountPage()
+    const aiPanel = () => sidebar.sortedPanels.find(p => p.id === 'annotation-ai')
+    await ask('Summarize')
+    answer(0, 'Done.', { A1: 'r1' }, { requested: 2, used: 2, method: 'all' })
+    await flushPromises()
+    // The filters now match nothing; no row is open and nothing is selected.
+    const store = useConcordanceStore()
+    store.page = { ...store.page!, rows: [], total: 0 }
+    await flushPromises()
+    expect(aiPanel()?.disabled).toBe(false)
+    expect(sidebar.activePanelId).toBe('annotation-ai')
+    expect(find('span-discussion-answer')?.textContent).toContain('Done.')
+    // A new conversation ends it: with nothing to ask about, the panel is disabled again.
+    find('annotation-set-new')!.click()
+    await flushPromises()
+    expect(aiPanel()?.disabled).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('shows a row opened from the list in Annotation while a set scope is shown', async () => {
+    const { wrapper, sidebar, selection } = await mountPage()
+    selection.add([['r1', 0]])
+    await chooseScope('Selected')
+    await flushPromises()
+    document.body.querySelectorAll<HTMLElement>('[data-testid="kwic-row"]')[1].click()
+    await flushPromises()
+    expect(selection.focused?.id).toBe('r2')
+    expect(sidebar.activePanelId).toBe('annotation-context')
+    wrapper.unmount()
+  })
+
+  it('says how many annotations were shortened', async () => {
+    const { wrapper } = await mountPage()
+    await ask('Summarize')
+    answer(0, 'Done.', { A1: 'r1' }, { requested: 2, used: 2, method: 'all', clipped: 1 })
+    await flushPromises()
+    expect(find('annotation-set-coverage')?.textContent).toContain('All 2 annotations were used. 1 long annotation was shortened.')
+    wrapper.unmount()
+  })
 })
