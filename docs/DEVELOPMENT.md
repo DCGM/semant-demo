@@ -5,7 +5,9 @@ This document describes the standard local development environment for SemANT: a
 providers. It needs no database snapshot, server access, GPU or AI credentials.
 
 For deployment and server configuration, see [DEPLOYMENT.md](DEPLOYMENT.md).
-If you are new to the project, start with [START_HERE.md](START_HERE.md).
+New to the project? The [README](../README.md#documentation) routes by task, and
+[ARCHITECTURE.md](ARCHITECTURE.md#following-one-feature-through-the-code-search) follows one
+feature through the code.
 
 Shared server test databases and production databases are never development targets. A
 realistic database snapshot is an optional, explicitly authorized advanced workflow
