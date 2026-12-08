@@ -79,7 +79,9 @@ describe('SpanDiscussionChat scrolling', () => {
     expect(toEnd(wrapper).exists()).toBe(true)
 
     messages.value[1].content += ' and more'
-    await flushPromises()
+    // The piece arrives within STREAM_RENDER_MS of "Start", so it is held back and rendered by a
+    // timer: wait for it, or it lands (90 px taller) during a later step and races its check.
+    await rendered()
     expect(list.scrollTop).toBe(10) // left where the user reads
     expect(toEnd(wrapper).exists()).toBe(true)
 
