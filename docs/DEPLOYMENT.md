@@ -92,8 +92,10 @@ development Weaviate of `make dev-up` uses 8180/50151 and does not conflict.
 
 Add chunks with the append-only import `python -m semant_demo.maintenance.chunk_ingest`
 into the existing collections, then fill the document metadata and the derived data. Follow the
-[ingestion runbook](INGESTION_RUNBOOK.md), which orders the steps, scopes them to the import's
-document list and lists the checks; the commands, input format and safety rules are in
+[ingestion runbook](INGESTION_RUNBOOK.md), which orders the steps, scopes document-based
+operations to the import's document list and lists the checks. Embedding and classification
+can also process eligible older chunks: they require explicit authorization of that broader
+selection before execution. The commands, input format and safety rules are in
 [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#chunk-import-chunk_ingest-313). The import never
 creates the schema: it refuses a missing collection, property or type before any write.
 
