@@ -113,7 +113,7 @@ backend `users/`, and request dependency providers in `routes/dependencies.py`. 
 3. `main.py` creates the FastAPI application; `routes/__init__.py` registers
    `features/search/routes.py`.
 4. `features/search/service.py` checks access and coordinates retrieval; the Weaviate adapter
-   `adapters/weaviate/search.py` runs the queries ([Search Pipeline](#search-pipeline)).
+   `adapters/weaviate/search.py` runs the queries ([EXPLORATION.md](EXPLORATION.md#results-and-retrieval)).
 5. Tests: start with `tests/test_search_service.py`; real-store tests are under
    `tests/integration/`, browser tests under `semant_demo_frontend/test/e2e/`. Which to run:
    the [testing contract](../CONTRIBUTING.md#4-testing-contract).
@@ -146,11 +146,11 @@ Details: [Authentication](#authentication-users), [Application resources](#appli
 ### Retrieval
 
 Search, document browsing and Analytics share one definition of what is filtered,
-`SearchCriteria` ([Search criteria](#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy)).
+`SearchCriteria` ([EXPLORATION.md](EXPLORATION.md#shared-criteria-and-matching)).
 A search with a text query ranks once, within a configured limit, and later pages read the
 ranked ids; that ranking is the population its charts count. Without a text query, documents
 are browsed and counted as the whole matching population
-([Search Pipeline](#search-pipeline), [EXPLORATION.md](EXPLORATION.md)). Queries are embedded
+([EXPLORATION.md](EXPLORATION.md#visualizations-and-counts)). Queries are embedded
 with a configured search vector. Chats and RAG retrieve only through the scoped retrievers of
 `features/search/scoped.py`, bound to a checked scope (a document in a collection, a
 collection, a search's results or the public corpus): a pipeline may narrow a search but never
@@ -235,8 +235,8 @@ them; frontend unit tests are under `semant_demo_frontend/test/unit/`.
 | Feature | Backend | Frontend | Contract | Tests to start with |
 |---|---|---|---|---|
 | Accounts and access | `users/`, `features/user_collections/access.py` | `features/auth/`, `app/session.ts`, `router/authGuard.ts` | [ADR 0007](adr/0007-access-and-collaboration.md), [Authentication](#authentication-users) | `test_auth/`, `test_user_collection_access.py`, `integration/test_access.py`; e2e `permissions`, `sessionRestore` |
-| Search and Explore | `features/search/`, `features/documents/criteria.py`, `adapters/weaviate/search.py`, `adapters/weaviate/criteria.py` | `features/search/`, `features/explore/` | [EXPLORATION](EXPLORATION.md), [SEARCH_FILTERS](SEARCH_FILTERS.md), [Search Pipeline](#search-pipeline), [Search criteria](#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy) | `test_search_service.py`, `test_search_criteria.py`, `integration/test_search.py`, `integration/test_document_search.py`; e2e `searchExplore` |
-| Corpus and result counts | `features/analytics/`, `adapters/weaviate/analytics.py` | `features/analytics/`, Explore Visualizations | [EXPLORATION](EXPLORATION.md#visualization-population-and-counts), [Corpus overview](#corpus-overview-featuresanalytics-adaptersweaviateanalyticspy) | `test_corpus_analytics.py`, `integration/test_corpus_analytics.py`, `integration/test_ranked_result_analytics.py`; e2e `corpusOverview`, `searchVisualizations` |
+| Search and Explore | `features/search/`, `features/documents/criteria.py`, `adapters/weaviate/search.py`, `adapters/weaviate/criteria.py` | `features/search/`, `features/explore/` | [EXPLORATION](EXPLORATION.md), [SEARCH_FILTERS](SEARCH_FILTERS.md) | `test_search_service.py`, `test_search_criteria.py`, `integration/test_search.py`, `integration/test_document_search.py`; e2e `searchExplore` |
+| Corpus and result counts | `features/analytics/`, `adapters/weaviate/analytics.py` | `features/analytics/`, Explore Visualizations | [EXPLORATION](EXPLORATION.md#visualizations-and-counts) | `test_corpus_analytics.py`, `integration/test_corpus_analytics.py`, `integration/test_ranked_result_analytics.py`; e2e `corpusOverview`, `searchVisualizations` |
 | AI chats, RAG and summaries | `features/chat/`, `features/rag/`, `features/summarization/` | `features/chat/`, `features/rag/` | [CHAT](CHAT.md), [ADR 0012](adr/0012-contextual-chat.md), [RAG System](#rag-system), [Contextual chat](#contextual-chat-featureschat-adr-0012) | `test_chat/`, `test_rag_routes.py`, `test_summarization/`; e2e `documentChat`, `searchChat`, `collectionChat` |
 | LLM gateway and daily allowances | `adapters/llm/`, `features/quota/` | `features/quota/` | [LLM gateway](#llm-gateway-adaptersllm), [Daily LLM allowances](#daily-llm-allowances-featuresquota-adapterssqlquotapy), [OBSERVABILITY](OBSERVABILITY.md#llm-calls) | `test_llm/`, `test_quota/`; e2e `quota` |
 | Collections, sharing and text upload | `features/user_collections/` (with `text_upload`) | `features/user_collections/`, `features/documents/upload/` | [ADR 0007](adr/0007-access-and-collaboration.md), [TEXT_UPLOAD](TEXT_UPLOAD.md) | `test_user_collection_service.py`, `test_text_upload.py`, `integration/test_user_collections_store.py`; e2e `collections`, `textUpload` |
@@ -259,7 +259,7 @@ summary and a link here.
 
 ### 1. Embedding Service (`embedding_service/`)
 
-The **former** embedding service: a FastAPI server wrapping `BAAI/bge-multilingual-gemma2` via `sentence-transformers`. It is no longer deployed. The deployed embedder is `Qwen/Qwen3-Embedding-0.6B` on vLLM (`deploy/docker-compose.embedder.yml`, #385), which the backend queries through an `openai` search vector (`configs/search_vectors_qwen.yaml`, the default; see [Search vectors](#search-pipeline)). `configs/search_vectors_gemma.yaml` and `configs/annotation_vector_gemma.yaml` still target this service.
+The **former** embedding service: a FastAPI server wrapping `BAAI/bge-multilingual-gemma2` via `sentence-transformers`. It is no longer deployed. The deployed embedder is `Qwen/Qwen3-Embedding-0.6B` on vLLM (`deploy/docker-compose.embedder.yml`, #385), which the backend queries through an `openai` search vector (`configs/search_vectors_qwen.yaml`, the default; see [Search vectors](EXPLORATION.md#rank-once-then-read-by-id)). `configs/search_vectors_gemma.yaml` and `configs/annotation_vector_gemma.yaml` still target this service.
 
 | Endpoint | Input | Output |
 |---|---|---|
@@ -406,10 +406,10 @@ A `Config` class that reads settings once, at construction, from the process env
 - **Observability** — `OTEL_ENABLED` (default off) and the `OTEL_*` / `DEPLOYMENT_ENVIRONMENT` export settings; see [OBSERVABILITY.md](OBSERVABILITY.md)
 - **Database** — `SQL_DB_URL` (default `sqlite+aiosqlite:///tasks.db`, relative to the working directory) for user accounts and RAG answer feedback (the file name `tasks.db` is historical; deployments keep it in a mounted host directory together with its rollback journal, so it is kept)
 - **Auth** — `JWT_SECRET` (override in production with a long random string); tokens are valid for 7 days (`users/auth.py`)
-- **Passage search** — `SEARCH_PASSAGES_LIMIT` (1000, at most 9999: a search ranks one more, within Weaviate's `QUERY_MAXIMUM_RESULTS` of 10000): the most ranked passages one search retrieves (*Search Pipeline* below)
-- **Document search by text** — `SEARCH_DOCUMENTS_METADATA_LIMIT` (1000) and `SEARCH_DOCUMENTS_CHUNK_LIMIT` (2000), each at most 9999 for the same reason: the most metadata matches, and the most chunks ranked to find the documents matching by text, one text-query document search retrieves (#607, *Documents* below)
+- **Passage search** — `SEARCH_PASSAGES_LIMIT` (1000, at most 9999: a search ranks one more, within Weaviate's `QUERY_MAXIMUM_RESULTS` of 10000): the most ranked passages one search retrieves ([EXPLORATION](EXPLORATION.md#rank-once-then-read-by-id))
+- **Document search by text** — `SEARCH_DOCUMENTS_METADATA_LIMIT` (1000) and `SEARCH_DOCUMENTS_CHUNK_LIMIT` (2000), each at most 9999 for the same reason: the most metadata matches, and the most chunks ranked to find the documents matching by text, one text-query document search retrieves (#607, [EXPLORATION](EXPLORATION.md#documents))
 - **Document chat** — `DOCUMENT_CHAT_WHOLE_MAX_CHUNKS` (100, 0 to 200), `DOCUMENT_CHAT_EVIDENCE_TOKENS` (10000, 1000 to 40000) and `DOCUMENT_CHAT_HISTORY_TOKENS` (8000, 0 to 40000): when a document is sent whole, how many tokens of passages are chosen for a question otherwise, and the history budget (*Document chat* below, #843)
-- **Search vectors** — `SEARCH_VECTORS_CONFIG` (the configured Weaviate named vectors and their query embedding; see *Search vectors* below) and `EMBEDDING_API_KEY` (bearer key of OpenAI-compatible embedding endpoints; empty sends none); `EMBEDDING_SERVICE_HOST` / `_PORT` locate the embedding service
+- **Search vectors** — `SEARCH_VECTORS_CONFIG` (the configured Weaviate named vectors and their query embedding; [EXPLORATION](EXPLORATION.md#rank-once-then-read-by-id)) and `EMBEDDING_API_KEY` (bearer key of OpenAI-compatible embedding endpoints; empty sends none); `EMBEDDING_SERVICE_HOST` / `_PORT` locate the embedding service
 - **RAG** — config directory path
 - **Annotation vector** — `ANNOTATION_VECTOR_CONFIG` (default `configs/annotation_vector_qwen.yaml`, empty: none): the contextual vector of span annotations ([below](#annotation-derived-data-328-463))
 - **Annotation tenants** — `ANNOTATION_TENANT_TOUCH_SECONDS` (60), `ANNOTATION_TENANT_IDLE_SECONDS` (3600) and `ANNOTATION_TENANT_DEACTIVATION_ENABLED` (false) for the recorded tenant use and the idle deactivation ([below](#annotation-storage-one-tenant-per-collection-327))
@@ -525,257 +525,18 @@ caller's daily AI allowance (guest or account, [below](#daily-llm-allowances-fea
 
 The JWT secret is configured via the `JWT_SECRET` environment variable (default is a placeholder — **must be overridden in production**).
 
-#### Search Pipeline
+#### Search, Explore and counts (`features/search/`, `features/analytics/`)
 
-```mermaid
-sequenceDiagram
-    participant FE as Frontend
-    participant BE as Backend
-    participant EMB as Embedding Svc
-    participant WV as Weaviate
-    participant LLM as LLM
-
-    FE->>BE: POST /api/search {query, type, vector?, filters...}
-    Note over BE: resolve the search vector (default if none), check collection access, validate filters
-    alt hybrid or vector search
-        BE->>EMB: embed the query with the vector's model
-        EMB-->>BE: embedding vector
-    end
-    BE->>WV: hybrid/bm25/near_vector query (target_vector of the selected vector)
-    WV-->>BE: ranked chunks + document refs
-    opt summaries requested (failure: results kept, warning added)
-        BE->>LLM: generate title per chunk
-        BE->>LLM: generate per-chunk summary
-        BE->>LLM: generate overall results summary
-    end
-    BE-->>FE: SearchResponse {results, summaries, warnings}
-```
-
-Search supports three modes:
-- **hybrid** — combines BM25 text matching and vector similarity (configurable `alpha`)
-- **text** — BM25 only
-- **vector** — cosine similarity via HNSW index
-
-Optional HyDE (Hypothetical Document Embedding): when `is_hyde=true`, the query is embedded as a document rather than a query, which can improve recall for some use cases.
-
-**Search vectors (#217).** The chunk collection may hold several Weaviate named vectors, created and populated offline (`data_tools/embedder`, #192). `SEARCH_VECTORS_CONFIG` (default `configs/search_vectors_qwen.yaml`) lists those the application may use — an application `id`, a display `name`/`description`, the Weaviate `target_vector` and the query embedding: `embedding_service` (the project's embedding service) or `openai` (an OpenAI-compatible `/embeddings` endpoint, e.g. vLLM, with `model`, optional query/document prefixes and `dimensions`) — and names the `default` (`qwen3-embedding-0.6b`, the deployed Qwen vector; `search_vectors_gemma.yaml` configures the original `default` vector instead). It is validated at startup (an invalid file stops the app); vectors are never discovered from Weaviate. `GET /api/search/vectors` lists the ids, names and descriptions with the default (`default_vector`), no provider details. `SearchRequest.vector` selects one for vector and hybrid search; `null` uses the default, an unknown id answers 400 before any embedding or query (also for text search, which otherwise ignores the selection). `features/search/vectors.py` resolves the selection and the service embeds the query (or the HyDE document) with that vector's embedder (built per vector by `bootstrap.create_embedder`, `adapters/embeddings/`); the Weaviate adapter receives the resolved `ChunkQuery.target_vector` and passes it to every `near_vector`/`hybrid` call, so a collection with several named vectors works; it reads no configuration. `SearchResponse.vector` is the vector used (`null` for text search). The Search page offers the configured vectors in its filter panel when there is more than one and sends no selection for the default. A vector marked `private_text: true` may embed private uploaded text (document side, `embed_documents`); text uploads (#785, [TEXT_UPLOAD.md](TEXT_UPLOAD.md)) write a value for every configured vector and are refused unless all are marked.
-
-Filters: the shared search criteria filters `document_filters` and `chunk_filters` (below), or, for existing clients, configured `filters` (docs/SEARCH_FILTERS.md) or the legacy `min_year`, `max_year`, `language` fields (`min_date`/`max_date` are accepted but not applied; years are matched on the chunks' copy `Chunks.yearIssued`, #153), and `user_collection_id`. A collection needs read access; without one, search covers only public documents (`Documents.public` true), also for signed-in users, and with one also that collection's restricted and unknown documents (`ChunkQuery.readable_collection_id`, applied inside the query, #279). There is no tag filter ([ADR 0013](adr/0013-no-chunk-tag-references.md)): the request schema no longer has `tag_uuids` / `positive` / `automatic`; older clients may still send their no-op values (`[]` / `false`), and an active tag filter is refused with 422 rather than answered with unfiltered results. The search feature (`features/search/service.py`) does access, normalization, vector selection, embedding and optional summaries; `adapters/weaviate/search.py` builds and runs the Weaviate query. RAG reuses `service.retrieve` without summaries.
-
-**Passages (#605, #611).** `POST /api/search/passages` is the Search page's retrieval: a `PassageSearchRequest` with the shared `SearchCriteria` (a text query is required, 422 without; filter-only passage browsing is deferred), retrieval options apart from it (`type`, `hybrid_search_alpha`, `vector`, an optional `user_collection_id`) and the first page's `limit` (at most 100). `service.search_passages` shares `retrieve`'s preparation (access, vector selection, filter validation, same-chunk filtering inside the query). A search ranks once: the adapter ranks the ids of the best `SEARCH_PASSAGES_LIMIT` + 1 passages without properties (`ChunkSearchRepository.ranked_ids`), and the answer returns that bounded ranking (`ranked_ids`, at most `SEARCH_PASSAGES_LIMIT`, each once) with the first page read in full (`items`, `read_count` of the ranked ids; `read_hits`). Later pages (Load more) are `POST /api/search/passages/read` (`PassageReadRequest`: up to 100 of those ids, with the search's `criteria` and `user_collection_id`; `service.read_passages`): nothing is ranked or embedded, and since the ids come from the client, access is checked again and the passages are read under the ranking's own restrictions (collection, document and same-chunk filters, plus the ids), so an id the search could not have returned, of a deleted chunk or of one that no longer matches is left out, never answered. The frontend keeps the ranking in its search state only (not in the URL) and replaces it on a new applied search; it is also the population later visualizations of that search can describe (#528). A page is never a query of its own: on Weaviate 1.40.1, hybrid `offset` returns nothing past about the first 200 results, and the hybrid ranking itself depends on `limit` (the top 21 at limit 21 and at limit 2000 differ), so offset or growing-limit pages would skip or repeat passages (measured read-only on production, 8.3M chunks, 2026-11-06). Ranking the ids costs about 200 ms p50 (under 300 ms) for hybrid at depth 1001 and about 370 ms at 2001; BM25 and filtered hybrid are faster; reading a page about 15–30 ms. The `PassageSearchResponse` also reports what the ranked population covers: `retrieval_limit`, `bounded` (`false`: every matching passage, `total_count` of them; `true`: the limit cut the ranking) and the normalized `criteria`. Vector and hybrid search rank every passage that passes the filters, so they are bounded unless the filters leave fewer than the limit. It generates no titles or summaries; `POST /api/search` stays for RAG and existing clients.
-
-**Query words in results (#925).** A search's text query is composed to NFC when the request is read (`SearchCriteria.text_query`, also `SearchRequest.query`), and every retrieval's text again (`ChunkQuery.text`, which also covers the annotation tag-candidate search, #792): Weaviate compares words as stored, the corpus text is composed (production sampled 2026-11-14, #663; text stored decomposed, like two fixture chunks, is then not found by a decomposed query), and a pasted decomposed query otherwise finds nothing by BM25 (checked on 1.40.1), as the annotation concordance already does (#663). Explore marks the query's words in Passages cards and in the best passage of Documents results (`features/search/queryMatches.ts`, `MarkedText.vue`), computed in the browser with BM25's rule on `Chunks.text`: whole words of the `word` tokenization, lowercased letter by letter as Weaviate's tokenizer does (Go's simple case mapping, `bm25Lower`: a final `Σ` is `σ`, `İ` is `i`; `toLowerCase()` of a whole word differs there), without the collection's `en` stopwords (the 33 words of Weaviate's preset, mirrored in `BM25_STOPWORDS`), no diacritics folding or morphology. The browser has only the display text (`service.display_text`), never normalized: a line break there is a space, but a hyphenated line break is joined (`"Mas-\naryk"` shows "Masaryk") where the stored text has two words, so each hit reports the joins (`SearchResultChunk.text_joins`, UTF-16 offsets) and the browser splits words there (the query `aryk` marks the end of "Masaryk", `Masaryk` marks nothing, as BM25 matched). The terms come from the query the shown results were found by, not the search field's draft (`searchTerms`, the one place to change when lexical search expands its terms, #880). A passage whose text has none of the words (found by meaning, or by its title or classifications, which BM25 also searches) says so, except the best passage of a metadata match; a narrow card's preview says how many marks it hides, and a Documents excerpt longer than 320 characters is a window with the first match. `tests/integration/test_search_highlighting.py` checks that the store agrees with the rule.
-
-**Documents (#606).** `POST /api/search/documents` lists the documents matching a `SearchCriteria` without a text query (`DocumentSearchRequest`: `criteria`, `limit` at most 100, `offset`, an optional `user_collection_id`; with a text query it ranks them, *Documents for a text query* below). Each result is a `DocumentHit` (the `Document`; for a text query also `match` and the best `chunk`), and every answer has `eligible_count`, the exact number of documents the filters admit. `service.search_documents` uses document browsing (`documents.service.browse_by_year`: the same access check, `document_level_conditions` and rendering as `GET /api/documents/browse` and Analytics, so the same criteria select the same documents and `total_count` is the Analytics count; chunk filters per dimension on the chunk-value summaries, 422 without them). The order is stable for paging (`order: "year_asc"`): publication year, oldest first, then id; documents without a year follow all dated ones, by id. Weaviate sorts a missing value first ascending and last descending, and filtering by a missing value needs `indexNullState`, which the stores do not enable (measured on 1.40), so `DocumentRepository.browse_by_year` counts the dated documents (`yearIssued >=` the smallest 64-bit integer) and reads the dated part of a page in ascending order with that filter and the undated part past the dated ones of the descending order: two counts and at most two reads per page. `total_count` is the exact number of matching documents (an aggregate, never an estimate); Weaviate reads nothing past `offset + limit = QUERY_MAXIMUM_RESULTS` (10 000), so only that many can be paged through (`retrieval_limit`; `bounded` when more match, and a page past it is 400). The page loads 20, then 100 per Load more by offset; a document already shown is not added twice when the corpus changes between pages. `total_count` is the population a chart of the same criteria describes (#528), not the page.
-
-**Documents for a text query (#607).** The same request with `criteria.text_query` (and the retrieval options `type`, `hybrid_search_alpha`, `vector`, as for passages; `offset` must be 0) ranks distinct documents once, `service._rank_documents`. The filters decide eligibility (`documents.service.browse_scope`: the same access check and `Documents` predicates as without a text query, chunk filters per dimension on the summaries) and the text query only ranks: first the eligible documents whose bibliographic metadata holds every word of the query (`DocumentRepository.metadata_ranked_ids`: BM25 with the `and` operator over `title^2`, `subtitle`, `author` and `publisher`, those the store declares searchable; Weaviate applies `and` per property, so the words must all be in one field), by BM25 relevance, then the other eligible documents in the order of their best chunk in the chunk ranking (`ChunkSearchRepository.ranked_documents`: BM25, vector or hybrid like passages, the ids of the best `SEARCH_DOCUMENTS_CHUNK_LIMIT` + 1 chunks with their document reference, deduplicated in rank order), with no score fusion. Eligibility restricts the chunk ranking inside the query, before its limit: the document predicates through the `document` reference (the year on the chunk's copy, #153; the summaries with the documents' `field` tokenization) and a collection through `document` → `collection`; the ranked chunk itself need not satisfy the chunk filters, so a document admitted by its Czech chunk can rank by a German one. A metadata match keeps its best chunk too, when one ranked. The answer holds the ranking (`ranked`: `RankedDocument` id, `match` `metadata`/`text`, `chunk_id`), its first `read_count` entries in full (`items`, the chunk as display text), `retrieval` (each limit and whether it cut its part: `metadata_bounded`, `chunk_bounded`, `ranked_chunks`) and `bounded`; `total_count` is the number of ranked documents when no limit cut the ranking (then it holds every eligible document that matches), else None, with `eligible_count` as an upper bound. Vector and hybrid search match every chunk of the eligible documents, so they are bounded unless those have fewer chunks than the limit. Later pages are `POST /api/search/documents/read` (`DocumentReadRequest`: up to 100 ranking entries with the search's `criteria` and `user_collection_id`; `service.read_documents`): nothing is ranked; access and eligibility are checked again, a document no longer eligible is left out, and an evidence chunk is read among the eligible documents' chunks and kept only for its own document. Weaviate's `group_by` on the `document` reference is not used: on 1.40.1 it returns no groups for BM25 and hybrid search and groups only the first `limit` chunks of a vector search (`tests/integration/test_document_search_benchmark.py`, a synthetic 100 000-chunk store: ranking 1000 chunk ids with their reference about 60 ms, 9999 about 450 ms, eligibility through the reference cheaper). Measured read-only on production (1.40.1, 8.28M chunks, 59 008 documents, sequential, 2026-11-08; four Czech queries): the hybrid chunk ranking at depth 2001 takes about 250 ms (median; max 380 ms) and yields 1 170–1 600 distinct documents, at 1001 about 120 ms; BM25 at 2001 about 530 ms unfiltered and 290 ms with a year filter; the metadata BM25 6–28 ms; the eligibility count 1 ms (45 ms with a year filter). A year filter adds nothing to the ranking, but a chunk-summary filter through the reference does: `chunk_language=ces` (nearly every document) makes the hybrid ranking at 2001 take 1.4–1.9 s. The frontend keeps the ranking in its search state, like the passage ranking: the population a chart of a text-query Documents result describes (#528).
-
-#### Search criteria (`features/documents/criteria.py`, `adapters/weaviate/criteria.py`)
-
-One definition of what Search, document browsing and Analytics filter by (#526; the planned
-Explore contract, [EXPLORATION.md](EXPLORATION.md)). `SearchCriteria` is an optional
-`text_query` with `DocumentFilters` and `ChunkFilters`; retrieval settings (method, limit,
-vector) stay in each endpoint's request, and collections, tags and annotations are not criteria.
-
-- `DocumentFilters` (`year_min`/`year_max`, `title_contains`, `libraries`, `languages`):
-  document metadata, with the rules listed under *Corpus overview* below. `languages` is
-  `Documents.language`.
-- `ChunkFilters` (`languages`, `classifications`: classification -> values): the chunk's own
-  `Chunks.language` and the configured classifications (`TASK_CLASSES`). They are validated
-  against the configured nominal search filters (`search/filters.chunk_vocabulary`, 400 for
-  an unknown classification or value; values in any case get the configured spelling). No
-  year, no named entities, no "missing" value.
-- Different filters AND, values of one filter OR. `document_conditions`/`chunk_conditions`
-  turn them into neutral predicates; `adapters/weaviate/criteria.py` renders them for the
-  queried collection, checked against the declared schema: a property the store lacks (or
-  holds as another type) is `UnavailableFilter`, 422, never 0 matches.
-- **Passages** (`POST /api/search/passages` with a `SearchCriteria`, and `POST /api/search` with `document_filters`/`chunk_filters`): the predicates are
-  part of the retrieval filter. Every chunk filter holds on the returned chunk (same-chunk);
-  document predicates go through the `document` reference, except the year, which uses the
-  chunks' copy `Chunks.yearIssued` (#153). A request with both these and the older filter
-  fields is 400. The response echoes the normalized filters.
-- **Documents** (`GET /api/documents/browse` with `year_min`, `year_max`, `title_contains`,
-  `libraries`, `languages`; Analytics `filters`): the same rendering on `Documents`, so browse
-  totals equal the Analytics counts for the same filters. Chunk filters (the Analytics
-  requests' `chunk_filters`; browse's `chunk_languages` and `chunk_classifications`, repeated
-  `<classification>:<value>` such as `complexity:easy`, `ChunkFilters.from_query`) apply per
-  dimension: for each, some chunk of the document has one of the values (#529). Both go through
-  `document_level_conditions`, which validates them against the configured vocabulary
-  (`get_chunk_vocabulary`, 400 for an unknown value) and turns each into a `CategoryIn` on the
-  document's summary `Documents.chunk_<dimension>` (`field`-tokenized, matched whole), in the
-  same filter as the document predicates. The summaries are recomputed only by
-  `maintenance/chunk_summaries.py` and may be stale between runs; a document never recomputed
-  matches no chunk filter, and a store without the properties answers 422 (`UnavailableFilter`).
-  Explore's Documents results (`POST /api/search/documents`, #606) use the same rule.
-- **Chunk value matching (limitation accepted for now).** The stored classifications are
-  `text[]` with `word` tokenization, where `easy` also matches `very_easy` (and `national`
-  `multi_national_or_continental`). A value is therefore matched without the configured values
-  that contain all its words, read from the declared tokenization; with `field` tokenization
-  values match whole. This is not fully exact: a chunk holding both values
-  (`["easy", "very_easy"]`) is not found by the shorter one. The correction, `field`-tokenized
-  chunk properties, needs a separate chunk-schema migration (#533).
-
-#### Corpus overview (`features/analytics/`, `adapters/weaviate/analytics.py`)
-
-`GET /api/analytics/corpus/overview` (public, #254) counts the documents of the searchable
-corpus: the total, documents per publication decade (`Documents.yearIssued`), per source
-library (`Documents.library`) and per bibliographic language (`Documents.language`, not the
-chunks' language). The response states its `scope` (`searchable_corpus`), `unit`
-(`documents`), `computed_at` and `data_source`; it carries counts, not chart specifications.
-
-`POST /api/analytics/corpus/distributions` (public, #361) returns the same counts for the
-documents matching optional metadata `filters`, with years per year (only years with
-documents, ascending; the page groups them into bins) and the filters it applied, normalized.
-The `/corpus` page uses it for every view, also the unfiltered one; `GET` stays for other
-clients.
-
-With `user_collection_id` (#768), it and `/corpus/library-years` count the documents of that user
-collection instead: those linked to it (`Documents.collection`, also documents with no included
-passage), the same documents as the collection's document list, `CollectionStats.documents_count`
-and Explore's Documents Results of that collection. Read access is checked on every request, as
-for a browse of the collection (`documents.service.browse_scope`; 401 without a user, 404 for a
-collection the caller cannot read, never a fallback to the corpus). The collection restriction is
-part of the one adapter filter (`_restriction`) that the total, the grouped aggregates and the
-per-library heatmap counts share, so the heatmap rows add up to the collection's total. Collection
-counts are always computed now: the route branches off before the overview cache, which holds
-the public corpus only. Responses name their `scope` (`searchable_corpus` or `user_collection`)
-and `user_collection_id`, from which clients label the counts. Chunk filters use the whole-document
-chunk-value summaries (#529), not only the passages included in the collection.
-
-`POST /api/analytics/corpus/library-years` (public, #361, optional heatmap) takes the same
-filters and returns the matching documents per source library and publication year: one row
-per library (at most 20, most documents first) and one for the remaining documents ("unknown",
-or "other or unknown" when not every library has a row). Weaviate groups by one property only,
-so the years are counted once per library with a filter on it, and the remaining row is the
-difference to the distributions (documents without a library cannot be filtered). Those
-distributions are computed with it, never taken from the overview cache, as older totals and
-live per-library counts would not add up; when the corpus changes between the readings, it is
-counted once more before failing. At most 4 libraries are counted at once in the backend, over
-all requests (`PER_VALUE_CONCURRENCY`), as the endpoint is public. Library values that differ
-only in surrounding whitespace match the same documents (`field` tokenization) and form one
-row. It costs about twice as much as the distributions (it computes them too), so the page
-asks for it only when the heatmap is opened, and it is not cached. Measured on 2026-10-23 on a
-throwaway Weaviate 1.40.1 with 300,002 synthetic documents from `make dev-add-documents` (4
-libraries; median of 5 warm runs): unfiltered 1.25 s (the distributions alone 1.0 s), filtered
-0.15–0.85 s, 5 concurrent unfiltered requests 3.7 s. With more libraries the per-library counts
-take longer, in rounds of 4. These figures come from a one-off script; no benchmark was committed (#494), as the production measurements below cover the real corpus. The distributions with chunk filters (Explore Visualizations, #618), measured read-only on the production store on 2026-11-08 (59,008 documents with chunk-value summaries; median of 3 warm runs): unfiltered 0.48 s, a year range 0.28 s, chunk language `ces` 0.37 s, `ces` and narration 0.32 s, a year range with three chunk filters 0.13 s; 5 concurrent `ces` and narration requests 1.4 s.
-
-`POST /api/analytics/collection/passages` (#807, 622c of #622; readers of the collection only)
-counts the *passages included* in one user collection: the chunks linked to it
-(`Chunks.userCollection`), as `CollectionStats.chunks_count` counts them, not every chunk of its
-documents, and also a chunk whose document is not linked. Read access is checked on every request
-(`access.require_collection_read`: 401 without a user, 404 otherwise), and the counts are always
-computed now (no cache). Without `dimension` it returns their total and their detected language
-(`Chunks.language`, not the documents' bibliographic language) as a `CategoryDistribution`:
-stored codes such as `und` are values, `unknown_count` is the passages without a language. With
-`dimension` (one of the 16 `TASK_CLASSES`, 422 otherwise; 400 when the configured search filters
-leave it out) it returns the total and the passages per value of that classification only, so
-choosing another dimension never counts the language again: every configured value in vocabulary
-order (also those no passage holds), then stored values outside the vocabulary (`configured:
-false`). The configured values are those of the search filters (`get_chunk_vocabulary`), as for
-the chunk filters, not `TASK_CLASSES` itself. A value differing from a configured one only in
-case or whitespace is listed as stored, not merged, as merging would count a passage holding both
-spellings twice. A passage counts once per value it holds, so the
-values can add up to more than the total. `without_value_count` is the total minus the passages
-matching any configured value (`contains_any`); the classifications have `word` tokenization
-(#533), which makes that exact only while every stored value is configured, so a stored value
-outside the vocabulary sets `without_value_approximate`. Grouped aggregates group whole stored
-values, not words. The total, the passages with a value and the groups are separate aggregates:
-counts that contradict each other (the collection changed between them) are counted once more,
-then answered with an error, never as numbers that do not fit together. One request sends at most
-three aggregates over `Chunks`, and they are not limited across requests (unlike the public
-per-value counts of `library-years`): only signed-in readers of the collection ask, as for the
-collection statistics, which are not limited either. Measured read-only on
-the production store on 2026-11-19 for #807 (the largest collection, 17,004 included chunks): the
-total 47 ms, one grouping 53–84 ms.
-
-`POST /api/analytics/results/distributions` (#619; public, a collection needs read access)
-counts a *ranked search result* instead of the corpus: exactly the ids a text query's Documents
-(`ranked[].id`) or Passages (`ranked_ids`) Results hold, with that search's criteria, collection
-and a description of its ranking (`type`, `vector`, `bounded`, echoed with the configured
-`retrieval_limit`), per publication year, source library and language of their documents.
-Nothing is ranked again, embedded or scanned, and no other search stands in for the Results.
-The ids are untrusted: access is checked again and they are read by id under the mode's
-eligibility, as the searches' later pages are (documents: collection, document filters and
-per-dimension chunk filters on the chunk-value summaries; passages:
-`search.service.passage_document_values`, the passage search's own restrictions with every
-chunk filter on the passage itself). Ids that do not pass (gone, changed, outside the scope,
-unknown or of the other kind) are not counted but reported (`input_count`, `total_count`,
-`missing_count`). `unit` is `documents` (each once) or `passages` (several of one document each
-count; `distinct_documents` gives their documents). The values are read, not aggregated: just
-the three document properties (no text or vectors, `return_properties`), in batches of
-`READ_BATCH` (1,000) ids, and counted as the corpus counts are (`_years`, `_categories`: the same
-unknown, other and unavailable rules). With `members`, each counted result's values come back
-in ranking order (the charts of #620 request aggregate counts only). A request
-without a text query or naming an id twice is 422, more ids than the mode's limit 400.
-Measured read-only on the production store on 2026-11-08 (59,008 documents, 8.3 M chunks;
-BM25 rankings of the production search code; median of 3 warm runs, `members` included):
-about 1,000–1,300 ranked documents 0.04 s; 1,000 passages 0.07–0.09 s; 9,999 passages (the
-largest `SEARCH_PASSAGES_LIMIT`) 0.56–0.66 s, also with a year range and chunk language filter.
-
-- **Filters.** The shared `DocumentFilters` of the search criteria (see *Search criteria*
-  below). All given filters must match (AND); several libraries or languages match any
-  of them (OR). One Weaviate filter is built once and applied to the total and to every
-  grouped aggregate, so all counts describe the same documents.
-  - `year_min`/`year_max`: whole years, inclusive, `1 ≤ min ≤ max ≤` the current year. A
-    document without a year never matches; one with a fractional year (possible only in an older
-    store declaring `yearIssued` as `number`, e.g. 1909.5) matches the numeric range but is
-    counted as an unknown or invalid year. The bound is sent as an integer for an `int`
-    property (production, the shared test store and the dev/test fixtures since #496) and as a
-    float for `number`.
-  - `title_contains`: up to 10 alternatives; a document matches any of them (e.g. `brno`,
-    `brna`). Each is split into words at anything but letters and digits, as Weaviate's
-    `word` tokenization does; one-letter words are ignored, at most 5 words and 100
-    characters, `*` and `?` are rejected. Each word becomes `like("*word*")` on
-    `Documents.title`, and all words of one alternative must match: each inside some title
-    word, in any order, ignoring case but not diacritics (`skola` does not match "Škola").
-    This relies on `word` tokenization of `title`, which production, the shared test store
-    and dev/test all use (confirmed on #128 from the 2026-10-22 schema snapshot).
-  - `libraries`/`languages`: at most 50 stored values each, compared with `equal`, which
-    follows the property's tokenization: `library` (`field` in production) matches exactly
-    apart from surrounding whitespace; `language` (`word`, in production too) matches by word,
-    ignoring case, so `ces` also matches `CES`. The language counts still list both stored values, so the
-    page shows what matched. An exact language filter needs `field` tokenization (#128).
-  - Invalid filters are rejected with 422 before the store is queried. So is a filter on a
-    property the store does not declare or cannot filter (e.g. `library` in an older local
-    store without it): it is never answered with 0.
-  - `chunk_filters` (chunk language, classifications) apply per dimension through the
-    documents' chunk-value summaries, exactly as in document browsing (#529); the response
-    echoes them normalized. Chunk-filtered counts are always computed live, never cached.
-
-- **Population.** The public documents (`Documents.public` true), as unscoped Search covers
-  them (#279): the counting queries filter on it, so restricted and unknown documents are
-  never counted. It is one scope for every reader, so the cache below needs no per-user key. Documents without
-  chunks are not checked per request: their absence is a maintenance invariant (#281, #313).
-- **Counting.** Native aggregates over `Documents` only (never through chunks, never
-  objects or vectors): one aggregate reads the total and, per property, the number of
-  documents with a value; one grouped aggregate per property reads documents per value (at
-  most 10,000 values). Missing values are `total - known` (the deployed collections do not
-  index null state, so `is_none` filters fail), and empty or blank values count as unknown.
-  Decades are `[start, start + 10)` and run without gaps from the earliest to the latest;
-  years that are not whole numbers from 1 to the current year are unknown or invalid (e.g.
-  2879, probably a typo). Libraries and languages list
-  at most 50 values, with the remaining documents in `other_count`; stored values are
-  returned unchanged (the page adds names but keeps the codes). For each available
-  dimension, listed counts + `other_count` + `unknown_count` = `total_documents`; counts that
-  do not add up (the corpus changed between the queries, or more than 10,000 years) fail
-  the request rather than misreport.
-- **Unavailable properties.** A property the collection does not declare
-  (`missing_property`, e.g. `library` before `metadata_sync`) or that is not a single value
-  of the expected type (`unsupported_type`) is `available: false` with `null` counts, never
-  zeros; the rest of the overview is still returned.
-- **Load and freshness.** Measured on Weaviate 1.34.4 (local Docker, 12 cores): 15 ms for the
-  500-document development snapshot; about 1.9 s for 300,000 synthetic documents (the grouped
-  aggregates take 0.8–0.9 s each; 20 concurrent computations took 26 s). The app therefore
-  keeps its last overview for `CORPUS_OVERVIEW_MAX_AGE` seconds (default 600) and serves it
-  again with `data_source: "cached_aggregation"` and the original `computed_at`; concurrent
-  requests wait for one computation. Each backend process has its own cache; nothing is
-  precomputed or stored, and a failure is not cached (an error response, never an empty
-  overview). The cache holds the unfiltered counts, which both endpoints serve; filtered
-  counts are always computed live. In the #361 query spike (Weaviate 1.40.1, 300,000
-  synthetic documents) a filtered request took 30–760 ms and grows with the number of
-  matching documents, not with the kind of filter: a filter matching most of the corpus is
-  the slow case, a short title word is not.
+Search, document browsing, Analytics and the MCP tools share one definition of what is
+filtered, `SearchCriteria` (`features/documents/criteria.py`). A search with a text query
+ranks once within a configured limit; later pages and the charts of that search read the
+ranked ids, with access and criteria checked again. Counts are native Weaviate aggregates that
+share one filter, so they add up, and an unavailable property is reported as unavailable,
+never as zero. `POST /api/search` remains for RAG and existing clients, with the configured
+filters and optional AI titles and summaries ([below](#summarisation-featuressummarization)).
+The contract (views, results modes, retrieval and ranking, counted populations, and the
+measured Weaviate behaviour behind them) is [EXPLORATION.md](EXPLORATION.md); the configured
+filters and exactly how each filter matches are in [SEARCH_FILTERS.md](SEARCH_FILTERS.md).
 
 #### RAG System
 
@@ -1001,7 +762,7 @@ The backend writes derived properties only when the collection has them (`bootst
 
 - `tag_ids` (`tag_id`), `types` (`type`; default `pos` and `auto`, `neg` only when asked), `document_ids` (`document_id`), attribute values and "not assigned" (#331, below).
 - `q` with `text_scope`: each word must occur inside a word of the scope's fields, ignoring case, not diacritics: `annotation` (`text`, the default), `context` (`leftContext` or `rightContext`) or `both`; each word may match in another field. Weaviate `like` on the word-tokenized properties, only of spans whose `enrichmentStatus` is `ready` under the current `derivationVersion`; query words are runs of letters and digits, split at everything else including underscores, as Weaviate's `word` tokenization splits the stored text; at most 10 words; the query is composed to NFC first, as corpus text is stored (production sampled 2026-11-14: no decomposed text). Word containment, not a phrase or substring search; text stored decomposed (a letter and a combining mark) is split at the mark by Weaviate and cannot be searched by that letter. The workspace marks the matched words in the searched fields (`concordance/textMatches.ts`, the same word rule), apart from the annotation's own highlight.
-- `document_filters`: the shared `DocumentFilters` of Search, document browsing and Analytics ([below](#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy); GET: `year_min`, `year_max`, `title_contains`, `libraries`, `languages`), with their validation and predicates (`criteria.document_conditions`). They replace the former `year_from`/`year_to`; unknown fields are refused (422), never ignored. Document metadata is joined per query, not copied onto annotations (ADR 0009): the matching annotations are counted per document (below) and one `Documents` query with the shared predicates over those ids (`DocumentRepository.read_eligible`) keeps the documents that match; a document without a year never matches a year range, one deleted from the corpus matches no document filter, and a predicate the corpus store cannot evaluate answers 422 (`UnavailableFilter`). Measured on production (read-only, 2026-11-14): the largest tenant, 28.1k annotations, lies in 18 documents (count 79 ms, documents 8 ms).
+- `document_filters`: the shared `DocumentFilters` of Search, document browsing and Analytics ([SEARCH_FILTERS](SEARCH_FILTERS.md#5-matching-the-shared-criteria); GET: `year_min`, `year_max`, `title_contains`, `libraries`, `languages`), with their validation and predicates (`criteria.document_conditions`). They replace the former `year_from`/`year_to`; unknown fields are refused (422), never ignored. Document metadata is joined per query, not copied onto annotations (ADR 0009): the matching annotations are counted per document (below) and one `Documents` query with the shared predicates over those ids (`DocumentRepository.read_eligible`) keeps the documents that match; a document without a year never matches a year range, one deleted from the corpus matches no document filter, and a predicate the corpus store cannot evaluate answers 422 (`UnavailableFilter`). Measured on production (read-only, 2026-11-14): the largest tenant, 28.1k annotations, lies in 18 documents (count 79 ms, documents 8 ms).
 - `annotation_id` (GET only, repeatable): only these annotations.
 - `near` (#333; GET: `near_relation` enables it, with `near_tag_id`, `near_type`, `near_attribute`, `near_distance`, `near_unit`, `near_direction`, `near_absent`): only annotations with (or, `absent`, without) a neighbor annotation B of the same document matching B's own tags, types and attribute values, in a relation: `within` a gap of at most N words or characters (`max(0, sB - eA, sA - eB)` between span boundaries, so adjacent and overlapping spans are 0 apart; `direction` `before`/`after` by characters excludes overlapping neighbors), `overlaps`, `contains`, `contained_by` or `same_document`. It compares the stored document-relative intervals (#463), never chunk text, so text outside the user collection counts. `features/annotations/proximity.py`: the service counts the neighbors per document (one aggregation), reads the projected positions of the neighbors and of the annotations matching the other filters in those documents only (at most 10,000 each, `SpanRepository.query_positions`; more is refused, never truncated), matches them per document by a window over the neighbors sorted by start (at most 5,000,000 comparisons), and restricts the query to the matching ids (`absent`: those proven without a neighbor; it reads the annotations of every document, not only of those with a neighbor (with document filters only of the documents they select: counted per document and checked with `read_eligible` before the limit), within the same limit, so one without current positions is unknown even in a document without any neighbor) before counting, paging, resolving ids, the source list and export. An annotation is never its own neighbor and is listed once. Annotations without current positions (not derived for their revision, or of a document with malformed chunk order) never match and never prove absence; `AnnotationPage.proximity` reports them, and each row's `neighbors` names its nearest matching neighbors (at most 3) with their tag and UTF-16 offsets from the annotation's start: the stored contexts are the exact document text next to the annotation, so the workspace underlines a neighbor in the row's text in its tag's color where the context shows it (`textMatches.markNeighbors`), and the row menu opens it in the sidebar. The form's *Swap with listed tags* button exchanges the listed and neighbor tags and mirrors the relation (before/after, inside/containing).
 
@@ -1127,8 +888,8 @@ and `router/` the routes, the sign-in guard and the kept-alive pages (`keptPages
 
 | Feature | Contents |
 |---|---|
-| `search` | search page (#605: draft criteria in the form, applied by Enter/Search; the applied criteria, search vector and results mode in the URL through `explore`, so reload, Back/Forward and shared links restore a search, values a link holds that are malformed or not offered are left out with a notice; the collection scope is a page setting, not in the URL, which the collection page hands over in memory (#795: `exploreHandoff`, taken once on the navigation it was left for, also when the kept-alive page shows the same URL; the location then runs with that collection once the user's collections, loaded again, confirm it can be read, otherwise it is left out with a notice; meanwhile the Results and Visualizations show only a loading state, no earlier results or counts under the handed-over criteria); removing an applied chip searches again at once, Clear all removes every applied chip; a Results | Visualizations switch (#618, `view` in the URL) shows the same applied criteria and results mode, and switching searches or counts again only when the shown answers are of other criteria (an explicit Search, Retry or a changed collection scope always does); Passages: the first 20, then Load more reads the next 100 of the search's ranked ids (#611), and a coverage line; loading, empty, error and needs-a-text-query states), result cards, classifications, the AI Chat panel's scope (`searchChatScope`), filter labels and the configured filters as editors of the shared criteria (`searchFilters.ts`: year range = document year, language = passage language, other nominal filters = passage classifications by stored property; applied criteria chips), what the recent-search history keeps of a search and how it is restored (`searchHistoryCriteria.ts`: a snapshot of the `SearchRequest` fields that decide the results — `type`, `vector`, `userCollectionId` and `filters` as `SearchFilterInput` — not generated titles/summaries, criteria format `SEARCH_CRITERIA_VERSION`; criteria no longer available are left out and named). The page saves a search once its results arrive (a failed one is not saved) and runs an entry only once the filters, search vectors and the user's collections are loaded; while loading, or when one failed, it says so and runs nothing. Clear history is refused with a warning while a search runs (that search would be saved into the cleared history) |
-| `explore` | Explore state shared by Search now and the Explore workspace later (#605, [EXPLORATION.md](EXPLORATION.md)): the search criteria in canonical form, their URL form (`criteria.ts`: `q`, the document-browsing filter names, `mode`, `view`, `vector`; malformed values left out and named), the applied location kept in a page's URL (`useExploreLocation`: apply pushes a history entry, the same criteria search again, Back/Forward and links apply the URL, another page's URLs are ignored, coming back to the same URL applies nothing unless a collection was handed over for it), the hand-off of a collection scope from another page (`exploreHandoff`, #795: `{ userId, collectionId }` for one location, in memory only, never in the URL, the history state or local storage; "Explore this collection" opens Documents Results, a clicked chart category of the collection page the Visualizations of that filter alone), passage retrieval: one ranking per search, kept as `rankedIds`, Load more reading its next ids, late-answer guards and the coverage text (`usePassageSearch`); the Visualizations view (#618, `ExploreVisualizations`, `useExploreCharts`): for Documents without a text query, the analytics distributions of the applied document and chunk filters (per dimension, #529), so its total is the `total_count` of the Documents results, never counted from their pages; a text query in either mode and any collection scope: the counts of exactly the ranking the Results hold (#620, `useResultCharts`, `RankedResultCharts`, over `POST /api/analytics/results/distributions` of #619, aggregate counts only; the search runs once for both views), each chart labelled with its unit (documents, or passages with their distinct documents), the ranking (Documents: metadata matches first, then by best passage) and whether the retrieval limit cut it; with a collection scope and no text query, the distributions of the collection's documents (#768: the collection is part of the recount key, so another collection or signing out counts again; an add batch of the selection toolbar to that collection marks its counts stale, while changes made in another tab or by a collaborator appear after an explicit Search or Retry; labels and empty states come from the answer's `scope`); Passages without a text query state why they are not charted. In every chart (also `/corpus`), clicking a year bin, library or document-language bar, or the Filter of its row in the collapsed data table (`CategoryChart`, `PublicationTimeline`; `VegaChart` `clickable`/`itemClick`, a press that moves is a drag), applies it as the filter of its own dimension (`withChartFilter`): on Search a new search, which keeps the text query, other filters, mode, vector and collection; Unknown and Other are not filters; dragging zooms the timeline only |
+| `search` | the Search page (Explore's Results and Visualizations views), result cards and their classifications, the configured filters as editors of the shared criteria (`searchFilters.ts`), the AI Chat panel's scope (`searchChatScope`) and what recent-search history keeps of a search (`searchHistoryCriteria.ts`); behaviour: [EXPLORATION.md](EXPLORATION.md#views-and-interaction) |
+| `explore` | Explore state: criteria and their URL form (`criteria.ts`), the applied location (`useExploreLocation`), the collection hand-off (`exploreHandoff`), passage and document retrieval (`usePassageSearch`, `useDocumentSearch`), the Visualizations view (`ExploreVisualizations`, `useExploreCharts`, `useResultCharts`); contract: [EXPLORATION.md](EXPLORATION.md) |
 | `rag` | RAG chat page, the conversation's sources panel and its source registry/selection (`useChatSources`) |
 | `user_collections` | collection list, collection workspace and its tabs, collection/share dialogs, `userCollectionsStore`, `useCollectionStats` (Vue Query), the Overview tab's document charts of the whole collection (#795, `useCollectionDocumentCharts`: the unfiltered distributions with `user_collection_id`, loaded as the statistics are, keyed under them so a deleted collection forgets both, shown only for an answer whose scope is this collection, an answer of another scope reported as an error to retry; a click opens Explore with the collection and that filter), the header's "Explore this collection" (both through `exploreHandoff`), the Overview tab's passage charts (#807, `CollectionPassageCharts`, `useCollectionPassageCharts`, `passageCharts.ts`: the included passages' total and detected language, read once per visit, and one classification picked in a selector of the classifications the search filters configure (`useSearchFilters`, `subject_domain` first), read when picked, so another classification asks for that one alone; both keyed under the statistics; bars of passages, not clickable, configured values no passage holds counted in "k of n values occur" instead of shown, values outside the vocabulary marked "(not configured)", every label distinct (bars are drawn per label), "Without a value" last; the classification's filter is the last one configured for it, as on the backend; a failed classification leaves the language chart; only answers of this collection are shown), `permissions.ts`, collection export (`useCollectionExport`, #656) |
 | `documents` | collection documents table, library browser, the text upload dialog (`upload/`, #785), the document rights label (`documentRights.ts`, `DocumentRightsBadge`: Restricted / Access unknown, #279; on collection rows and result cards), `documentsStore`, `chunksStore`, a result's document context (`useChunkContext`), the document view (`viewer/`), document metadata panel, links to the original digitized document (`originalSource.ts`, `OriginalSourceLink`; used by search results, their context, RAG sources and the document view), the scan viewer (`scan/`, #543: `DocumentImagePane` with `ScanPageView` and `PageThumbnailStrip`; line geometry `pageLayout.ts`, transform and smart focus `viewport.ts`, manifest/layout reads and the bounded layout cache `pageAssets.ts`; [PAGE_LAYOUT.md](PAGE_LAYOUT.md#scan-viewer-543)), the text/scan correspondence (`correspondence/`, #544: the chunk-to-line walk `layoutMap.ts`, pane synchronization `useTextScanSync`, bounded public text reads `useDocumentText` and `pageChunks.ts`; [PAGE_LAYOUT.md](PAGE_LAYOUT.md#textscan-correspondence-544)), the document workspace (`workspace/`, #545: the split layout `DocumentWorkspace`, its views `workspaceMode.ts`/`useWorkspaceMode`/`WorkspaceModeToggle`, the public document view `PublicDocumentPage`, links to it and back `documentLink.ts`; [PAGE_LAYOUT.md](PAGE_LAYOUT.md#document-workspace-545)) |
@@ -1140,7 +901,7 @@ and `router/` the routes, the sign-in guard and the kept-alive pages (`keptPages
 | `languageTools` | the right-sidebar *Language tools* (#350): `LanguageToolsPanel` (Translate and Read aloud views over the `translation` and `tts` features, which stay independent) and `languageToolsStore` (the view shown; the reader's "read from here / the whole document" requests) |
 | `translation` | text translation (#349): `translationStore` (the reading session's translations, newest first, in this tab only; each entry keeps its source, the text sent and the document range it came from, so its answer stays with it whatever the selection does; forgotten when the account changes; target language from this browser's last choice, then `navigator.languages`, then Czech; `translate(source)` is the entry point of the reader and the public document view, later of Explore results #787) and the right-sidebar `TranslationPanel`, whose *Show source* is an exact-range `citeInReader` (`documents/readerCitation.ts`: the reusable way to show exact text in the reader or the public view, for later features such as read aloud #350 too); see [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md) |
 | `feedback` | feedback page and its schema |
-| `analytics` | corpus overview page, its filter form (`CorpusFilters`: years and titles applied by Apply/Enter, library and language at once; applied values are shown as grouped removable chips), the publication timeline (`PublicationTimeline`, `timeline.ts`: main range and outliers, zoom/pan/drag selection in the browser, bin width from the visible window, table with collapsed empty periods; only "Apply … as filter" changes the counted documents), the period × library heatmap (`LibraryHeatmap`, `libraryHeatmap.ts`: loaded when opened, periods follow the timeline's view), its request (`useCorpusOverview`: filtered counts, abort on a newer request or on leave, retry, slow notice; the filters requested last, once answered the server's normalized ones, on which every change is built: the form, a removed chip and a timeline period, so a change made while counting never undoes the previous one, #548), rows/labels/filter chips/chart specifications (`corpusOverview.ts`); the charts of one distributions answer (`DocumentDistributions`: timeline, heatmap, library and language bars with their tables; `ScopedDocumentCharts` adds the total and scope line, the unit, the passage-filter note and the empty states, shared by Explore Visualizations and the collection Overview tab, #795, where a click opens Explore, `opensExplore`), shared with Explore Visualizations, whose optional chunk filters and collection are sent only when set (only a `searchable_corpus` answer is kept as the corpus) |
+| `analytics` | the corpus overview page and its filter form, the publication timeline and library heatmap, its request (`useCorpusOverview`), and the chart components of one distributions answer shared with Explore Visualizations and the collection Overview tab (`DocumentDistributions`, `ScopedDocumentCharts`) and the chart-click filter (`withChartFilter`, `corpusOverview.ts`); counting rules: [EXPLORATION.md](EXPLORATION.md#visualizations-and-counts) |
 
 The document view (`features/documents/viewer/`) is `DocumentViewLayout` (header; the tags,
 AI Tagging and document tools as panels of the app's right sidebar; loads the document,
@@ -1168,9 +929,9 @@ behavior (AI runs, span discussion, annotation editing, chunk loading, dialogs).
 
 | Route | Page | Description |
 |---|---|---|
-| `/search` | `search/SearchPage` | Main search interface with filters, Passages results (a text query) and Documents results (filters alone, #606, or ranked by a text query with each document's best passage, #607; an empty search lists every document, `?mode=documents`) with a Documents/Passages switch, a Visualizations view (#618: charts of every document the filters match, `?view=visualizations`), summaries, a result in its document context; recent searches under the query field (opened by a click, Tab or typing, not by the page's autofocus); `?q=&year_min=&year_max=&title_contains=&libraries=&languages=&chunk_languages=&chunk_classifications=&mode=&view=&vector=`: the applied search (#605) |
+| `/search` | `search/SearchPage` | Explore: search with filters, Documents and Passages results, Visualizations, summaries, a result in its document context and recent searches; the applied search is in the URL ([EXPLORATION.md](EXPLORATION.md#views-and-interaction)) |
 | `/rag` | `rag/RagPage` | Multi-turn RAG chat with source citations (`[S1]`...); the conversation's sources and one of them in its document in the right sidebar |
-| `/corpus` | `analytics/CorpusOverviewPage` | Corpus overview: documents by publication year (zoomable timeline), library and language, with tables and unknown/unavailable values, filtered by year, title, library and language (no sign-in) |
+| `/corpus` | `analytics/CorpusOverviewPage` | Corpus overview: public documents by publication year, library and language, filtered by year, title, library and language (no sign-in) |
 | `/collections` | `user_collections/UserCollectionsPage` | List user collections: tiles (size slider, 5 snapped sizes) or table (sortable, resizable columns via `shared/useResizableColumns`); My / Shared with me / All by `isSharedWithMe`; view, filter, tile size and column widths remembered in the browser (#479) |
 | `/collections/:cid/overview` | `user_collections/CollectionOverviewPage` | Collection summary & stats: details incl. the users it is shared with; documents, chunks, tags, confirmed annotations and unresolved AI suggestions (`…/annotations/counts`) |
 | `/collections/:cid/documents` | `user_collections/CollectionDocumentsPage` | Documents inside a collection |
