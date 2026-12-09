@@ -67,7 +67,7 @@ Kramerius metadata mirror (external PostgreSQL) is read only by maintenance comm
 | Frontend SPA (`semant_demo_frontend/`) | pages per feature, view state partitioned by user, collection, document and search; rejecting late answers; the session and its end; conversations, recent searches and preferences kept in the browser | authorization (it mirrors owner-only controls for convenience; the backend decides) |
 | Backend API (`semant_demo_backend/semant_demo/`) | authentication, resource-level authorization in the feature services, the stores' reads and writes made by application requests, scoped retrieval, request-scoped AI operations with their daily allowance, write outcomes | long-running jobs, durable job queues, corpus ingestion |
 | Maintenance commands (`semant_demo/maintenance/`), `data_tools/` | offline, reviewed corpus work: ingestion, metadata sync, embeddings, classification, page assets and anchors, data repairs | anything triggered by application requests |
-| Weaviate | corpus documents and chunks with their vectors, user collections, tags and annotations (one tenant per collection) | users, allowances, attributes, run history |
+| Weaviate | corpus documents and chunks with their vectors, user collections, tags and annotations (one tenant per collection) with their attribute assignments and versions | users, allowances, attribute definitions and their change history, run history |
 | SQL database | accounts and application records listed below | corpus text or vectors |
 | Embedder, Topicer, LLM and speech providers | query/document embeddings, span proposals, chat and generation, speech | access checks, storage (the backend sends them only text the caller may read) |
 
@@ -77,8 +77,8 @@ Kramerius metadata mirror (external PostgreSQL) is read only by maintenance comm
 |---|---|---|---|
 | Corpus documents and chunks: metadata, canonical text, chunk order, vectors, classifications, document chunk-value summaries, `public` flags | Weaviate `Documents`, `Chunks` | offline ingestion and maintenance commands; private text uploads (owner, into one collection) | [DATABASE](DATABASE.md#weaviate-schema), [INGESTION_RUNBOOK](INGESTION_RUNBOOK.md), [DATA_MAINTENANCE](DATA_MAINTENANCE.md), [TEXT_UPLOAD](TEXT_UPLOAD.md) |
 | User collections, their documents and included passages, sharing | Weaviate `UserCollection` and references from `Documents`/`Chunks` | collection service (owner rights, [ADR 0007](adr/0007-access-and-collaboration.md)) | [DATABASE](DATABASE.md#collection-usercollection) |
-| Tags and annotations (spans with provenance, derived text and vector) | Weaviate `Tag`; `Annotation`, one tenant per collection | annotation and suggestion services | [DATABASE](DATABASE.md#collection-annotation-multi-tenant-327), [ADR 0010](adr/0010-annotation-provenance-and-edit-versions.md), [ADR 0013](adr/0013-no-chunk-tag-references.md) |
-| Accounts, RAG answer feedback, the daily AI allowance ledger, AI suggestion run history, annotation tenant activity, collection attributes and their change records, saved selections, speech telemetry | SQL (`SQL_DB_URL`, SQLite `tasks.db` by default); tables created at startup, never altered by it | the owning feature's `adapters/sql/` module | [DATABASE](DATABASE.md#sqlite-schema) |
+| Tags and annotations (spans with provenance, derived text and vector, accepted attribute values and `attributeVersion`) | Weaviate `Tag`; `Annotation`, one tenant per collection | annotation and suggestion services | [DATABASE](DATABASE.md#collection-annotation-multi-tenant-327), [ADR 0010](adr/0010-annotation-provenance-and-edit-versions.md), [ADR 0013](adr/0013-no-chunk-tag-references.md) |
+| Accounts, RAG answer feedback, the daily AI allowance ledger, AI suggestion run history, annotation tenant activity, collection attribute and value definitions and their change records, saved selections, speech telemetry | SQL (`SQL_DB_URL`, SQLite `tasks.db` by default); tables created at startup, never altered by it | the owning feature's `adapters/sql/` module | [DATABASE](DATABASE.md#sqlite-schema) |
 | Page scans, layout files, thumbnails, manifests | files under `PAGE_ASSETS_DIR`, read-only to the application | offline `page_layout`/`page_import` commands | [PAGE_LAYOUT](PAGE_LAYOUT.md#page-asset-store-and-reads-541) |
 | Session token, chat conversations, recent searches, reader and speech preferences | browser storage, per user | frontend only; the server stores no conversation | [Frontend](#frontend-semant_demo_frontend), [CHAT](CHAT.md#conversations) |
 
@@ -301,6 +301,7 @@ process environment later. The process-wide `config` instance is only for entry 
 (`semant_demo.main:app`, `run.py`, standalone scripts). Where the settings are documented:
 
 - every variable with its default: [DEPLOYMENT.md](DEPLOYMENT.md#environment-variables-reference);
+  telemetry settings: [OBSERVABILITY.md](OBSERVABILITY.md#runtime-configuration);
 - what a feature setting means: that feature's guide, linked from the table;
 - prompts, model tiers, prices, filters and vectors: the YAML files in `configs/`, which are
   the source of their values.
@@ -314,13 +315,19 @@ clients, the quota ledger and the RAG registry. The lifespan creates it, keeps i
 routes. A request that needs them while the lifespan is not running gets 503. Database sessions
 are per request; the summarizers are built on first use.
 
-- **Startup.** Building the resources contacts nothing, but an invalid model catalog or
-  quota settings fail startup. Missing SQL tables are created (`create_tables` never drops or
-  alters an existing table; schema changes are operator migrations). The Weaviate client is
-  opened and checked for readiness, and startup fails without it. Store capabilities that
-  vary between stores (the annotation enrichment properties, for example) are detected here
-  once. RAG configurations are loaded; one naming an unknown model or an unpermitted tier is
-  skipped with an error log.
+- **Startup fails** on what would make every request wrong: an invalid model catalog, quota
+  settings, search or annotation vector configuration or speech model catalog; an outdated
+  SQL schema that `create_tables` cannot repair (missing tables are created, but an existing
+  table is never altered, so for example a missing `annotation_attribute.all_tags` stops
+  startup until the operator migration runs); a Weaviate that is not ready. Building the
+  resources itself contacts nothing.
+- **Startup degrades** where only some features depend on a store's state: a missing
+  `Annotation` collection or missing optional annotation and chunk properties (derived data,
+  sort keys, provenance, attributes) are detected once and logged as errors, and the affected
+  functionality is off or answers 503 while the rest works. A RAG configuration naming an
+  unknown model or an unpermitted tier is skipped with an error log. The startup steps an
+  operator sees: [DEPLOYMENT](DEPLOYMENT.md#5-backend); the properties and their migrations:
+  [DATABASE](DATABASE.md).
 - **Shutdown,** also after a failed startup, closes the Weaviate client, disposes of the
   engine and drops cached resources, so the same app can be started again.
 - **No connections without a lifespan.** `create_app()` and `app.openapi()` contact no store
@@ -333,7 +340,7 @@ are per request; the summarizers are built on first use.
 
 Accounts are FastAPI Users records in SQL, with JWT bearer tokens valid for 7 days; login
 accepts an email or a username (`users/manager.py`). The token secret is `JWT_SECRET`, which
-must be overridden outside local development; signed page-asset URLs and speech fingerprints
+must be overridden outside local development; signed page-asset URLs and, unless `TTS_FINGERPRINT_KEY` is set, speech fingerprints
 use keys derived from it. Logout is local: the server keeps no session to revoke (#319).
 
 Routes authenticate; services authorize ([ADR 0007](adr/0007-access-and-collaboration.md)):
@@ -356,7 +363,8 @@ Search, document browsing, Analytics and the MCP tools share one definition of w
 filtered, `SearchCriteria` (`features/documents/criteria.py`). A search with a text query
 ranks once within a configured limit; later pages and the charts of that search read the
 ranked ids, with access and criteria checked again. Counts are native Weaviate aggregates that
-share one filter, so they add up, and an unavailable property is reported as unavailable,
+share one filter, so single-valued distributions add up to the total (multi-valued ones may
+overlap), and an unavailable property is reported as unavailable,
 never as zero. `POST /api/search` remains as an API for existing clients, with the configured
 filters and optional AI titles and summaries ([AI_SERVICES](AI_SERVICES.md#search-titles-and-summaries));
 RAG uses its retrieval implementation in process through the scoped retrievers, not the route.
@@ -366,11 +374,12 @@ filters and exactly how each filter matches are in [SEARCH_FILTERS.md](SEARCH_FI
 
 ### AI features (`features/chat/`, `features/rag/`, `features/summarization/`, `features/translation/`, `features/tts/`, `features/quota/`, `adapters/llm/`)
 
-Every backend-owned model call goes through one LLM gateway (`adapters/llm/`) with tiers chosen
+Every backend LLM generation goes through one LLM gateway (`adapters/llm/`) with tiers chosen
 by the server per feature. AI work is metered in bounded operations, each admitted against the
 caller's daily allowance (`features/quota/`) before it starts and settled however it ends; a
-suggestion run or a speech playback consists of several separately admitted operations, and
-Topicer and speech are metered without the gateway. The chats (Search, document,
+suggestion run or a speech playback consists of several separately admitted operations.
+Embedding, Topicer and speech calls use their own adapters; Topicer and speech are metered
+without the gateway. The chats (Search, document,
 collection, the Chat assistant and its RAG pipelines) read their sources on the server inside a
 checked scope and stream common NDJSON events. Contracts: [CHAT.md](CHAT.md) for the chats,
 their scopes, strategies, citations and RAG pipelines; [AI_SERVICES.md](AI_SERVICES.md) for
@@ -474,7 +483,9 @@ loading, dialogs).
 - **Awaiting verification.** A stored session whose account cannot be read on page load
   (server unreachable or failing) is neither signed in nor signed out: no user data, a banner
   with Retry and Sign out, retries on focus or when the browser is back online. A protected
-  link opened meanwhile waits on `/session-pending` and opens once the session is verified. A
+  link opened meanwhile waits on `/session-pending` and opens once the session is verified.
+  The waiting destination belongs to that account: if the session ends or another account's
+  token arrives, it is discarded, never opened for someone else (`router/authGuard.ts`). A
   sign-in whose account cannot be read afterwards is reported as a server problem, not as
   wrong credentials.
 - **Tabs follow each other** through the `auth_token` storage event: a sign-out or another
