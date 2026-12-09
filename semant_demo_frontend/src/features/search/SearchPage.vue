@@ -66,10 +66,14 @@
                   :aria-expanded="showFilters"
                   @click="showFilters = !showFilters"
                 />
-                <!-- Contextual Help (#875): the article on searching documents. -->
+                <!-- Contextual Help (#875): the article on searching documents. Its fixed size keeps
+                     the row from moving while the icon font loads (the icon's name shows as wide
+                     text until then), so a tap meant for Search filters cannot land on it. -->
                 <q-btn
                   flat
                   round
+                  dense
+                  class="search-help-btn"
                   color="grey-7"
                   icon="help_outline"
                   aria-label="Help: searching documents"
@@ -1504,6 +1508,13 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.search-help-btn {
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  flex: none;
+}
+
 .selection-toolbar__actions {
   display: flex;
   flex-wrap: wrap;
