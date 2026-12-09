@@ -11,6 +11,8 @@ other ids. The scope is checked before the retriever is built:
   filters, never other passages of the corpus (:class:`ResultsRetriever`);
 * a user collection: ``search.service.CollectionScope``, the collection's chunks after a read
   check, never other passages of the corpus (:class:`CollectionRetriever`, collection chat, #247);
+* the public documents (``search.service.PublicScope``) for the Chat assistant's Standard strategy
+  (#991): :class:`PublicRetriever`;
 * the public corpus with one search vector (the Chat assistant's pipelines, #932):
   :class:`PublicCorpusRetriever`, a :class:`ChunkRetriever`. It returns the chunks' text, which
   those pipelines number and show the model themselves, and it can only be narrowed
@@ -43,6 +45,7 @@ logger = logging.getLogger(__name__)
 DOCUMENT_SEARCH_UNAVAILABLE = "The search within the document is not available right now. Please try again later."
 RESULTS_SEARCH_UNAVAILABLE = "The search within the results is not available right now. Please try again later."
 COLLECTION_SEARCH_UNAVAILABLE = "The search in the collection is not available right now. Please try again later."
+CORPUS_SEARCH_UNAVAILABLE = "The search in the documents is not available right now. Please try again later."
 
 
 @contextmanager
@@ -109,6 +112,25 @@ class CollectionRetriever:
     async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
         return await search_service.read_collection_contexts(self.documents, self.backends, self.scope, chunk_ids,
                                                              before, after, max_chars)
+
+
+@dataclass(frozen=True)
+class PublicRetriever:
+    """:class:`PassageRetriever` over the public documents (``search.service.PublicScope``, #991):
+    the Chat assistant's Standard strategy. A hit's neighbours are the public document's chunks."""
+    documents: DocumentRepository
+    backends: search_service.SearchBackends
+    scope: search_service.PublicScope
+
+    async def search(self, query: str, limit: int) -> list[UUID]:
+        """Hybrid search; an embedding failure is ``ServiceUnavailableError`` (``search_unavailable``)."""
+        with search_unavailable(CORPUS_SEARCH_UNAVAILABLE, "Corpus"):
+            return await search_service.search_public_passages(self.backends, self.scope, query,
+                                                               mode=SearchType.hybrid, limit=limit)
+
+    async def contexts(self, chunk_ids: Sequence[UUID], before: int, after: int, max_chars: int) -> HitContexts:
+        return await search_service.read_public_contexts(self.documents, self.backends, self.scope, chunk_ids,
+                                                         before, after, max_chars)
 
 
 @dataclass(frozen=True)
