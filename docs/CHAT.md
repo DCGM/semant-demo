@@ -5,8 +5,8 @@ choose the passages a model answers from (their *strategy*), but most share one 
 This page describes them together: what exists, how a request runs, where the code is and what
 is planned. Decisions and their reasons are in [ADR 0012](adr/0012-contextual-chat.md)
 (contextual chat) and [ADR 0006](adr/0006-context-and-text.md) (context and source text); the
-rules of each route are under [Route rules](#route-rules), the panels in
-[RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md). Models, limits, the daily allowance and cost accounting
+rules of each route are under [Route rules](#route-rules), the panels' place in the app in
+[RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md#6-existing-tools). Models, limits, the daily allowance and cost accounting
 are in [AI_SERVICES.md](AI_SERVICES.md).
 
 ## The chats
@@ -227,6 +227,9 @@ How a chat chooses the passages it answers from.
   `coverage: retrieved`, `retrieval: search`, `used_chunks` the passages it read, `total_chunks` the
   scope's (the document's chunks with an order, the readable results, the collection's chunks).
   Every scope leaves out chunks without an order, so a citation can always be opened in the reader.
+  The panels name the chosen strategy under their scope line, an answer by a configuration says
+  so ("Answered by *name* from N passages it found, of the M here"), and a focused question
+  answered with the chat's own strategy although a configuration was chosen says that too.
 
 ## Events and citations
 
@@ -437,7 +440,7 @@ direction agreed so far (2026-12-03):
    events with sources read by id (#554), replacing `POST /api/rag`.
 4. The side-panel chats answer with a configuration the user chose (#986): one app-wide setting,
    chosen in *Settings* (also by a guest) or from a panel's *Change*, remembered per browser, sent as
-   `strategy`; the Chat Assistant page's selector is the same setting ([RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md)).
+   `strategy`; the Chat Assistant page's selector is the same setting (`features/chat/chatStrategyStore.ts`, key `semant.chat.strategy`).
 5. The Chat Assistant page answers with Standard too (#991, its default): the side chats' *plan
    once* over the public documents (`rag_id: "standard"`). All the AI chats then share one
    implementation; only the scope differs.
