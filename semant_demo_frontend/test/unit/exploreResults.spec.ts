@@ -7,7 +7,7 @@ import { FilterType, type SearchFilter, type SearchResultChunk } from 'src/gener
 import { classificationBadges } from 'src/features/search/classifications'
 import {
   criteriaKey, effectiveMode, emptyLocation, locationQuery, normalizeCriteria, parseLocationQuery, sameCriteria,
-  type ExploreLocation
+  textQueryTooLong, type ExploreLocation
 } from 'src/features/explore/criteria'
 import { useExploreLocation, type AppliedReason } from 'src/features/explore/useExploreLocation'
 import { hasMorePassages, passageCoverage, usePassageSearch, type PassageQuery, type PassageResults } from 'src/features/explore/usePassageSearch'
@@ -120,6 +120,18 @@ describe('the Explore URL', () => {
     expect(parseLocationQuery({ year_min: '1900', year_max: '1850' }, NOW).invalid).toEqual(['Publication years 1900–1850'])
     const long = parseLocationQuery({ q: 'x'.repeat(1001) }, NOW)
     expect([long.location.criteria.textQuery, long.invalid]).toEqual([null, ['Text query (too long)']])
+  })
+
+  it('measures a text query as the server does: composed, stripped, in code points (#925)', () => {
+    const decomposed = 'č'.normalize('NFD') // two code points, one composed
+    expect(textQueryTooLong(decomposed.repeat(1000))).toBe(false)
+    expect(textQueryTooLong(`  ${'x'.repeat(1000)}  `)).toBe(false)
+    expect(textQueryTooLong('𝐀'.repeat(1000))).toBe(false) // 2000 UTF-16 units, 1000 code points
+    expect(textQueryTooLong('\u0958'.repeat(501))).toBe(true) // a composition exclusion: composing lengthens it
+    expect(textQueryTooLong('x'.repeat(1001))).toBe(true)
+    // Stripped as Python strips: a BOM stays (trim() would drop it), U+0085 goes (trim() would keep it).
+    expect(textQueryTooLong(`${'x'.repeat(1000)}\uFEFF`)).toBe(true)
+    expect(textQueryTooLong(`${'x'.repeat(1000)}\u0085 `)).toBe(false)
   })
 })
 

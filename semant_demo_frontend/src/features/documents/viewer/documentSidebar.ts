@@ -3,5 +3,6 @@ export const DOCUMENT_SIDEBAR_PANELS = {
   tags: 'document-tags',
   ai: 'document-ai',
   chat: 'document-chat',
+  translation: 'document-translation',
   metadata: 'document-metadata'
 } as const

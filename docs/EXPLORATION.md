@@ -8,7 +8,7 @@
 
 | Concept | UI term | Code/route convention |
 | --- | --- | --- |
-| Workspace | **Explore** | `/explore`; frontend `features/explore/` |
+| Workspace | **Explore** | `/search` (no `/explore` route, see Status); frontend `features/explore/` |
 | Main views | **Results**, **Visualizations** | `ExploreView = 'results' \| 'visualizations'` |
 | Results modes | **Documents**, **Passages** | `ResultsMode = 'documents' \| 'passages'` |
 | Shared submitted query and filters | **Search criteria** | Backend `SearchCriteria`; frontend `searchCriteria` |
@@ -57,7 +57,7 @@ One typed backend `SearchCriteria` structure (`features/documents/criteria.py`) 
 - Without text query, browse matching document records with pagination; any default sort must be stable and clearly indicated. Implemented (#606): publication year, oldest first, then id, documents without a year last; the exact number of matching documents; pages up to Weaviate's `QUERY_MAXIMUM_RESULTS` (10 000), beyond which the page asks to narrow the filters. Passages without a text query ask for one; applying new criteria shows their default mode, except that Documents chosen for a text query stay for the next one (#607).
 
 **Passages mode**:
-- With a text query, use current chunk-level keyword/semantic/hybrid retrieval and ranking. A result is presented as a **Passage**, backed by `SearchResultChunk`; highlighting the relevant part is desirable when reliable.
+- With a text query, use current chunk-level keyword/semantic/hybrid retrieval and ranking. A result is presented as a **Passage**, backed by `SearchResultChunk`; highlighting the relevant part is desirable when reliable. Implemented for word matches (#925, [ARCHITECTURE.md](ARCHITECTURE.md), *Query words in results*): the words of the applied text query are marked where they occur in a Passage and in a Documents result's best passage, by the rule BM25 matched them; a passage whose text has none of them says so. Marking semantic evidence is evaluated separately (#926).
 - Additional ranking fusion is future work. Filter-only browsing of passages is **not required initially**.
 
 ## Visualization population and counts

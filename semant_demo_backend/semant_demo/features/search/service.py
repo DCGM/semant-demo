@@ -95,7 +95,7 @@ async def retrieve(backends: SearchBackends, user: Principal | None, request: Se
     request, query, vector = await _authorized_query(backends, user, request, filter_definitions)
     hits = await backends.chunks.search(query)
     for hit in hits:
-        hit.text = display_text(hit.text)
+        _show(hit)
 
     elapsed = time() - start
     log_entry = f"Top {len(hits)} results for “{request.query}”. Retrieved in {elapsed:.2f} seconds:"
@@ -191,7 +191,7 @@ async def search_passages(backends: SearchBackends, user: Principal | None, requ
     read_count = min(request.limit, len(ranked))
     items = await backends.chunks.read_hits(ranked[:read_count], query)
     for item in items:
-        item.text = display_text(item.text)
+        _show(item)
     return PassageSearchResponse(
         ranked_ids=ranked,
         items=items,
@@ -235,7 +235,7 @@ async def read_search_hits(backends: SearchBackends, user: Principal | None, ids
                                        limit=max(len(unique), 1), type=SearchType.text)
     items = await backends.chunks.read_hits(unique, query)
     for item in items:
-        item.text = display_text(item.text)
+        _show(item)
     return items
 
 
@@ -297,7 +297,7 @@ async def search_document_passages(backends: SearchBackends, scope: DocumentScop
     for hit in ranked:  # each once, best rank kept
         hits.setdefault(hit.id, hit)
     for hit in hits.values():
-        hit.text = display_text(hit.text)
+        _show(hit)
     # Duplicates count towards ``limit + 1``, so a cut is never missed (as ``candidates``).
     return DocumentPassageSearch(hits=list(hits.values())[:limit], bounded=len(ranked) > limit,
                                  vector=None if mode == SearchType.text else resolved.id)
@@ -355,15 +355,23 @@ async def search_result_passages(backends: SearchBackends, scope: ResultsScope, 
     another passage of the corpus. No LLM call; vector and hybrid search embed the query with the
     search's vector. There is no keyword fallback when the embedding fails (user decision for the
     document chat, #843): the caller reports the search as unavailable."""
+    return await _rank_within(backends, scope.restrictions, scope.vector, query, mode, limit, alpha)
+
+
+async def _rank_within(backends: SearchBackends, restrictions: ChunkQuery, vector: SearchVector, query: str,
+                       mode: SearchType, limit: int, alpha: float, hyde: bool = False) -> list[UUID]:
+    """The ids of the ``limit`` chunks within ``restrictions`` that best match ``query``, best first,
+    embedded with ``vector`` (``search_result_passages``, ``search_scope_passages``,
+    ``search_within``); ``hyde``: ``query`` is a hypothetical passage, embedded as a document."""
     if not query.strip() or len(query) > MAX_TEXT_QUERY_LENGTH:
         raise InvalidRequestError(f"query must be 1 to {MAX_TEXT_QUERY_LENGTH} characters")
     if not 1 <= limit <= MAX_DOCUMENT_SEARCH_RESULTS:
         raise InvalidRequestError(f"limit must be between 1 and {MAX_DOCUMENT_SEARCH_RESULTS}")
     if not 0 <= alpha <= 1:
         raise InvalidRequestError("alpha must be between 0 and 1")
-    chunk_query = replace(scope.restrictions, text=query, mode=mode, limit=limit, alpha=alpha,
-                          vector=await _embed_scoped_query(scope.vector, mode, query),
-                          target_vector=None if mode == SearchType.text else scope.vector.target_vector)
+    chunk_query = replace(restrictions, text=query, mode=mode, limit=limit, alpha=alpha,
+                          vector=await _embed_scoped_query(vector, mode, query, hyde=hyde),
+                          target_vector=None if mode == SearchType.text else vector.target_vector)
     return list(dict.fromkeys(await backends.chunks.ranked_ids(chunk_query)))[:limit]
 
 
@@ -385,16 +393,104 @@ async def read_result_contexts(documents: DocumentRepository, backends: SearchBa
     document_service.check_context_request(len(chunk_ids), before, after, max_chars)
     requested = list(dict.fromkeys(i for i in map(document_service.uuid_or_none, chunk_ids) if i is not None))
     wanted = [chunk_id for chunk_id in requested if chunk_id in scope.chunk_ids]
-    located = await backends.chunks.document_values(wanted, scope.restrictions, []) if wanted else []
+    return await _contexts_within(documents, backends, scope.user, scope.restrictions, requested, wanted,
+                                  before, after, max_chars)
+
+
+async def _contexts_within(documents: DocumentRepository, backends: SearchBackends, user: Principal | None,
+                           restrictions: ChunkQuery, requested: Sequence[UUID], wanted: Sequence[UUID],
+                           before: int, after: int, max_chars: int | None) -> HitContexts:
+    """The chunks ``wanted`` (of ``requested``, priority order) that pass ``restrictions``, each with
+    its neighbours from its document's scope for the restrictions' collection, within ``max_chars``;
+    the rest of ``requested`` are ``omitted_chunk_ids`` (``read_result_contexts``,
+    ``read_scope_contexts``)."""
+    located = await backends.chunks.document_values(wanted, restrictions, []) if wanted else []
     document_ids = list(dict.fromkeys(document_id for _, document_id, _ in located))
-    scopes = await document_service.document_scopes(documents, backends.collections, scope.user, document_ids,
-                                                     scope.restrictions.collection_id) if document_ids else {}
+    scopes = await document_service.document_scopes(documents, backends.collections, user, document_ids,
+                                                     restrictions.collection_id) if document_ids else {}
     hits = [(found_scope, chunk_id) for chunk_id, document_id, _ in located
             if (found_scope := scopes[document_id]) is not None]
     found = await document_service.read_scoped_hit_contexts(documents, hits, before, after, max_chars)
     kept = {chunk_id for passage in found.passages for chunk_id in passage.anchor_chunk_ids}
     return found.model_copy(update={"omitted_chunk_ids": [chunk_id for chunk_id in requested
                                                           if chunk_id not in kept]})
+
+
+@dataclass(frozen=True)
+class CollectionScope:
+    """The passages of one user collection that a caller may read (#247): its chunks linked to the
+    collection, after a read check of the collection. Build it only with ``collection_scope``; every
+    search and passage read through it stays among the collection's chunks, never the rest of the
+    corpus (no public fallback)."""
+    restrictions: ChunkQuery
+    """The collection's authorized query (``collection_id``, ``readable_collection_id``); its text,
+    mode and limit do not apply."""
+    vector: SearchVector
+    """The search vector a query in the scope is embedded with."""
+    user: Principal | None = None
+    """The caller whose access ``collection_scope`` checked; neighbours are read with the same access."""
+
+
+async def collection_scope(backends: SearchBackends, user: Principal | None, collection_id: str,
+                           vector: str | None = None) -> CollectionScope:
+    """The scope of the collection ``collection_id`` for ``user``: read access is checked
+    (``AuthenticationRequired`` without a user, ``NotFoundError`` for an outsider) and an unknown
+    ``vector`` is refused (``InvalidRequestError``) before anything is read or embedded."""
+    _, query, resolved = await _passage_query(backends, user, SearchCriteria(), collection_id, None, limit=1,
+                                              type=SearchType.text, vector=vector)
+    if query.collection_id is None:
+        raise InvalidRequestError("A collection scope needs a collection.")
+    return CollectionScope(restrictions=replace(query, text="", vector=None, target_vector=None), vector=resolved,
+                           user=user)
+
+
+@dataclass(frozen=True)
+class PublicScope:
+    """The passages of the public documents (#991): what a guest may read, also for a signed-in
+    caller (no collection, no user). Build it only with ``public_scope``; every search and passage
+    read through it stays among public documents' chunks."""
+    restrictions: ChunkQuery
+    """The public authorized query (no collection); its text, mode and limit do not apply."""
+    vector: SearchVector
+    """The search vector a query in the scope is embedded with."""
+    user: None = None
+    """Nobody: neighbours are read without the caller's rights."""
+
+
+async def public_scope(backends: SearchBackends, vector: str | None = None) -> PublicScope:
+    """The scope of the public documents; an unknown ``vector`` is refused (``InvalidRequestError``)
+    before anything is read or embedded."""
+    _, query, resolved = await _passage_query(backends, None, SearchCriteria(), None, None, limit=1,
+                                              type=SearchType.text, vector=vector)
+    return PublicScope(restrictions=replace(query, text="", vector=None, target_vector=None), vector=resolved)
+
+
+PassageScope = CollectionScope | PublicScope
+"""A scope searched and read whole: a user collection (#247) or the public documents (#991)."""
+
+
+async def search_scope_passages(backends: SearchBackends, scope: PassageScope, query: str, *,
+                                mode: SearchType = SearchType.hybrid, limit: int = 10, alpha: float = 0.5,
+                                ) -> list[UUID]:
+    """The ids of the ``limit`` passages of ``scope`` that best match ``query``, best first; as
+    ``search_result_passages`` but over all the scope's chunks. No keyword fallback when the query
+    cannot be embedded (``QueryEmbeddingUnavailable``)."""
+    return await _rank_within(backends, scope.restrictions, scope.vector, query, mode, limit, alpha)
+
+
+async def read_scope_contexts(documents: DocumentRepository, backends: SearchBackends, scope: PassageScope,
+                              chunk_ids: Sequence[UUID | str], before: int, after: int,
+                              max_chars: int | None = None) -> HitContexts:
+    """The scope's passages among ``chunk_ids`` (priority order) with up to ``before``/``after``
+    neighbouring chunks each, within ``max_chars``. Ids of chunks outside the scope or gone are
+    ``omitted_chunk_ids`` (fail closed, as ``read_result_contexts``); a collection's chunk is read only
+    when its document is in the collection, and its neighbours are only the collection's chunks of
+    the document; a public chunk's neighbours are its public document's, read without the caller's
+    rights (``PublicScope.user``)."""
+    document_service.check_context_request(len(chunk_ids), before, after, max_chars)
+    requested = list(dict.fromkeys(i for i in map(document_service.uuid_or_none, chunk_ids) if i is not None))
+    return await _contexts_within(documents, backends, scope.user, scope.restrictions, requested, requested,
+                                  before, after, max_chars)
 
 
 @dataclass(frozen=True)
@@ -566,7 +662,7 @@ async def _read_ranked(documents: DocumentRepository, chunks: ChunkSearchReposit
         if chunk is not None and chunk.document != entry.id:
             chunk = None
         if chunk is not None:
-            chunk.text = display_text(chunk.text)
+            _show(chunk)
         items.append(DocumentHit(document=document, match=entry.match, chunk=chunk))
     return items
 
@@ -602,8 +698,60 @@ async def read_public_chunks(backends: SearchBackends, chunk_ids: Sequence[UUID 
         return []
     hits = await backends.chunks.read_hits(ids, ChunkQuery(text="", mode=SearchType.text, limit=len(ids)))
     for hit in hits:
+        _show(hit)
+    return hits
+
+
+async def search_within(backends: SearchBackends, restrictions: ChunkQuery, vector: SearchVector, query: str, *,
+                        mode: SearchType = SearchType.hybrid, limit: int = 10, alpha: float = 0.5,
+                        conditions: Sequence[FieldCondition] = (), hyde: bool = False) -> list[SearchResultChunk]:
+    """The ``limit`` chunks within ``restrictions`` (a checked scope's authorized query: a search's
+    results, a collection, a document) that best match ``query``, best first, with display text
+    (#986): the Chat assistant's pipelines run in a side-panel chat's scope through it.
+    ``conditions`` only narrow the scope (years, language); nothing here widens it. No LLM call;
+    an embedding failure is ``QueryEmbeddingUnavailable``."""
+    narrowed = replace(restrictions, conditions=(*restrictions.conditions, *conditions))
+    ids = await _rank_within(backends, narrowed, vector, query, mode, limit, alpha, hyde=hyde)
+    return await read_within(backends, narrowed, ids)
+
+
+async def read_within(backends: SearchBackends, restrictions: ChunkQuery,
+                      chunk_ids: Sequence[UUID | str]) -> list[SearchResultChunk]:
+    """The chunks among ``chunk_ids`` (as a client sends them; ids that are not UUIDs are dropped)
+    that are within ``restrictions``, as search hits with display text, each once, in the order of
+    ``chunk_ids`` (#986); the others are left out. More than ``MAX_PUBLIC_CHUNK_IDS`` ids are refused
+    (``InvalidRequestError``) before the store is asked."""
+    if len(chunk_ids) > MAX_PUBLIC_CHUNK_IDS:
+        raise InvalidRequestError(f"At most {MAX_PUBLIC_CHUNK_IDS} sources can be read at once.")
+    ids = list(dict.fromkeys(i for i in map(document_service.uuid_or_none, chunk_ids) if i is not None))
+    if not ids:
+        return []
+    hits = await backends.chunks.read_hits(ids, restrictions)
+    for hit in hits:
         hit.text = display_text(hit.text)
     return hits
+
+
+def document_restrictions(scope: document_service.DocumentScope) -> ChunkQuery:
+    """The authorized query of a checked document scope (``document_service.document_scope``): the
+    document's chunks in its collection, or a public document's chunks (as
+    ``search_document_passages`` searches them); its text, mode and limit do not apply."""
+    return ChunkQuery(text="", mode=SearchType.text, limit=1, collection_id=scope.collection_id,
+                      document_id=scope.document_id, readable_collection_id=scope.collection_id)
+
+
+def narrowing_conditions(min_year: int | None = None, max_year: int | None = None,
+                         language: str | None = None) -> list[FieldCondition]:
+    """Conditions that narrow a scoped search by the document's year and language, as the older
+    search fields do (``filter_conditions``)."""
+    conditions = []
+    if min_year:
+        conditions.append(FieldCondition("yearIssued", Op.greater_or_equal, min_year))
+    if max_year:
+        conditions.append(FieldCondition("yearIssued", Op.less_or_equal, max_year))
+    if language:
+        conditions.append(FieldCondition("language", Op.equal, language))
+    return conditions
 
 
 def criteria_conditions(request: SearchRequest, filter_definitions: SearchFiltersResponse | None,
@@ -645,14 +793,7 @@ def filter_conditions(request: SearchRequest,
         return conditions
 
     # Legacy request fields, used when no filters were requested.
-    conditions = []
-    if request.min_year:
-        conditions.append(FieldCondition("yearIssued", Op.greater_or_equal, request.min_year))
-    if request.max_year:
-        conditions.append(FieldCondition("yearIssued", Op.less_or_equal, request.max_year))
-    if request.language:
-        conditions.append(FieldCondition("language", Op.equal, request.language))
-    return conditions
+    return narrowing_conditions(request.min_year, request.max_year, request.language)
 
 
 async def _embed(vector: SearchVector, request: SearchRequest) -> list[float] | None:
@@ -668,8 +809,11 @@ class QueryEmbeddingUnavailable(ServiceUnavailableError):
     temporary outage from any other error."""
 
 
-async def _embed_scoped_query(vector: SearchVector, mode: SearchType, text: str) -> list[float] | None:
+async def _embed_scoped_query(vector: SearchVector, mode: SearchType, text: str,
+                              hyde: bool = False) -> list[float] | None:
     try:
+        if hyde and mode != SearchType.text:
+            return await vector.embedder.embed_document(text)
         return await _embed_text(vector, mode, text)
     except (httpx.HTTPError, ValueError, KeyError) as e:
         # The cause's type only (never the query): QueryEmbeddingUnavailable hides it from callers
@@ -691,3 +835,23 @@ def display_text(text: str) -> str:
     Display only; stored text and its offsets are unchanged.
     """
     return text.replace("-\n", "").replace("\n", " ")
+
+
+def display_text_joins(text: str) -> tuple[str, list[int]]:
+    """``display_text(text)`` and the UTF-16 offsets in it where a hyphenated line break was
+    joined (``SearchResultChunk.text_joins``, #925).
+
+    A line break becomes a space, which keeps the offsets; only the joins shift them.
+    """
+    pieces = text.split("-\n")
+    joins: list[int] = []
+    offset = 0
+    for piece in pieces[:-1]:
+        offset += len(piece.encode("utf-16-le", "surrogatepass")) // 2  # a lone surrogate is one unit, never an error
+        joins.append(offset)
+    return "".join(pieces).replace("\n", " "), joins
+
+
+def _show(hit: SearchResultChunk) -> None:
+    """Gives a hit read from the store its display text and where that text joins words."""
+    hit.text, hit.text_joins = display_text_joins(hit.text)

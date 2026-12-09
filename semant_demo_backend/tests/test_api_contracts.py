@@ -69,7 +69,7 @@ def test_chunk_projections_keep_their_names_and_wire_properties(openapi_schema):
     assert set(components["DocumentChunk"]["properties"]) == stored
     assert set(components["DocumentViewChunk"]["properties"]) == stored | {"in_user_collection"}
     assert set(components["SearchResultChunk"]["properties"]) == stored | {
-        "query_title", "query_summary", "summary", "document_object", "metadata", "origin"}
+        "query_title", "query_summary", "summary", "document_object", "metadata", "origin", "text_joins"}
     assert set(components["CollectionChunk"]["properties"]) == {
         "id", "text", "start_page_id", "from_page", "to_page", "end_paragraph", "title", "language", "order",
         "in_collection", "layoutStart"}
@@ -141,6 +141,7 @@ USER_COLLECTION_ROUTES = {
     ("get", "/api/user_collections/{collection_id}/documents/{document_id}"),
     ("post", "/api/user_collections/{collection_id}/documents/{document_id}"),
     ("delete", "/api/user_collections/{collection_id}/documents/{document_id}"),
+    ("post", "/api/user_collections/{collection_id}/chat"),
     ("post", "/api/user_collections/{collection_id}/documents/{document_id}/chat"),
     ("get", "/api/user_collections/{collection_id}/documents/{document_id}/stats"),
     ("get", "/api/user_collections/{collection_id}/documents/{document_id}/chunks"),

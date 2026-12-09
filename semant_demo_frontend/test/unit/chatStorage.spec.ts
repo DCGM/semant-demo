@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   MAX_STORED_CONVERSATIONS,
   STORED_CONVERSATION_DAYS,
+  collectionChatKey,
   documentChatKey,
   forgetConversation,
   forgetStoredConversations,
@@ -11,7 +12,7 @@ import {
 } from 'src/features/chat/chatStorage'
 import type { ChatMessage } from 'src/features/chat/useScopedChat'
 
-// Document chat conversations kept in the browser (ADR 0012 decision 1, #248).
+// Document and collection chat conversations kept in the browser (ADR 0012 decision 1, #248, #247).
 
 const DAY = 24 * 60 * 60 * 1000
 const key = (documentId: string, userId = 'u1') => documentChatKey(userId, { kind: 'document', collectionId: 'c1', documentId })
@@ -67,6 +68,42 @@ describe('chatStorage', () => {
     saveConversation(key('d1'), [question, retrieved])
 
     expect(loadConversation(key('d1'))?.[1].coverage).toEqual(retrieved.coverage)
+  })
+
+  it('keeps a collection\'s conversation apart from its documents\', with the facts its answers read (#247)', () => {
+    const [question, answer] = conversation('Q')
+    const withFacts: ChatMessage = {
+      ...answer, coverage: { coverage: 'retrieved', usedChunks: 0, totalChunks: 90, retrieval: null, facts: ['stats', 'tags'] }
+    }
+
+    saveConversation(collectionChatKey('u1', 'c1'), [question, withFacts])
+    saveConversation(key('d1'), conversation('Q1'))
+
+    expect(loadConversation(collectionChatKey('u1', 'c1'))).toEqual([question, withFacts])
+    expect(loadConversation(key('d1'))).toEqual(conversation('Q1'))
+    expect(loadConversation(collectionChatKey('u1', 'c2'))).toBeNull()
+  })
+
+  it('drops a conversation with a fact it does not know (#247)', () => {
+    const [question, answer] = conversation('Q')
+    const unknown = { ...answer, coverage: { coverage: 'retrieved', usedChunks: 0, totalChunks: 90, facts: ['members'] } }
+    localStorage.setItem(collectionChatKey('u1', 'c1'), JSON.stringify({ savedAt: Date.now(), messages: [question, unknown] }))
+
+    expect(loadConversation(collectionChatKey('u1', 'c1'))).toBeNull()
+  })
+
+  it('keeps the configuration that answered, and that Standard answered instead (#986)', () => {
+    const [question, answer] = conversation('Q')
+    const chosen: ChatMessage = {
+      ...answer, coverage: { coverage: 'retrieved', usedChunks: 4, totalChunks: 90, retrieval: 'search', strategy: 'agent' }
+    }
+    const instead: ChatMessage = { ...answer, coverage: { coverage: 'all', usedChunks: 2, totalChunks: 2, standardInstead: true } }
+
+    saveConversation(key('d1'), [question, chosen, question, instead])
+
+    expect(loadConversation(key('d1'))).toEqual([question, chosen, question, instead])
+    localStorage.setItem(key('d2'), JSON.stringify({ savedAt: Date.now(), messages: [question, { ...answer, coverage: { ...chosen.coverage, strategy: 7 } }] }))
+    expect(loadConversation(key('d2'))).toBeNull()
   })
 
   it('keeps what a question was asked about, without its text (#843)', () => {
@@ -201,11 +238,13 @@ describe('chatStorage', () => {
     saveConversation(key('d1'), conversation('Q1'))
     saveConversation(key('d2'), conversation('Q2'))
     saveConversation(key('d1', 'u2'), conversation('Q3'))
+    saveConversation(collectionChatKey('u1', 'c1'), conversation('Q4'))
     localStorage.setItem('semant.tagPanelSort', 'name')
 
     forgetStoredConversations('u1')
     forgetStoredConversations(undefined)
 
+    expect(loadConversation(collectionChatKey('u1', 'c1'))).toBeNull()
     expect(loadConversation(key('d1'))).toBeNull()
     expect(loadConversation(key('d2'))).toBeNull()
     expect(loadConversation(key('d1', 'u2'))).not.toBeNull()

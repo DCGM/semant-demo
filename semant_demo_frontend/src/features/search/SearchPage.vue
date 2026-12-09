@@ -337,6 +337,7 @@
               :hit="item"
               :number="index + 1"
               :collection-id="documents.results.value?.query.userCollectionId ?? null"
+              :query-terms="documentTerms"
             />
           </div>
           <div class="column items-center q-mt-xl q-gutter-y-sm">
@@ -397,6 +398,7 @@
               :selected="selectedResults.includes(chunk.id)"
               :highlighted="highlightedDocNumber === index + 1"
               :context-shown="contextChunkId === chunk.id"
+              :query-terms="passageTerms"
               @update:selected="setSelected(chunk.id, $event)"
               @view-context="viewContext(chunk)"
             />
@@ -433,6 +435,7 @@
       fill
     >
       <ScopedChatPanel
+        v-bind="chatStrategy.panel.value"
         :messages="searchChat.messages.value"
         :streaming="searchChat.streaming.value"
         :scope-label="searchChatScopeLabel"
@@ -485,7 +488,7 @@ import { useUserStore } from 'src/features/auth/userStore'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
 import { useDocumentsStore } from 'src/features/documents/documentsStore'
 import { collectionRights } from 'src/features/user_collections/permissions'
-import { criteriaKey, effectiveMode, emptyCriteria, emptyLocation, locationKey, MAX_TEXT_QUERY_LENGTH, normalizeCriteria, sameCriteria, hasFilters, toSearchCriteria, type Criteria, type ExploreLocation, type ExploreView, type ResultsMode } from 'src/features/explore/criteria'
+import { criteriaKey, effectiveMode, emptyCriteria, emptyLocation, locationKey, MAX_TEXT_QUERY_LENGTH, normalizeCriteria, textQueryTooLong, sameCriteria, hasFilters, toSearchCriteria, type Criteria, type ExploreLocation, type ExploreView, type ResultsMode } from 'src/features/explore/criteria'
 import { useExploreLocation, type AppliedReason } from 'src/features/explore/useExploreLocation'
 import { hasExploreHandoff, takeExploreHandoff } from 'src/features/explore/exploreHandoff'
 import { useUserCollectionsRepository } from 'src/features/user_collections/useUserCollectionsRepository'
@@ -497,11 +500,13 @@ import { documentPopulation, passagePopulation, useResultCharts, type RankedChar
 import { withChartFilter, type ChartFilter } from 'src/features/analytics/corpusOverview'
 import ExploreVisualizations from 'src/features/explore/ExploreVisualizations.vue'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
+import { useChatStrategy } from 'src/features/chat/chatStrategyStore'
 import { useScopedChat, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
 import { searchCoverageText } from 'src/features/chat/chatCoverage'
 import { plural } from 'src/shared/plural'
 import SearchResultCard from './SearchResultCard.vue'
 import DocumentResultCard from './DocumentResultCard.vue'
+import { searchTerms } from './queryMatches'
 import { escapeClearsSelection } from './resultLayout'
 import {
   criteriaChips, criteriaOfFilterValues, filterTarget, formatFilterLabel, historyFiltersOf, intervalBounds,
@@ -613,6 +618,13 @@ const documents = useDocumentSearch()
 const loading = computed(() => passages.loading.value || documents.loading.value)
 const results = computed(() => passages.results.value?.items ?? [])
 const documentItems = computed(() => documents.results.value?.items ?? [])
+// The query the shown results were found by (not the search field's draft), marked in them (#925).
+// Computed from the query string, so Load more (a new results object, the same query) keeps the
+// same terms and the cards already shown are not marked again.
+const passageQuery = computed(() => passages.results.value?.query.criteria.textQuery ?? null)
+const documentQuery = computed(() => documents.results.value?.query.criteria.textQuery ?? null)
+const passageTerms = computed(() => searchTerms(passageQuery.value))
+const documentTerms = computed(() => searchTerms(documentQuery.value))
 const activeError = computed(() => (mode.value === 'documents' ? documents.error.value : passages.error.value))
 const timeSpent = computed(() => passages.results.value?.timeSpent ?? 0)
 const coverage = computed(() => {
@@ -772,7 +784,10 @@ const searchChatScopeChangedText = computed(() => {
   const next = searchChatScope.value ? `, ${searchChatScopeText.value}` : ''
   return `The results changed. Your next question starts a new conversation${next}.`
 })
-const searchChat = useScopedChat(() => searchChatScope.value, { keepOnScopeChange: true })
+const chatStrategy = useChatStrategy()
+const searchChat = useScopedChat(() => searchChatScope.value, {
+  keepOnScopeChange: true, strategy: chatStrategy.requestStrategy
+})
 const SEARCH_CHAT_QUESTIONS = [
   'What do these results have in common?',
   'Which people, places and dates appear in these results?'
@@ -1150,7 +1165,7 @@ async function fetchAvailableFilters () {
 async function onSearch () {
   history.close()
   const criteria = draftCriteria.value
-  if (criteria.textQuery && criteria.textQuery.length > MAX_TEXT_QUERY_LENGTH) {
+  if (criteria.textQuery && textQueryTooLong(criteria.textQuery)) {
     Notify.create({ message: `The text query can be at most ${MAX_TEXT_QUERY_LENGTH.toLocaleString('en')} characters long.`, position: 'top', color: 'warning' })
     return
   }

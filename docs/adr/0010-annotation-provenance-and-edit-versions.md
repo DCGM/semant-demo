@@ -1,6 +1,9 @@
 # ADR 0010 - Annotation provenance and edit versions
 
-Status: proposed with #460 (implementation in review); store rollout pending an operator step.
+Status: accepted and implemented (#460). Provenance recorded on production since `v0.1.29`
+(2026-10-24) and on the shared test store ([deployment record](https://github.com/DCGM/semant-demo/issues/460#issuecomment-6397032986));
+another store needs the operator step in [DATA_MAINTENANCE.md](../DATA_MAINTENANCE.md#annotation-provenance-annotation_provenance-460).
+Amended by #801 (2026-11-21): suggestion runs now have persistent SQL metadata (below).
 Date: 2026-10-22. Decided in the collection-workspace plan (#330, decisions of 2026-10-21 and
 2026-10-22 in #330 and #460); refines ADR 0008 (annotation storage) and ADR 0007
 (collaboration without live synchronization).
@@ -19,7 +22,7 @@ nothing else.
 - **Current-state provenance on the `Annotation` object**, not an event log: `origin`
   (`manual` / `ai` / `unknown`), `createdBy`/`createdAt`, `reviewedBy`/`reviewedAt` (last approve
   or reject), `lastEditedBy`/`lastEditedAt` (last span write) and `aiRunId` (a UUID generated per
-  suggestion run; no run table). `origin` is independent of `type` and, like `aiRunId`, `reason`
+  suggestion run; originally no run table, see the #801 amendment below). `origin` is independent of `type` and, like `aiRunId`, `reason`
   and `confidence`, is never rewritten. User ids are stored; clients resolve names from the
   collection's owner and members. Annotations saved before keep `origin` `unknown` and no actor
   or time; nothing is backfilled or invented.
@@ -40,6 +43,18 @@ nothing else.
 - The backend reads and writes the properties only when the collection holds them (decided at
   startup); adding them is an explicit operator command (`annotation_provenance add-schema`),
   never startup or a request. Without them nothing is recorded and no version is checked.
+
+### Amendment: suggestion run history (#801, 2026-11-21)
+
+Each AI suggestion run is recorded as one SQL row (`ai_suggestion_run`,
+[DATABASE.md](../DATABASE.md#ai_suggestion_run--persistent-ai-suggestion-run-history-801)):
+who started it, the document, mode, Topicer configuration, requested tags, outcome and counts.
+`Annotation.aiRunId` refers to it logically (no foreign key); the row outlives reviewing or
+deleting the run's suggestions. This is **persistent history** of request-scoped runs, not a
+durable job: a run still executes within its request and stops with it ([ADR 0003](0003-request-scoped-ai.md));
+a run still marked `running` after 24 hours is displayed as interrupted using a best-effort
+heuristic; its stored status is unchanged. Suggestions from before #801 keep unknown run
+metadata; nothing is inferred.
 
 ## Consequences
 

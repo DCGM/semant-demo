@@ -165,7 +165,8 @@ async def test_a_filled_vector_keeps_the_chunk_data_and_is_searchable(tool_store
     spans = SpanRepository(tool_store, names)
     backends = SearchBackends(ChunkSearchRepository(tool_store, names), UserCollectionRepository(tool_store, names, spans),
                               vectors)
-    target = corpus.chunks["gazette_1"]
+    # gazette_2: its text is composed, so the composed query (#925) has its fake embedding exactly.
+    target = corpus.chunks["gazette_2"]
     queries = {"tool": f"{target['title']}: {target['text']}", "original": target["text"]}
     for vector, query in queries.items():
         for search_type in ("vector", "hybrid"):

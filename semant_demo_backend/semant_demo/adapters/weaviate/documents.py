@@ -366,10 +366,12 @@ class DocumentRepository:
         )
 
     async def browse_by_year(self, collection_id: UUID | None = None, limit: int = 50, offset: int = 0,
-                             conditions: Sequence[Condition] = ()) -> DocumentBrowse:
-        """One page of the documents of ``browse`` (without its substring filters) in a stable
-        order: publication year, oldest first, then id; the documents without a year follow all
-        dated ones, by id.
+                             conditions: Sequence[Condition] = (), author_words: Sequence[str] = (),
+                             newest_first: bool = False) -> DocumentBrowse:
+        """One page of the documents of ``browse`` (without its substring filters; ``author_words``:
+        texts that must each occur inside a word of the authors, ``like *word*``) in a stable
+        order: publication year, oldest first (``newest_first``: newest first), then id; the
+        documents without a year follow all dated ones, by id.
 
         Weaviate sorts a missing value first in ascending order and last in descending order,
         and filtering by a missing value needs ``indexNullState``, which the stores do not
@@ -381,6 +383,9 @@ class DocumentRepository:
         repeated on that page, never shown as undated."""
         documents = self.client.collections.get(self.collectionNames.document_collection_name)
         filters = await self._browse_filter(collection_id, conditions)
+        parts = [*([filters] if filters is not None else []),
+                 *(Filter.by_property("author").like(f"*{word}*") for word in author_words)]
+        filters = Filter.all_of(parts) if len(parts) > 1 else (parts[0] if parts else None)
         dated = Filter.by_property(YEAR).greater_or_equal(_LOWEST_YEAR)
         dated_filters = dated if filters is None else Filter.all_of([filters, dated])
         total = (await documents.aggregate.over_all(filters=filters, total_count=True)).total_count or 0
@@ -392,7 +397,7 @@ class DocumentRepository:
         if offset < dated_total:
             response = await documents.query.fetch_objects(
                 filters=dated_filters, limit=min(limit, dated_total - offset), offset=offset,
-                sort=Sort.by_property(YEAR, ascending=True).by_property("_id", ascending=True))
+                sort=Sort.by_property(YEAR, ascending=not newest_first).by_property("_id", ascending=True))
             objects.extend(response.objects)
         undated_offset = max(offset, dated_total)
         undated_limit = offset + limit - undated_offset

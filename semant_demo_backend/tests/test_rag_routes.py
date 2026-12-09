@@ -58,13 +58,13 @@ async def test_configurations_and_answer_of_a_loaded_pipeline(app_client):
 
     assert configurations.json() == [{"id": "xandry12_TestRag", "name": "Test Rag",
                                       "description": "Rag class and configuration used for purpose of testing",
-                                      "history": False, "explain": False}]
+                                      "history": False, "explain": False, "web_search": False}]
     assert (response.status_code, response.headers["content-type"]) == (200, "application/x-ndjson")
     assert events(response) == [
         {"event": "delta", "text": "Router is working"},
         {"event": "sources", "sources": []},
         {"event": "end", "coverage": "retrieved", "used_chunks": 0, "total_chunks": 0, "retrieval": None,
-         "focus": None, "strategy": "xandry12_TestRag"}]
+         "focus": None, "facts": [], "strategy": "xandry12_TestRag"}]
 
 
 @pytest.mark.parametrize("body", [

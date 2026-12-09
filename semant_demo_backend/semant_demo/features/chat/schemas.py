@@ -40,10 +40,16 @@ class ChatTurn(BaseModel):
 class ContextChatRequest(BaseModel):
     """A ``question`` about the scope, or a summary of it (``summarize``: its length level, #651);
     exactly one of them. A summary is made with the page's summarizer configuration and its own
-    model tier, from the scope alone: ``history`` is not given to it."""
+    model tier, from the scope alone: ``history`` is not given to it.
+
+    ``strategy`` (#986): the Chat assistant configuration (``GET /api/rag/configurations``) that answers a
+    question, within the same scope and without web search; None: the chat's own strategy. It does not
+    apply to a summary, nor to a document question with a ``focus``, which the chat's own strategy
+    answers (the end event's ``strategy`` is then None). An unknown one is refused (400)."""
     question: str | None = Field(None, min_length=1, max_length=MAX_QUESTION_CHARS)
     summarize: SummaryLength | None = None
     history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
+    strategy: str | None = Field(None, min_length=1, max_length=200)
 
     @field_validator("question")
     @classmethod
@@ -119,6 +125,26 @@ class SearchChatRequest(ContextChatRequest):
     question's queries with; None: the default."""
 
 
+class CollectionChatRequest(ContextChatRequest):
+    """A question about a user collection (#247): its passages and facts (statistics, tags, its
+    documents' metadata) are read for it. There is no summary of a whole collection, so
+    ``summarize`` is refused. ``vector``: the search vector the question's queries are embedded with
+    (``GET /api/search/vectors``); None: the default."""
+    model_config = ConfigDict(extra="forbid")
+
+    vector: str | None = None
+
+    @model_validator(mode="after")
+    def _no_summary(self) -> "CollectionChatRequest":
+        if self.summarize is not None:
+            raise ValueError("A collection is not summarized; ask a question.")
+        return self
+
+
+ChatFact = Literal["stats", "tags", "documents"]
+"""Collection facts an answer was given (#247)."""
+
+
 class ChatSource(BaseModel):
     """A chunk cited as ``[doc{citation}]`` in this answer (the Chat assistant lists every passage
     its answer was written from, cited or not, numbered as the model saw them, #932). ``origin``
@@ -157,15 +183,18 @@ class ChatEndEvent(BaseModel):
     ``total_chunks`` for the question (``retrieval``): by a search, at a position of a document
     (#843), or a search's best-ranked results (``top``, Search chat, #931). ``focus``: the answer was given the user's selection or open
     annotation (#843); a retrieved answer without ``retrieval`` read only the focus and the
-    passages around it. ``strategy``: the Chat assistant configuration that answered (#932); its
-    pipeline retrieved from the public corpus, so ``total_chunks`` is ``used_chunks``, the passages it
-    gave the model."""
+    passages around it. ``facts``: the collection facts the answer was given besides passages (collection
+    chat, #247); a retrieved answer without ``retrieval`` and with facts read no passages.
+    ``strategy``: the Chat assistant configuration that answered (#932; in a side-panel chat when the
+    user chose it, #986); its pipeline retrieved from the public corpus or the chat's scope, so
+    ``total_chunks`` is ``used_chunks``, the passages it gave the model."""
     event: Literal["end"] = "end"
     coverage: Literal["all", "part", "retrieved"]
     used_chunks: int
     total_chunks: int
     retrieval: Literal["search", "beginning", "middle", "end", "top"] | None = None
     focus: Literal["selection", "annotation"] | None = None
+    facts: list[ChatFact] = Field(default_factory=list)
     strategy: str | None = None
 
 

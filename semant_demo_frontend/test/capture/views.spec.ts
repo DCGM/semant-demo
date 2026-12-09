@@ -1,8 +1,9 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import {
   annotation, answerChat, offerChatConfiguration, apiToken, deleteAddedAttributes, deleteAddedSpans, answerGuestQuota, askChat, chatSource, ensureLoggedIn, fixture, search, selectText,
-  sidebarPanelButton
+  sidebarPanelButton, useLongPassage
 } from '../e2e/support'
+import { LONG_PASSAGE_TERM } from '../fixtures/longPassage'
 
 /** A phone keeps the filter form closed until asked for; open it before using a filter control. */
 async function expandFilters (page: Page) {
@@ -81,6 +82,17 @@ test('recent searches', async ({ page }, testInfo) => {
   await input.click()
   await expect(page.getByTestId('search-history-reload')).toBeVisible()
   await save(page, testInfo, 'search-history-newer-version')
+})
+
+test('search result marks: the query words, hidden ones and no match (#925)', async ({ page }, testInfo) => {
+  // The long passage holds "Lhota" on its first line and in a URL a narrow preview hides.
+  await useLongPassage(page)
+  await search(page, 'Lhota')
+  await expectSidebarsOpen(page, testInfo)
+  await page.getByTestId('search-coverage').click() // closes the recent searches the field offers
+  await save(page, testInfo, 'search-marks') // a marked word, and passages without one
+  await page.locator('.search-result', { hasText: LONG_PASSAGE_TERM }).locator('.search-result__body').scrollIntoViewIfNeeded()
+  await save(page, testInfo, 'search-marks-long') // narrow: "1 more word match · Show full text"
 })
 
 test('search documents: filter-only and ranked results, Load more and states (#606, #607)', async ({ page }, testInfo) => {
@@ -198,7 +210,7 @@ test('document view - popover, bulk bar and create-tag dialog (#379)', async ({ 
   // The chunk gutter starts hidden; its checkboxes select chunks for the bulk bar.
   await page.locator('button[title="Show/hide chunk gutter"]').click()
   await page.locator('.chunk-checkbox-item').first().click()
-  await expect(page.locator('.bulk-action-bar')).toBeVisible()
+  await expect(page.locator('[data-testid="selection-action-bar"]')).toBeVisible()
   const start = fixture.chunk('chronicle_1').text.indexOf('hostinci')
   await selectText(page, 'chronicle_1', start, 'chronicle_1', start + 'hostinci'.length)
   await expect(page.locator('.annotation-popover').getByText('Create new tag')).toBeVisible()
@@ -208,6 +220,44 @@ test('document view - popover, bulk bar and create-tag dialog (#379)', async ({ 
   await expect(page.locator('.q-dialog').getByLabel('Tag Name')).toBeVisible()
   await expect(page.locator('.q-dialog__inner')).not.toHaveClass(/q-transition/) // fully in
   await save(page, testInfo, 'document-view-create-tag-dialog')
+})
+
+test('document view - Translation panel (#349)', async ({ page }, testInfo) => {
+  await ensureLoggedIn(page, 'owner')
+  await page.goto(`/#/collections/${fixture.collection('chronicles').id}/documents/${fixture.document('chronicle').id}`)
+  await expect(page.locator('.gutter-item')).toHaveCount(2)
+  await expectSidebarsOpen(page, testInfo)
+  const first = fixture.chunk('chronicle_1').text
+  await selectText(page, 'chronicle_1', first.indexOf('hejtman'), 'chronicle_2', 'Kronikář'.length)
+  await expect(page.locator('.annotation-popover').getByTestId('popover-translate')).toBeVisible()
+  await save(page, testInfo, 'document-view-translate-popover')
+
+  await page.locator('.annotation-popover').getByTestId('popover-translate').click()
+  await expect(page.getByTestId('translation-result')).toBeVisible()
+  await expectRightSidebarIn(page)
+  await save(page, testInfo, 'document-view-translation')
+
+  // A second selection into Czech: the session's translations, newest first; the first one's source shown.
+  await page.getByTestId('translation-target').click()
+  await page.getByRole('option', { name: 'Czech', exact: true }).click()
+  await selectText(page, 'chronicle_2', 0, 'chronicle_2', 'Kronikář zaznamenal'.length)
+  await page.locator('.annotation-popover').getByTestId('popover-translate').click()
+  await expect(page.getByTestId('translation-result')).toHaveCount(2)
+  await page.keyboard.press('Escape')
+  await page.getByTestId('translation-show-source').nth(1).click()
+  await expect(page.locator('.chunk-annotator .is-active-passage').first()).toBeVisible()
+  await save(page, testInfo, 'document-view-translation-session')
+})
+
+test('public document - Translate a selection (#349)', async ({ page }, testInfo) => {
+  await page.goto(`/#/documents/${fixture.document('chronicle').id}`)
+  const first = fixture.chunk('chronicle_1').text
+  await selectText(page, 'chronicle_1', 0, 'chronicle_1', first.indexOf(' přijel'))
+  await expect(page.getByTestId('selection-translate')).toBeVisible()
+  await save(page, testInfo, 'public-document-translate-button')
+  await page.getByTestId('selection-translate').click()
+  await expect(page.getByTestId('translation-result')).toBeVisible()
+  await save(page, testInfo, 'public-document-translation')
 })
 
 test('annotation workspace (#329)', async ({ page, request }, testInfo) => {

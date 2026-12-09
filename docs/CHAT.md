@@ -17,8 +17,8 @@ the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
 | **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
-| **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
-| **Collection chat** (#247) | collection pages | planned | the collection | planned: model tools limited to the collection | — |
+| **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public documents (also for a signed-in user); a pipeline may narrow by year, date and language | *Standard* (the default, #991): *plan once* over the public documents (below); or a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `context_chat` (Standard), `rag` (pipelines) |
+| **Collection chat** (#247) | collection pages but Annotations (AI Chat panel; the annotation workspace keeps its own chat, #679, #978) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
 
 Not chats, but related:
 
@@ -60,7 +60,9 @@ Rules every chat follows:
 - **Nothing is stored on the server.** The client keeps the conversation and sends it with each
   question.
 - **Logs carry no content:** no question, history, document text, queries or answer; only counts,
-  kinds and exception classes.
+  kinds and exception classes. Each answer logs one `Chat answer finished` line with its chat,
+  strategy, outcome, times, citations and model cost (#846,
+  [OBSERVABILITY.md](OBSERVABILITY.md#llm-calls)).
 
 ## Building blocks
 
@@ -87,7 +89,37 @@ Rules every chat follows:
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
-| Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant |
+| Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant's pipelines |
+| Public documents, searchable (#991) | public documents' chunks, searched and read by id without the caller's rights (a signed-in user reads what a guest reads); a hit's neighbours from its public document | `public_scope`, `search_scope_passages`, `read_scope_contexts` (`ScopeRetriever.of_public`; the same functions and retriever as a collection's) | Chat assistant's Standard |
+
+### Search chat: results, evidence, context and citations
+
+Five things are kept apart in the Search chat ([ADR 0006](adr/0006-context-and-text.md#search-chat---confirmed),
+[ADR 0012](adr/0012-contextual-chat.md) decision 3):
+
+1. **Allowed result set** (the scope): the selected results, or, with none selected, all the
+   search's results (its whole ranking, also those not loaded). The server reads them again
+   under the search's criteria and collection; it never reruns the query or adds other results.
+2. **Evidence**: the results an answer is given and may cite. Up to 20 results: all of them, the
+   first that fit. More: the results a planning call finds within the set, or its best-ranked
+   ones (*plan once*, below). A summary: the first 20.
+3. **Context neighbours**: when the plan searched, each found result comes with one neighbouring
+   chunk on each side from its document, shown as its `Before:` / `After:` text (user decision,
+   #930). A neighbour need not be a result nor match the search's filters, but is read only from
+   the document's scope for the search (the collection's chunks of the document, or a public
+   document's). It is not numbered, so a fact from it cites its result; it never joins the
+   result set or the selection. Up to 20 results and the `top` action read no neighbours.
+4. **Citation target**: always a result of the set (`S1`, `S2`… in the panel).
+5. **UI selection and focus**: clicking a citation scrolls to and highlights its result (on wide
+   screens) and opens it in the Document panel; a result not loaded only opens there. It never
+   checks or unchecks a result: only the user changes the selection, and that is a scope change.
+
+Example: a search filtered to Hungarian returns 50 ranked results, with none selected.
+With the default threshold of 20, a question may trigger the `search` action within those
+results. If it finds a Hungarian passage followed by a Czech chunk in the document's
+scope, the Czech text may be given to the model as context. The answer cites the Hungarian
+result for a fact from the Czech text; the Czech chunk does not become a result, a source
+of its own or part of the selection.
 
 ## Strategies
 
@@ -116,6 +148,30 @@ How a chat chooses the passages it answers from.
   `none` are not its actions. Only results are numbered; a neighbour is shown as `Before:` /
   `After:` text of its result, so citing it cites the result. Budget
   `SEARCH_CHAT_EVIDENCE_TOKENS`, history `SEARCH_CHAT_HISTORY_TOKENS`.
+  The collection chat (#247, `collection_evidence.py`) plans the same way over a whole collection
+  (`ScopeRetriever.of_collection`: its chunks after a read check, never the rest of the corpus): `search`
+  (queries within the collection, the last answer's cited chunks first, checked when read, one
+  neighbour on each side) or `none`, and besides `facts` (user decision, 2026-12-07, instead of
+  ADR 0012's model tools): `stats` (the collection's counts), `tags` (at most 100, by name, each
+  definition cut to 300 characters) and `documents` (the 50 oldest, or newest, with title, authors,
+  year, language, publisher and type, and how many match; optionally filtered by title words, an
+  author's name (every word), years or languages (codes or English names, all codes of each); a
+  filter that cannot be used is named in the list as not applied). The answer is told the collection's name, description and document count
+  always (read after the allowance admitted the question); the facts come as one uncited block before
+  the passages (statistics, documents, then tags), with all of `COLLECTION_CHAT_EVIDENCE_TOKENS` the
+  passages leave (they are read within half of it), so only passages are cited. The `end` event lists the facts given
+  (`facts`; a section left out for room is not listed); `retrieval` is `search` when the plan
+  searched (also when nothing was found) and null when it read no passages. The members are never given to the model (ADR 0012).
+  The Chat assistant's *Standard* (#991, `corpus_evidence.py`) plans the same way over the public
+  documents (`ScopeRetriever.of_public`): `search` only (one to three queries, a query in Czech added for a
+  question in another language; the cited chunks of the last answer with sources first, checked when
+  read, one neighbour on each side). An answer that used no passages is shown as the model wrote it. The passages are framed as the collection chat's. The library's size
+  is not counted, so `total_chunks` is the passages given (as for the pipelines). The cited
+  passages are read again by id after the answer (`read_public_chunks`) and sent with their
+  `passage`, which the page lists; one no longer public goes without it. Budget
+  `ASSISTANT_CHAT_EVIDENCE_TOKENS`, history `ASSISTANT_CHAT_HISTORY_TOKENS`; one `context_chat`
+  operation, as in the side chats (user decision for #991: the same model and limits wherever
+  Standard answers).
 - **Selection first.** With a selection or open annotation, its chunks and two neighbours on each
   side are read first; the plan fills the rest of the budget.
 - **Summary.** The summarizer's configured prompt over a fixed set (Search: the chat's first 20
@@ -149,6 +205,27 @@ How a chat chooses the passages it answers from.
   answered from (each with the `passage` the server read, for the page's source list; web results
   with their address) and `end` with the configuration as `strategy`. See ARCHITECTURE.md,
   *RAG System*.
+- **A chosen configuration in a side-panel chat** (#986). A Search, document or collection chat
+  question may name a configuration (`strategy`, an id of `/api/rag/configurations`); its pipeline
+  then answers instead of the chat's own strategy, within the same checked scope. The route checks
+  the scope first (an outsider gets 401/404 whatever it names), then refuses an unknown
+  configuration (400). The pipeline gets a `ScopedChunkRetriever` (`features/search/scoped.py`): it
+  searches and reads by id only under the scope's authorized query (the search's results, the
+  collection's chunks, the document's chunks in the collection; only chunks with a position), with display
+  text; a narrowing (years, language) only adds conditions, HyDE embeds the query as a document, a
+  blank query finds nothing and a longer one is cut to the search's limit. Search results of which
+  none can be read any more are 404 before admission (looked up without their text), as for the chat's own strategy; a search that
+  is unavailable fails the answer with its own message. It does not
+  search the web (`RagRequest.web_search_allowed`; `/api/rag/configurations` says which
+  configurations could, `web_search`), and only the cited passages are sent, as the chats' own
+  strategies send them. The previous answer's sources are read again through the same retriever,
+  so only those still in the scope. One operation of the `rag` feature (its tiers and call
+  limit). Summaries, and a document question with a selection or open annotation (`focus`), keep
+  the chat's own strategy (the `end` event's `strategy` is then null); the collection's facts are
+  given only by its own strategy. A chosen configuration's `end` event follows the side-panel rules:
+  `coverage: retrieved`, `retrieval: search`, `used_chunks` the passages it read, `total_chunks` the
+  scope's (the document's chunks with an order, the readable results, the collection's chunks).
+  Every scope leaves out chunks without an order, so a citation can always be opened in the reader.
 
 ## Events and citations
 
@@ -156,10 +233,10 @@ A contextual chat streams one JSON object per line (`features/chat/schemas.py`):
 
 - `delta`: a piece of the answer's text;
 - `sources`: the cited chunks (`citation`, `chunk_id`, `document_id`, `order`, pages), sent also
-  before an error, so a partial answer keeps its citations. The Chat assistant sends every
-  passage its pipeline answered from, cited or not (each with its `passage`), so the page lists
+  before an error, so a partial answer keeps its citations. The Chat assistant's pipelines send
+  every passage they answered from, cited or not (each with its `passage`), so the page lists
   them all and a follow-up starts from them all; a web result has `origin: web`, `url` and
-  `title`;
+  `title`. Its Standard sends the cited ones, each with its `passage` (#991);
 - `end`: `coverage` (`all`, `part`, `retrieved`), `used_chunks`, `total_chunks`, how the
   passages were chosen (`retrieval`, `focus`) and, for a RAG pipeline, its configuration
   (`strategy`);
@@ -186,6 +263,9 @@ announced once to screen readers, and the streamed answer's Markdown is rendered
 - **Search chat:** in memory only; a new search or selection starts a new one.
 - **Document chat:** kept in this browser per signed-in user and document of a collection (the
   20 most recently used, 30 days, removed on sign-out; `chatStorage.ts`).
+- **Collection chat:** the same, one per collection (`collectionChatKey`), and the same on every
+  collection tab that shows it; the 20 most recently used count the document and collection
+  conversations together.
 - **Span discussion and Chat assistant:** in memory, sent whole with each question; the server
   uses the last `SPAN_CHAT_HISTORY_LIMIT` or `RAG_HISTORY_LIMIT` messages. The dialog's
   conversation ends when it closes. The annotation workspace keeps one conversation per
@@ -231,7 +311,8 @@ server fixes the scope; a strategy decides how to answer inside it and can never
 direction agreed so far (2026-12-03):
 
 1. A scope type and a retriever limited to it, checked on the server (#930, done): a document,
-   or a search's results (its whole ranked list or a selection of it), never other passages.
+   or a search's results (its whole ranked list or a selection of it), never other passages; a
+   user collection (#247).
 2. A strategy contract (`ChatStrategy`, done in the first PR of #931), with *plan once*
    generalized as the first strategy. A strategy produces
    the answer itself but emits the common events above (#931). The Search chat (second PR of
@@ -243,8 +324,14 @@ direction agreed so far (2026-12-03):
    (#932, done). Decided 2026-12-07: the Chat assistant keeps the public corpus (checked, through
    `PublicCorpusRetriever`); the pipelines on the scoped retriever with a common answer
    (`[docN]`, configuration id, capabilities) and `RagStrategy`, then the page on the streamed
-   events with sources read by id (#554), replacing `POST /api/rag`. The sidebar chats offer no
-   strategy choice yet (planned later).
+   events with sources read by id (#554), replacing `POST /api/rag`.
+4. The side-panel chats answer with a configuration the user chose (#986): one app-wide setting,
+   chosen in *Settings* (also by a guest) or from a panel's *Change*, remembered per browser, sent as
+   `strategy`; the Chat Assistant page's selector is the same setting ([RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md)).
+5. The Chat Assistant page answers with Standard too (#991, its default): the side chats' *plan
+   once* over the public documents (`rag_id: "standard"`). All the AI chats then share one
+   implementation; only the scope differs.
 
-Related: the collection chat (#247), the annotation workspace chat (#679), authenticated MCP
+Related: the annotation workspace chat (#679, #978; kept separate from the collection chat, see
+#938), authenticated MCP
 (#845), summaries research (#357).

@@ -100,6 +100,25 @@ class Config:
             if not low <= getattr(self, name) <= high:
                 raise ValueError(f"{name} must be from {low} to {high}.")
 
+        # Collection chat (#247, features/chat/collection_evidence.py): passages found within the
+        # collection and the collection facts the plan asks for, up to the evidence budget (the facts
+        # at most half of it beside a search). The history has its own budget.
+        self.COLLECTION_CHAT_EVIDENCE_TOKENS = int(env.get("COLLECTION_CHAT_EVIDENCE_TOKENS", 10000))
+        self.COLLECTION_CHAT_HISTORY_TOKENS = int(env.get("COLLECTION_CHAT_HISTORY_TOKENS", 8000))
+        for name, low, high in (("COLLECTION_CHAT_EVIDENCE_TOKENS", 1000, 40000),
+                                ("COLLECTION_CHAT_HISTORY_TOKENS", 0, 40000)):
+            if not low <= getattr(self, name) <= high:
+                raise ValueError(f"{name} must be from {low} to {high}.")
+
+        # The Chat assistant's Standard strategy (#991, features/chat/corpus_evidence.py): passages
+        # found in the public documents, up to the evidence budget. The history has its own budget.
+        self.ASSISTANT_CHAT_EVIDENCE_TOKENS = int(env.get("ASSISTANT_CHAT_EVIDENCE_TOKENS", 10000))
+        self.ASSISTANT_CHAT_HISTORY_TOKENS = int(env.get("ASSISTANT_CHAT_HISTORY_TOKENS", 8000))
+        for name, low, high in (("ASSISTANT_CHAT_EVIDENCE_TOKENS", 1000, 40000),
+                                ("ASSISTANT_CHAT_HISTORY_TOKENS", 0, 40000)):
+            if not low <= getattr(self, name) <= high:
+                raise ValueError(f"{name} must be from {low} to {high}.")
+
         # Public read-only MCP endpoint at /mcp (#635, docs/MCP.md); off unless enabled.
         self.MCP_ENABLED = env.get("MCP_ENABLED", str(False)).lower() in TRUE_VALUES
         # Host and Origin header values the endpoint accepts besides the loopback ones and

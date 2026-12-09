@@ -3,6 +3,8 @@ shared filters, their predicates, and the Weaviate filters they become
 (adapters/weaviate/criteria.py). The store's matching is checked in
 tests/integration/test_search_criteria.py; the DocumentFilters rules in test_corpus_analytics.py.
 """
+import unicodedata
+
 import pytest
 from pydantic import ValidationError
 from weaviate.classes.query import Filter
@@ -10,10 +12,11 @@ from weaviate.classes.query import Filter
 from semant_demo.adapters.weaviate.criteria import UnavailableFilter, parts, where, word_supersets
 from semant_demo.core.errors import InvalidRequestError
 from semant_demo.features.documents.criteria import (
-    AnyOf, CategoryIn, ChunkFilters, ChunkVocabulary, ContainsWords, DocumentFilters, InvalidChunkFilterError,
-    NumberRange, SearchCriteria, chunk_conditions, document_chunk_conditions, document_conditions,
+    MAX_TEXT_QUERY_LENGTH, AnyOf, CategoryIn, ChunkFilters, ChunkVocabulary, ContainsWords, DocumentFilters,
+    InvalidChunkFilterError, NumberRange, SearchCriteria, chunk_conditions, document_chunk_conditions, document_conditions,
     document_level_conditions, validate_chunk_filters)
 from semant_demo.features.search.filters import TASK_CLASSES, chunk_vocabulary, generate_default_filters
+from semant_demo.features.search.schemas import ChunkQuery, SearchRequest, SearchType
 
 VOCABULARY = ChunkVocabulary(languages=("ces", "deu"), classifications={
     "complexity": ("very_easy", "easy", "moderate"), "style": ("formal", "informal")})
@@ -58,6 +61,23 @@ def test_chunk_filters_from_query_parameters_group_values_by_classification():
 def test_chunk_filters_from_query_need_a_classification_and_a_value(item):
     with pytest.raises(ValueError, match="<classification>:<value>"):
         ChunkFilters.from_query([], [item])
+
+
+def test_text_queries_are_searched_composed():
+    # #925: the stored text is composed (NFC) and Weaviate compares words as stored.
+    decomposed = unicodedata.normalize("NFD", " Beneš ")
+    assert SearchCriteria(text_query=decomposed).text_query == "Beneš"
+    assert SearchRequest(query=decomposed).query == " Beneš "  # composed, not stripped (as before)
+    # The length limit holds for the text searched, after composing (which can lengthen it) and stripping.
+    expands = "\u0958"  # a composition exclusion: two code points composed
+    assert len(unicodedata.normalize("NFC", expands)) == 2
+    with pytest.raises(ValidationError):
+        SearchCriteria(text_query=expands * MAX_TEXT_QUERY_LENGTH)
+    assert SearchCriteria(text_query=" " * 5 + "x" * MAX_TEXT_QUERY_LENGTH).text_query == "x" * MAX_TEXT_QUERY_LENGTH
+    with pytest.raises(ValidationError):
+        SearchCriteria(text_query=123)
+    # Every retrieval is composed, also one that reads no request (the tag-candidate search).
+    assert ChunkQuery(text=decomposed, mode=SearchType.hybrid, limit=1).text == " Beneš "
 
 
 def test_search_criteria_have_an_optional_text_query_and_both_filter_kinds():

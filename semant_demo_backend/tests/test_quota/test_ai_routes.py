@@ -9,6 +9,7 @@ their calls, also streamed span chat.
 import asyncio
 import json
 import sqlite3
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -23,7 +24,8 @@ from semant_demo.features.quota import service
 from semant_demo.features.quota.principal import GUEST_COOKIE, guest_principal
 from semant_demo.features.quota.schemas import QuotaExhaustedResponse
 from semant_demo.features.quota.service import QuotaPrincipal
-from semant_demo.features.search.service import SUMMARY_QUOTA_WARNING
+from semant_demo.features.search.service import SUMMARY_QUOTA_WARNING, SearchBackends
+from semant_demo.features.user_collections.schemas import Collection, CollectionStats
 from semant_demo.main import create_app
 from semant_demo.opentelemetry import UnhandledRequestError
 from semant_demo.routes.dependencies import get_annotation_store, get_document_summarizer_loader, get_documents, \
@@ -320,13 +322,61 @@ async def test_document_chat_streams_an_answer_admitted_after_authorization_and_
     assert events[-2]["event"] == "sources"
     assert [(s["citation"], s["chunk_id"]) for s in events[-2]["sources"]] == [(2, str(chunks._chunks[1].id))]
     assert events[-1] == {"event": "end", "coverage": "all", "used_chunks": 2, "total_chunks": 2, "retrieval": None,
-                          "focus": None, "strategy": None}
+                          "focus": None, "facts": [], "strategy": None}
     assert (anonymous.status_code, other.status_code) == (401, 404)
     assert_refused(refused, "account")
     assert len(ai.provider.paths) == 1
     # The answer and the exhausting operation; the denied requests reserved nothing.
     assert ai.rows("SELECT feature FROM llm_quota_operation ORDER BY started_at") == [("context_chat",), ("test",)]
     assert ai.rows("SELECT status FROM llm_quota_operation WHERE feature = 'context_chat'") == [("settled",)]
+
+
+def collection_stores(user_id: str):
+    """Collections readable by ``user_id`` only (``documents.COLLECTION``) with a name and statistics,
+    and search backends over them without passages (#247)."""
+    class Collections(documents.FakeCollections):
+        async def read_access_record(self, collection_id):
+            return (UUID(user_id), set()) if collection_id == documents.COLLECTION else None
+
+        async def read(self, collection_id):
+            now = datetime.now(UTC)
+            return Collection(id=collection_id, name="Kroniky", owner="Owner", created_at=now, updated_at=now,
+                              color="#000")
+
+        async def read_collection_stats(self, collection_id):
+            return CollectionStats(collection_id=collection_id, documents_count=2, chunks_count=5,
+                                   annotations_count=0, tags_count=0)
+
+    collections = Collections()
+    found = search_backends(FakeChunks([]))
+    return collections, SearchBackends(chunks=found.chunks, collections=collections, vectors=found.vectors)
+
+
+async def test_collection_chat_streams_an_answer_admitted_after_authorization_and_settled(ai):
+    account, headers = await ai.account()
+    collections, backends = collection_stores(account.id)
+    ai.app.dependency_overrides[get_user_collections] = lambda: collections
+    ai.app.dependency_overrides[get_search_backends] = lambda: backends
+    path, body = f"/api/user_collections/{documents.COLLECTION}/chat", {"question": "O čem to je?", "history": []}
+
+    answered = await ai.client.post(path, json=body, headers=headers)
+    anonymous = await ai.client.post(path, json=body)
+    other = await ai.client.post(f"/api/user_collections/{documents.DOCUMENT}/chat", json=body, headers=headers)
+    summary = await ai.client.post(path, json={"summarize": "short"}, headers=headers)
+    await ai.exhaust(account)
+    refused = await ai.client.post(path, json=body, headers=headers)
+
+    assert answered.status_code == 200, answered.text
+    events = [json.loads(line) for line in answered.text.splitlines()]
+    # The fake provider's planning reply is no plan: the question is searched, which finds nothing.
+    assert events[-1] == {"event": "end", "coverage": "retrieved", "used_chunks": 0, "total_chunks": 5,
+                          "retrieval": "search", "focus": None, "facts": [], "strategy": None}
+    assert (anonymous.status_code, other.status_code, summary.status_code) == (401, 404, 422)
+    assert_refused(refused, "account")
+    # The planning call and the answer, in one operation; the denied requests reserved nothing.
+    assert len(ai.provider.paths) == 2
+    assert ai.rows("SELECT feature, status FROM llm_quota_operation ORDER BY started_at") \
+        == [("context_chat", "settled"), ("test", "settled")]
 
 
 async def post_and_leave(app, path: str, body: dict, headers: dict, *, spec_version: str = "2.3",
@@ -372,7 +422,7 @@ async def post_and_leave(app, path: str, body: dict, headers: dict, *, spec_vers
 
 
 async def chat_request(ai, route: str) -> tuple[str, dict, dict]:
-    """Path, body and headers of a span, document or search chat request of a new account."""
+    """Path, body and headers of a span, document, search or collection chat request of a new account."""
     account, headers = await ai.account()
     if route == "search_chat":
         hits = [hit("Jan Novák byl kronikář."), hit("Obec měla školu.")]
@@ -380,6 +430,11 @@ async def chat_request(ai, route: str) -> tuple[str, dict, dict]:
         return ("/api/search/chat", {"question": "Kdo psal kroniku?", "history": [],
                                      "chunk_ids": [str(h.id) for h in hits], "criteria": {"text_query": "kronika"}},
                 headers)
+    if route == "collection_chat":
+        collections, backends = collection_stores(account.id)
+        ai.app.dependency_overrides[get_user_collections] = lambda: collections
+        ai.app.dependency_overrides[get_search_backends] = lambda: backends
+        return f"/api/user_collections/{documents.COLLECTION}/chat", {"question": "O čem to je?"}, headers
     if route == "span_chat":
         store = span_store(account.id)
         ai.app.dependency_overrides[get_annotation_store] = lambda: store
@@ -394,7 +449,8 @@ async def chat_request(ai, route: str) -> tuple[str, dict, dict]:
 ASGI_SPECS = pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 # The route and the feature of its operation.
 CHATS = pytest.mark.parametrize(("route", "feature"), [
-    ("span_chat", "span_chat"), ("document_chat", "context_chat"), ("search_chat", "context_chat")])
+    ("span_chat", "span_chat"), ("document_chat", "context_chat"), ("search_chat", "context_chat"),
+    ("collection_chat", "context_chat")])
 
 
 @ASGI_SPECS
@@ -421,10 +477,92 @@ async def test_a_chat_left_mid_stream_closes_the_provider_stream_and_settles(ai,
 
     assert any(m["type"] == "http.response.body" and m.get("body") for m in sent)
     assert ai.rows("SELECT feature, status FROM llm_quota_operation") == [(feature, "settled")]
-    # The provider stream was closed before the settlement, which counts its call as cancelled.
-    assert ai.rows("SELECT outcome FROM llm_quota_call") == [("cancelled",)]
+    # The provider stream was closed before the settlement, which counts its call as cancelled; the
+    # collection chat's planning call (#247) had finished before the answer streamed.
+    planned = [("success",)] if route == "collection_chat" else []
+    assert sorted(ai.rows("SELECT outcome FROM llm_quota_call")) == sorted([("cancelled",), *planned])
     status = await ai.status(headers)
     assert status["reserved_usd"] == 0 and status["charged_usd"] > 0
+
+
+SCOPED_CHATS = pytest.mark.parametrize("route", ["document_chat", "search_chat", "collection_chat"])
+
+
+@SCOPED_CHATS
+async def test_a_chosen_strategy_answers_in_the_chat_as_a_rag_operation(ai, route):
+    """#986: a side-panel question with a Chat assistant configuration is answered by its pipeline, in
+    one operation of the ``rag`` feature, and the end event names it."""
+    path, body, headers = await chat_request(ai, route)
+
+    response = await ai.client.post(path, json={**body, "strategy": "agent"}, headers=headers)
+
+    assert response.status_code == 200, response.text
+    events = [json.loads(line) for line in response.text.splitlines()]
+    end = events[-1]
+    assert (end["event"], end["strategy"], end["coverage"], end["retrieval"]) \
+        == ("end", "agent", "retrieved", "search"), events
+    # The scope's size: the document's two chunks, the two results, the collection's five chunks.
+    assert end["total_chunks"] == {"document_chat": 2, "search_chat": 2, "collection_chat": 5}[route]
+    assert ai.rows("SELECT feature, status FROM llm_quota_operation") == [("rag", "settled")]
+    assert len(ai.provider.paths) >= 2
+
+
+@SCOPED_CHATS
+async def test_an_unknown_strategy_is_refused_before_admission(ai, route):
+    path, body, headers = await chat_request(ai, route)
+
+    response = await ai.client.post(path, json={**body, "strategy": "nonexistent"}, headers=headers)
+
+    assert response.status_code == 400, response.text
+    assert ai.provider.paths == []
+    assert ai.rows("SELECT count(*) FROM llm_quota_operation") == [(0,)]
+
+
+async def test_search_results_that_cannot_be_read_are_not_found_before_admission(ai):
+    """#986: as with the chat's own strategy, none of the results readable any more is 404, not a
+    charged answer from no passages."""
+    path, body, headers = await chat_request(ai, "search_chat")
+
+    response = await ai.client.post(path, json={**body, "strategy": "agent", "chunk_ids": [str(UUID(int=1))]},
+                                    headers=headers)
+
+    assert response.status_code == 404, response.text
+    assert ai.provider.paths == []
+    assert ai.rows("SELECT count(*) FROM llm_quota_operation") == [(0,)]
+
+
+async def test_the_scope_is_checked_before_the_strategy(ai):
+    """An outsider gets the scope's 404 whatever strategy it names, so it learns nothing from it."""
+    path, body, headers = await chat_request(ai, "collection_chat")
+    outside = path.replace(str(documents.COLLECTION), str(documents.DOCUMENT))
+
+    known = await ai.client.post(outside, json={**body, "strategy": "agent"}, headers=headers)
+    unknown = await ai.client.post(outside, json={**body, "strategy": "nonexistent"}, headers=headers)
+
+    assert (known.status_code, unknown.status_code) == (404, 404)
+    assert ai.provider.paths == []
+
+
+async def test_a_focused_document_question_uses_the_chat_own_strategy(ai):
+    """A question about the user's selection is answered by the document chat itself (#986), which
+    reads the selection: the end event names no configuration."""
+    path, body, headers = await chat_request(ai, "document_chat")
+    chunks = ai.app.dependency_overrides[get_documents]()
+
+    async def read_chunk_orders(document_id, chunk_ids):
+        return {chunk.id: chunk.order for chunk in chunks._chunks if chunk.id in chunk_ids}
+
+    chunks.read_chunk_orders = read_chunk_orders
+    focus = {"kind": "selection", "chunk_id": str(chunks._chunks[0].id), "start": 0, "end": 3}
+
+    response = await ai.client.post(path, json={**body, "strategy": "agent", "focus": focus}, headers=headers)
+
+    assert response.status_code == 200, response.text
+    end = json.loads(response.text.splitlines()[-1])
+    assert (end["strategy"], end["focus"]) == (None, "selection")
+    assert ai.rows("SELECT feature FROM llm_quota_operation") == [("context_chat",)]
+
+
 async def test_search_chat_streams_for_a_guest_about_the_chosen_results_and_is_settled(ai):
     hits = [hit("Jan Novák byl kronikář."), hit("Obec měla školu."), hit("Jiný odstavec.")]
     ai.app.dependency_overrides[get_search_backends] = lambda: search_backends(FakeChunks(hits))
@@ -449,7 +587,7 @@ async def test_search_chat_streams_for_a_guest_about_the_chosen_results_and_is_s
     assert "".join(e["text"] for e in events if e["event"] == "delta") == "Fake summary of 2 passage(s); last [doc2]."
     assert [(s["citation"], s["chunk_id"]) for s in events[-2]["sources"]] == [(2, str(hits[0].id))]
     assert events[-1] == {"event": "end", "coverage": "all", "used_chunks": 2, "total_chunks": 2, "retrieval": None,
-                          "focus": None, "strategy": None}
+                          "focus": None, "facts": [], "strategy": None}
     assert (gone.status_code, private.status_code) == (404, 401)
     assert_refused(refused, "guest")
     assert len(ai.provider.paths) == 1

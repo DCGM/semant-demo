@@ -729,9 +729,9 @@ test('the owner adds a preview chunk to the collection and removes it with the b
 
   await showChunkGutter(page)
   await page.locator('.chunk-checkbox-item').first().click()
-  await expect(page.locator('.bulk-action-bar')).toContainText('1 selected')
-  await page.locator('.bulk-action-bar').getByRole('button', { name: 'Remove' }).click()
-  await expect(page.locator('.bulk-action-bar')).toHaveCount(0)
+  await expect(page.locator('[data-testid="selection-action-bar"]')).toContainText('1 selected')
+  await page.locator('[data-testid="selection-action-bar"]').getByRole('button', { name: 'Remove' }).click()
+  await expect(page.locator('[data-testid="selection-action-bar"]')).toHaveCount(0)
   await expect(chunkText(page, 'chronicle_2')).toHaveClass(/chunk-preview/)
 
   await page.reload()
@@ -797,7 +797,7 @@ test('on a phone, a chunk checkbox at the screen edge selects its chunk', async 
   const checkbox = page.locator('.chunk-checkbox-item').first()
   expect((await checkbox.boundingBox())?.x).toBe(0)
   await checkbox.click()
-  await expect(page.locator('.bulk-action-bar')).toContainText('1 selected')
+  await expect(page.locator('[data-testid="selection-action-bar"]')).toContainText('1 selected')
 })
 
 test('the AI Tagging and tags panels keep their state across panel switches', async ({ page }) => {
@@ -865,7 +865,7 @@ test('the bulk bar stays below the popover and the dialogs it opens', async ({ p
 
   await showChunkGutter(page)
   await page.locator('.chunk-checkbox-item').first().click()
-  const bar = page.locator('.bulk-action-bar')
+  const bar = page.locator('[data-testid="selection-action-bar"]')
   await expect(bar).toContainText('1 selected')
 
   const start = fixture.chunk('chronicle_1').text.indexOf('hostinci')

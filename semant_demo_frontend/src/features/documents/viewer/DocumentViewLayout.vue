@@ -46,6 +46,7 @@
     >
       <!-- keyed: another document gets a fresh panel, so a typed question is not asked about it -->
       <ScopedChatPanel
+        v-bind="chatStrategy.panel.value"
         :key="`${collectionId}:${documentId}`"
         :messages="documentChat.messages.value"
         :streaming="documentChat.streaming.value"
@@ -60,6 +61,21 @@
         @stop="documentChat.stop"
         @new-conversation="clearChat"
         @cite="onCite"
+      />
+    </RightSidebarPanel>
+    <!-- Translation (#349): the reader's selection in another language, on request -->
+    <RightSidebarPanel
+      :id="DOCUMENT_SIDEBAR_PANELS.translation"
+      label="Translate"
+      icon="translate"
+      :order="1.7"
+      :busy="translation.loading"
+    >
+      <TranslationPanel
+        :document-id="documentId"
+        :collection-id="collectionId"
+        :selection="translationSelection"
+        empty-text="Select text in the document, then choose Translate in the menu that opens. Only the selected text is translated."
       />
     </RightSidebarPanel>
     <RightSidebarPanel :id="DOCUMENT_SIDEBAR_PANELS.metadata" label="Document" icon="description" :order="2">
@@ -98,6 +114,7 @@ import useAiAssistance from 'src/features/annotations/useAiAssistance'
 import useTagSpans from 'src/features/annotations/useTagSpans'
 import { citeInReader, clearReaderCitation } from 'src/features/documents/readerCitation'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
+import { useChatStrategy } from 'src/features/chat/chatStrategyStore'
 import useScopedChat, { type ChatFocus, type ChatSource, type DocumentChatScope } from 'src/features/chat/useScopedChat'
 import {
   dismissReaderFocus, dismissedFocusKey, focusKey, readerFocus, type ReaderFocus
@@ -106,6 +123,8 @@ import { documentChatKey } from 'src/features/chat/chatStorage'
 import { useUserStore } from 'src/features/auth/userStore'
 import { DOCUMENT_SIDEBAR_PANELS } from './documentSidebar'
 import DocumentHeader from 'src/features/documents/workspace/DocumentHeader.vue'
+import TranslationPanel from 'src/features/translation/TranslationPanel.vue'
+import { useTranslationStore, type TranslationSource } from 'src/features/translation/translationStore'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
 
 // The document view: header, the tags, AI tagging and document tools as panels of the
@@ -135,10 +154,12 @@ const tagSpans = useTagSpans()
 // for the signed-in user (ADR 0012 decision 1), so it comes back after a reload or on
 // returning to the document; *New conversation* forgets it.
 const userStore = useUserStore()
+const chatStrategy = useChatStrategy()
 const documentChat = useScopedChat((): DocumentChatScope => ({
   kind: 'document', collectionId: props.collectionId, documentId: props.documentId
 }), {
-  storageKey: (scope) => userStore.getUserId ? documentChatKey(userStore.getUserId, scope) : null
+  storageKey: (scope) => userStore.getUserId ? documentChatKey(userStore.getUserId, scope) : null,
+  strategy: chatStrategy.requestStrategy
 })
 function clearChat () {
   documentChat.reset()
@@ -174,6 +195,26 @@ function askDocument (question: string, typed: boolean) {
       : { kind: 'selection', chunkId: focus.chunkId, start: focus.start, end: focus.end }
   })
 }
+// Translation (#349): the reader's selection (the one the chat may ask about) can be translated
+// from the panel too. The panel lists this document's translations of the reading session; the
+// store keeps them while the tab is open and forgets them when the account changes.
+const translation = useTranslationStore()
+const translationSelection = computed((): TranslationSource | null => {
+  const focus = readerFocus.value
+  if (!focus || focus.documentId !== props.documentId || focus.collectionId !== props.collectionId) return null
+  const { documentId, collectionId, chunkId, start, end, text } = focus
+  return {
+    documentId,
+    collectionId,
+    chunkId,
+    start,
+    end,
+    text,
+    order: focus.order ?? null,
+    endOrder: focus.endOrder ?? null,
+    languageHint: documentData.value?.language ?? null
+  }
+})
 function onCite (source: ChatSource) {
   // Document chat is not a cross-document navigation tool; ignore a mismatched source.
   if (source.documentId !== props.documentId) return

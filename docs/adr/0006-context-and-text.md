@@ -1,6 +1,7 @@
 # ADR 0006 - Shared context, source text, and optional image alignment
 
-Status: search-chat scope agreed; line-level text/scan correspondence implemented and
+Status: search-chat scope agreed and implemented (#245, #931), amended 2026-12 to read a
+result's neighbouring chunks as its context (#930, below); line-level text/scan correspondence implemented and
 validated on real material (#351, #546); detailed context contracts and polygon fields
 remain proposals.
 Date: 2026-10-07; line-level correspondence updated 2026-11-04 (#546). Q3 and Q5
@@ -33,14 +34,25 @@ token. Loading state and caches must also be scoped to the user and active conte
 
 Chat operates on **the retrieved results, or an explicitly selected subset of those
 results**. It does not mean the whole matching query/filter scope.
-[ADR 0012](0012-contextual-chat.md) (proposed) applies this to the sidebar chats without
-changing it: which set a question uses, and what a selection change does.
+[ADR 0012](0012-contextual-chat.md) applies this to the sidebar chats without
+changing it: which set a question uses, and what a selection change does. The current
+contract, with an example, is in [CHAT.md](../CHAT.md#search-chat-results-evidence-context-and-citations).
 
 Represent the chosen result set explicitly, using existing hit/chunk identifiers and
 ranges where applicable. Resolve and re-authorize those sources on use. Do not rerun
 the original query and silently substitute a larger or changed result set; do not add
-unselected chunks, full documents, or old-conversation sources as evidence. Adjacent
-context outside the chosen scope needs an explicit scope change, not a hidden fallback.
+unselected chunks, full documents, or old-conversation sources as independently citable
+evidence. Except for the bounded neighbouring context allowed by the amendment below,
+adjacent context outside the chosen result set needs an explicit scope change, not a
+hidden fallback.
+
+*Amended (user decision, #930/#931):* when a question searches within the results, a found
+result may be shown to the model with one neighbouring chunk on each side from its document,
+as **context of that result**, even when the neighbour is not itself a result or does not match
+the search's filters. A neighbour is read only from the document's scope for the search
+(the collection's chunks of the document, or a public document's chunks), is never numbered or
+cited on its own (a fact from it cites its result), and does not change the result set or the
+selection. No other adjacent context is added.
 
 An empty or unavailable selected scope is reported, not expanded to the corpus. A new
 search or selection creates a new context; late responses cannot overwrite it. Separate
@@ -53,10 +65,15 @@ Keep source text separate from display transformations, translations, TTS normal
 and alignment-normalized strings. Preserve existing cross-chunk semantics until deliberately changed.
 Use shared Python/TypeScript fixtures for Unicode, chunk boundaries, and gaps.
 
-An explicit half-open coordinate convention is the proposed target. Unicode code points
-are a possible backend convention with conversion at browser boundaries. First characterize
-current stored/manual/AI values and provider behavior; do not relabel existing offsets.
-A coordinate change needs a compatibility or migration plan, not an incidental schema edit.
+Span and text offsets are **half-open UTF-16 code-unit offsets** into the canonical stored
+chunk text (and, for derived positions, the document's concatenated chunk text; see
+[DATABASE.md](../DATABASE.md#collection-annotation-multi-tenant-327)). This is the settled
+contract, used by the browser, the backend and every stored offset. Providers that count
+otherwise are converted at their boundary (Topicer proposals are read as code points and
+stored as UTF-16, [TODO](../TODO.md#correctness-and-behavior)). *(Earlier wording called a
+half-open convention the proposed target and offered Unicode code points as a backend
+alternative; that choice is closed.)* A coordinate change needs a compatibility or migration
+plan, not an incidental schema edit.
 
 ## Line-level text-image correspondence - confirmed roadmap
 
@@ -111,8 +128,9 @@ access to sources. Recheck access when loading history or citations after sharin
 ## Verification
 
 When changing text/context features, preserve stored offset behavior and test navigation races and
-collection-subset isolation. When search chat is added, test full retrieved set, selected
-subset, empty selection, missing/revoked sources, and no fallback to broader retrieval.
+collection-subset isolation. For search chat, test full retrieved set, selected
+subset, empty selection, missing/revoked sources, no fallback to broader retrieval, and that
+neighbouring context is cited as its result.
 
 When alignment is implemented, test real or synthetic ALTO fixtures: line breaks,
 hyphenation, repeated text, Unicode, cross-page/multi-polygon locations, missing/ambiguous
