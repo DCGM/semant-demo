@@ -22,6 +22,14 @@ Keep one purpose per PR. Separate mechanical moves from behavior changes; avoid 
 upgrades, broad formatting and schema redesign. Coordinate shared files and cross-feature
 contracts. Include relevant tests, documentation and generated-client changes.
 
+**Documentation of a changed contract.** When a PR changes behaviour, an API, a stored format,
+a configuration default or an operator procedure, find the canonical document that owns it
+(the [feature map](docs/ARCHITECTURE.md#feature-map) routes to it) and update it in the same PR,
+together with any summary or link elsewhere that would now contradict it. Prefer a link to the
+code or template over copying a changing value. If no document is affected, say so in the PR's
+*Changes*. `make check-docs` verifies links and fragments, not content. The user manual's upkeep
+is tracked separately (#878).
+
 ## 2. Setup and commands
 
 Use an isolated checkout and local services, never production credentials/data. Toolchain:
