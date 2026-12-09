@@ -309,6 +309,15 @@ With telemetry enabled, the same calls are exported as metrics with the low-card
 | `semant_demo_llm_tokens_total` | `token_type` (`input`/`output`) | Tokens; filter `usage_source="provider"` for provider-reported counts only |
 | `semant_demo_llm_cost_USD_total` | — | Cost in USD; only calls with a known cost; filter `cost_source="provider"` for provider-reported costs only |
 
+Chat answers are also exported as metrics with the attributes `kind`, `strategy` and `outcome` (the log line's `chat.kind`, `chat.strategy` and `chat.outcome`; a strategy is a configured id, so the set stays small):
+
+| Metric (Prometheus name) | Meaning |
+|---|---|
+| `semant_demo_chat_answers_total` | Finished chat answers |
+| `semant_demo_chat_answer_duration_seconds_*` | Answer duration histogram, from the start of the route |
+| `semant_demo_chat_answer_first_text_seconds_*` | Time to the first answer text; answers without text are not recorded |
+| `semant_demo_chat_cost_USD_total` | Cost in USD of the answers' finished calls with a known cost |
+
 The exact normalized names depend on the metrics backend; locate them in the metric browser. For example, cost per feature over a day:
 
 ```promql
