@@ -107,3 +107,18 @@ test('in the public document, a selection made while the text is read aloud stay
   await page.evaluate(() => window.getSelection()?.removeAllRanges())
   await expect(page.getByTestId('selection-translate')).toBeHidden()
 })
+
+test('opening the document in another collection stops its reading and forgets it', async ({ page }) => {
+  await ensureLoggedIn(page, 'owner')
+  await openDocument(page, 'chronicles', 'chronicle')
+  await selectText(page, 'chronicle_1', 0, 'chronicle_1', first.length)
+  await page.locator('.annotation-popover').getByTestId('popover-read-aloud').click()
+  const view = page.getByTestId('tts-view')
+  await expect(view.getByTestId('tts-status')).toContainText('Reading part 2', { timeout: 15_000 })
+
+  await openDocument(page, 'newspapers', 'chronicle')
+
+  // Nothing of the chronicles reading stays: no player (so nothing to read again), no mark.
+  await expect(page.getByTestId('tts-playing-label')).toHaveCount(0)
+  expect(await spokenText(page)).toBe('')
+})

@@ -101,10 +101,19 @@ const QUOTA = { principal: 'guest', limitUsd: 0.25, usedUsd: 0.05, remainingUsd:
 
 describe('read aloud', () => {
   const originalFetch = globalThis.fetch
+  const { createObjectURL, revokeObjectURL } = URL
   let requests: Pending[]
   let audios: FakeAudio[]
   let spoken: FakeUtterance[]
-  const synth = { speak: vi.fn((u: FakeUtterance) => spoken.push(u)), cancel: vi.fn(), pause: vi.fn(), resume: vi.fn(), getVoices: vi.fn(() => VOICES), addEventListener: vi.fn() }
+  const synth = {
+    speak: vi.fn((u: FakeUtterance) => spoken.push(u)),
+    cancel: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
+    getVoices: vi.fn(() => VOICES),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn()
+  }
   const VOICES = [{ voiceURI: 'cs-zuzana', name: 'Zuzana', lang: 'cs-CZ', localService: true }]
 
   /** The requests to `path` (`segment`, `text`, `length`) waiting for an answer. */
@@ -163,8 +172,11 @@ describe('read aloud', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch
+    // Assigned, not spied on (jsdom has neither): restored by hand.
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = revokeObjectURL
     vi.restoreAllMocks()
-    synth.speak.mockClear()
+    for (const mock of Object.values(synth)) mock.mockClear()
     localStorage.clear()
     document.body.innerHTML = ''
   })
@@ -191,7 +203,7 @@ describe('read aloud', () => {
     it('reads a translation in its target language, asking for the next segment only as the current one ends', async () => {
       const tts = useTtsStore()
 
-      const done = tts.play(TRANSLATION)
+      const done = tts.start(TRANSLATION)
       await flushPromises()
       expect(waiting('segment')[0]!.body).toMatchObject({
         source: { kind: 'text', text: TRANSLATION.text, offset: 0 },
@@ -226,8 +238,8 @@ describe('read aloud', () => {
     it('reads an original as a document range and gives the reader the part being spoken', async () => {
       const tts = useTtsStore()
 
-      void tts.play(ORIGINAL)
-      await flushPromises()
+      void tts.start(ORIGINAL)
+      await answer(json({ characters: 26, complete: true }), 'length') // no allowance known: no estimate shown
       expect(waiting('segment')[0]!.body).toMatchObject({
         source: { kind: 'document', document_id: 'd1', collection_id: 'c1', chunk_id: 'k1', start: 4, end: 30, position: null },
         language: 'cs',
@@ -253,7 +265,7 @@ describe('read aloud', () => {
 
       expect(tts.choose('cs')).toBeNull()
       expect(tts.choose('de')).toMatchObject({ voice: 'nadine' })
-      await tts.play(TRANSLATION)
+      await tts.start(TRANSLATION)
 
       expect(tts.status).toBe('error')
       expect(tts.error).toBe('HeyGen Voice Turbo has no Czech voice. Choose another model.')
@@ -262,7 +274,7 @@ describe('read aloud', () => {
 
     it('stops: abandons the request and the audio, and asks for nothing more', async () => {
       const tts = useTtsStore()
-      void tts.play(TRANSLATION)
+      void tts.start(TRANSLATION)
       await flushPromises()
       await answer(json(segment({ next_offset: 20 })))
       await nearEnd()
@@ -278,7 +290,7 @@ describe('read aloud', () => {
 
     it('applies a new voice from the next segment and the speed at once', async () => {
       const tts = useTtsStore()
-      void tts.play(TRANSLATION)
+      void tts.start(TRANSLATION)
       await flushPromises()
       await answer(json(segment({ next_offset: 20 })))
       await nearEnd()
@@ -296,14 +308,14 @@ describe('read aloud', () => {
 
     it('shows a refusal or failure and stops; another account stops the playback', async () => {
       const tts = useTtsStore()
-      void tts.play(TRANSLATION)
+      void tts.start(TRANSLATION)
       await flushPromises()
       await answer(json({ detail: 'The speech provider could not read this text aloud. Please try again.' }, 502))
 
       expect(tts.status).toBe('error')
       expect(tts.error).toBe('The speech provider could not read this text aloud. Please try again.')
 
-      void tts.play(TRANSLATION)
+      void tts.start(TRANSLATION)
       await flushPromises()
       useUserStore().user = { id: 'u9' } as UserRead
       await flushPromises()
@@ -313,7 +325,7 @@ describe('read aloud', () => {
 
     it('reads a short finished playback again from memory, without a request, until the account changes', async () => {
       const tts = useTtsStore()
-      const done = tts.play(TRANSLATION)
+      const done = tts.start(TRANSLATION)
       await flushPromises()
       await answer(json(segment({ text_range: { start: 0, end: 35 } })))
       await finishAudio()
@@ -340,7 +352,7 @@ describe('read aloud', () => {
 
     it('does not keep a long playback for replay', async () => {
       const tts = useTtsStore()
-      const done = tts.play(TRANSLATION)
+      const done = tts.start(TRANSLATION)
       await flushPromises()
       await answer(json(segment({ characters: 5000 })))
       await finishAudio()
@@ -407,6 +419,114 @@ describe('read aloud', () => {
 
       expect(tts.status).toBe('ended')
       expect(waiting('segment')).toEqual([])
+    })
+
+    it('stopping settles the playback waiting for its hosted audio to end', async () => {
+      const tts = useTtsStore()
+      let settled = false
+      const done = tts.start(TRANSLATION).then(() => { settled = true })
+      await answer(json(segment({ next_offset: 20 })))
+      expect(tts.status).toBe('playing')
+
+      tts.stop()
+      await done
+
+      expect(settled).toBe(true)
+      expect(audio().onended).toBeNull()
+      expect(audio().ontimeupdate).toBeNull()
+      expect(tts.status).toBe('idle')
+      expect(requests).toEqual([])
+    })
+
+    it('stopping settles the playback waiting for a segment to be requested, and abandons the request', async () => {
+      const tts = useTtsStore()
+      let settled = false
+      const done = tts.start(TRANSLATION).then(() => { settled = true })
+      await flushPromises()
+      const asked = waiting('segment')[0]!
+
+      tts.stop()
+      await done
+
+      expect(settled).toBe(true)
+      expect(asked.signal?.aborted).toBe(true)
+      expect(tts.status).toBe('idle')
+    })
+
+    it('stopping settles the playback waiting for the browser to finish speaking', async () => {
+      const tts = useTtsStore()
+      await tts.loadCapabilities()
+      tts.setModel(BROWSER_MODEL)
+      let settled = false
+      const done = tts.start(TRANSLATION).then(() => { settled = true })
+      await answer(json({ text: 'Farář psal kroniku.', text_range: { start: 0, end: 19 }, next_offset: 20 }), 'text')
+      expect(spoken).toHaveLength(1)
+      const prefetch = waiting('text')[0]!
+
+      tts.stop() // the fake browser, like some real ones, reports nothing for a cancelled utterance
+      await done
+
+      expect(settled).toBe(true)
+      expect(synth.cancel).toHaveBeenCalled()
+      expect(spoken[0]!.onend).toBeNull()
+      expect(prefetch.signal?.aborted).toBe(true)
+      expect(tts.status).toBe('idle')
+    })
+
+    it('listens for the browser\'s voices once, and no more once the store is gone', async () => {
+      const tts = useTtsStore()
+      synth.getVoices.mockReturnValueOnce([])
+      await tts.loadCapabilities()
+      await tts.loadCapabilities()
+      void tts.start(TRANSLATION)
+      await flushPromises()
+      expect(synth.addEventListener).toHaveBeenCalledTimes(1)
+      const [event, listener] = synth.addEventListener.mock.calls[0] as unknown as [string, () => void]
+      expect(event).toBe('voiceschanged')
+
+      tts.$dispose()
+
+      expect(synth.removeEventListener).toHaveBeenCalledWith('voiceschanged', listener)
+    })
+
+    it('reads a document from the reading position, or says there is none: never the whole document instead', async () => {
+      const tts = useTtsStore()
+      const document = { documentId: 'd1', collectionId: 'c1', languageHint: 'ces' }
+      void tts.readDocument(document, 'here', 'k2')
+      await flushPromises()
+      expect(waiting('length')[0]!.body).toMatchObject({ source: { kind: 'document', chunk_id: 'k2', start: 0, end: null } })
+      expect(tts.item).toMatchObject({ scope: 'From here', chunkId: 'k2' })
+      const asked = waiting('length')[0]!
+
+      await tts.readDocument(document, 'here', null)
+
+      expect(asked.signal?.aborted).toBe(true)
+      expect(tts.status).toBe('error')
+      expect(tts.error).toContain('No passage to read from is in view')
+      expect(tts.item).toBeNull() // nothing to read again
+      tts.replayItem()
+      await flushPromises()
+      expect(requests).toEqual([asked]) // the abandoned one only
+
+      void tts.readDocument(document, 'document', null)
+      await flushPromises()
+      expect(waiting('length').at(-1)!.body).toMatchObject({ source: { chunk_id: null } })
+      expect(tts.item).toMatchObject({ scope: 'Document' })
+    })
+
+    it('forgets the item and its kept replay when its document or collection is left', async () => {
+      const tts = useTtsStore()
+      const done = tts.start(TRANSLATION)
+      await answer(json(segment({ text_range: { start: 0, end: 35 } })))
+      await finishAudio()
+      await done
+      expect(tts.canReplay(TRANSLATION)).toBe(true)
+
+      tts.leave()
+
+      expect(tts.item).toBeNull()
+      expect(tts.status).toBe('idle')
+      expect(tts.canReplay(TRANSLATION)).toBe(false)
     })
 
     it('says so when the browser has no voice for the language, without using a hosted model', async () => {

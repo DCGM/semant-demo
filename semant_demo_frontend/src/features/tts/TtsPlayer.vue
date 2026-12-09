@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="tts.item && (tts.status !== 'idle' || !compact)"
+    v-if="(tts.item || tts.status === 'error') && (tts.status !== 'idle' || !compact)"
     class="tts-player"
     :class="{ 'tts-player--compact': compact }"
     role="region"
@@ -85,7 +85,7 @@ const tts = useTtsStore()
 
 const label = computed(() => {
   const item = tts.item
-  if (!item) return ''
+  if (!item) return 'Read aloud'
   if (item.kind === 'translation') return `Translation · ${languageName(item.language) ?? item.language}`
   return `Original · ${item.scope}`
 })

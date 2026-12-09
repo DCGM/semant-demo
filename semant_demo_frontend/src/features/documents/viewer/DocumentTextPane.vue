@@ -69,7 +69,7 @@ const props = withDefaults(defineProps<{
   /**
    * The part being read aloud (#350): marked without changing the rendered text (the CSS Custom
    * Highlight API), so a selection the reader makes meanwhile is kept as the mark moves on.
-   * Where the browser lacks the API it is shown as the active passage instead.
+   * Where the browser lacks the API it is not marked in the text (the selection matters more).
    */
   spokenRange?: ChunkRange | null
   /** Per chunk: its part on the page shown next to the text and where pages begin in it. */
@@ -109,9 +109,10 @@ const highlights: Highlights | null = typeof CSS !== 'undefined' && 'highlights'
   ? CSS.highlights as unknown as Highlights
   : null
 const canHighlight = highlights !== null
-/** The active passage: the one given, else (without the Highlight API) the part read aloud. */
-const shownActive = computed(() => props.activeRange ?? (canHighlight ? null : props.spokenRange))
-const activeByChunk = computed(() => shownActive.value ? rangeByChunk(shownActive.value, props.chunks) : {})
+// The part read aloud is never drawn into the text's nodes (unlike `activeRange`): that would split
+// them as the playback advances and lose the reader's selection. Without the Highlight API it is
+// not marked in the text at all; the player and the scan still show it.
+const activeByChunk = computed(() => props.activeRange ? rangeByChunk(props.activeRange, props.chunks) : {})
 
 /** A DOM position as a canonical text position, when it is in this pane's text. */
 function pointAt (node: Node | null, offset: number): TextPoint | null {

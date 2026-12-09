@@ -1092,7 +1092,7 @@ function documentLanguage (): string | null {
   return shown?.id === props.documentId ? shown.language ?? null : null
 }
 
-function startReading (speech: Omit<OriginalSpeech, 'kind' | 'languageHint' | 'documentId' | 'collectionId'>, long = false) {
+function startReading (speech: Omit<OriginalSpeech, 'kind' | 'languageHint' | 'documentId' | 'collectionId'>) {
   spokenMark = interactionMark()
   void tts.start({
     kind: 'original',
@@ -1100,7 +1100,7 @@ function startReading (speech: Omit<OriginalSpeech, 'kind' | 'languageHint' | 'd
     collectionId: props.collectionId,
     languageHint: documentLanguage(),
     ...speech
-  }, { long })
+  })
   languageTools.show('listen')
   rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
 }
@@ -1122,10 +1122,16 @@ function readingPosition (): string | null {
   return onPage?.id ?? null
 }
 
-/** Reads from the reading position (`here`) or the whole document (from its first collection passage). */
+/** Reads from the reading position (`here`; never the whole document instead) or the whole document. */
 function readAloud (scope: 'here' | 'document') {
-  const chunkId = scope === 'here' ? readingPosition() : null
-  startReading({ chunkId, start: 0, end: null, scope: chunkId ? 'From here' : 'Document' }, true)
+  spokenMark = interactionMark()
+  void tts.readDocument(
+    { documentId: props.documentId, collectionId: props.collectionId, languageHint: documentLanguage() },
+    scope,
+    scope === 'here' ? readingPosition() : null
+  )
+  languageTools.show('listen')
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
 }
 
 watch(() => languageTools.readingRequest, (request) => {
@@ -1161,18 +1167,18 @@ watch(() => tts.spokenRange, async (spoken) => {
   })
 })
 watch(() => tts.active, (active) => { if (!active) spokenMark = -1 })
-/** Leaving a document (another one, another collection, another page) stops reading it aloud. */
+/** Another document or collection: its reading stops and is forgotten, with any kept replay. */
 function stopReadingElsewhere () {
   const item = tts.item
-  if (item?.kind === 'original' && (item.documentId !== props.documentId || item.collectionId !== props.collectionId)) {
-    tts.stop()
-  }
-  tts.forgetReplay()
+  if (item?.kind === 'original' && (item.documentId !== props.documentId || item.collectionId !== props.collectionId)) tts.leave()
+  else tts.forgetReplay()
 }
 watch(() => [props.documentId, props.collectionId], stopReadingElsewhere)
+// Leaving the reader forgets its document's reading, so "Read again" cannot read it elsewhere.
 onBeforeUnmount(() => {
   const item = tts.item
-  if (item?.kind === 'original' && item.documentId === props.documentId) tts.stop()
+  if (item?.kind === 'original' && item.documentId === props.documentId) tts.leave()
+  else tts.forgetReplay()
 })
 // A selection left out of the chat (×) is offered again once it has ended and is made again.
 watch(() => annotations.selection.value === null, (ended) => { if (ended) forgetDismissedFocus() })

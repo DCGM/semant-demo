@@ -449,20 +449,14 @@ function readingPosition (): string | null {
   return onPage?.id ?? null
 }
 
-/** Reads from the reading position (`here`) or the whole document, after its estimate is confirmed. */
+/** Reads from the reading position (`here`; never the whole document instead) or the whole document, after its estimate. */
 function readAloud (scope: 'here' | 'document') {
-  const chunkId = scope === 'here' ? readingPosition() : null
   spokenMark = interactionMark()
-  void tts.start({
-    kind: 'original',
-    documentId: props.documentId,
-    collectionId: collectionId.value,
-    chunkId,
-    start: 0,
-    end: null,
-    languageHint: documentData.value?.language ?? null,
-    scope: chunkId ? 'From here' : 'Document'
-  }, { long: true })
+  void tts.readDocument(
+    { documentId: props.documentId, collectionId: collectionId.value, languageHint: documentData.value?.language ?? null },
+    scope,
+    scope === 'here' ? readingPosition() : null
+  )
   languageTools.show('listen')
   rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
 }
@@ -473,13 +467,13 @@ watch(() => languageTools.readingRequest, (request) => {
   }
 })
 
-/** Leaving the document stops reading it aloud and forgets its kept replay. */
+/** Leaving the document or its collection stops reading it aloud and forgets its kept replay. */
 function stopReadingHere () {
   const item = tts.item
-  if (item?.kind === 'original' && item.documentId !== props.documentId) tts.stop()
-  tts.forgetReplay()
+  if (item?.kind === 'original' && (item.documentId !== props.documentId || item.collectionId !== collectionId.value)) tts.leave()
+  else tts.forgetReplay()
 }
-watch(() => props.documentId, stopReadingHere)
+watch(() => [props.documentId, collectionId.value], stopReadingHere)
 
 watch(() => tts.spokenRange, async (spoken) => {
   if (!spoken || spoken.documentId !== props.documentId || spoken.collectionId !== collectionId.value) {
@@ -691,8 +685,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', onSelectionChange)
   if (placing) cancelAnimationFrame(placing)
   const item = tts.item
-  if (item?.kind === 'original' && item.documentId === props.documentId) tts.stop()
-  tts.forgetReplay()
+  if (item?.kind === 'original' && item.documentId === props.documentId) tts.leave() // nothing to read again elsewhere
+  else tts.forgetReplay()
   sync.cancel()
   sync.clearCitationScan()
 })

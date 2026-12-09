@@ -128,6 +128,22 @@ describe('DocumentTextPane, read-only', () => {
       .toEqual([['a', 'second '], ['b', 'x😀']])
   })
 
+  it('without the CSS Highlight API, leaves the text and a selection alone as the part read aloud moves (#350)', async () => {
+    expect(typeof CSS === 'undefined' || !('highlights' in CSS)).toBe(true) // jsdom: a browser without the API
+    const wrapper = mountPane()
+    const node = textNodeOf('a')
+    const range = document.createRange()
+    range.setStart(node, 0)
+    range.setEnd(node, 5)
+    window.getSelection()!.addRange(range)
+    for (const spokenRange of [{ chunkId: 'a', start: 0, end: 8 }, { chunkId: 'a', start: 3, end: a.text.length + 3 }, null]) {
+      await wrapper.setProps({ spokenRange })
+      expect(document.querySelectorAll('.is-active-passage')).toHaveLength(0)
+      expect(textNodeOf('a')).toBe(node)
+      expect(window.getSelection()!.toString()).toBe('First')
+    }
+  })
+
   it('scrolls a chunk or the start of a range into view', () => {
     const scrolled: Element[] = []
     const original = Element.prototype.scrollIntoView

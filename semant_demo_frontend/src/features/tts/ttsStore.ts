@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type {
   DocumentPosition, DocumentRange, SpeechCapabilities, SpeechSegmentResponse, SpeechTextResponse, TextRange
 } from 'src/generated/api'
@@ -91,6 +91,8 @@ export interface PlaybackEstimate {
 }
 
 const FAILED = 'The text could not be read aloud.'
+/** "Read from here" without a passage in view: it never reads the whole document instead. */
+const NO_READING_POSITION = 'No passage to read from is in view. Scroll to the text to read from, or choose Read the whole document.'
 /** The next hosted segment is asked for when the one playing has this many seconds left. */
 export const PREFETCH_LEAD_SECONDS = 6
 /** A playback whose estimate reaches this share of today's allowance (percent) asks first. */
@@ -178,22 +180,34 @@ export const useTtsStore = defineStore('tts', () => {
   let objectUrl: string | null = null
   let utterance: SpeechSynthesisUtterance | null = null
   let replay: Replay | null = null
+  /** Whether the last item was started as a long playback (its "Read again" asks first too). */
+  let itemLong = false
+  /** Settles the wait for the part playing (its end) when the playback is abandoned. */
+  let settleWait: (() => void) | null = null
   const controllers = new Set<AbortController>()
 
   const active = computed(() => status.value === 'loading' || status.value === 'playing' || status.value === 'paused')
 
   // ── Models and voices ──
 
+  // The browser's voices load late (Chrome) and change when the system's do: read once, then on
+  // every change, with one listener for the store's life.
+  let voicesSynth: SpeechSynthesis | null = null
+  const readBrowserVoices = () => { if (voicesSynth) browserVoices.value = voicesSynth.getVoices() }
   function loadBrowserVoices () {
-    const synth = browserSpeech.synth()
-    if (!synth) return
-    const read = () => { browserVoices.value = synth.getVoices() }
-    read()
-    synth.addEventListener?.('voiceschanged', read)
+    if (voicesSynth) return
+    voicesSynth = browserSpeech.synth()
+    if (!voicesSynth) return
+    readBrowserVoices()
+    voicesSynth.addEventListener?.('voiceschanged', readBrowserVoices)
   }
+  onScopeDispose(() => {
+    voicesSynth?.removeEventListener?.('voiceschanged', readBrowserVoices)
+    voicesSynth = null
+  })
 
   async function loadCapabilities (): Promise<SpeechCapabilities | null> {
-    if (!browserVoices.value.length) loadBrowserVoices()
+    loadBrowserVoices()
     if (capabilities.value) return capabilities.value
     try {
       capabilities.value = await useApi().default.ttsCapabilitiesApiTtsCapabilitiesGet()
@@ -291,7 +305,10 @@ export const useTtsStore = defineStore('tts', () => {
 
   // ── Playback ──
 
+  /** Stops the audio or speech playing; a wait for its end is settled (the loop then sees why). */
   function releaseAudio () {
+    const settle = settleWait
+    settleWait = null
     if (audio) {
       audio.pause()
       audio.onended = audio.onerror = audio.ontimeupdate = null
@@ -303,6 +320,23 @@ export const useTtsStore = defineStore('tts', () => {
       utterance = null
       browserSpeech.synth()?.cancel()
     }
+    settle?.()
+  }
+
+  /** Waits for the part playing: settled by `ended`, by `failed`, or (resolved) by `releaseAudio`. */
+  function waitForPart (listen: (ended: () => void, failed: (err: Error) => void) => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let open = true
+      const settle = (finish: () => void) => {
+        if (!open) return
+        open = false
+        if (settleWait === cancel) settleWait = null
+        finish()
+      }
+      const cancel = () => settle(resolve)
+      settleWait = cancel
+      listen(() => settle(resolve), err => settle(() => reject(err)))
+    })
   }
 
   function abandonRequests () {
@@ -352,14 +386,14 @@ export const useTtsStore = defineStore('tts', () => {
     element.playbackRate = preferences.value.rate
     let asked = false
     const ask = () => { if (!asked) { asked = true; nearEnd() } }
-    return new Promise((resolve, reject) => {
+    return waitForPart((ended, failed) => {
       element.ontimeupdate = () => {
         const left = (element.duration - element.currentTime) / (element.playbackRate || 1)
         if (Number.isFinite(left) && left <= PREFETCH_LEAD_SECONDS) ask()
       }
-      element.onended = () => { ask(); resolve() }
-      element.onerror = () => reject(new Error('The audio could not be played.'))
-      if (status.value === 'playing') element.play().catch(reject)
+      element.onended = () => { ask(); ended() }
+      element.onerror = () => failed(new Error('The audio could not be played.'))
+      if (status.value === 'playing') element.play().catch(failed)
     })
   }
 
@@ -374,11 +408,11 @@ export const useTtsStore = defineStore('tts', () => {
     spoken.rate = preferences.value.rate
     utterance = spoken
     nearEnd()
-    return new Promise((resolve, reject) => {
-      spoken.onend = () => resolve()
+    return waitForPart((ended, failed) => {
+      spoken.onend = () => ended()
       spoken.onerror = (event) => {
-        if (mine !== session || event.error === 'interrupted' || event.error === 'canceled') resolve()
-        else reject(new Error('This browser could not read the text aloud.'))
+        if (mine !== session || event.error === 'interrupted' || event.error === 'canceled') ended()
+        else failed(new Error('This browser could not read the text aloud.'))
       }
       synth.speak(spoken)
       if (status.value === 'paused') synth.pause()
@@ -466,25 +500,27 @@ export const useTtsStore = defineStore('tts', () => {
   }
 
   /**
-   * Starts reading `speech`, replacing any playback. A hosted reading estimated at
-   * `CONFIRM_PERCENT` of today's allowance or more, or any `long` one (from here, the whole
-   * document), first shows its estimate and waits for `confirm()`.
+   * Starts reading `speech`, replacing any playback: the one way a playback begins. A hosted
+   * reading estimated at `CONFIRM_PERCENT` of today's allowance or more, or any `long` one (from
+   * here, the whole document), first shows its estimate and waits for `confirm()`; one kept in
+   * memory, or spoken by the browser, starts at once.
    */
   async function start (speech: SpeechItem, { long = false } = {}): Promise<void> {
     stop()
     const mine = session
     item.value = speech
+    itemLong = long
     choice.value = null
+    segment.value = 0
     status.value = 'loading'
     if (!await loadCapabilities() && !browserModel.value) {
       if (mine === session) fail(capabilitiesError.value ?? FAILED)
       return
     }
     if (mine !== session) return
-    const language = languageOf(speech)
-    const chosen = choose(language)
-    if (!chosen) return fail(unavailableReason(language))
-    if (!chosen.model.hosted || replayOf(speech, chosen)) return play(speech)
+    const chosen = choose(languageOf(speech))
+    if (!chosen) return fail(unavailableReason(languageOf(speech)))
+    if (!chosen.model.hosted || replayOf(speech, chosen)) return run(speech, mine)
     let measured: { characters: number, complete: boolean }
     try {
       measured = await measure(speech)
@@ -494,7 +530,7 @@ export const useTtsStore = defineStore('tts', () => {
     }
     if (mine !== session) return
     const found = estimateOf(measured, chosen.model)
-    if (!long && (found.percent === null || found.percent < CONFIRM_PERCENT)) return play(speech)
+    if (!long && (found.percent === null || found.percent < CONFIRM_PERCENT)) return run(speech, mine)
     estimate.value = found
     status.value = 'confirm'
   }
@@ -527,31 +563,22 @@ export const useTtsStore = defineStore('tts', () => {
     }
   }
 
-  /** Starts the playback whose estimate is shown. */
+  /** Starts the playback whose estimate is shown (with the settings chosen by now). */
   function confirm () {
-    if (status.value === 'confirm' && item.value) void play(item.value)
+    if (status.value !== 'confirm' || !item.value) return
+    estimate.value = null
+    status.value = 'loading'
+    void run(item.value, session)
   }
 
   /** Reads the last item again: from memory when it was kept, else anew (with the estimate if long). */
   function replayItem () {
     const speech = item.value
-    if (!speech) return
-    void start(speech)
+    if (speech) void start(speech, { long: itemLong })
   }
 
-  /** Reads `speech` from its beginning, replacing any playback (no estimate is asked for). */
-  async function play (speech: SpeechItem): Promise<void> {
-    stop()
-    const mine = session
-    item.value = speech
-    status.value = 'loading'
-    segment.value = 0
-    choice.value = null
-    if (!await loadCapabilities() && !browserModel.value) {
-      if (mine === session) fail(capabilitiesError.value ?? FAILED)
-      return
-    }
-    if (mine !== session) return
+  /** Reads `speech` from its beginning in the playback `mine`, segment by segment, until it ends or is abandoned. */
+  async function run (speech: SpeechItem, mine: number): Promise<void> {
     const language = languageOf(speech)
     let chosen = choose(language)
     if (!chosen) return fail(unavailableReason(language))
@@ -653,6 +680,37 @@ export const useTtsStore = defineStore('tts', () => {
     return (active.value || status.value === 'confirm') && item.value?.kind === kind && item.value.entryId === entryId
   }
 
+  /**
+   * Reads a document from the reader's position (`here`: the passage `position`) or whole, after
+   * its estimate. Without a position "here" reads nothing and says so: never the whole document instead.
+   */
+  function readDocument (
+    document: Pick<OriginalSpeech, 'documentId' | 'collectionId' | 'languageHint'>, scope: 'here' | 'document', position: string | null
+  ): Promise<void> {
+    if (scope === 'here' && !position) {
+      leave()
+      status.value = 'error'
+      error.value = NO_READING_POSITION
+      return Promise.resolve()
+    }
+    return start({
+      kind: 'original',
+      ...document,
+      chunkId: scope === 'here' ? position : null,
+      start: 0,
+      end: null,
+      scope: scope === 'here' ? 'From here' : 'Document'
+    }, { long: true })
+  }
+
+  /** Stops and forgets the item and its kept replay: its document, collection or account is left. */
+  function leave () {
+    stop()
+    item.value = null
+    itemLong = false
+    replay = null
+  }
+
   /** Forgets the kept replay (e.g. the page's document or access changed). */
   function forgetReplay () {
     replay = null
@@ -682,9 +740,7 @@ export const useTtsStore = defineStore('tts', () => {
 
   // Another account (or signing out): nothing of the playback stays, and its preferences apply.
   watch(principal, () => {
-    stop()
-    item.value = null
-    replay = null
+    leave()
     preferences.value = loadPreferences(principal())
   })
 
@@ -715,7 +771,8 @@ export const useTtsStore = defineStore('tts', () => {
     start,
     confirm,
     replayItem,
-    play,
+    readDocument,
+    leave,
     pause,
     resume,
     stop,
