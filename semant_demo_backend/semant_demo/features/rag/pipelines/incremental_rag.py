@@ -87,6 +87,8 @@ class AdaptiveRagState(TypedDict):
     generation_iteration_counter: int
     feedback: str
     web_search_performed: bool
+    # Off in a side-panel chat (#986): its answer stays within the chat's scope.
+    web_search_allowed: bool
 
 
 @register_rag_class
@@ -512,7 +514,7 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
         if ret_count < self.max_retries: 
             return "transform"
         
-        if self.web_search_enabled and not state.get("web_search_performed"):
+        if self._may_search_web(state) and not state.get("web_search_performed"):
             return "web_search"
 
         return "generate"
@@ -576,6 +578,10 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
             logger.debug("Answer grading failed (%s), finishing", type(e).__name__)
             return {"feedback": "supported", "generation_iteration_counter": gen_value}
 
+    def _may_search_web(self, state: AdaptiveRagState) -> bool:
+        """Web search is configured and the request allows it (``RagRequest.web_search_allowed``)."""
+        return self.web_search_enabled and state.get("web_search_allowed", True)
+
     # decide where to go based on answer grading
     def decide_after_generation (self, state: AdaptiveRagState):
         retrieval_count = state.get("retrieval_iteration_counter", 0)
@@ -586,7 +592,7 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
         if (retrieval_count < self.max_retries):    #max tries
             logger.debug("Retrying with multi-query or HyDE")
             return "retry"
-        if (web_search_done == False and self.web_search_enabled == True): #web search fallback
+        if not web_search_done and self._may_search_web(state):  # web search fallback
             return "web_search"
         
         return "finish"
@@ -660,7 +666,8 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
                 "generation_iteration_counter": 0,
                 "metadata_extraction_allowed": self.metadata_extraction_allowed,
                 "feedback": "",
-                "web_search_performed" : False
+                "web_search_performed" : False,
+                "web_search_allowed": request.web_search_allowed,
             }
             
             config = {"recursion_limit" : 50, "configurable": {"retrieve": retrieve}}

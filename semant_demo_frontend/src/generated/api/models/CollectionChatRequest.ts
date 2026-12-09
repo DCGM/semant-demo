@@ -60,6 +60,12 @@ export interface CollectionChatRequest {
      * @type {string}
      * @memberof CollectionChatRequest
      */
+    strategy?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CollectionChatRequest
+     */
     vector?: string | null;
 }
 
@@ -85,6 +91,7 @@ export function CollectionChatRequestFromJSONTyped(json: any, ignoreDiscriminato
         'question': json['question'] == null ? undefined : json['question'],
         'summarize': json['summarize'] == null ? undefined : SummaryLengthFromJSON(json['summarize']),
         'history': json['history'] == null ? undefined : ((json['history'] as Array<any>).map(ChatTurnFromJSON)),
+        'strategy': json['strategy'] == null ? undefined : json['strategy'],
         'vector': json['vector'] == null ? undefined : json['vector'],
     };
 }
@@ -103,6 +110,7 @@ export function CollectionChatRequestToJSONTyped(value?: CollectionChatRequest |
         'question': value['question'],
         'summarize': SummaryLengthToJSON(value['summarize']),
         'history': value['history'] == null ? undefined : ((value['history'] as Array<any>).map(ChatTurnToJSON)),
+        'strategy': value['strategy'],
         'vector': value['vector'],
     };
 }

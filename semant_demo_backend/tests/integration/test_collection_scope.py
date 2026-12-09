@@ -15,7 +15,7 @@ from semant_demo.features.chat.collection_evidence import StoreFacts
 from semant_demo.features.chat.plan_once import DocumentFilter, parse_plan
 from semant_demo.features.search import service
 from semant_demo.features.search.schemas import SearchType
-from semant_demo.features.search.scoped import CollectionRetriever
+from semant_demo.features.search.scoped import CollectionRetriever, Narrowing, ScopedChunkRetriever
 from semant_demo.features.user_collections.access import AuthenticationRequired, ResourceNotFound
 from tests.integration.test_results_scope import backends, keys_of, passages, update, user  # noqa: F401 (fixtures)
 
@@ -52,6 +52,23 @@ async def test_neighbours_are_only_the_collections_chunks_and_other_chunks_are_o
     # chronicle_3 (the next chunk of the chronicle) and the gazette are in "newspapers".
     assert passages(ids, contexts) == [["chronicle_1", "chronicle_2"]]
     assert set(keys_of(ids, contexts.omitted_chunk_ids)) == {"chronicle_3", "gazette_1"}
+
+
+async def test_a_chosen_pipeline_s_retriever_reads_only_the_collections_chunks(retriever, backends, corpus,
+                                                                               ids):  # noqa: F811
+    """#986: a Chat assistant pipeline chosen for the collection chat searches and reads by id only the
+    collection's chunks, with their text; a narrowing only removes chunks."""
+    chunks = ScopedChunkRetriever.of_collection(backends, (await retriever("chronicles", user(corpus, "owner"))).scope)
+
+    fire = await chunks.search("Požár v roce 1850", limit=10)
+    narrowed = await chunks.search("hejtman Jan Novák", limit=10, narrowing=Narrowing(min_year=3000))
+    read = await chunks.chunks([ids.chunk["chronicle_3"], ids.chunk["chronicle_1"], ids.chunk["gazette_1"]])
+
+    assert fire and set(keys_of(ids, [hit.id for hit in fire])) <= {"chronicle_1", "chronicle_2", "letters_1",
+                                                                     "letters_2"}
+    assert all(hit.text for hit in fire)
+    assert narrowed == []
+    assert keys_of(ids, [hit.id for hit in read]) == ["chronicle_1"]
 
 
 async def test_a_shared_collection_is_readable_by_the_shared_user(retriever, corpus, ids):
