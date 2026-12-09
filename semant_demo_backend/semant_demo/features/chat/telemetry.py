@@ -8,7 +8,7 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from time import perf_counter
-from typing import Literal
+from typing import Literal, Protocol
 
 from semant_demo.adapters.llm.gateway import OperationScope
 from semant_demo.core.request_context import current_request_id
@@ -28,12 +28,21 @@ SUMMARY = "summary"
 """The strategy label of a side-panel summary."""
 
 
+class ChatMetrics(Protocol):
+    """Where an answer's figures go besides the log (``opentelemetry.OpenTelemetry``)."""
+
+    def record_chat_answer(self, *, attributes: dict[str, str], duration_seconds: float,
+                           first_text_seconds: float | None, cost_usd: float | None) -> None: ...
+
+
 async def logged_events(events: AsyncGenerator[ChatEvent, None], *, chat: ChatKind, strategy: str,
-                        operation: OperationScope, started: float) -> AsyncGenerator[ChatEvent, None]:
+                        operation: OperationScope, started: float,
+                        metrics: ChatMetrics | None = None) -> AsyncGenerator[ChatEvent, None]:
     """``events`` unchanged; when they end, are closed (the client left) or fail, one "Chat answer
     finished" line is logged with the ended ``operation``'s calls, tokens and cost. ``started``: the
     ``perf_counter()`` when the route began, so passages a strategy reads before the stream count in
-    the times as those read in it do."""
+    the times as those read in it do. ``metrics``: also record the answer there (counts, times, cost by
+    chat kind, strategy and outcome)."""
     first_delta: float | None = None
     answer: list[str] = []
     citations: set[int] = set()
@@ -58,8 +67,10 @@ async def logged_events(events: AsyncGenerator[ChatEvent, None], *, chat: ChatKi
         outcome = "crashed"
         raise
     finally:
-        _log(chat, strategy, outcome, perf_counter() - started, first_delta, "".join(answer), citations, end,
-             operation)
+        duration = perf_counter() - started
+        _log(chat, strategy, outcome, duration, first_delta, "".join(answer), citations, end, operation)
+        if metrics is not None:
+            _record(metrics, chat, strategy, outcome, duration, first_delta, operation)
 
 
 def _log(chat: ChatKind, strategy: str, outcome: str, duration: float, first_delta: float | None, answer: str,
@@ -91,3 +102,14 @@ def _log(chat: ChatKind, strategy: str, outcome: str, duration: float, first_del
         logger.info("Chat answer finished", extra=extra)
     except Exception:
         logger.exception("Failed to log the chat answer")
+
+
+def _record(metrics: ChatMetrics, chat: ChatKind, strategy: str, outcome: str, duration: float,
+            first_delta: float | None, operation: OperationScope) -> None:
+    ended = operation.ended
+    try:
+        metrics.record_chat_answer(
+            attributes={"kind": chat, "strategy": strategy, "outcome": outcome}, duration_seconds=duration,
+            first_text_seconds=first_delta, cost_usd=ended.cost_usd if ended is not None else None)
+    except Exception:
+        logger.exception("Failed to record chat answer metrics")

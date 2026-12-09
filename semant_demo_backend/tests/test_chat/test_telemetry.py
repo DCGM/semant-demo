@@ -156,3 +156,36 @@ async def test_a_real_answer_logs_its_operation_once_the_stream_has_left_it(capl
     line = finished_line(caplog).__dict__
     assert (line["chat.outcome"], line["chat.calls"], line["chat.finished_calls"]) == ("answered", 1, 1)
     assert line["chat.input_tokens"] > 0 and line["chat.output_tokens"] > 0
+
+
+class RecordingMetrics:
+    def __init__(self):
+        self.answers = []
+
+    def record_chat_answer(self, **figures):
+        self.answers.append(figures)
+
+
+async def test_an_answer_is_recorded_in_the_metrics_by_kind_strategy_and_outcome():
+    metrics = RecordingMetrics()
+
+    await drain(logged_events(answered(), chat="collection", strategy="xmarti96_agentic_rag",
+                              operation=ended_operation(), started=perf_counter(), metrics=metrics))
+
+    [answer] = metrics.answers
+    assert answer["attributes"] == {"kind": "collection", "strategy": "xmarti96_agentic_rag", "outcome": "answered"}
+    assert answer["cost_usd"] == 0.0031 and answer["first_text_seconds"] <= answer["duration_seconds"]
+
+
+async def test_a_left_answer_without_an_ended_operation_records_no_cost():
+    metrics = RecordingMetrics()
+
+    async def events():
+        yield ChatErrorEvent(code="too_large", message="Too large.")
+
+    await drain(logged_events(events(), chat="search", strategy="standard", operation=SimpleNamespace(ended=None),
+                              started=perf_counter(), metrics=metrics))
+
+    [answer] = metrics.answers
+    assert (answer["attributes"]["outcome"], answer["cost_usd"], answer["first_text_seconds"]) == (
+        "too_large", None, None)
