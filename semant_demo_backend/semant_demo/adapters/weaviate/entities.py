@@ -29,7 +29,7 @@ from weaviate.classes.config import Configure, DataType, Property, Tokenization
 from weaviate.classes.query import Filter, Metrics, Sort
 
 from semant_demo.adapters.weaviate.names import CollectionNames
-from semant_demo.adapters.weaviate.paging import fetch_all
+from semant_demo.adapters.weaviate.paging import fetch_all_excluding
 
 logger = logging.getLogger(__name__)
 
@@ -275,13 +275,14 @@ class EntityRepository:
         return found
 
     async def merged_into_any(self, target_ids: Sequence[UUID]) -> list[EntityRecord]:
-        """The entities whose ``mergedInto`` is one of ``target_ids``."""
+        """The entities whose ``mergedInto`` is one of ``target_ids``, any number of them (read
+        without offsets, so beyond ``QUERY_MAXIMUM_RESULTS``)."""
         found: list[EntityRecord] = []
         ids = list(dict.fromkeys(target_ids))
         for i in range(0, len(ids), READ_BATCH):
-            objects = await fetch_all(self._entities(),
-                                      filters=Filter.by_property("mergedInto").contains_any(ids[i:i + READ_BATCH]),
-                                      page_size=READ_BATCH)
+            objects = await fetch_all_excluding(
+                self._entities(), filters=Filter.by_property("mergedInto").contains_any(ids[i:i + READ_BATCH]),
+                page_size=READ_BATCH)
             found += map(_entity, objects)
         return found
 
