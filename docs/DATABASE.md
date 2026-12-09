@@ -489,7 +489,7 @@ Users authenticate with a JWT Bearer token (via FastAPI Users). Login accepts **
 
 ### LLM quota ledger — daily AI allowances (#371)
 
-Behavior: [ARCHITECTURE.md](ARCHITECTURE.md#daily-llm-allowances-featuresquota-adapterssqlquotapy).
+Behavior: [AI_SERVICES.md](AI_SERVICES.md#daily-allowance).
 Amounts are integer micro-USD (1 USD = 1,000,000), USD-equivalent estimates. A principal is
 `guest` (id: SHA-256 hex of the guest cookie) or `account` (id: user UUID). Days are UTC
 `YYYY-MM-DD`. No row holds prompts, answers or secrets; rows are kept indefinitely for now.

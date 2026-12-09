@@ -351,7 +351,7 @@ All corpus and collection counts (`features/analytics/`) are native Weaviate agg
 - **Compatibility:** `/corpus`, `GET /api/analytics/corpus/overview` and `POST /api/search` stay.
   `POST /api/search` is kept as an API for existing clients, with the configured filters
   ([SEARCH_FILTERS](SEARCH_FILTERS.md#4-applying-filters-in-search)) and optional AI titles and
-  summaries ([Summarisation](ARCHITECTURE.md#summarisation-featuressummarization)). Its
+  summaries ([Summarisation](AI_SERVICES.md#search-titles-and-summaries)). Its
   retrieval implementation (`search.service.retrieve`) is shared in process: RAG's
   public-corpus retriever calls it through `features/search/scoped.py`, never the HTTP route. Whether
   `/corpus` remains a statistics page is to be decided later.

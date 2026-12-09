@@ -281,7 +281,7 @@ Name the query results `p50`, `p95`, and `p99`; display them in milliseconds wit
 
 ## LLM calls
 
-Every backend-owned model call goes through the LLM gateway (`adapters/llm/`, see [ARCHITECTURE.md](ARCHITECTURE.md#llm-gateway-adaptersllm)), whose callback records it — also calls inside RAG chains and graphs, agent tool subcalls and streamed replies. Topicer runs its own models and is not included in these logs and metrics; the usage it reports for AI suggestions is stored only in the daily-allowance ledger (`llm_quota_call` rows with feature `topicer_thorough` / `topicer_optimized` / `topicer_selection`, tier `topicer`, Topicer's provider and model, tokens and cost; an unknown usage is an `unfinished` row of unknown cost) (#408).
+Every backend-owned model call goes through the LLM gateway (`adapters/llm/`, see [AI_SERVICES.md](AI_SERVICES.md#execution-contract)), whose callback records it — also calls inside RAG chains and graphs, agent tool subcalls and streamed replies. Topicer runs its own models and is not included in these logs and metrics; the usage it reports for AI suggestions is stored only in the daily-allowance ledger (`llm_quota_call` rows with feature `topicer_thorough` / `topicer_optimized` / `topicer_selection`, tier `topicer`, Topicer's provider and model, tokens and cost; an unknown usage is an `unfinished` row of unknown cost) (#408).
 
 Each finished call writes one structured log, `LLM call finished` (`INFO`; `WARNING` when it failed or was cancelled), with:
 
@@ -324,7 +324,7 @@ The exact normalized names depend on the metrics backend; locate them in the met
 sum by (feature) (increase(semant_demo_llm_cost_USD_total{service_name="semant-demo-app", deployment_environment_name=~"$environment"}[1d]))
 ```
 
-These records are for monitoring and are best-effort, not invoice-grade ([ARCHITECTURE.md](ARCHITECTURE.md#llm-gateway-adaptersllm)); they do not enforce spending limits. The per-feature limits bound one operation's work; the provider account's spending caps remain the backstop.
+These records are for monitoring and are best-effort, not invoice-grade ([AI_SERVICES.md](AI_SERVICES.md#cost-accounting)); they do not enforce spending limits. The per-feature limits bound one operation's work; the provider account's spending caps remain the backstop.
 
 ## Extending telemetry
 
