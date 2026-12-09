@@ -654,22 +654,10 @@ afterwards; a failure of that second step is reported and leaves unreachable row
 
 ## Data Ingestion
 
-New chunks are added by the append-only import
-`python -m semant_demo.maintenance.chunk_ingest` (#313) into the existing collections:
-
-- **What it writes.** It inserts absent chunks: text, `order`, the `document` reference, the source
-  fields `start_page_id`, `language`, `from_page`, `to_page`, `end_paragraph`, and the positions
-  `startChar`, `startWord`, `wordOpenAtStart` computed from the stored tail. Before a new document's
-  first chunk it inserts an empty `Documents` object. Where `Chunks` declares `documentPublic`, new
-  chunks get `false` (not public until derived from their document, #793).
-- **What it never does.** It never changes the schema or an existing object, and writes no document
-  metadata, `yearIssued`, vectors or annotations.
-- **Afterwards.** `metadata_sync` fills the documents, `chunk_year --document-ids` the chunk years,
-  `chunk_document_public --document-ids` the chunk visibility (after `metadata_sync`),
-  `chunk_titles --documents-from` (after `metadata_sync`) the chunk titles and `data_tools/embedder` the
-  `Qwen3_Embedding_0_6B` vectors.
-
-The input format, the plan per document and the procedure are in
-[DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#chunk-import-chunk_ingest-313). The former
-`weaviate_utils/db_insert_jsonl.py`, which created the schema, could drop collections and
-took precomputed vectors, was removed.
+New chunks are added only by the append-only import `chunk_ingest` (#313), which inserts absent
+`Chunks` and empty `Documents` objects into the existing collections and never changes the
+schema or an existing object. Its behaviour is in
+[DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#chunk-import-chunk_ingest-313), and the follow-up
+commands that fill the documents' metadata and the chunks' derived properties, in their order,
+in the [ingestion runbook](INGESTION_RUNBOOK.md). The former `weaviate_utils/db_insert_jsonl.py`,
+which created the schema, could drop collections and took precomputed vectors, was removed.
