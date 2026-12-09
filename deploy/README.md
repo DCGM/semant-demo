@@ -117,33 +117,13 @@ loopback port `http://127.0.0.1:8002/v1`. Nothing starts it automatically.
 - **Key.** Without `EMBEDDING_API_KEY` the server needs no key (reachable only from the
   embedder network and loopback). With one, set the same value in each app's `.env`.
 
-Smoke test before use (2026-10-16, on the production host, throwaway container): 401
-without the key when one is set; 1,024 finite unit vectors; the model card's
-query/document example scores reproduced within 0.004 (bf16); an input over 2048 tokens
-refused, and accepted with truncation.
-
-**Cutover order** (operator, #385). Each step is a separate, explicit action:
-
-1. Stop the old Gemma service and remove its container: `docker stop
-   semant-demo-embedding-service-1 && docker rm semant-demo-embedding-service-1`. Do
-   **not** use `docker compose ... --remove-orphans`: the `semant-demo` project also holds
-   the production app and Weaviate.
-2. `./update.sh embedder-pull && ./update.sh embedder-up`; wait until healthy, then check
-   `curl -s http://127.0.0.1:8002/v1/models` and one embedding (1,024 values).
-3. Add the named vector `Qwen3_Embedding_0_6B` (letters, digits and `_` only: Weaviate
-   builds GraphQL names from vector names, and one name with `-` breaks GraphQL for the whole
-   instance, which only dropping that vector on 1.40 repairs) to the physical chunk collection
-   (`Chunks_test`) with the chosen index settings (#385, D).
-4. Switch the apps with `SEARCH_VECTORS_CONFIG=/app/semant_demo/configs/search_vectors_qwen.yaml`
-   (set in `.env.example` and `.env.test.example` since 2026-10-16).
-   CI rebuilds each instance's `.env` from `.env.example` (production, deployed on a
-   release tag) or `.env.test.example` (test instances, deployed on merge) on every deploy,
-   so set it in those templates through a PR; an edit of a deployed `.env` is lost on the
-   next deploy. An instance whose Weaviate lacks the vector fails vector and hybrid search;
-   the test instances share the test Weaviate and need the vector there too. Text search is
-   unaffected.
-5. Start the backfill with a reviewed copy of `data_tools/embedder/config.qwen.yaml` and
-   `--confirm-endpoint localhost:8080` (its `weaviate_host:weaviate_port`); rerun it to resume.
+The cutover from the former Gemma service (#385) is complete; its order and smoke test are
+recorded on the issue. To change the model, add a new named vector next to the old one, fill
+it with the embedder, switch `SEARCH_VECTORS_CONFIG` in the `.env` templates through a PR (CI
+rebuilds every instance's `.env` from them, so an edit of a deployed `.env` is lost), and only
+then drop the old vector (below). Vector names may contain only letters, digits and `_`:
+Weaviate builds GraphQL names from them, and one name with `-` breaks GraphQL for the whole
+instance until that vector is dropped.
 
 ### Weaviate 1.40 upgrade and dropping a named vector (#312)
 
@@ -172,12 +152,9 @@ Both database compose files set `LIMIT_RESOURCES: "true"`: Weaviate sets its Go 
 to 80% of the container's `mem_limit` (1.40 warns that its memory-pressure checks are inert
 without one); CPU use is not limited because no CPU quota is set.
 
-Done on the shared test Weaviate on 2026-10-16 (filesystem backup
-`pre-1-40-upgrade-2026-10-16` first): upgrade, both `Chunks` vectors dropped in ~35 s,
-`Qwen3_Embedding_0_6B` added and filled (3,260 chunks), GraphQL working. Rehearsed earlier on a copy of the test store (3,260 chunks, 2026-10-16): 1.34.4 → 1.40.1 starts in
-seconds; dropping two vectors took ~15 s, restored GraphQL, kept 28 properties and the
-document references and shrank the chunk data from 289 to 57 MB. Not rehearsed at
-production size (startup and drop duration unknown).
+The upgrade of the shared test store and production and its rehearsal are recorded on #312.
+Dropping a vector is fast on a small store (seconds for 3,260 chunks) but was not measured at
+production size: plan a write pause and keep the backup until the drop has finished.
 
 ### Topicer
 
@@ -269,6 +246,10 @@ configs and GPU memory (`nvidia-smi`), and add a row to the table above.
 `propose_tags_routes.py` was deleted.
 
 #### Rollout of one Topicer (#792, operator steps)
+
+A one-time rollout. #792 is merged; whether a release has carried it to production and
+whether steps 3 and 4 were done on the server is not recorded on the issue. Record their completion on #792, then replace
+this list by that pointer.
 
 1. **Merge** (CI deploys test-main): test-main and new previews join `semant_demo_topicer` and
    call the production Topicer's `/texts`, which it already serves. Previews built from older
@@ -382,45 +363,8 @@ journal was in the container's writable layer and was lost when the container wa
   mid-transaction: reopening the directory restores the committed rows, while the file alone
   keeps the uncommitted ones. `test_sqlite_backup.sh` checks that the backup refuses a database with a hot journal.
 
-**Migration** (once, for the first production release with this change; CI-managed test
-instances switch on their next deploy). The old container's journal is only in its writable
-layer, which the deploy's `docker compose down` deletes. Stop the container first (stopping
-keeps the layer), check for a journal, and take a backup:
-
-```bash
-cd "$RUNNER_WORKDIR/$DEPLOY_SUBDIR"   # the production deploy directory
-docker compose -p semant-demo -f docker-compose.app.yaml stop app
-docker cp semant-demo-app-1:/app/tasks.db-journal /tmp/tasks.db-journal.406 && ls -l /tmp/tasks.db-journal.406
-```
-
-- **No journal** (`docker cp` reports that the path does not exist; normal after a clean stop):
-  continue.
-- **Journal present:** do not discard it. Copy it next to the host file as `tasks.db-journal`
-  before anything opens the database, then roll it back by opening the file read-write:
-  `sudo install -m 600 /tmp/tasks.db-journal.406 /mnt/ssd2/semant_demo_app_data/tasks.db-journal`,
-  then `sudo sqlite3 /mnt/ssd2/semant_demo_app_data/tasks.db "PRAGMA integrity_check;"` (prints `ok`;
-  the journal disappears).
-
-Then back up, verify and note the counts:
-
-```bash
-sudo BACKUP_MOUNT=/mnt/zfs1 /usr/local/sbin/semant-sqlite-backup /mnt/ssd2/semant_demo_app_data/tasks.db /mnt/zfs1/semant_demo_app_data/sqlite_backups
-sudo BACKUP_MOUNT=/mnt/zfs1 /usr/local/sbin/semant-sqlite-backup --check /mnt/ssd2/semant_demo_app_data/tasks.db /mnt/zfs1/semant_demo_app_data/sqlite_backups
-sudo sqlite3 -readonly /mnt/ssd2/semant_demo_app_data/tasks.db "SELECT count(*) FROM user; SELECT count(*) FROM rag_user_feedback;"
-```
-
-Deploy the release tag ([Production Deployment](#production-deployment)) and validate:
-
-```bash
-docker inspect semant-demo-app-1 --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'   # .../semant_demo_app_data -> /app/sql_data
-docker exec semant-demo-app-1 sh -c 'echo "$SQL_DB_URL"; ls -la /app/sql_data; test ! -e /app/tasks.db && echo "no in-container tasks.db"'
-sudo sqlite3 -readonly /mnt/ssd2/semant_demo_app_data/tasks.db "PRAGMA integrity_check; SELECT count(*) FROM user; SELECT count(*) FROM rag_user_feedback;"
-```
-
-The counts should match (or grow), an existing account can sign in, and the daily
-allowance is still shown. If the health check fails, the workflow rolls back to the previous
-image with the new Compose file; older releases also read `SQL_DB_URL`, so they open the same
-file.
+The one-time move of production's database into the mounted directory, with its journal
+check and validation, is recorded on #406.
 
 ### SQLite schema steps (#522)
 
@@ -438,8 +382,7 @@ new one, inside the new image and against the same mount and `SQL_DB_URL` as the
   prints how many definitions it set to All tags. It refuses, changes nothing and fails the
   deployment only when a definition's tag list is something the backend could not read (not
   JSON, or not a list of tag ids). A refused production deployment rolls back to the previous
-  image, which still works with the unchanged file. test-main held 5 definitions when #522 was
-  released, so until #574 every test-main deploy was refused.
+  image, which still works with the unchanged file.
 - **After a rollback past #522** (a failed health check once the step has added the column), the
   old image ignores `all_tags`: definitions it creates get `all_tags = 0`, which the new image
   reads as no tag (the old one meant All tags), and one it edits may keep `all_tags = 1` beside
@@ -668,29 +611,36 @@ The first rehearsal (2026-11-19, #469) restored `auto-incr-20261119-000001` (ful
 incremental, 8.28 M chunks) in 15.5 min with a 32 GiB limit and a peak of 17.7 GiB. Every count
 matched, except for objects written or deleted in production after the backup.
 
-Restoring production itself (with explicit authorization, after the rehearsal): stop the app,
-empty the store as in [Recovering / Rebuilding the Weaviate database](#recovering--rebuilding-the-weaviate-database),
-then `curl -X POST http://127.0.0.1:8080/v1/backups/filesystem/<id>/restore -H 'Content-Type: application/json' -d '{}'`
-and poll `GET /v1/backups/filesystem/<id>/restore` until `SUCCESS`.
+Restoring production itself: [below](#restoring-production-from-a-backup).
 
-### Recovering / Rebuilding the Weaviate database
+### Restoring production from a backup
 
-This deletes the production store. Do it only with explicit authorization, after a verified
-backup, and with the app stopped or expected to fail meanwhile:
+Recovery means restoring a backup. **Rebuilding from an empty store is not supported:** no
+command creates the application's collections (#128), and `chunk_ingest` refuses a missing
+collection.
+
+**Prerequisites.** Explicit authorization; a successful [restore rehearsal](#weaviate-backup-469)
+of the same backup chain, whose counts you keep for comparison; a SQLite backup from a matching
+time ([SQLite backup](#sqlite-backup-399)); every app instance using the store stopped, and no
+maintenance command running.
 
 ```bash
 cd deploy
+./update.sh app-down                      # and every other instance using this store
 ./update.sh database-down
-# Clear the storage mounted by docker-compose.database.yml (verify the path first)
+# Clear the storage mounted by docker-compose.database.yml: verify the path first
 rm -r /mnt/ssd2/weaviate_semant/*
 ./update.sh database-up
+curl -X POST http://127.0.0.1:8080/v1/backups/filesystem/<id>/restore -H 'Content-Type: application/json' -d '{}'
+curl http://127.0.0.1:8080/v1/backups/filesystem/<id>/restore   # repeat until SUCCESS
+deploy/weaviate_backup.py counts > /tmp/counts-after-restore.tsv
 ```
 
-An empty store has no collections: create the schema first (there is no supported command
-yet, #128), then load the chunks with the append-only import and the metadata
-([DATA_MAINTENANCE.md](../docs/DATA_MAINTENANCE.md#chunk-import-chunk_ingest-313); the import
-never creates collections). See [DATA_MAINTENANCE.md](../docs/DATA_MAINTENANCE.md) for the
-reviewed audit/repair commands.
+**Verify** that the counts equal the rehearsal's for the same backup, restore the SQLite
+database from the matching time, then start the app and check search, a collection and its
+annotations. If the restore fails, the store is empty: do not start the app; retry the restore
+or restore an earlier backup of the chain. Record the backup id, times, counts and outcome on
+the incident's issue (and #469).
 
 ---
 
