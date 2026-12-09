@@ -4,7 +4,8 @@ import { LONG_PASSAGE_TERM, LONG_PASSAGE_TEXT, LONG_PASSAGE_TOKEN } from '../fix
 import { appendResultCopies, editSearchResults, ensureLoggedIn, fixture, insertLongPassage, LONG_PASSAGE_CHUNK, search, useLongPassage, useViewport } from './support'
 
 // Search result cards (#256): checkbox left of the title only, an understated selected
-// state, passage previews in narrow result columns, the selection toolbar and Escape.
+// state, passage previews in narrow result columns, the selection toolbar and Escape; the
+// words of the applied text query marked in passages and documents (#925).
 // The fixture passages are a line long; the shared long multilingual passage (#274) stands
 // in for chronicle_1's text.
 
@@ -18,10 +19,18 @@ async function box (locator: Locator) {
 
 const card = (page: Page, text = LONG_PASSAGE_TERM) => page.locator('.search-result', { hasText: text })
 const renderedText = (text: Locator) => text.evaluate(el => (el as HTMLElement).innerText)
+/** Whether the character at `index` of the passage is inside its box; the query's marks split its text nodes. */
 const visible = (text: Locator, index: number) => text.evaluate((el, i) => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode() as Text | null
+  while (node && i >= node.length) {
+    i -= node.length
+    node = walker.nextNode() as Text | null
+  }
+  if (!node) throw new Error('index past the passage')
   const range = document.createRange()
-  range.setStart(el.firstChild as Text, i)
-  range.setEnd(el.firstChild as Text, i + 1)
+  range.setStart(node, i)
+  range.setEnd(node, i + 1)
   const [char, box] = [range.getBoundingClientRect(), el.getBoundingClientRect()]
   return char.top >= box.top - 1 && char.bottom <= box.bottom + 1 && char.right <= box.right + 1
 }, index)
@@ -62,6 +71,9 @@ for (const { name, viewport, constrained } of [
 
     // The passage: complete when wide; a ~6-line preview with Show full text when narrow.
     expect(await renderedText(text)).toBe(LONG_PASSAGE_TEXT)
+    // The query's word is marked, also in the URL near the end, which a preview hides (#925).
+    await expect(text.locator('mark')).toHaveText(['Lhota', 'lhota'])
+    const hiddenMatches = result.getByTestId('hidden-matches')
 
     const { title: source, author, yearIssued } = fixture.document('chronicle').properties
     await expect(result).toContainText(`Source: ${source}`)
@@ -71,6 +83,7 @@ for (const { name, viewport, constrained } of [
     if (!constrained) {
       expect(await clipped(text)).toBe(false)
       await expect(showFull).toHaveCount(0)
+      await expect(hiddenMatches).toHaveCount(0)
       expect(await visible(text, 0)).toBe(true)
       expect(await visible(text, LONG_PASSAGE_TEXT.length - 1)).toBe(true)
     } else {
@@ -81,8 +94,10 @@ for (const { name, viewport, constrained } of [
       expect(lines).toBeGreaterThanOrEqual(5)
       expect(lines).toBeLessThanOrEqual(6.5)
       await expect(card(page, fixture.chunk('chronicle_3').text).getByRole('button', { name: 'Show full text' })).toHaveCount(0) // fits
+      await expect(hiddenMatches).toHaveText('1 more word match ·')
 
       await showFull.click()
+      await expect(hiddenMatches).toHaveCount(0)
       expect(await clipped(text)).toBe(false)
       expect(await visible(text, LONG_PASSAGE_TEXT.length - 1)).toBe(true)
       expect(await visible(text, LONG_PASSAGE_TEXT.indexOf(LONG_PASSAGE_TOKEN) + LONG_PASSAGE_TOKEN.length - 1)).toBe(true)
@@ -115,6 +130,42 @@ for (const { name, viewport, constrained } of [
     await expect(toolbar(page)).toBeHidden()
   })
 }
+
+test('marks the words of the applied query in passages and documents, or says they do not occur', async ({ page }) => {
+  // #925. chronicle_3 holds "Lhota"; chronicle_1 only "Lhoty" (no morphology); letters_1 none of them.
+  await search(page, 'Lhota')
+  const marks = (text: string) => card(page, text).locator('.search-result__text mark')
+  const noMatch = (text: string) => card(page, text).getByTestId('no-word-match')
+  const [lhota, lhoty, letters] = ['chronicle_3', 'chronicle_1', 'letters_1'].map(key => fixture.chunk(key).text)
+
+  await expect(marks(lhota)).toHaveText(['Lhota'])
+  await expect(noMatch(lhota)).toHaveCount(0)
+  await expect(marks(lhoty)).toHaveCount(0)
+  await expect(noMatch(lhoty)).toHaveText("The search words don't occur in this passage's text.")
+  await expect(noMatch(letters)).toBeVisible()
+  expect(await renderedText(card(page, lhota).locator('.search-result__text'))).toBe(lhota)
+
+  // A query typed but not applied changes nothing; applied, it marks its own words.
+  const field = page.getByRole('combobox', { name: 'Search query' })
+  await field.fill('Požár Prahy')
+  await expect(marks(lhota)).toHaveText(['Lhota'])
+  await field.press('Enter')
+  await expect(marks(lhota)).toHaveText(['Požár'])
+  await expect(marks(letters)).toHaveText(['Prahy'])
+  await expect(noMatch(lhoty)).toBeVisible()
+
+  // Documents: the best passage is marked; a metadata match needs no caption.
+  await field.fill('Lhota')
+  await field.press('Enter')
+  await expect(marks(lhota)).toHaveText(['Lhota'])
+  await page.getByTestId('results-mode-documents').click()
+  const chronicle = page.locator('.document-result', { hasText: fixture.document('chronicle').properties.title ?? 'missing title' })
+  await expect(chronicle.getByTestId('document-result-match')).toHaveText(/Matches the title, author or publisher/)
+  await expect(chronicle.getByTestId('document-result-evidence').locator('mark')).toHaveText(['Lhota'])
+  await expect(chronicle.getByTestId('no-word-match')).toHaveCount(0)
+  const gazette = page.locator('.document-result', { hasText: fixture.document('gazette').properties.title ?? 'missing title' })
+  await expect(gazette.getByTestId('no-word-match')).toBeVisible()
+})
 
 test('a signed-in user without membership rights gets no collection actions', async ({ page }) => {
   await ensureLoggedIn(page, 'annotator') // only a shared collection

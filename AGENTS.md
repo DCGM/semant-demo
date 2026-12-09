@@ -45,6 +45,9 @@ without asking. Report unavailable access or tooling instead of bypassing safegu
 
 ## Handoff and self-reflection
 
+For review tasks and responding to PR feedback, follow the [PR review policy](docs/PR_REVIEW.md).
+The authorization rules above still apply.
+
 Fill in the [PR template](.github/pull_request_template.md), update relevant active docs
 and explicitly request review. Report checks actually run, unavailable checks and why,
 blockers, remaining risks and decisions.

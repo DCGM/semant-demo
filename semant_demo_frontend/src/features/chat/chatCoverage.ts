@@ -67,3 +67,17 @@ export function collectionCoverageText (coverage: ChatCoverage): string {
   if (used === 0) return `No passage of the ${total} in the collection was found for this question.${also}`
   return `Based on ${plural(used, 'passage')} found for this question, of the ${total} in the collection.${also}`
 }
+
+/**
+ * The note under an answer of a Chat Assistant configuration the user chose (#986), `name`: it
+ * searched the chat's scope itself, e.g. "Answered by Agentic-RAG from 5 passages it found, of the
+ * 120 here."
+ */
+export function strategyCoverageText (coverage: ChatCoverage, name: string): string {
+  const { usedChunks: used, totalChunks: total } = coverage
+  const found = used === 0 ? 'no passage it found' : `${used} ${used === 1 ? 'passage' : 'passages'} it found`
+  return `Answered by ${name} from ${found}, of the ${total} here.`
+}
+
+/** Added to the note when a strategy was chosen but Standard answered (a question about a selection or annotation). */
+export const STANDARD_INSTEAD_TEXT = 'Questions about a selection or annotation are answered with Standard.'

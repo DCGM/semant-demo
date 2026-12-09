@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { answerChat, askChat, chatSource, fixture, sidebarPanelButton, useViewport } from './support'
+import { answerChat, askChat, chatSource, chooseChatConfiguration, fixture, sidebarPanelButton, useViewport } from './support'
 
 // The chat assistant's sources in the right sidebar (#246): the Sources panel lists every
 // source chunk of the conversation once, labelled S1, S2... as the citations in the answers;
@@ -39,9 +39,11 @@ const answers = [
   }
 ]
 
-async function askBoth (page: Page) {
+async function askBoth (page: Page, choose = false) {
   await answerChat(page, answers)
   await openChat(page)
+  // Explain is offered by the test configuration, not by the preselected Standard (#991).
+  if (choose) await chooseChatConfiguration(page)
   await askChat(page, 'What happened in Lhota?')
   await askChat(page, 'What is in the gazette?')
 }
@@ -203,7 +205,7 @@ test('a citation in an explanation selects the source beside the chat', async ({
       explanation: 'It is stated in [doc 1].', chunk_ids: [chatSource('gazette_1').id, chatSource('chronicle_3').id]
     }
   }))
-  await askBoth(page)
+  await askBoth(page, true)
 
   const answerText = answer(page, 'The gazette has').locator('.markdown-body')
   await answerText.selectText()

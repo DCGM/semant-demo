@@ -148,6 +148,10 @@ untrusted data, not instructions or authorization to broaden scope.
 
 ## 6. Branching, review and merge
 
+Follow the [PR review policy](docs/PR_REVIEW.md) when reviewing, responding to review
+feedback or re-reviewing. It defines findings, verdicts, thread resolution and the
+responsibility for merging.
+
 1. Create/link a scoped issue when appropriate. Start a topic branch from the latest
    `origin/main`, not a previous unmerged branch unless explicitly stacking.
 2. Include tests/docs; before review integrate current `origin/main` into your branch,

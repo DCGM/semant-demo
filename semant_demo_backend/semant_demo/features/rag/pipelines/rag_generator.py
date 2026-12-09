@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage, AIMessage
 import logging
 
 from semant_demo.adapters.llm.usage import LlmRequestRefused
+from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.rag.registry import BaseRag, register_rag_class
 from semant_demo.config import Config
 from semant_demo.features.search.schemas import SearchResultChunk, SearchType
@@ -160,8 +161,9 @@ class RagGenerator(BaseRag):
             )
             time_spent = time() - t1
 
-        except LlmRequestRefused:
-            # Refused by the server before sending (missing key, oversized input, call limit).
+        except (LlmRequestRefused, ServiceUnavailableError):
+            # Refused by the server before sending (missing key, oversized input, call limit), or the
+            # scope's search is unavailable (#986): the chat shows their own message.
             raise
         except (openai.AuthenticationError, langchain_google_genai.chat_models.ChatGoogleGenerativeAIError) as e:
             logger.warning("RAG provider rejected the API key: %s", type(e).__name__)

@@ -46,6 +46,7 @@
     >
       <!-- keyed: another document gets a fresh panel, so a typed question is not asked about it -->
       <ScopedChatPanel
+        v-bind="chatStrategy.panel.value"
         :key="`${collectionId}:${documentId}`"
         :messages="documentChat.messages.value"
         :streaming="documentChat.streaming.value"
@@ -115,6 +116,7 @@ import useAiAssistance from 'src/features/annotations/useAiAssistance'
 import useTagSpans from 'src/features/annotations/useTagSpans'
 import { citeInReader, clearReaderCitation } from 'src/features/documents/readerCitation'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
+import { useChatStrategy } from 'src/features/chat/chatStrategyStore'
 import useScopedChat, { type ChatFocus, type ChatSource, type DocumentChatScope } from 'src/features/chat/useScopedChat'
 import {
   dismissReaderFocus, dismissedFocusKey, focusKey, readerFocus, type ReaderFocus
@@ -155,10 +157,12 @@ const tagSpans = useTagSpans()
 // for the signed-in user (ADR 0012 decision 1), so it comes back after a reload or on
 // returning to the document; *New conversation* forgets it.
 const userStore = useUserStore()
+const chatStrategy = useChatStrategy()
 const documentChat = useScopedChat((): DocumentChatScope => ({
   kind: 'document', collectionId: props.collectionId, documentId: props.documentId
 }), {
-  storageKey: (scope) => userStore.getUserId ? documentChatKey(userStore.getUserId, scope) : null
+  storageKey: (scope) => userStore.getUserId ? documentChatKey(userStore.getUserId, scope) : null,
+  strategy: chatStrategy.requestStrategy
 })
 function clearChat () {
   documentChat.reset()

@@ -175,6 +175,7 @@
     >
       <!-- keyed: another collection gets a fresh panel, so a typed question is not asked about it -->
       <ScopedChatPanel
+        v-bind="chatStrategy.panel.value"
         :key="collectionId"
         :messages="collectionChat.messages.value"
         :streaming="collectionChat.streaming.value"
@@ -236,6 +237,7 @@ import { overlayOpen } from 'src/shared/overlays'
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
+import { useChatStrategy } from 'src/features/chat/chatStrategyStore'
 import useScopedChat, { type ChatSource, type CollectionChatScope } from 'src/features/chat/useScopedChat'
 import { collectionChatKey } from 'src/features/chat/chatStorage'
 import { collectionCoverageText } from 'src/features/chat/chatCoverage'
@@ -391,9 +393,11 @@ watch(collectionLoading, (loading) => {
 })
 const onAnnotations = computed(() => $route.name === 'collectionAnnotations')
 const collectionChatShown = computed(() => chatCollectionId.value === collectionId.value && !onAnnotations.value)
+const chatStrategy = useChatStrategy()
 const collectionChat = useScopedChat((): CollectionChatScope | null =>
   collectionId.value ? { kind: 'collection', collectionId: collectionId.value } : null, {
-  storageKey: (scope) => userStore.getUserId ? collectionChatKey(String(userStore.getUserId), scope.collectionId) : null
+  storageKey: (scope) => userStore.getUserId ? collectionChatKey(String(userStore.getUserId), scope.collectionId) : null,
+  strategy: chatStrategy.requestStrategy
 })
 
 // The tab's content is the task: when the panel appears, the sidebar the shell opens for it is

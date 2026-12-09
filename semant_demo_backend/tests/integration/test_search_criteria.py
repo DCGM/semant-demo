@@ -10,6 +10,8 @@ Each test changes a few values of its own (``update``) and first shows that the 
 expects to exclude match without the filter. The store's chunk classifications are ``text[]``
 with Weaviate's default ``word`` tokenization, as in production.
 """
+import unicodedata
+
 import pytest
 
 from semant_demo.config import MAX_PASSAGES_LIMIT, MAX_QUERY_RESULTS
@@ -209,6 +211,24 @@ async def test_passages_hold_every_chunk_filter_on_the_returned_chunk(api_client
                                                          "style": ["informal"]}}) == set()
     assert await keys(document_filters={"year_max": 1900},
                       chunk_filters={"classifications": {"style": ["informal"]}}) == {"chronicle_2"}
+
+
+async def test_a_decomposed_query_finds_the_composed_text(api_client, corpus):
+    # #925: Weaviate compares words as stored, and the stored text is composed (NFC); a pasted
+    # decomposed query is composed when the request is read, so vector and hybrid search get the
+    # same text (here BM25: hybrid needs an embedding service).
+    decomposed = unicodedata.normalize("NFD", "Požár")
+    assert decomposed != "Požár"
+    by_id = {c["id"]: key for key, c in corpus.chunks.items()}
+
+    response = await api_client.post("/api/search/passages", json=passages_body(text_query=decomposed))
+
+    assert response.status_code == 200, response.text
+    assert by_id[response.json()["ranked_ids"][0]] == "chronicle_3"  # "Požár v roce 1850 …"
+    assert response.json()["criteria"]["text_query"] == "Požár"  # echoed as searched
+    legacy = await api_client.post("/api/search", json=search_body(query=decomposed))
+    assert legacy.status_code == 200, legacy.text
+    assert [by_id[r["id"]] for r in legacy.json()["results"]] == ["chronicle_3"]
 
 
 async def test_later_passage_pages_read_the_ranked_ids_up_to_the_end(api_client):

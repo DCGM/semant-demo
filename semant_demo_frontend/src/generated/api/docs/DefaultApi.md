@@ -672,7 +672,7 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
-| **400** | An unknown search vector. |  -  |
+| **400** | An unknown search vector or answering configuration (strategy). |  -  |
 | **404** | The collection is not readable. |  -  |
 | **422** | Validation Error |  -  |
 
@@ -753,6 +753,7 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **400** | Offsets outside the selection\&#39;s passage, a document too long to index, or an unknown answering configuration (strategy). |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -827,7 +828,7 @@ example().catch(console.error);
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
 | **401** | The search is in a user collection and the caller is not signed in. |  -  |
-| **400** | More results than a search returns, or an unknown search vector. |  -  |
+| **400** | More results than a search returns, an unknown search vector, or an unknown answering configuration (strategy). |  -  |
 | **404** | None of the search results can be read any more, or the collection is not readable. |  -  |
 | **422** | A filter of the criteria is not available in this corpus database. |  -  |
 | **413** | The question and the first search result do not fit the input limit. |  -  |
@@ -4643,7 +4644,7 @@ example().catch(console.error);
 
 Rag Chat
 
-Streams the answer of the Chat assistant\&#39;s configuration &#x60;&#x60;rag_id&#x60;&#x60; to &#x60;&#x60;question&#x60;&#x60; (#932) as NDJSON chat events (&#x60;&#x60;features/chat/schemas.ChatEvent&#x60;&#x60;), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the &#x60;&#x60;rag&#x60;&#x60; feature before the stream (429).
+Streams the answer of the Chat assistant\&#39;s configuration &#x60;&#x60;rag_id&#x60;&#x60; to &#x60;&#x60;question&#x60;&#x60; (#932) as NDJSON chat events (&#x60;&#x60;features/chat/schemas.ChatEvent&#x60;&#x60;), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). &#x60;&#x60;rag_id&#x60;&#x60; &#x60;&#x60;standard&#x60;&#x60; (#991): the side chats\&#39; own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of &#x60;&#x60;context_chat&#x60;&#x60;, as in the side chats. A configuration is admitted as one AI operation of the &#x60;&#x60;rag&#x60;&#x60; feature. Either before the stream (429).
 
 ### Example
 

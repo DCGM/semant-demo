@@ -141,6 +141,10 @@ def get_speech(connection: HTTPConnection) -> SpeechService:
         raise HTTPException(status_code=503, detail="Application is not started.")
     return speech
 
+def get_chat_metrics(connection: HTTPConnection):
+    """The app's OpenTelemetry (``features/chat/telemetry.ChatMetrics``), None when telemetry is off."""
+    return connection.app.state.telemetry
+
 async def get_summarizer(connection: HTTPConnection) -> TemplatedSearchResultsSummarizer:
     return get_resources(connection).get_summarizer()
 
