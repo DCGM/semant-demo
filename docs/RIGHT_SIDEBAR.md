@@ -60,10 +60,12 @@ stays with the page and its feature composables.
 Notes on the implementation:
 
 - Until a panel is chosen (`select`/`activate`: a click on the rail, the page, or a kept-alive
-  page restoring its panel), the active panel is the one with the lowest `order`, whatever
-  order the panels registered in (Vue mounts them in its own order, not in template order).
-  A chosen panel stays active when other panels register; when the active panel goes, the
-  lowest-ordered one left becomes the default again.
+  page restoring its panel), the active panel is the **enabled** one with the lowest `order`,
+  whatever order the panels registered in (Vue mounts them in its own order, not in template
+  order), or none when every panel is disabled. A chosen panel stays active when other panels
+  register; when the active panel goes or becomes disabled, the lowest-ordered enabled one left
+  becomes the default again. A disabled panel is never active: `activate` and `select` ignore
+  it.
 - `register()` returns the function that removes exactly that registration. A second panel
   with an id that is already registered is refused with a warning, and removing it does
   not remove the first one.
@@ -152,6 +154,7 @@ import NotesPanel from 'src/features/notes/NotesPanel.vue'
 | `icon` | `string` | Icon in the rail ([Material icon](https://fonts.google.com/icons) name). |
 | `order` | `number` | Optional, default `0`. Panels are sorted in ascending order. |
 | `busy` | `boolean` | Optional. Shows a small spinner (and `aria-busy`) on the rail icon while work of the tool is under way, so it is seen from other panels too. |
+| `disabled` | `boolean` | Optional. The icon stays on the rail, greyed, and the panel cannot be activated (a tool that needs something the page has not chosen yet, such as an open annotation). |
 | `fill` | `boolean` | Optional. The content gets exactly the sidebar's height and is not scrolled by the sidebar; for a tool that scrolls parts of itself (the document's AI Chat keeps its controls and question input in view and scrolls only the conversation). |
 
 `label`, `icon`, `order` and `busy` follow the props; `id` is fixed when the panel mounts.
@@ -193,13 +196,13 @@ rightSidebar.activate('search-chat')
 
 | Member | Description |
 |--------|-------------|
-| `sortedPanels` | Registered panels ordered by `order` (`id`, `label`, `icon`, `order`, `busy`). |
+| `sortedPanels` | Registered panels ordered by `order` (`id`, `label`, `icon`, `order`, `busy`, `disabled`). |
 | `hasPanels` | Whether at least one panel is registered. Controls the visibility of the sidebar. |
 | `activePanelId`, `activePanel` | The currently shown panel (its rail item has `aria-current="true"`). |
 | `open` | Whether the drawer is open (toggled by the button in the header). |
 | `miniState` | Whether only the icon rail is shown. |
-| `activate(id)` | Shows the given registered panel, opens the sidebar and leaves the mini state. |
-| `select(id)` | Shows the given registered panel without opening the sidebar (a kept-alive page restoring its active panel). |
+| `activate(id)` | Shows the given registered, enabled panel, opens the sidebar and leaves the mini state. |
+| `select(id)` | Shows the given registered, enabled panel without opening the sidebar (a kept-alive page restoring its active panel). |
 | `toggleOpen()`, `toggleMiniState()` | Toggle the open and mini states. |
 | `register(panel)` (returns its removal function), `targetEl` | Used internally by `RightSidebarPanel` and `RightSidebar`. Pages should not call them. |
 
@@ -231,4 +234,4 @@ composables, and citations through `readerCitation.ts`).
 | Public document view (`documents/workspace/PublicDocumentPage.vue`) | `document-metadata` (default), `document-language-tools` | [DOCUMENT_READER](DOCUMENT_READER.md#two-views) |
 | Chat assistant (`rag/RagPage.vue`) | `chat-sources` (registered once the conversation has sources), `chat-source-context` | [CHAT](CHAT.md#events-and-citations), [DOCUMENT_READER](DOCUMENT_READER.md#document-context-panel) |
 | Collection pages except Annotations (`user_collections/CollectionDetailLayout.vue`) | `collection-chat` (default, once the collection has loaded), `collection-chat-context` (a cited passage, once one is opened) | [CHAT](CHAT.md#collection-chat) |
-| Collection annotations (`annotations/concordance/CollectionAnnotationsPage.vue`) | `annotation-context` (the open annotation, once a row is opened), `annotation-ai` (span discussion) | [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#frontend-state), [CHAT](CHAT.md#conversations) |
+| Collection annotations (`annotations/concordance/CollectionAnnotationsPage.vue`) | always registered: `annotation-context` (the open annotation) and `annotation-ai` (span discussion), both disabled until an annotation is open; `annotation-statistics`, `annotation-export` | [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#frontend-state), [CHAT](CHAT.md#conversations) |

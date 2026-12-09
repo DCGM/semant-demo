@@ -38,8 +38,11 @@ read through; links from collection-scoped results keep it.
 **Links are contracts.** `?page=<page id>` opens a page and its text; `?chunk=<id>&start=&end=`
 (public view) an exact passage in UTF-16 offsets of the chunk; `?chunk=&order=` and
 `?annotation=` (collection view) a chunk or an annotation; `?view=split|text|scan` the view;
-`?from=search|chat|annotations` the back link. A target is followed also when only the query
-changes; the document is then not read again. Page changes the reader makes in the scan viewer
+`?from=search|chat|annotations` the back link. Another target in the same document and access
+context is followed without reading the document again. The access context is part of the
+document's identity: changing `?collection=` in the public view reads the document again and
+drops the loaded text, even for the same document id, so text read through one collection is
+never shown under another. Page changes the reader makes in the scan viewer
 are written to the URL as `?page=`, replacing the target they supersede, so a reload opens the
 page the reader moved to; pages opened *for* the text (a click, a selection, a linked target)
 leave the link as it was. Back links go to a fixed parent route, never browser history.
@@ -75,8 +78,10 @@ No view reads a whole long document to show part of it.
   and an annotation running into it is reported in the gap's row rather than cut silently. A
   page opened in the scan shows that page's chunks only (`pageChunks.ts`), leaving a gap to the
   text already shown, with the same gap rule.
-- **Citations** load only the chunks between the shown window and the cited chunk
-  (`loadUntil(order)`), never the rest of the document.
+- **Citations.** The public view reads a bounded window around the cited chunk. The collection
+  view extends its loaded text toward the cited chunk, or fills the gap that contains it
+  (`loadUntil(order)`); an exact-range citation loads through the order its range ends in.
+  Neither reads the rest of the document.
 
 ## Document context panel
 
@@ -89,8 +94,9 @@ workspace. It is the light, in-page view; *Open document* leads to the full view
   follow the document rights, with a collection only that collection's documents. At most 50
   chunks are read per side and at most `MAX_CONTEXT_CHUNKS` (60) kept; extending past that
   drops the other end.
-- A new target within the shown document keeps the passage while the window around it loads;
-  another document or a failed read starts from nothing. Opening another target, clearing or
+- A new target in the same document **and collection** keeps the passage while the window
+  around it loads; another document, another collection or a failed window read starts from
+  nothing. A failed extension keeps the passage and reports its error. Opening another target, clearing or
   unmounting aborts running reads and drops their late answers. A missing chunk or document is
   reported with *Retry*; no other text is shown.
 - A request to bring the target into view waits until the panel is visible and laid out, since
@@ -107,12 +113,16 @@ clicking the same one twice navigates again. The reader loads up to the chunk if
 to it and marks it; an obsolete load cannot restore an earlier mark, and a chunk that cannot be
 read leaves nothing marked.
 
-- A citation's mark is separate from transient focus: a scan click, hover or page change never
-  erases it. On the scan it is an outline of the chunk's lines across pages (orange with a
+- **Evidence citations** (a chat or summary citation of a whole chunk) stay marked
+  independently of transient focus: a click or selection in the text, a scan click, hover or
+  page change never erases them.
+- **Exact-range citations** (a translation's *Show source*) mark the range in the text and its
+  lines on the scan until the next click or selection in the text, or Escape. On the scan it is an outline of the chunk's lines across pages (orange with a
   halo; the focused line a narrower blue outline, never a tint over the original). Text and scan
   marks stay visible together.
 - Escape (after annotation focus), *New conversation*, another document or collection remove
-  it from text and scan.
+  an evidence citation from text and scan. A citation belongs to its document and collection
+  and never moves another reader.
 - The reader never changes annotation or tag state for a citation, and clicks anywhere in the
   right sidebar do not dismiss an open annotation popover.
 
@@ -143,7 +153,9 @@ page shows, available within the daily allowance to guests too.
   when only the scan is shown; with no passage in view it reads nothing and says so, never the
   whole document), the whole document, a translation entry's original range or its translated
   text. Ranges of the document are read by the server in the reader's access; translated text
-  is sent as text.
+  is sent as text. With a collection, a document reading speaks only the collection's included
+  passages, even where the reader shows surrounding text
+  ([AI_SERVICES](AI_SERVICES.md#speech-read-aloud)).
 - Read segment by segment; hosted audio of the next segment is asked for only near the end of
   the current one. A hosted reading *from here* or of
   the whole document, and any other estimated at `CONFIRM_PERCENT` (3 %) of today's allowance or
@@ -154,5 +166,9 @@ page shows, available within the daily allowance to guests too.
 - The part being spoken is marked with a CSS Custom Highlight, which leaves the text and the
   reader's selection untouched (a browser without it shows no mark rather than alter the text),
   and outlined on the scan; a translation is never marked in the original.
-- Leaving the document or its collection, or changing account, stops playback (`leave()`). A
-  short finished reading is kept in memory for *Read again* without new requests.
+- **Replay.** A completed hosted reading of at most 4,000 characters is kept in memory for 30
+  minutes (`REPLAY_MAX_CHARACTERS`, `REPLAY_TTL_MS`); *Read again* plays it without requests
+  only for the same source and the same model, voice and language.
+- **Lifecycle.** Leaving a document (or its collection) stops a reading of its original text and
+  forgets its replay (`leave()`); a translation's text, which was supplied as text, is not
+  stopped by navigation. Changing account stops and forgets either.
