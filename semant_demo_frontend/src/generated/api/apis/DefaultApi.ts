@@ -66,11 +66,14 @@ import type {
   DocumentSearchRequest,
   DocumentSearchResponse,
   DocumentStats,
+  EntityDetail,
+  EntityList,
   ExplainSelectionRequest,
   Explanation,
   FeedbackRequest,
   HTTPValidationError,
   LibraryYearDistribution,
+  MentionPage,
   NearDirection,
   NearRelation,
   PageChunks,
@@ -226,6 +229,10 @@ import {
     DocumentSearchResponseToJSON,
     DocumentStatsFromJSON,
     DocumentStatsToJSON,
+    EntityDetailFromJSON,
+    EntityDetailToJSON,
+    EntityListFromJSON,
+    EntityListToJSON,
     ExplainSelectionRequestFromJSON,
     ExplainSelectionRequestToJSON,
     ExplanationFromJSON,
@@ -236,6 +243,8 @@ import {
     HTTPValidationErrorToJSON,
     LibraryYearDistributionFromJSON,
     LibraryYearDistributionToJSON,
+    MentionPageFromJSON,
+    MentionPageToJSON,
     NearDirectionFromJSON,
     NearDirectionToJSON,
     NearRelationFromJSON,
@@ -486,8 +495,21 @@ export interface DiscussSpanApiAiDiscussSpanPostRequest {
     discussSpanRequest: DiscussSpanRequest;
 }
 
+export interface DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest {
+    documentId: string;
+    limit?: number;
+    offset?: number;
+}
+
 export interface DownloadCollectionExportApiExportsCollectionsTokenGetRequest {
     token: string;
+}
+
+export interface EntityMentionsApiEntitiesEntityIdMentionsGetRequest {
+    entityId: string;
+    order?: EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum;
+    limit?: number;
+    offset?: number;
 }
 
 export interface ExplainSelectionApiRagExplainPostRequest {
@@ -635,6 +657,13 @@ export interface ListCollectionAnnotationsApiUserCollectionsCollectionIdAnnotati
     includeSource?: boolean;
 }
 
+export interface ListEntitiesApiEntitiesGetRequest {
+    type?: string | null;
+    sort?: ListEntitiesApiEntitiesGetSortEnum;
+    limit?: number;
+    offset?: number;
+}
+
 export interface ListSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGetRequest {
     collectionId: string;
 }
@@ -693,6 +722,10 @@ export interface ReadDocumentPagesApiDocumentsDocumentIdPagesGetRequest {
 
 export interface ReadDocumentsApiSearchDocumentsReadPostRequest {
     documentReadRequest: DocumentReadRequest;
+}
+
+export interface ReadEntityApiEntitiesEntityIdGetRequest {
+    entityId: string;
 }
 
 export interface ReadPassagesApiSearchPassagesReadPostRequest {
@@ -1604,6 +1637,34 @@ export interface DefaultApiInterface {
     discussSpanApiAiDiscussSpanPost(requestParameters: DiscussSpanApiAiDiscussSpanPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
+     * Creates request options for documentMentionsApiDocumentsDocumentIdMentionsGet without sending the request
+     * @param {string} documentId 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    documentMentionsApiDocumentsDocumentIdMentionsGetRequestOpts(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The mentions of one public document by position, linked or not, for the reader. 404 for a document that is not public or does not exist.
+     * @summary Document Mentions
+     * @param {string} documentId 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    documentMentionsApiDocumentsDocumentIdMentionsGetRaw(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>>;
+
+    /**
+     * The mentions of one public document by position, linked or not, for the reader. 404 for a document that is not public or does not exist.
+     * Document Mentions
+     */
+    documentMentionsApiDocumentsDocumentIdMentionsGet(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage>;
+
+    /**
      * Creates request options for downloadCollectionExportApiExportsCollectionsTokenGet without sending the request
      * @param {string} token 
      * @throws {RequiredError}
@@ -1626,6 +1687,36 @@ export interface DefaultApiInterface {
      * Download Collection Export
      */
     downloadCollectionExportApiExportsCollectionsTokenGet(requestParameters: DownloadCollectionExportApiExportsCollectionsTokenGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
+
+    /**
+     * Creates request options for entityMentionsApiEntitiesEntityIdMentionsGet without sending the request
+     * @param {string} entityId 
+     * @param {'year_asc' | 'year_desc'} [order] 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    entityMentionsApiEntitiesEntityIdMentionsGetRequestOpts(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The entity\'s mentions with their document, date and context, by the document\'s year. 404 as for the entity.
+     * @summary Entity Mentions
+     * @param {string} entityId 
+     * @param {'year_asc' | 'year_desc'} [order] 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    entityMentionsApiEntitiesEntityIdMentionsGetRaw(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>>;
+
+    /**
+     * The entity\'s mentions with their document, date and context, by the document\'s year. 404 as for the entity.
+     * Entity Mentions
+     */
+    entityMentionsApiEntitiesEntityIdMentionsGet(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage>;
 
     /**
      * Creates request options for explainSelectionApiRagExplainPost without sending the request
@@ -2387,6 +2478,36 @@ export interface DefaultApiInterface {
     listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet(requestParameters: ListCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationPage>;
 
     /**
+     * Creates request options for listEntitiesApiEntitiesGet without sending the request
+     * @param {string} [type] e.g. person; all types without it
+     * @param {'mentions' | 'name'} [sort] 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    listEntitiesApiEntitiesGetRequestOpts(requestParameters: ListEntitiesApiEntitiesGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+     * @summary List Entities
+     * @param {string} [type] e.g. person; all types without it
+     * @param {'mentions' | 'name'} [sort] 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    listEntitiesApiEntitiesGetRaw(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityList>>;
+
+    /**
+     * Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+     * List Entities
+     */
+    listEntitiesApiEntitiesGet(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityList>;
+
+    /**
      * Creates request options for listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet without sending the request
      * @param {string} collectionId 
      * @throws {RequiredError}
@@ -2680,6 +2801,30 @@ export interface DefaultApiInterface {
      * Read Documents
      */
     readDocumentsApiSearchDocumentsReadPost(requestParameters: ReadDocumentsApiSearchDocumentsReadPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DocumentReadResponse>;
+
+    /**
+     * Creates request options for readEntityApiEntitiesEntityIdGet without sending the request
+     * @param {string} entityId 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    readEntityApiEntitiesEntityIdGetRequestOpts(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+     * @summary Read Entity
+     * @param {string} entityId 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    readEntityApiEntitiesEntityIdGetRaw(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityDetail>>;
+
+    /**
+     * The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+     * Read Entity
+     */
+    readEntityApiEntitiesEntityIdGet(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityDetail>;
 
     /**
      * Creates request options for readPassagesApiSearchPassagesReadPost without sending the request
@@ -5178,6 +5323,61 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for documentMentionsApiDocumentsDocumentIdMentionsGet without sending the request
+     */
+    async documentMentionsApiDocumentsDocumentIdMentionsGetRequestOpts(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['documentId'] == null) {
+            throw new runtime.RequiredError(
+                'documentId',
+                'Required parameter "documentId" was null or undefined when calling documentMentionsApiDocumentsDocumentIdMentionsGet().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['limit'] != null) {
+            queryParameters['limit'] = requestParameters['limit'];
+        }
+
+        if (requestParameters['offset'] != null) {
+            queryParameters['offset'] = requestParameters['offset'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/documents/{document_id}/mentions`;
+        urlPath = urlPath.replace(`{${"document_id"}}`, encodeURIComponent(String(requestParameters['documentId'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * The mentions of one public document by position, linked or not, for the reader. 404 for a document that is not public or does not exist.
+     * Document Mentions
+     */
+    async documentMentionsApiDocumentsDocumentIdMentionsGetRaw(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>> {
+        const requestOptions = await this.documentMentionsApiDocumentsDocumentIdMentionsGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => MentionPageFromJSON(jsonValue));
+    }
+
+    /**
+     * The mentions of one public document by position, linked or not, for the reader. 404 for a document that is not public or does not exist.
+     * Document Mentions
+     */
+    async documentMentionsApiDocumentsDocumentIdMentionsGet(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage> {
+        const response = await this.documentMentionsApiDocumentsDocumentIdMentionsGetRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for downloadCollectionExportApiExportsCollectionsTokenGet without sending the request
      */
     async downloadCollectionExportApiExportsCollectionsTokenGetRequestOpts(requestParameters: DownloadCollectionExportApiExportsCollectionsTokenGetRequest): Promise<runtime.RequestOpts> {
@@ -5221,6 +5421,65 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async downloadCollectionExportApiExportsCollectionsTokenGet(requestParameters: DownloadCollectionExportApiExportsCollectionsTokenGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.downloadCollectionExportApiExportsCollectionsTokenGetRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * Creates request options for entityMentionsApiEntitiesEntityIdMentionsGet without sending the request
+     */
+    async entityMentionsApiEntitiesEntityIdMentionsGetRequestOpts(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['entityId'] == null) {
+            throw new runtime.RequiredError(
+                'entityId',
+                'Required parameter "entityId" was null or undefined when calling entityMentionsApiEntitiesEntityIdMentionsGet().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['order'] != null) {
+            queryParameters['order'] = requestParameters['order'];
+        }
+
+        if (requestParameters['limit'] != null) {
+            queryParameters['limit'] = requestParameters['limit'];
+        }
+
+        if (requestParameters['offset'] != null) {
+            queryParameters['offset'] = requestParameters['offset'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/entities/{entity_id}/mentions`;
+        urlPath = urlPath.replace(`{${"entity_id"}}`, encodeURIComponent(String(requestParameters['entityId'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * The entity\'s mentions with their document, date and context, by the document\'s year. 404 as for the entity.
+     * Entity Mentions
+     */
+    async entityMentionsApiEntitiesEntityIdMentionsGetRaw(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>> {
+        const requestOptions = await this.entityMentionsApiEntitiesEntityIdMentionsGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => MentionPageFromJSON(jsonValue));
+    }
+
+    /**
+     * The entity\'s mentions with their document, date and context, by the document\'s year. 404 as for the entity.
+     * Entity Mentions
+     */
+    async entityMentionsApiEntitiesEntityIdMentionsGet(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage> {
+        const response = await this.entityMentionsApiEntitiesEntityIdMentionsGetRaw(requestParameters, initOverrides);
+        return await response.value();
     }
 
     /**
@@ -6867,6 +7126,61 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for listEntitiesApiEntitiesGet without sending the request
+     */
+    async listEntitiesApiEntitiesGetRequestOpts(requestParameters: ListEntitiesApiEntitiesGetRequest): Promise<runtime.RequestOpts> {
+        const queryParameters: any = {};
+
+        if (requestParameters['type'] != null) {
+            queryParameters['type'] = requestParameters['type'];
+        }
+
+        if (requestParameters['sort'] != null) {
+            queryParameters['sort'] = requestParameters['sort'];
+        }
+
+        if (requestParameters['limit'] != null) {
+            queryParameters['limit'] = requestParameters['limit'];
+        }
+
+        if (requestParameters['offset'] != null) {
+            queryParameters['offset'] = requestParameters['offset'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/entities`;
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+     * List Entities
+     */
+    async listEntitiesApiEntitiesGetRaw(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityList>> {
+        const requestOptions = await this.listEntitiesApiEntitiesGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => EntityListFromJSON(jsonValue));
+    }
+
+    /**
+     * Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+     * List Entities
+     */
+    async listEntitiesApiEntitiesGet(requestParameters: ListEntitiesApiEntitiesGetRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityList> {
+        const response = await this.listEntitiesApiEntitiesGetRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet without sending the request
      */
     async listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGetRequestOpts(requestParameters: ListSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGetRequest): Promise<runtime.RequestOpts> {
@@ -7538,6 +7852,53 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async readDocumentsApiSearchDocumentsReadPost(requestParameters: ReadDocumentsApiSearchDocumentsReadPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DocumentReadResponse> {
         const response = await this.readDocumentsApiSearchDocumentsReadPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for readEntityApiEntitiesEntityIdGet without sending the request
+     */
+    async readEntityApiEntitiesEntityIdGetRequestOpts(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['entityId'] == null) {
+            throw new runtime.RequiredError(
+                'entityId',
+                'Required parameter "entityId" was null or undefined when calling readEntityApiEntitiesEntityIdGet().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/entities/{entity_id}`;
+        urlPath = urlPath.replace(`{${"entity_id"}}`, encodeURIComponent(String(requestParameters['entityId'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+     * Read Entity
+     */
+    async readEntityApiEntitiesEntityIdGetRaw(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityDetail>> {
+        const requestOptions = await this.readEntityApiEntitiesEntityIdGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => EntityDetailFromJSON(jsonValue));
+    }
+
+    /**
+     * The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+     * Read Entity
+     */
+    async readEntityApiEntitiesEntityIdGet(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityDetail> {
+        const response = await this.readEntityApiEntitiesEntityIdGetRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -9337,6 +9698,22 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
 
 }
 
+/**
+ * @export
+ */
+export const EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum = {
+    yearAsc: 'year_asc',
+    yearDesc: 'year_desc'
+} as const;
+export type EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum = typeof EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum[keyof typeof EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum];
+/**
+ * @export
+ */
+export const ListEntitiesApiEntitiesGetSortEnum = {
+    mentions: 'mentions',
+    name: 'name'
+} as const;
+export type ListEntitiesApiEntitiesGetSortEnum = typeof ListEntitiesApiEntitiesGetSortEnum[keyof typeof ListEntitiesApiEntitiesGetSortEnum];
 /**
  * @export
  */

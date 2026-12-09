@@ -194,11 +194,15 @@ semant_demo_backend/semant_demo/
                           creator and owner edit), schemas (LiveQuery: AnnotationFilters, sort, shown columns)
     feedback/             app feedback: routes, service (feedback log, webhook), schemas
     analytics/            corpus overview and ranked-result counts (#619): routes, service (counting and filter rules, overview cache), schemas
+    entities/             located, linked person mentions (#944): routes (GET /api/entities, /api/entities/{id},
+                          /api/entities/{id}/mentions, /api/documents/{id}/mentions), service (public-only
+                          visibility, merge resolution, counts computed on read), schemas
     quota/                daily LLM allowances: principal (account or guest cookie), service
                           (status, admission, settlement), routes (GET /api/quota), schemas
   adapters/
     weaviate/             one repository per concern: user_collections, documents, tags, spans,
-                          search, analytics (document aggregates); layout_anchors (the
+                          search, analytics (document aggregates), entities (the Entity and
+                          Mention definitions and reads, #944); layout_anchors (the
                           Chunks.layoutStart declaration, #541); criteria (Weaviate filters
                           of the search criteria predicates); text_upload (the upload's inserts,
                           readbacks and final collection link, #785); client, paging, writes (best-effort cascades),
@@ -226,7 +230,7 @@ semant_demo_backend/semant_demo/
                           chunk_year, chunk_titles (generated chunk titles through the LLM gateway, #575),
                           chunk_summary_schema and chunk_summaries (documents' chunk-value
                           summaries, #529), classification_provenance_schema (chunks' classification
-                          status, #590), import_status (read-only per-stage coverage of an import's documents, #884),
+                          status, #590), entity_schema (creates Entity and Mention, #944), import_status (read-only per-stage coverage of an import's documents, #884),
                           db_benchmark (read-only Weaviate inventory and query benchmark, #374),
                           page_order (read-only export of documents' ordered page lists from the Kramerius mirror, #571),
                           page_layout (offline PAGE XML -> page layout files and chunk-start anchors, #540;

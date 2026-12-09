@@ -113,12 +113,35 @@ erDiagram
         int editVersion "span writes (#460)"
     }
 
+    Entity {
+        uuid id PK
+        text type
+        text name
+        text_array aliases
+        uuid mergedInto
+    }
+
+    Mention {
+        uuid id PK
+        uuid entityId "Entity id or empty (no reference)"
+        uuid documentId "no reference"
+        uuid chunkId "anchor chunk (no reference)"
+        int start "UTF-16 offset"
+        int end "UTF-16 offset (exclusive)"
+        bool documentPublic "fail-closed copy (#944)"
+        int yearIssued
+        text linkState
+    }
+
     Chunks }o--|| Documents : "document (many:1)"
     Chunks }o--o{ UserCollection : "userCollection (many:many)"
     Tag }o--o{ UserCollection : "userCollection (many:many)"
     Annotation }o--|| Chunks : "text_chunk (many:1)"
     Annotation }o--|| UserCollection : "tenant = collection UUID"
 ```
+
+`Entity` and `Mention` have no references: their ids are `uuid` properties filtered by value
+([below](#collections-entity-and-mention-944)).
 
 The legacy single-tenant `Span` collection (same span properties; references `tag` → Tag and
 `text_chunk` → Chunks) is no longer read by the application; it is the source of the
@@ -439,6 +462,66 @@ The application never creates the collection; the migration does
 > spans at once), then the collection; the tenant counts as removed only when a lookup no
 > longer finds it. Done by the backend (`adapters/weaviate/writes.py`), not atomic: a failed
 > step keeps the completed deletions and is reported, and deleting again continues.
+
+### Collections: `Entity` and `Mention` (#944)
+
+Corpus-wide located mentions linked to identities (#353, ADR 0006): a person's mentions are
+`Mention` objects, kept separate from the identity (`Entity`), so repeated or identical names can
+be told apart and a link can be corrected without touching the mention. Not multi-tenant, no
+vectors, **no cross-references**: ids are `uuid` properties filtered by value (filters through
+references are slow on the corpus, ADR 0013). Defined in `adapters/weaviate/entities.py`. Filled by
+the PeopleGator import (#945); the application only reads them (`features/entities/`). Existing
+stores get them from `entity_schema`
+([DATA_MAINTENANCE](DATA_MAINTENANCE.md#entity-and-mention-collections-entity_schema-944)); a store
+without them reads as one without entities, and nothing creates them automatically.
+
+`Entity` — one identity (`index_null_state` on, so merged entities are selected directly):
+- `type` (`TEXT`, field, filterable) — `person` now; `location`, `organization`… later
+- `name` (`TEXT`) — preferred name; `aliases` (`TEXT[]`) — name variants for lookup (BM25)
+- `wikidataId`, `nkcrId`, `peoplegatorId` (`TEXT`, field, optional) — external identifiers; an
+  entity without any is normal. Ids are deterministic from (source, external id), e.g. uuid5 of
+  `peoplegator:<id>`, so a re-import keeps them
+- `attributes` (`OBJECT`, optional: `birthYear`, `deathYear` `INT`) — from an external record;
+  further nested properties need a schema change
+- `status` (`TEXT`, field) — `automatic` / `verified` (the identity as a whole)
+- `mergedInto` (`UUID`, optional) — after a merge the old id answers with the target (followed to
+  the end of the chain), and mentions still linked to the old id count for the target
+- `origin`, `runId`, `dataVersion` (`TEXT`, field) — the source / run that created it
+
+`Mention` — one located occurrence:
+- `entityId` (`UUID`, optional) — empty for an unresolved mention; one identity per mention
+- `entityType` (`TEXT`, field) — the type from detection, also for unresolved mentions
+- `documentId`, `chunkId` (`UUID`) — `chunkId` is the anchor chunk, where the mention starts
+- `start`, `end` (`INT`) — half-open **UTF-16** offsets in the anchor chunk's text, as
+  `Annotation.start` / `end`; `end` may exceed the anchor chunk for a cross-chunk mention (the
+  document text joins chunks without separators)
+- `docStart`, `docEnd` (`INT`, range filters, optional) — the same offsets from the document
+  start (the anchor's `startChar` plus `start` / `end`, #463). A document's mentions are returned
+  by `docStart` (then `start`, then id): a writer should set it, since `start` alone does not order
+  mentions of different chunks (Weaviate cannot sort by a `uuid` property such as `chunkId`)
+- `text` (`TEXT`) — exactly what `start` / `end` select (OCR spelling); never an approximate
+  location (#353)
+- `leftContext`, `rightContext` (`TEXT`, not indexed) — stored by the writer for KWIC rows
+- `documentPublic` (`BOOL`, filterable) — derived visibility, **fail-closed** like
+  `Chunks.documentPublic` (#793): a writer sets `true` only after verifying `Documents.public`
+  is exactly `true`; `false` or **absent counts as not public**. Every read selects
+  `documentPublic == true` inside the query (before sorting, paging and counts), never "not
+  false". When a document stops being public, the import's verify step (#945) lowers the flags;
+  lowering them from `metadata_sync` is a follow-up
+- `yearIssued` (`INT`, range filters, optional) — copy of the document's `yearIssued`, for sorting
+  by date and first / last year
+- `linkState` (`TEXT`, field) — `automatic` / `manual` / `verified` / `rejected`. A `rejected`
+  link stays stored so a re-import does not link it again; it does not count as a mention of
+  that entity (only `automatic`, `manual` and `verified` do)
+- `confidence` (`NUMBER`, optional) — only when the source provides it; not a probability
+- `origin` (`TEXT`, field) — `model` / `person`; `runId` (`TEXT`, field), `createdAt` (`DATE`),
+  `reviewedBy` (`UUID`), `reviewedAt` (`DATE`) — provenance (not returned by the API)
+
+Reads (`/api/entities…`, `/api/documents/{id}/mentions`): public documents only. An entity is
+listed and readable only while it has a currently linked mention in a public document, so a name
+known only from restricted documents is not shown. Counts and summaries are grouped aggregates
+over `Mention`, computed on read (not stored on `Entity`). No copy is kept on `Chunks` or
+`Documents`: `Mention` is the single source.
 
 ### Legacy collection: `Span`
 

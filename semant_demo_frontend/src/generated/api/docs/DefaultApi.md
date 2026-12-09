@@ -33,7 +33,9 @@ All URIs are relative to *http://localhost*
 | [**deleteTagApiTagsTagUuidDelete**](DefaultApi.md#deletetagapitagstaguuiddelete) | **DELETE** /api/tags/{tag_uuid} | Delete Tag |
 | [**deleteTagSpanApiTagSpansSpanIdDelete**](DefaultApi.md#deletetagspanapitagspansspaniddelete) | **DELETE** /api/tag_spans/{span_id} | Delete Tag Span |
 | [**discussSpanApiAiDiscussSpanPost**](DefaultApi.md#discussspanapiaidiscussspanpost) | **POST** /api/ai/discuss_span | Discuss Span |
+| [**documentMentionsApiDocumentsDocumentIdMentionsGet**](DefaultApi.md#documentmentionsapidocumentsdocumentidmentionsget) | **GET** /api/documents/{document_id}/mentions | Document Mentions |
 | [**downloadCollectionExportApiExportsCollectionsTokenGet**](DefaultApi.md#downloadcollectionexportapiexportscollectionstokenget) | **GET** /api/exports/collections/{token} | Download Collection Export |
+| [**entityMentionsApiEntitiesEntityIdMentionsGet**](DefaultApi.md#entitymentionsapientitiesentityidmentionsget) | **GET** /api/entities/{entity_id}/mentions | Entity Mentions |
 | [**explainSelectionApiRagExplainPost**](DefaultApi.md#explainselectionapiragexplainpost) | **POST** /api/rag/explain | Explain Selection |
 | [**exportCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsExportPost**](DefaultApi.md#exportcollectionannotationsapiusercollectionscollectionidannotationsexportpost) | **POST** /api/user_collections/{collection_id}/annotations/export | Export Collection Annotations |
 | [**facetCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsFacetsPost**](DefaultApi.md#facetcollectionannotationsapiusercollectionscollectionidannotationsfacetspost) | **POST** /api/user_collections/{collection_id}/annotations/facets | Facet Collection Annotations |
@@ -61,6 +63,7 @@ All URIs are relative to *http://localhost*
 | [**listAttributeChangesApiUserCollectionsCollectionIdAnnotationsAnnotationIdAttributeChangesGet**](DefaultApi.md#listattributechangesapiusercollectionscollectionidannotationsannotationidattributechangesget) | **GET** /api/user_collections/{collection_id}/annotations/{annotation_id}/attribute-changes | List Attribute Changes |
 | [**listAttributesApiUserCollectionsCollectionIdAttributesGet**](DefaultApi.md#listattributesapiusercollectionscollectionidattributesget) | **GET** /api/user_collections/{collection_id}/attributes | List Attributes |
 | [**listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet**](DefaultApi.md#listcollectionannotationsapiusercollectionscollectionidannotationsget) | **GET** /api/user_collections/{collection_id}/annotations | List Collection Annotations |
+| [**listEntitiesApiEntitiesGet**](DefaultApi.md#listentitiesapientitiesget) | **GET** /api/entities | List Entities |
 | [**listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet**](DefaultApi.md#listsavedselectionsapiusercollectionscollectionidsavedselectionsget) | **GET** /api/user_collections/{collection_id}/saved-selections | List Saved Selections |
 | [**listSuggestionRunsApiAiSuggestionRunsGet**](DefaultApi.md#listsuggestionrunsapiaisuggestionrunsget) | **GET** /api/ai/suggestion_runs | List Suggestion Runs |
 | [**questionApiQuestionPost**](DefaultApi.md#questionapiquestionpost) | **POST** /api/question | Question |
@@ -72,6 +75,7 @@ All URIs are relative to *http://localhost*
 | [**readDocumentPageChunksApiDocumentsDocumentIdChunksByPageGet**](DefaultApi.md#readdocumentpagechunksapidocumentsdocumentidchunksbypageget) | **GET** /api/documents/{document_id}/chunks/by_page | Read Document Page Chunks |
 | [**readDocumentPagesApiDocumentsDocumentIdPagesGet**](DefaultApi.md#readdocumentpagesapidocumentsdocumentidpagesget) | **GET** /api/documents/{document_id}/pages | Read Document Pages |
 | [**readDocumentsApiSearchDocumentsReadPost**](DefaultApi.md#readdocumentsapisearchdocumentsreadpost) | **POST** /api/search/documents/read | Read Documents |
+| [**readEntityApiEntitiesEntityIdGet**](DefaultApi.md#readentityapientitiesentityidget) | **GET** /api/entities/{entity_id} | Read Entity |
 | [**readPassagesApiSearchPassagesReadPost**](DefaultApi.md#readpassagesapisearchpassagesreadpost) | **POST** /api/search/passages/read | Read Passages |
 | [**readTagSpansApiTagSpansGet**](DefaultApi.md#readtagspansapitagspansget) | **GET** /api/tag_spans | Read Tag Spans |
 | [**readTagSpansBatchApiTagSpansBatchPost**](DefaultApi.md#readtagspansbatchapitagspansbatchpost) | **POST** /api/tag_spans/batch | Read Tag Spans Batch |
@@ -2292,6 +2296,80 @@ example().catch(console.error);
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
+## documentMentionsApiDocumentsDocumentIdMentionsGet
+
+> MentionPage documentMentionsApiDocumentsDocumentIdMentionsGet(documentId, limit, offset)
+
+Document Mentions
+
+The mentions of one public document by position, linked or not, for the reader. 404 for a document that is not public or does not exist.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new DefaultApi();
+
+  const body = {
+    // string
+    documentId: documentId_example,
+    // number (optional)
+    limit: 56,
+    // number (optional)
+    offset: 56,
+  } satisfies DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest;
+
+  try {
+    const data = await api.documentMentionsApiDocumentsDocumentIdMentionsGet(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **documentId** | `string` |  | [Defaults to `undefined`] |
+| **limit** | `number` |  | [Optional] [Defaults to `500`] |
+| **offset** | `number` |  | [Optional] [Defaults to `0`] |
+
+### Return type
+
+[**MentionPage**](MentionPage.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
 ## downloadCollectionExportApiExportsCollectionsTokenGet
 
 > downloadCollectionExportApiExportsCollectionsTokenGet(token)
@@ -2355,6 +2433,83 @@ No authorization required
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The export as a ZIP of JSON files. |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## entityMentionsApiEntitiesEntityIdMentionsGet
+
+> MentionPage entityMentionsApiEntitiesEntityIdMentionsGet(entityId, order, limit, offset)
+
+Entity Mentions
+
+The entity\&#39;s mentions with their document, date and context, by the document\&#39;s year. 404 as for the entity.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { EntityMentionsApiEntitiesEntityIdMentionsGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new DefaultApi();
+
+  const body = {
+    // string
+    entityId: entityId_example,
+    // 'year_asc' | 'year_desc' (optional)
+    order: order_example,
+    // number (optional)
+    limit: 56,
+    // number (optional)
+    offset: 56,
+  } satisfies EntityMentionsApiEntitiesEntityIdMentionsGetRequest;
+
+  try {
+    const data = await api.entityMentionsApiEntitiesEntityIdMentionsGet(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **entityId** | `string` |  | [Defaults to `undefined`] |
+| **order** | `year_asc`, `year_desc` |  | [Optional] [Defaults to `&#39;year_asc&#39;`] [Enum: year_asc, year_desc] |
+| **limit** | `number` |  | [Optional] [Defaults to `50`] |
+| **offset** | `number` |  | [Optional] [Defaults to `0`] |
+
+### Return type
+
+[**MentionPage**](MentionPage.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -4415,6 +4570,83 @@ example().catch(console.error);
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
+## listEntitiesApiEntitiesGet
+
+> EntityList listEntitiesApiEntitiesGet(type, sort, limit, offset)
+
+List Entities
+
+Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ListEntitiesApiEntitiesGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new DefaultApi();
+
+  const body = {
+    // string | e.g. person; all types without it (optional)
+    type: type_example,
+    // 'mentions' | 'name' (optional)
+    sort: sort_example,
+    // number (optional)
+    limit: 56,
+    // number (optional)
+    offset: 56,
+  } satisfies ListEntitiesApiEntitiesGetRequest;
+
+  try {
+    const data = await api.listEntitiesApiEntitiesGet(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **type** | `string` | e.g. person; all types without it | [Optional] [Defaults to `undefined`] |
+| **sort** | `mentions`, `name` |  | [Optional] [Defaults to `&#39;mentions&#39;`] [Enum: mentions, name] |
+| **limit** | `number` |  | [Optional] [Defaults to `50`] |
+| **offset** | `number` |  | [Optional] [Defaults to `0`] |
+
+### Return type
+
+[**EntityList**](EntityList.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
 ## listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet
 
 > Array&lt;SavedSelection&gt; listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet(collectionId)
@@ -5242,6 +5474,74 @@ example().catch(console.error);
 ### HTTP request headers
 
 - **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## readEntityApiEntitiesEntityIdGet
+
+> EntityDetail readEntityApiEntitiesEntityIdGet(entityId)
+
+Read Entity
+
+The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ReadEntityApiEntitiesEntityIdGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new DefaultApi();
+
+  const body = {
+    // string
+    entityId: entityId_example,
+  } satisfies ReadEntityApiEntitiesEntityIdGetRequest;
+
+  try {
+    const data = await api.readEntityApiEntitiesEntityIdGet(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **entityId** | `string` |  | [Defaults to `undefined`] |
+
+### Return type
+
+[**EntityDetail**](EntityDetail.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
 - **Accept**: `application/json`
 
 

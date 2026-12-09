@@ -1,0 +1,127 @@
+"""Create, on explicit request, the corpus-wide entity store of #944: ``Entity`` and ``Mention``.
+
+Additive only: creates whichever of the two collections is missing, empty and as
+``adapters/weaviate/entities.py`` defines them; never changes, fills or deletes a collection,
+and never touches another one. Never runs during a request or at startup: until it has run,
+the entity endpoints answer as for a store without entities.
+
+Check (read-only, the default) and apply::
+
+    python -m semant_demo.maintenance.entity_schema
+    python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:PORT
+
+Repeatable: applying again creates nothing. An existing collection lacking one of the
+properties, or declaring one with another type or tokenization, is refused before anything is
+created: it needs a separate, reviewed migration; so is one whose filtered properties are not
+filterable, or an ``Entity`` without the null-state index the merge lookup needs. Rollback:
+delete the two collections (nothing else depends on them), then restart the application.
+
+Exit code 0 when both collections exist as expected, 1 when a check finds one missing,
+2 when refused.
+"""
+import argparse
+import asyncio
+import json
+import sys
+from typing import Any
+
+from weaviate import WeaviateAsyncClient
+from weaviate.classes.config import Property
+
+from semant_demo.adapters.weaviate.chunk_summaries import declared_properties
+from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
+from semant_demo.adapters.weaviate.entities import collection_properties, create_entity_collections
+from semant_demo.adapters.weaviate.names import CollectionNames
+
+
+FILTERED = {"type", "mergedInto", "entityId", "documentId", "documentPublic", "linkState", "yearIssued"}
+"""The properties the reads filter on: they must be filterable."""
+
+
+class Refused(LookupError):
+    """An existing collection differs from the definition; nothing was created."""
+
+
+def _expected(prop: Property) -> tuple[str, str | None, bool | None]:
+    """(data type, tokenization, filterable) as Weaviate reports them; text defaults to ``word``.
+    Filterable is compared only where the reads filter (``FILTERED``), else None."""
+    data_type = prop.dataType.value
+    tokenization = prop.tokenization.value if prop.tokenization else None
+    if data_type in ("text", "text[]") and tokenization is None:
+        tokenization = "word"
+    return data_type, tokenization, True if prop.name in FILTERED else None
+
+
+async def _differences(client: WeaviateAsyncClient, collection: str, properties: tuple[Property, ...],
+                       null_state: bool) -> dict[str, Any]:
+    declared = await declared_properties(client, collection)
+    differences: dict[str, Any] = {}
+    for prop in properties:
+        expected = _expected(prop)
+        found = declared.get(prop.name)
+        actual = None if found is None else (
+            found.data_type, found.tokenization, found.filterable if expected[2] is not None else None)
+        if actual != expected:
+            differences[prop.name] = {"expected": list(expected), "declared": list(actual) if actual else None}
+    if null_state:
+        config = await client.collections.get(collection).config.get()
+        if not config.inverted_index_config.index_null_state:
+            differences["indexNullState"] = {"expected": True, "declared": False}
+    return differences
+
+
+async def update(client: WeaviateAsyncClient, names: CollectionNames, *, apply: bool) -> dict[str, Any]:
+    """The state of the two collections, after creating the missing ones with ``apply``.
+    Raises ``Refused`` (nothing created) when an existing one differs from the definition."""
+    missing: list[str] = []
+    for name, properties in collection_properties(names).items():
+        collection = await resolve_collection(client, name)
+        if not await client.collections.exists(collection):
+            missing.append(name)
+            continue
+        differences = await _differences(client, collection, properties,
+                                         null_state=name == names.entity_collection_name)
+        if differences:
+            raise Refused(f"{collection} exists but differs from the entity store of #944 "
+                          f"({json.dumps(differences)}); this needs a separate, reviewed migration. "
+                          "Nothing was created")
+    created: list[str] = []
+    if apply and missing:
+        await create_entity_collections(client, names, only=missing)
+        created, missing = missing, [n for n in missing if not await client.collections.exists(n)]
+    return {"collections": list(collection_properties(names)), "missing": missing, "created": created}
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--apply", action="store_true", help="create the missing collections")
+    p.add_argument("--confirm-endpoint", metavar="HOST:PORT", help="with --apply: the configured Weaviate endpoint")
+    return p
+
+
+async def _main(argv: list[str]) -> int:
+    from semant_demo.adapters.weaviate.client import connect_weaviate
+    from semant_demo.config import Config
+
+    args = _parser().parse_args(argv)
+    config = Config()
+    endpoint = f"{config.WEAVIATE_HOST}:{config.WEAVIATE_REST_PORT}"
+    if args.apply and args.confirm_endpoint != endpoint:
+        print(f"Refusing to apply: configured endpoint {endpoint}, --confirm-endpoint {args.confirm_endpoint}",
+              file=sys.stderr)
+        return 2
+    print(f"Weaviate endpoint: {endpoint}", file=sys.stderr)
+    client = await connect_weaviate(config)
+    try:
+        result = await update(client, config.collectionNames, apply=args.apply)
+        print(json.dumps(result, indent=2))
+        return 1 if result["missing"] else 0
+    except Refused as e:
+        print(e, file=sys.stderr)
+        return 2
+    finally:
+        await client.close()
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(_main(sys.argv[1:])))
