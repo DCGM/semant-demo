@@ -1,5 +1,6 @@
 """RAG HTTP routes (the Chat assistant, ``/rag``); the workflows live in ``service.py``."""
 import logging
+from time import perf_counter
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -51,10 +52,11 @@ async def rag_chat(body: RagChatRequest, search_backends: SearchBackends = Depen
     sends the earlier turns with the chunk ids their citations refer to, never source text (#554).
     The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
     """
+    started = perf_counter()
     chat = await service.prepare_chat(rag_registry, search_backends, body, config.RAG_HISTORY_LIMIT)
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return chat_response(chat, llm, operation, "assistant", body.rag_id)
+    return chat_response(chat, llm, operation, "assistant", body.rag_id, started)
 
 
 @exp_router.post("/api/rag/explain", response_model=Explanation, responses=QUOTA_EXHAUSTED_RESPONSES)

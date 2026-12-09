@@ -21,6 +21,7 @@ and a document question with a focus, use the chat's own strategy.
 """
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
+from time import perf_counter
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -99,10 +100,11 @@ async def ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[byte
 
 
 def chat_response(chat: ChatStrategy, llm: LlmGateway, operation: OperationScope, kind: ChatKind,
-                  strategy: str) -> OperationStreamingResponse:
+                  strategy: str, started: float) -> OperationStreamingResponse:
     """The streamed answer of ``chat`` in the admitted ``operation``, logged as the ``kind`` chat's
-    answer by ``strategy`` (``telemetry``, #846)."""
-    events = logged_events(chat.events(llm, operation), chat=kind, strategy=strategy, operation=operation)
+    answer by ``strategy`` (``telemetry``, #846); ``started``: the route's ``perf_counter()`` at its start."""
+    events = logged_events(chat.events(llm, operation), chat=kind, strategy=strategy, operation=operation,
+                           started=started)
     return OperationStreamingResponse(ndjson(events), operation, NDJSON_MEDIA_TYPE)
 
 
@@ -135,6 +137,8 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
     #651), of the first ``chunk_limit`` chunks in the collection.
     """
 
+    started = perf_counter()
+
     async def read_span(span_id):
         return await annotations_service.read_span_with_tag(annotations, current_user, collection_id, span_id)
 
@@ -155,7 +159,7 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
                                                    read_span)
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return chat_response(chat, llm, operation, "document", strategy)
+    return chat_response(chat, llm, operation, "document", strategy, started)
 
 
 @exp_router.post(
@@ -191,6 +195,7 @@ async def chat_about_search_results(body: SearchChatRequest,
     never source text. ``summarize``: the results summary of the first ``MAX_SEARCH_CHAT_RESULTS``
     instead (#651).
     """
+    started = perf_counter()
     chat: ChatStrategy
     strategy = STANDARD
     try:
@@ -213,7 +218,7 @@ async def chat_about_search_results(body: SearchChatRequest,
         raise HTTPException(status_code=413, detail=str(e))
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return chat_response(chat, llm, operation, "search", strategy)
+    return chat_response(chat, llm, operation, "search", strategy, started)
 
 
 @exp_router.post(
@@ -240,6 +245,7 @@ async def chat_about_collection(collection_id: str, body: CollectionChatRequest,
     documents with their metadata. The collection's members are not given to the model. The client
     sends the earlier turns and never source text; there is no summary of a collection.
     """
+    started = perf_counter()
     chat: ChatStrategy
     if body.strategy is not None:
         retriever, total = await service.collection_chunk_retriever(collections, backends, current_user,
@@ -250,4 +256,4 @@ async def chat_about_collection(collection_id: str, body: CollectionChatRequest,
                                                      collection_id, body, collection_chat_settings(config))
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return chat_response(chat, llm, operation, "collection", body.strategy or STANDARD)
+    return chat_response(chat, llm, operation, "collection", body.strategy or STANDARD, started)
