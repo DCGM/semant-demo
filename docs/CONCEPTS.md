@@ -169,7 +169,7 @@ Use them when implementing or investigating a particular feature:
 | Topic | Reference |
 | --- | --- |
 | Search, result views and visualisations | [Explore](EXPLORATION.md) and [search filters](SEARCH_FILTERS.md) |
-| Source text and page scans | [Page layout](PAGE_LAYOUT.md) |
+| Source text and page scans | [Document reader](DOCUMENT_READER.md), [Page layout](PAGE_LAYOUT.md) |
 | Annotations and attributes | [Collections and annotations](COLLECTIONS_AND_ANNOTATIONS.md) |
 | Sharing and private documents | [Access and collaboration](adr/0007-access-and-collaboration.md) and [text upload](TEXT_UPLOAD.md) |
 | Chat scope, evidence and available tools | [AI chats](CHAT.md) |

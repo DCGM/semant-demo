@@ -16,7 +16,7 @@ current concepts and research workflows fit together: [CONCEPTS.md](docs/CONCEPT
 | Feature | What a user can do |
 |---|---|
 | **Search and Explore** | Text, vector or hybrid search over the corpus, as passages or as documents, with bibliographic and passage filters, and charts of what matched ([Explore](docs/EXPLORATION.md), [filters](docs/SEARCH_FILTERS.md)) |
-| **Document reader** | Read a document's text beside its page scans, with line-level correspondence where available, and translate a passage ([page layout](docs/PAGE_LAYOUT.md)) |
+| **Document reader** | Read a document's text beside its page scans, with line-level correspondence where available, translate a passage or have it read aloud ([document reader](docs/DOCUMENT_READER.md), [page layout](docs/PAGE_LAYOUT.md)) |
 | **AI chats and summaries** | Ask questions about search results, a document, a collection or the public corpus, and follow answers back to their sources ([AI chats](docs/CHAT.md)) |
 | **Collections** | Build a research workspace with selected passages, tags, annotations and attributes; upload private text documents and share the workspace with collaborators ([concepts](docs/CONCEPTS.md#collections-a-workspace-for-an-investigation), [text upload](docs/TEXT_UPLOAD.md)) |
 | **Annotations** | Mark text spans with a collection's tags, review them in the collection's annotation workspace, describe them with attributes, and get AI tagging suggestions and a "discuss this span" chat |
@@ -47,7 +47,7 @@ Start from the task; each guide says what it covers in its first paragraph.
 | Choose, draft or refine an issue | [Issue workflow](docs/ISSUE_WORKFLOW.md); for users without technical knowledge, the [user-feedback guide](docs/USER_FEEDBACK_ISSUES.md) |
 | Find my way around the code | [Architecture](docs/ARCHITECTURE.md): system overview, [repository layout](docs/ARCHITECTURE.md#repository-layout), [design principles](docs/ARCHITECTURE.md#design-principles), [feature map](docs/ARCHITECTURE.md#feature-map) to each feature's code, tests and contract; [decisions (ADRs)](docs/adr/README.md) |
 | Work on Search, Explore or the AI chats | [Explore](docs/EXPLORATION.md), [search filters](docs/SEARCH_FILTERS.md), [AI chats](docs/CHAT.md), [right sidebar panels](docs/RIGHT_SIDEBAR.md), [AI services](docs/AI_SERVICES.md) (models, limits, daily allowance, speech) and [model configuration](semant_demo_backend/semant_demo/configs/llm_models.yaml) |
-| Work on annotations, uploads or export | [Collections and annotations](docs/COLLECTIONS_AND_ANNOTATIONS.md), [text upload](docs/TEXT_UPLOAD.md), [export format](docs/EXPORT_FORMAT.md), [page layout](docs/PAGE_LAYOUT.md) |
+| Work on annotations, uploads or export | [Collections and annotations](docs/COLLECTIONS_AND_ANNOTATIONS.md), [text upload](docs/TEXT_UPLOAD.md), [export format](docs/EXPORT_FORMAT.md), [document reader](docs/DOCUMENT_READER.md), [page layout](docs/PAGE_LAYOUT.md) |
 | Change the UI | [UI guidelines](docs/UI_GUIDELINES.md) and their [change checklist](docs/UI_GUIDELINES.md#ui-change-checklist) |
 | Understand stored data | [Database](docs/DATABASE.md): Weaviate collections and SQL tables |
 | Deploy or configure | [Compose stacks, CI/CD, previews](deploy/README.md); [configuration reference and standalone setup](docs/DEPLOYMENT.md); [observability](docs/OBSERVABILITY.md) |

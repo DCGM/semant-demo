@@ -367,7 +367,9 @@ span write in progress finishes, and saved spans remain. Proposals are not compa
 spans, so running again duplicates them. A configuration other than the default must be listed
 by Topicer, checked after access (unknown: 400, list unreadable: 503). Each run is recorded in
 the AI run history (`ai_suggestion_run`); its metering is in
-[AI_SERVICES](AI_SERVICES.md#where-each-feature-is-admitted). The frontend gives each run a token,
+[AI_SERVICES](AI_SERVICES.md#where-each-feature-is-admitted). The AI Tagging panel's sort and filters apply to pending proposals only; *Select all* selects
+the matching ones, and proposals selected earlier but now hidden stay selected, are counted
+apart and are included in a bulk confirm or reject. The frontend gives each run a token,
 so changing document or collection aborts it and its late events change nothing.
 
 **Span discussion** (`span_chat.py`, `POST /api/ai/discuss_span`) answers about one annotation:
