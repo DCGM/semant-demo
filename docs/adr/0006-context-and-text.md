@@ -70,7 +70,7 @@ chunk text (and, for derived positions, the document's concatenated chunk text; 
 [DATABASE.md](../DATABASE.md#collection-annotation-multi-tenant-327)). This is the settled
 contract, used by the browser, the backend and every stored offset. Providers that count
 otherwise are converted at their boundary (Topicer proposals are read as code points and
-stored as UTF-16, [TODO](../TODO.md#correctness-and-behavior)). *(Earlier wording called a
+stored as UTF-16; [COLLECTIONS_AND_ANNOTATIONS](../COLLECTIONS_AND_ANNOTATIONS.md#ai-span-suggestions-and-span-discussion)). *(Earlier wording called a
 half-open convention the proposed target and offered Unicode code points as a backend
 alternative; that choice is closed.)* A coordinate change needs a compatibility or migration
 plan, not an incidental schema edit.

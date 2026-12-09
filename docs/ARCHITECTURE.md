@@ -7,7 +7,8 @@ read the overview and principles, then the feature map row of the feature you ar
 and the contract it links; do not read every section. The implementation-independent
 research concepts are in [CONCEPTS.md](CONCEPTS.md) and the project goals in
 [VISION.md](VISION.md). Adopted decisions and their reasons are in the [ADRs](adr/README.md),
-and outstanding work is in [TODO.md](TODO.md) and the issues. Historical design and delivery
+open work is on GitHub issues, and known limitations are stated in the guide of the feature
+they affect. Historical design and delivery
 records are [archived](archive/refactor-2026/README.md), including the original
 [target architecture](archive/refactor-2026/TARGET_ARCHITECTURE.md) of the 2026 refactor.
 
@@ -210,7 +211,7 @@ maintainer and update the applicable decisions and documentation.
   [#43](https://github.com/DCGM/semant-demo/issues/43)). Suggestion runs keep a persistent
   history, not a job queue ([ADR 0010](adr/0010-annotation-provenance-and-edit-versions.md)).
   Concurrency across several AI requests is an accepted limit
-  ([#227](https://github.com/DCGM/semant-demo/issues/227), [TODO.md](TODO.md)).
+  ([#227](https://github.com/DCGM/semant-demo/issues/227)).
 - **Source text is canonical.** Corpus text, document ids and UTF-16 span coordinates are
   preserved. Line-level text-to-scan correspondence comes from stored PAGE-derived layout files
   and chunk anchors ([PAGE_LAYOUT.md](PAGE_LAYOUT.md)); stored polygons or other geometry are
@@ -341,7 +342,7 @@ are per request; the summarizers are built on first use.
 Accounts are FastAPI Users records in SQL, with JWT bearer tokens valid for 7 days; login
 accepts an email or a username (`users/manager.py`). The token secret is `JWT_SECRET`, which
 must be overridden outside local development; signed page-asset URLs and, unless `TTS_FINGERPRINT_KEY` is set, speech fingerprints
-use keys derived from it. Logout is local: the server keeps no session to revoke (#319).
+use keys derived from it. Tokens are not renewed, and logout is local: the server keeps no session to revoke (#319).
 
 Routes authenticate; services authorize ([ADR 0007](adr/0007-access-and-collaboration.md)):
 
@@ -504,8 +505,10 @@ loading, dialogs).
   its gates and order: [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md); the import procedure:
   [INGESTION_RUNBOOK.md](INGESTION_RUNBOOK.md). `chunk_titles` is the only command that calls a
   language model (through the gateway, without a user allowance).
-- **`weaviate_utils/`** holds older standalone inspection scripts outside the backend package;
-  check the endpoint before running any of them.
+- **`weaviate_utils/`** holds older standalone scripts outside the backend package. Several
+  delete data or change the schema on `localhost` as soon as they run, without arguments or
+  confirmation, and an SSH tunnel to a server store also looks like `localhost`; run none of
+  them without checking the endpoint ([#444](https://github.com/DCGM/semant-demo/issues/444)).
 - **`embedding_service/`** is the former Gemma embedding service, no longer deployed; the
   deployed embedder is Qwen3-Embedding-0.6B on vLLM, and only the `*_gemma.yaml` vector
   configurations still target the old service ([DEPLOYMENT.md](DEPLOYMENT.md#3-embedding-service)).

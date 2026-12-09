@@ -1,6 +1,6 @@
 # TODO — Technical Debt & Recommended Improvements
 
-> **Archived snapshot (2026-10-08).** The older backlog, including resolved and obsolete proposals; its unchecked items are not current commitments. Historical issue states and claims about branch protection are preserved as written; consult [active TODOs](../../TODO.md) and [contribution guidance](../../../CONTRIBUTING.md) for current instructions.
+> **Archived snapshot (2026-10-08).** The older backlog, including resolved and obsolete proposals; its unchecked items are not current commitments. Historical issue states and claims about branch protection are preserved as written; consult [open issues](https://github.com/DCGM/semant-demo/issues) and [contribution guidance](../../../CONTRIBUTING.md) for current instructions.
 
 Status (2026-10-08, after the architecture refactor #198–#210): this list predates the
 refactor. Items the refactor resolved are marked **Resolved**; the remaining ones are still

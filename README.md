@@ -53,7 +53,7 @@ Start from the task; each guide says what it covers in its first paragraph.
 | Deploy or configure | [Compose stacks, CI/CD, previews](deploy/README.md); [configuration reference and standalone setup](docs/DEPLOYMENT.md); [observability](docs/OBSERVABILITY.md) |
 | Import, inspect or repair data | [Ingestion runbook](docs/INGESTION_RUNBOOK.md) for appending data; [data maintenance](docs/DATA_MAINTENANCE.md) for every command (read its safety rules first) |
 | Measure performance or relevance | [DB benchmark](docs/DB_BENCHMARK.md), [search relevance benchmark](docs/SEARCH_BENCHMARK.md) |
-| Find known limitations | [TODO](docs/TODO.md), linked to GitHub issues |
+| Find known limitations | the guide of the affected feature ([feature map](docs/ARCHITECTURE.md#feature-map)) and the open [GitHub issues](https://github.com/DCGM/semant-demo/issues) |
 | Find a past plan, audit or run record | [Archive](docs/archive/README.md); dated audits stay as they were written |
 
 Agents start from [AGENTS.md](AGENTS.md), which routes through [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -103,7 +103,7 @@ async def delete_collection(collections: UserCollectionRepository, user: Princip
         raise IncompleteWriteError(
             "The collection was deleted, but deleting its attribute definitions stopped at step "
             f"delete_attribute_definitions ({type(exc).__name__}). The leftover rows are unreachable "
-            "and can be removed later (see docs/TODO.md).",
+            "and can be removed later (issue #499).",
             step="delete_attribute_definitions", completed={"delete_collection": 1}) from exc
     try:
         await selections.delete_collection(grant.collection_id)
@@ -113,7 +113,7 @@ async def delete_collection(collections: UserCollectionRepository, user: Princip
         raise IncompleteWriteError(
             "The collection was deleted, but deleting its saved selections stopped at step "
             f"delete_saved_selections ({type(exc).__name__}). The leftover rows are unreachable "
-            "and can be removed later (see docs/TODO.md).",
+            "and can be removed later (issue #499).",
             step="delete_saved_selections",
             completed={"delete_collection": 1, "delete_attribute_definitions": 1}) from exc
 

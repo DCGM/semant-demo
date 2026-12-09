@@ -76,8 +76,8 @@ collection deletes it with its tags and its annotation tenant, then its attribut
 change records, then its saved filters; a failure answers 500 with the `step` and the completed
 steps. Deleting again continues only while the collection still exists: once it is deleted, a
 failed SQL cleanup (attribute definitions, saved filters) cannot be retried through the API,
-because the request fails its access check; the unreachable rows are left for maintenance
-cleanup. The SQL rows go last, so a failed collection deletion never costs a surviving
+because the request fails its access check; the unreachable rows are left for a maintenance
+check that does not exist yet ([#499](https://github.com/DCGM/semant-demo/issues/499)). The SQL rows go last, so a failed collection deletion never costs a surviving
 collection its definitions, and collection ids are never reused.
 
 Creating a tag inserts it and then links it to its collection; when the link fails the tag is
@@ -147,7 +147,9 @@ workspace reads annotations only, never their chunks:
 
 - **Text and contexts.** `text` is exactly what the offsets select (cross-chunk spans joined in
   order, no display normalization); the contexts are up to 200 code points on each side, not
-  ending inside a word.
+  ending inside a word. Chunk texts are joined without a separator, as the canonical text is,
+  so words of neighbouring chunks can run together in a context ("ošklivé.Pozdravuj"); a
+  display separator would need the chunk boundaries stored with the context.
 - **Document positions.** A document's text is all its chunks concatenated in order, including
   chunks outside the collection, so two annotations of a document are comparable. Positions are
   absolute UTF-16 offsets and a half-open word range that includes partially covered words.
@@ -344,6 +346,11 @@ annotations (#331, ADR 0011).
   and an empty tag list means no tags.
 - Without the attribute properties on `Annotation`, definitions work and assignments, attribute
   filters and usage counts answer 503.
+- Not yet supported (open issues): merging values
+  ([#498](https://github.com/DCGM/semant-demo/issues/498)), usage counts in the definitions
+  list ([#509](https://github.com/DCGM/semant-demo/issues/509)), and versioned definitions for
+  interpreting past decisions; change records keep names, labels and kinds of their time, not
+  descriptions or examples ([#502](https://github.com/DCGM/semant-demo/issues/502)).
 
 ## AI span suggestions and span discussion
 
@@ -364,7 +371,9 @@ a `result` event is streamed. Invalid proposals are rejected, not clamped. Failu
 the run and nothing is rolled back; the `end` event reports the outcome and counts, and a stream
 without it was interrupted. On disconnect, running Topicer calls are cancelled and awaited, a
 span write in progress finishes, and saved spans remain. Proposals are not compared with stored
-spans, so running again duplicates them. A configuration other than the default must be listed
+spans, so running again duplicates them. AI spans saved before Topicer offsets were converted from code points
+may be shifted near characters outside the BMP; nothing migrates them, so review such spans by
+hand. A configuration other than the default must be listed
 by Topicer, checked after access (unknown: 400, list unreadable: 503). Each run is recorded in
 the AI run history (`ai_suggestion_run`); its metering is in
 [AI_SERVICES](AI_SERVICES.md#where-each-feature-is-admitted). The AI Tagging panel's sort and filters apply to pending proposals only; *Select all* selects
