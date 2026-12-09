@@ -198,8 +198,11 @@ How a chat chooses the passages it answers from.
   the scope first (an outsider gets 401/404 whatever it names), then refuses an unknown
   configuration (400). The pipeline gets a `ScopedChunkRetriever` (`features/search/scoped.py`): it
   searches and reads by id only under the scope's authorized query (the search's results, the
-  collection's chunks, the document's chunks in the collection), with display text; a narrowing
-  (years, language) only adds conditions, and HyDE embeds the query as a document. It does not
+  collection's chunks, the document's chunks in the collection that have a position), with display
+  text; a narrowing (years, language) only adds conditions, HyDE embeds the query as a document, a
+  blank query finds nothing and a longer one is cut to the search's limit. Search results of which
+  none can be read any more are 404 before admission, as for the chat's own strategy; a search that
+  is unavailable fails the answer with its own message. It does not
   search the web (`RagRequest.web_search_allowed`; `/api/rag/configurations` says which
   configurations could, `web_search`), and only the cited passages are sent, as the chats' own
   strategies send them. The previous answer's sources are read again through the same retriever,

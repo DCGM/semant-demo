@@ -175,6 +175,9 @@ class ScopedChunkRetriever:
     vector: SearchVector
     unavailable: str
     label: str
+    ordered_only: bool = False
+    """Leave out chunks without an order (a document scope: as the document chat reads it, so a cited
+    passage can be shown in the reader)."""
 
     @classmethod
     def of_results(cls, backends: search_service.SearchBackends,
@@ -192,17 +195,27 @@ class ScopedChunkRetriever:
         """The document scope's retriever, searching with ``vector`` (None: the default; an unknown
         one raises ``InvalidRequestError``)."""
         return cls(backends, search_service.document_restrictions(scope), backends.vectors.resolve(vector),
-                   DOCUMENT_SEARCH_UNAVAILABLE, "Document")
+                   DOCUMENT_SEARCH_UNAVAILABLE, "Document", ordered_only=True)
 
     async def search(self, query: str, *, limit: int, mode: SearchType = SearchType.hybrid, alpha: float = 0.5,
                      narrowing: Narrowing | None = None, hyde: bool = False) -> list[SearchResultChunk]:
-        """An embedding failure is ``ServiceUnavailableError`` (``search_unavailable``)."""
+        """An embedding failure is ``ServiceUnavailableError`` (``search_unavailable``). A blank query
+        finds nothing, and a query or ``limit`` beyond what a scoped search takes is cut to it
+        (``MAX_TEXT_QUERY_LENGTH``, ``MAX_DOCUMENT_SEARCH_RESULTS``): a pipeline searches with the
+        question itself or a passage a model wrote, either of which may be longer."""
+        query = query.strip()[:search_service.MAX_TEXT_QUERY_LENGTH]
+        limit = min(limit, search_service.MAX_DOCUMENT_SEARCH_RESULTS)
+        if not query or limit < 1:
+            return []
         narrowing = narrowing or Narrowing()
         conditions = search_service.narrowing_conditions(narrowing.min_year, narrowing.max_year, narrowing.language)
         with search_unavailable(self.unavailable, self.label):
-            return await search_service.search_within(self.backends, self.restrictions, self.vector, query,
-                                                      mode=mode, limit=limit, alpha=alpha, conditions=conditions,
-                                                      hyde=hyde)
+            return self._kept(await search_service.search_within(
+                self.backends, self.restrictions, self.vector, query, mode=mode, limit=limit, alpha=alpha,
+                conditions=conditions, hyde=hyde))
 
     async def chunks(self, chunk_ids: Sequence[UUID | str]) -> list[SearchResultChunk]:
-        return await search_service.read_within(self.backends, self.restrictions, chunk_ids)
+        return self._kept(await search_service.read_within(self.backends, self.restrictions, chunk_ids))
+
+    def _kept(self, hits: list[SearchResultChunk]) -> list[SearchResultChunk]:
+        return [hit for hit in hits if hit.order is not None] if self.ordered_only else hits

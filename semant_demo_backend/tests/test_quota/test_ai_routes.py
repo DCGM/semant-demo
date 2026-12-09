@@ -512,6 +512,19 @@ async def test_an_unknown_strategy_is_refused_before_admission(ai, route):
     assert ai.rows("SELECT count(*) FROM llm_quota_operation") == [(0,)]
 
 
+async def test_search_results_that_cannot_be_read_are_not_found_before_admission(ai):
+    """#986: as with the chat's own strategy, none of the results readable any more is 404, not a
+    charged answer from no passages."""
+    path, body, headers = await chat_request(ai, "search_chat")
+
+    response = await ai.client.post(path, json={**body, "strategy": "agent", "chunk_ids": [str(UUID(int=1))]},
+                                    headers=headers)
+
+    assert response.status_code == 404, response.text
+    assert ai.provider.paths == []
+    assert ai.rows("SELECT count(*) FROM llm_quota_operation") == [(0,)]
+
+
 async def test_the_scope_is_checked_before_the_strategy(ai):
     """An outsider gets the scope's 404 whatever strategy it names, so it learns nothing from it."""
     path, body, headers = await chat_request(ai, "collection_chat")
