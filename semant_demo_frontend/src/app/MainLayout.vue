@@ -271,6 +271,8 @@ const drawerLinks1 = computed(() => [
   { label: 'Chat Assistant', icon: 'chat', to: { name: 'rag' } },
   { label: 'Corpus', icon: 'insights', to: { name: 'corpus' } },
   ...(userStore.isLoggedIn ? [{ label: 'Collections', icon: 'folder', to: { name: 'collections' } }] : []),
+  // The user manual (#875): public, bundled with the build, no sign-in or server needed.
+  { label: 'Help', icon: 'help_outline', to: { name: 'help' } },
   { label: 'About', icon: 'info', to: { name: 'about' } }
 ])
 

@@ -122,6 +122,13 @@ const routes: RouteRecordRaw[] = [
         ]
       },
       {
+        // The user manual (#875): public, bundled, no request needed. `/help` lists the chapters
+        // and searches them (`?q=`), `/help/<article>#<section>` opens a section.
+        name: 'help',
+        path: '/help/:articleId?',
+        component: () => import('src/features/help/HelpPage.vue')
+      },
+      {
         name: 'about',
         path: '/about',
         component: () => import('src/app/AboutPage.vue')

@@ -35,7 +35,8 @@ together: [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Documentation
 
-The application's **About** page gives a brief feature overview. In the main navigation,
+The application's **About** page gives a brief feature overview and its **Help** is the user
+manual ([its articles and authoring contract](docs/user/README.md)). In the main navigation,
 **Document search** opens Explore. For more detail, start from the task in the table below;
 each guide says what it covers in its first paragraph.
 

@@ -66,6 +66,18 @@
                   :aria-expanded="showFilters"
                   @click="showFilters = !showFilters"
                 />
+                <!-- Contextual Help (#875): the article on searching documents. -->
+                <q-btn
+                  flat
+                  round
+                  color="grey-7"
+                  icon="help_outline"
+                  aria-label="Help: searching documents"
+                  data-testid="search-help"
+                  :to="helpTopicRoute('documentSearch')"
+                >
+                  <q-tooltip>Help: searching documents</q-tooltip>
+                </q-btn>
               </div>
             </div>
 
@@ -523,6 +535,7 @@ import { whileShown } from 'src/shared/whileShown'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
 import { addRestrictedWarning, nonPublicDocuments } from 'src/features/documents/documentRights'
+import { helpTopicRoute } from 'src/features/help/helpLinks'
 
 // The Search page is being evolved into Explore Results (#605, docs/EXPLORATION.md): it edits
 // draft search criteria, and Enter or Search applies them. The applied criteria, the search
