@@ -227,7 +227,9 @@ How a chat chooses the passages it answers from.
   `coverage: retrieved`, `retrieval: search`, `used_chunks` the passages it read, `total_chunks` the
   scope's (the document's chunks with an order, the readable results, the collection's chunks).
   Every scope leaves out chunks without an order, so a citation can always be opened in the reader.
-  The panels name the chosen strategy under their scope line, an answer by a configuration says
+  The choice is one app-wide setting, made in *Settings* (also by a guest) or from a panel's
+  *Change* and remembered in this browser (`chatStrategyStore.ts`, key `semant.chat.strategy`);
+  the Chat Assistant page's selector is the same setting. The panels name the chosen strategy under their scope line, an answer by a configuration says
   so ("Answered by *name* from N passages it found, of the M here"), and a focused question
   answered with the chat's own strategy although a configuration was chosen says that too.
 
@@ -247,7 +249,9 @@ A contextual chat streams one JSON object per line (`features/chat/schemas.py`):
 - `error`: `too_large`, `refused` or `failed`, with a message safe to show.
 
 A stream without `end` or `error` was interrupted. `[docN]` is numbered per request; the panel
-relabels cited chunks as `S1`, `S2`… for the whole conversation. Earlier answers go back with the
+relabels cited chunks as `S1`, `S2`… for the whole conversation. In the Chat assistant, selecting
+a citation or source shows the source and marks every citation of it without scrolling the
+conversation; opening its document is a separate action. Earlier answers go back with the
 chunk ids their citations referred to; the server renumbers them for the new request and removes
 citations of chunks it does not give the model.
 
