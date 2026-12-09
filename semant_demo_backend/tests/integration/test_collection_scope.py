@@ -15,7 +15,7 @@ from semant_demo.features.chat.collection_evidence import StoreFacts
 from semant_demo.features.chat.plan_once import DocumentFilter, parse_plan
 from semant_demo.features.search import service
 from semant_demo.features.search.schemas import SearchType
-from semant_demo.features.search.scoped import CollectionRetriever, Narrowing, ScopedChunkRetriever
+from semant_demo.features.search.scoped import Narrowing, ScopedChunkRetriever, ScopeRetriever
 from semant_demo.features.user_collections.access import AuthenticationRequired, ResourceNotFound
 from tests.integration.test_results_scope import backends, keys_of, passages, update, user  # noqa: F401 (fixtures)
 
@@ -26,7 +26,7 @@ pytestmark = pytest.mark.integration
 def retriever(backends, documents, ids):  # noqa: F811
     """A retriever over the collection ``collection`` for ``principal``."""
     async def build(collection, principal):
-        return CollectionRetriever(documents, backends, await service.collection_scope(
+        return ScopeRetriever.of_collection(documents, backends, await service.collection_scope(
             backends, principal, ids.col[collection]))
     return build
 
@@ -36,8 +36,8 @@ async def test_a_search_ranks_only_the_collections_chunks(retriever, backends, c
     scope = (await retriever("chronicles", user(corpus, "owner"))).scope
 
     # "Požár" is only in chronicle_3, which is in "newspapers": never returned.
-    fire = await service.search_collection_passages(backends, scope, "Požár v roce 1850", mode=mode)
-    novak = await service.search_collection_passages(backends, scope, "hejtman Jan Novák", mode=mode)
+    fire = await service.search_scope_passages(backends, scope, "Požár v roce 1850", mode=mode)
+    novak = await service.search_scope_passages(backends, scope, "hejtman Jan Novák", mode=mode)
 
     assert set(keys_of(ids, fire)) <= {"chronicle_1", "chronicle_2", "letters_1", "letters_2"}
     assert keys_of(ids, novak)[0] == "chronicle_1"

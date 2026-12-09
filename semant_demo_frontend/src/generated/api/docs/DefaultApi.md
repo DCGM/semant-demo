@@ -4640,7 +4640,7 @@ example().catch(console.error);
 
 Rag Chat
 
-Streams the answer of the Chat assistant\&#39;s configuration &#x60;&#x60;rag_id&#x60;&#x60; to &#x60;&#x60;question&#x60;&#x60; (#932) as NDJSON chat events (&#x60;&#x60;features/chat/schemas.ChatEvent&#x60;&#x60;), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the &#x60;&#x60;rag&#x60;&#x60; feature before the stream (429).
+Streams the answer of the Chat assistant\&#39;s configuration &#x60;&#x60;rag_id&#x60;&#x60; to &#x60;&#x60;question&#x60;&#x60; (#932) as NDJSON chat events (&#x60;&#x60;features/chat/schemas.ChatEvent&#x60;&#x60;), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). &#x60;&#x60;rag_id&#x60;&#x60; &#x60;&#x60;standard&#x60;&#x60; (#991): the side chats\&#39; own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of &#x60;&#x60;context_chat&#x60;&#x60;, as in the side chats. A configuration is admitted as one AI operation of the &#x60;&#x60;rag&#x60;&#x60; feature. Either before the stream (429).
 
 ### Example
 

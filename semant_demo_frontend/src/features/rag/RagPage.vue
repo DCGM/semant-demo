@@ -243,7 +243,7 @@
 import { ref, nextTick, onMounted, onUpdated, watch } from 'vue'
 import { marked } from 'marked'
 import { uid, useQuasar } from 'quasar'
-import { useChatStrategyStore } from 'src/features/chat/chatStrategyStore'
+import { STANDARD, STANDARD_NAME, useChatStrategyStore } from 'src/features/chat/chatStrategyStore'
 import { RagChatRequestToJSON, type FeedbackSource, type RagRouteConfig, type SearchResultChunk } from 'src/generated/api'
 import { aiErrorMessage, createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quotaRefusalOf, reportAiOperation, useApi } from 'src/shared/api'
 import { useUserStore } from 'src/features/auth/userStore'
@@ -321,22 +321,27 @@ const selectedErrorTypes = ref<string[]>([])
 
 // ----------------------Load RAGs----------------------
 
-const NO_CONFIGURATION = 'No assistant configuration is available.'
+/** Standard as the selector lists it; it uses the conversation and has no Explain. */
+const STANDARD_CONFIG: RagRouteConfig = {
+  id: STANDARD,
+  name: STANDARD_NAME,
+  description: 'One planning call chooses passages of the public documents, then the answer. The cheapest.',
+  history: true,
+  explain: false,
+  webSearch: false
+}
 
 async function loadRagConfigs () {
   try {
     isLoadingRagConfigs.value = true
-    rags.value = await api.getAvalaibleRagConfigurationsApiRagConfigurationsGet()
-    if (rags.value.length > 0) {
-      // The app-wide AI chat strategy (#986) when it is one of these; Standard is not offered here.
-      selectedRAG.value = rags.value.find(rag => rag.id === chatStrategy.selected) ?? rags.value[0]
-    } else {
-      // Without a configuration nothing can be asked (the question box is disabled).
-      messages.value.push({ id: nextMessageId(), sender: 'AI', text: NO_CONFIGURATION })
-    }
+    // Standard (#991) first: the side chats' own strategy over the public documents, the default.
+    rags.value = [STANDARD_CONFIG, ...await api.getAvalaibleRagConfigurationsApiRagConfigurationsGet()]
   } catch (error) {
-    messages.value.push({ id: nextMessageId(), sender: 'AI', text: NO_CONFIGURATION })
+    // Standard answers without the configurations.
+    rags.value = [STANDARD_CONFIG]
   } finally {
+    // The app-wide AI chat strategy (#986) when it is offered here, otherwise Standard.
+    selectedRAG.value = rags.value.find(rag => rag.id === chatStrategy.selected) ?? STANDARD_CONFIG
     isLoadingRagConfigs.value = false
   }
 }
@@ -404,6 +409,7 @@ const sendMessage = async () => {
   if (userQuery === '' || isAiThinking.value || !selectedRAG.value) return
 
   const history = ragHistory(messages.value)
+  const ragId = selectedRAG.value.id
   messages.value.push({ id: nextMessageId(), sender: 'me', text: userQuery })
   newMessage.value = ''
   scrollToBottom()
@@ -419,7 +425,7 @@ const sendMessage = async () => {
 
   try {
     // The previous answers go back with the chunk ids they cite, never their text (#554).
-    await postNdjson('/rag/chat', RagChatRequestToJSON({ ragId: selectedRAG.value.id, question: userQuery, history }), {
+    await postNdjson('/rag/chat', RagChatRequestToJSON({ ragId, question: userQuery, history }), {
       signal: controller.signal,
       onValue: (value) => {
         const event = value as RagEvent
@@ -436,8 +442,9 @@ const sendMessage = async () => {
       return
     }
     const answer = citedAnswer(got.text, got.sources)
-    // A pipeline that found nothing to answer from.
-    const nothingFound = got.usedChunks === 0
+    // A pipeline that found nothing to answer from. Standard (#991) says so itself, or answers from
+    // the conversation: its text is kept.
+    const nothingFound = got.usedChunks === 0 && ragId !== STANDARD
     messages.value.push({
       id: nextMessageId(),
       sender: 'AI',

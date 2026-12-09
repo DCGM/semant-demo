@@ -17,8 +17,8 @@ the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
 | **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
-| **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
-| **Collection chat** (#247) | collection pages but Annotations (AI Chat panel; Annotations: a later PR of #247) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
+| **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public documents (also for a signed-in user); a pipeline may narrow by year, date and language | *Standard* (the default, #991): *plan once* over the public documents (below); or a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `context_chat` (Standard), `rag` (pipelines) |
+| **Collection chat** (#247) | collection pages but Annotations (AI Chat panel; the annotation workspace keeps its own chat, #679, #978) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
 
 Not chats, but related:
 
@@ -89,7 +89,8 @@ Rules every chat follows:
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
-| Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant |
+| Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant's pipelines |
+| Public documents, searchable (#991) | public documents' chunks, searched and read by id without the caller's rights (a signed-in user reads what a guest reads); a hit's neighbours from its public document | `public_scope`, `search_scope_passages`, `read_scope_contexts` (`ScopeRetriever.of_public`; the same functions and retriever as a collection's) | Chat assistant's Standard |
 
 ### Search chat: results, evidence, context and citations
 
@@ -148,7 +149,7 @@ How a chat chooses the passages it answers from.
   `After:` text of its result, so citing it cites the result. Budget
   `SEARCH_CHAT_EVIDENCE_TOKENS`, history `SEARCH_CHAT_HISTORY_TOKENS`.
   The collection chat (#247, `collection_evidence.py`) plans the same way over a whole collection
-  (`CollectionRetriever`: its chunks after a read check, never the rest of the corpus): `search`
+  (`ScopeRetriever.of_collection`: its chunks after a read check, never the rest of the corpus): `search`
   (queries within the collection, the last answer's cited chunks first, checked when read, one
   neighbour on each side) or `none`, and besides `facts` (user decision, 2026-12-07, instead of
   ADR 0012's model tools): `stats` (the collection's counts), `tags` (at most 100, by name, each
@@ -161,6 +162,16 @@ How a chat chooses the passages it answers from.
   passages leave (they are read within half of it), so only passages are cited. The `end` event lists the facts given
   (`facts`; a section left out for room is not listed); `retrieval` is `search` when the plan
   searched (also when nothing was found) and null when it read no passages. The members are never given to the model (ADR 0012).
+  The Chat assistant's *Standard* (#991, `corpus_evidence.py`) plans the same way over the public
+  documents (`ScopeRetriever.of_public`): `search` only (one to three queries, a query in Czech added for a
+  question in another language; the cited chunks of the last answer with sources first, checked when
+  read, one neighbour on each side). An answer that used no passages is shown as the model wrote it. The passages are framed as the collection chat's. The library's size
+  is not counted, so `total_chunks` is the passages given (as for the pipelines). The cited
+  passages are read again by id after the answer (`read_public_chunks`) and sent with their
+  `passage`, which the page lists; one no longer public goes without it. Budget
+  `ASSISTANT_CHAT_EVIDENCE_TOKENS`, history `ASSISTANT_CHAT_HISTORY_TOKENS`; one `context_chat`
+  operation, as in the side chats (user decision for #991: the same model and limits wherever
+  Standard answers).
 - **Selection first.** With a selection or open annotation, its chunks and two neighbours on each
   side are read first; the plan fills the rest of the budget.
 - **Summary.** The summarizer's configured prompt over a fixed set (Search: the chat's first 20
@@ -222,10 +233,10 @@ A contextual chat streams one JSON object per line (`features/chat/schemas.py`):
 
 - `delta`: a piece of the answer's text;
 - `sources`: the cited chunks (`citation`, `chunk_id`, `document_id`, `order`, pages), sent also
-  before an error, so a partial answer keeps its citations. The Chat assistant sends every
-  passage its pipeline answered from, cited or not (each with its `passage`), so the page lists
+  before an error, so a partial answer keeps its citations. The Chat assistant's pipelines send
+  every passage they answered from, cited or not (each with its `passage`), so the page lists
   them all and a follow-up starts from them all; a web result has `origin: web`, `url` and
-  `title`;
+  `title`. Its Standard sends the cited ones, each with its `passage` (#991);
 - `end`: `coverage` (`all`, `part`, `retrieved`), `used_chunks`, `total_chunks`, how the
   passages were chosen (`retrieval`, `focus`) and, for a RAG pipeline, its configuration
   (`strategy`);
@@ -317,7 +328,10 @@ direction agreed so far (2026-12-03):
 4. The side-panel chats answer with a configuration the user chose (#986): one app-wide setting,
    chosen in *Settings* (also by a guest) or from a panel's *Change*, remembered per browser, sent as
    `strategy`; the Chat Assistant page's selector is the same setting ([RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md)).
+5. The Chat Assistant page answers with Standard too (#991, its default): the side chats' *plan
+   once* over the public documents (`rag_id: "standard"`). All the AI chats then share one
+   implementation; only the scope differs.
 
-Related: the annotation workspace chat (#679; to be joined with the collection chat, a later PR of
-#247), authenticated MCP
+Related: the annotation workspace chat (#679, #978; kept separate from the collection chat, see
+#938), authenticated MCP
 (#845), summaries research (#357).
