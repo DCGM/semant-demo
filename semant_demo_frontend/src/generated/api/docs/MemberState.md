@@ -1,7 +1,7 @@
 
 # MemberState
 
-What became of an annotation of a fixed selection since it was saved (#825).
+What became of an annotation of a fixed selection since it was selected (#825).
 
 ## Properties
 

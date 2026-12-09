@@ -32,6 +32,7 @@ export function useSavedFilterDialogs () {
   return {
     run,
     saveAs () {
+      if (!saved.savable) return
       const active = saved.active
       askName(active ? 'Save as a new saved filter' : 'Save current filters', active ? `${active.name} (copy)` : '', 'Save',
         name => run(() => saved.saveAs(name), `Saved “${name}”.`))

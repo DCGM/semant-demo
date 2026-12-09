@@ -273,6 +273,25 @@ describe('the statistics panel of the annotations sidebar', () => {
     wrapper.unmount()
   })
 
+  it('counts nothing while a fixed selection is open and leaves the Statistics view for the list (#825)', async () => {
+    const { wrapper, router, sidebar } = await mountPage('?view=statistics')
+    const store = useConcordanceStore()
+    const before = reads().length // the Statistics view's own read
+    store.fixed = 'f1' // what opening a fixed selection sets
+    sidebar.open = true
+    await flushPromises()
+    expect(router.currentRoute.value.query.view).toBeUndefined()
+    expect(q('statistics-sidebar-unavailable')?.textContent).toContain('not a fixed selection')
+    expect(q('statistics-sidebar-total')).toBeNull()
+    expect(reads()).toHaveLength(before)
+    expect(q('annotations-view-statistics')?.getAttribute('title')).toContain('close it to see them')
+    store.fixed = null
+    await flushPromises()
+    expect(q('statistics-sidebar-unavailable')).toBeNull()
+    expect(reads()).toHaveLength(before + 1)
+    wrapper.unmount()
+  })
+
   it('says a failed read is an error with Retry, never zeros', async () => {
     failStatistics = true
     const { wrapper, sidebar } = await mountPage()

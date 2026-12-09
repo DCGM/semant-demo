@@ -243,9 +243,11 @@ export const useConcordanceStore = defineStore('concordance', () => {
   const shownAttributeIds = ref<string[]>([])
   /** The fixed selection the list shows (#825) instead of the filters' matches; null otherwise. */
   const fixed = ref<string | null>(null)
-  /** Its annotations and what became of each since it was saved; null until read. */
+  /** Its annotations and what became of each since it was selected; null until read. */
   const fixedMembers = shallowRef<FixedSelectionMembers | null>(null)
   const fixedMembersError = ref<string | null>(null)
+  /** Why the open fixed selection was left on its own (deleted meanwhile); the page tells it once. */
+  const fixedGone = ref<string | null>(null)
   /** Listed rows that a review made here took out of the filters (#690): they stay where they
    * are, at their new state, until the query is read again (filters, page, sort, Refresh). */
   const unmatched = ref<Set<string>>(new Set())
@@ -470,6 +472,9 @@ export const useConcordanceStore = defineStore('concordance', () => {
       if (!applies() || isAbortError(e)) return
       page.value = null
       const status = errorStatus(e)
+      // Gone or unreadable meanwhile (or the sort attribute was deleted): the members' read tells
+      // which, and leaves a fixed selection that is no longer there.
+      if (fixed.value && (status === 404 || status === 400)) void loadFixedMembers()
       // A ranked query is refused with a message of its own: no vector of the source (400), no
       // embedding service (503); so is a sort this store cannot give (503: no sort keys or
       // attributes, #666; 404: the sort attribute was deleted).
@@ -740,7 +745,18 @@ export const useConcordanceStore = defineStore('concordance', () => {
       fixedMembers.value = result
       await loadShown()
     } catch (e) {
-      if (applies()) fixedMembersError.value = await apiErrorMessage(e, 'Failed to read the annotations of the fixed selection.')
+      if (!applies()) return
+      const status = errorStatus(e)
+      if (status === 404 || status === 400) {
+        // Deleted by someone else, or no longer readable: back to the collection's filters.
+        fixedGone.value = status === 404
+          ? 'The fixed selection was deleted (or is no longer available to you); the list shows the collection again.'
+          : await apiErrorMessage(e, 'The fixed selection cannot be opened; the list shows the collection again.')
+        leaveFixed()
+        await Promise.all([load(), loadShown()])
+        return
+      }
+      fixedMembersError.value = await apiErrorMessage(e, 'Failed to read the annotations of the fixed selection.')
     }
   }
 
@@ -903,6 +919,7 @@ export const useConcordanceStore = defineStore('concordance', () => {
     fixed,
     fixedMembers,
     fixedMembersError,
+    fixedGone,
     fixedExisting,
     openFixed,
     leaveFixed,

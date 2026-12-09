@@ -94,7 +94,7 @@
         data-testid="annotations-view"
         :options="[
           { value: 'list', label: 'List', icon: 'view_list', attrs: { 'data-testid': 'annotations-view-list' } },
-          { value: 'statistics', label: 'Statistics', icon: 'bar_chart', disable: !!store.fixed && !statisticsView, attrs: { 'data-testid': 'annotations-view-statistics', title: store.fixed ? 'Statistics count the filters\' matches, not a fixed selection' : undefined } }
+          { value: 'statistics', label: 'Statistics', icon: 'bar_chart', disable: !!store.fixed, attrs: { 'data-testid': 'annotations-view-statistics', title: store.fixed ? FIXED_NO_STATISTICS : undefined } }
         ]"
         @update:model-value="showView"
       />
@@ -500,7 +500,8 @@
       <AnnotationStatisticsSidebar
         :collection-id="collectionId"
         :filters="store.filters"
-        :active="visible && !sidebarSettling"
+        :active="visible && !sidebarSettling && !store.fixed"
+        :unavailable="store.fixed ? FIXED_NO_STATISTICS : null"
         :refresh="statisticsRefresh"
         :tags="tags"
         :documents="store.documents"
@@ -629,10 +630,22 @@ const statisticsRefresh = ref(0)
 /** Annotations changed here (a review, undo, boundary edit or attribute assignment): the menus'
  * counts and, when shown, the statistics are read again. */
 function countsChanged () {
+  // What became of the open fixed selection's annotations, and their versions, changed too (#825).
+  if (store.fixed) void store.loadFixedMembers()
   void store.loadFacets()
   statisticsRefresh.value++
   if (statisticsView.value) void loadStatistics()
 }
+/** Statistics count the whole collection's filter matches, never a fixed selection (#825). */
+const FIXED_NO_STATISTICS = 'Statistics count the whole collection, not a fixed selection; close it to see them'
+// Opening a fixed selection shows its list: the statistics view would count the collection.
+watch(() => store.fixed, fixed => { if (fixed && statisticsView.value) showView('list') }, { immediate: true })
+// The open fixed selection was deleted meanwhile: say so once (#825 review).
+watch(() => store.fixedGone, message => {
+  if (!message) return
+  $q.notify({ type: 'warning', message })
+  store.fixedGone = null
+})
 function showView (view: 'list' | 'statistics') {
   void router.push({ query: view === 'statistics' ? { view } : {} })
 }
@@ -706,7 +719,7 @@ const unsortableText = computed(() => unsortableLabel(store.page?.unsortable, st
 /** Proximity (#333): what could not be compared for lack of current positions. */
 const proximityText = computed(() => proximityLabel(store.page?.proximity))
 
-/** Rows of the open fixed selection changed since it was saved (#825). */
+/** Rows of the open fixed selection changed since they were selected (#825). */
 const changedIds = computed(() => new Set(store.fixed
   ? (store.fixedMembers?.members ?? []).filter(m => m.state === MemberState.changed).map(m => m.id)
   : []))

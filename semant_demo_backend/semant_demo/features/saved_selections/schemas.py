@@ -151,10 +151,10 @@ class SavedSelection(BaseModel):
 
 
 class MemberState(str, Enum):
-    """What became of an annotation of a fixed selection since it was saved (#825)."""
+    """What became of an annotation of a fixed selection since it was selected (#825)."""
     unchanged = "unchanged"
     changed = "changed"
-    """Edited, reviewed, retagged or given other attribute values since it was saved: it is listed
+    """Edited, reviewed, retagged or given other attribute values since it was selected: it is listed
     as it is now (its saved values were never kept)."""
     deleted = "deleted"
     """No longer an annotation of the collection."""

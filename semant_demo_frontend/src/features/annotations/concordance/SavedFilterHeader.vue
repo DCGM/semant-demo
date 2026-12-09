@@ -14,7 +14,7 @@
         </span>
         <span v-else-if="members" class="saved-filter-header__status text-grey-8" aria-live="polite" data-testid="fixed-selection-summary">
           {{ summary }}
-          <span v-if="members.changed" class="saved-filter-header__changed" data-testid="fixed-selection-changed">· {{ members.changed }} changed since saved</span>
+          <span v-if="members.changed" class="saved-filter-header__changed" data-testid="fixed-selection-changed">· {{ members.changed }} changed since selected</span>
         </span>
         <q-btn
           v-if="members?.deleted"
@@ -23,7 +23,7 @@
         >
           <q-menu anchor="bottom right" self="top right">
             <q-list dense class="saved-filter-header__deleted" data-testid="fixed-selection-deleted-list">
-              <q-item-label header>Deleted since the selection was saved: they stay in it, but nothing of them can be shown</q-item-label>
+              <q-item-label header>Deleted since they were selected: they stay in the selection, but nothing of them can be shown</q-item-label>
               <q-item v-for="m in deletedMembers" :key="m.id" data-testid="fixed-selection-deleted-item">
                 <q-item-section side><q-icon name="block" size="xs" color="negative" /></q-item-section>
                 <q-item-section><q-item-label class="saved-filter-header__id">Annotation {{ m.id }}</q-item-label></q-item-section>
@@ -65,8 +65,9 @@
         <q-tooltip max-width="22rem">
           <template v-if="fixed">
             A fixed selection lists exactly the annotations that were saved, as they are now, and marks those changed
-            or deleted since. It is not a snapshot of their values: only an exported file keeps the values as they were.
-            Filters do not apply to it; changing one leaves it for the whole collection.
+            or deleted since they were selected. It is not a snapshot of their values: only an exported file keeps the
+            values as they were. Filters and statistics do not apply to it; changing a filter leaves it for the whole
+            collection.
           </template>
           <template v-else>A live filter lists the annotations that match its filters now, also those added since it was saved.</template>
         </q-tooltip>

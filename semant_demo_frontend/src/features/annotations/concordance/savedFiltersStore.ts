@@ -43,8 +43,9 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
   /** Find similar is never saved (its source is one annotation), so it always counts as a change. */
   const modified = computed(() => !!active.value?.query &&
     (!!concordance.filters.similarTo || !sameQuery(current.value, active.value.query)))
-  /** The current filters can be saved: not while Find similar ranks by a source annotation. */
-  const savable = computed(() => !concordance.filters.similarTo)
+  /** The current filters can be saved: not while Find similar ranks by a source annotation, nor while
+   * a fixed selection is listed (its filters are not what the list shows, #825). */
+  const savable = computed(() => !concordance.filters.similarTo && !concordance.fixed)
 
   function keep (selection: SavedSelection) {
     items.value = [...items.value.filter(s => s.id !== selection.id), selection].sort(byName)
@@ -94,7 +95,8 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
   }
 
   /** Saves the workspace selection as a new fixed selection (#825): its annotations at the versions
-   * they were selected at. The workspace stays as it is. */
+   * they were selected at, so a change made before saving still counts as a change since selected.
+   * The workspace stays as it is. */
   async function saveSelection (name: string) {
     const members = [...selection.ids].map(id => ({
       id, editVersion: selection.versionOf(id), attributeVersion: selection.attributeVersionOf(id)
@@ -108,6 +110,7 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
 
   /** Saves the current filters as a new live filter, which becomes the active one. */
   async function saveAs (name: string) {
+    if (!savable.value) return
     const created = await write(collectionId => api.createSavedSelectionApiUserCollectionsCollectionIdSavedSelectionsPost({
       collectionId, postSavedSelection: { name, query: current.value }
     }), 'The filters could not be saved.')

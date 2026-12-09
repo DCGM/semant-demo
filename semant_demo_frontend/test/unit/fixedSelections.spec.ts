@@ -173,6 +173,47 @@ describe('fixed selections store', () => {
     expect(store.activeId).toBeNull()
     expect(store.items).toEqual([])
   })
+
+  it('cannot save a live filter while a fixed selection is open', async () => {
+    const { store, concordance, server } = await opened()
+    expect(store.savable).toBe(true)
+    await store.open(store.items[0]!)
+    expect(store.savable).toBe(false)
+    await store.saveAs('Would be the whole collection')
+    expect(server.requests.some(r => r.method === 'POST' && r.path === base)).toBe(false)
+    await store.close()
+    expect(concordance.fixed).toBeNull()
+    expect(store.savable).toBe(true)
+  })
+
+  it('refreshes what became of its annotations on request', async () => {
+    let changed = 1
+    const { store, concordance, server } = await opened({
+      [`GET ${base}/f1/members`]: () => [{ ...MEMBERS, changed }]
+    })
+    await store.open(store.items[0]!)
+    changed = 2
+    const before = server.requests.filter(r => r.path.endsWith('/members')).length
+    await concordance.loadFixedMembers()
+    expect(server.requests.filter(r => r.path.endsWith('/members')).length).toBe(before + 1)
+    expect(concordance.fixedMembers?.changed).toBe(2)
+  })
+
+  it('closes a fixed selection deleted elsewhere and says so', async () => {
+    let gone = false
+    const missing = (answer: unknown): [unknown, number?] => gone ? [{ detail: 'Not found' }, 404] : [answer]
+    const { store, concordance } = await opened({
+      [`GET ${base}/f1/members`]: () => missing(MEMBERS),
+      [`GET ${base}/f1/annotations`]: () => missing({ rows: [], total: 3, offset: 0, limit: 50 })
+    })
+    await store.open(store.items[0]!)
+    gone = true
+    await concordance.load()
+    await flushPromises()
+    expect(concordance.fixed).toBeNull()
+    expect(concordance.fixedGone).toContain('deleted')
+    expect(store.active).toBeNull()
+  })
 })
 
 describe('fixed selection header, menu and rows', () => {
@@ -208,7 +249,7 @@ describe('fixed selection header, menu and rows', () => {
     await wrapper.vm.$nextTick()
     const find = (id: string) => wrapper.find(`[data-testid="${id}"]`)
     expect(find('saved-filter-kind').text()).toBe('Fixed')
-    expect(find('fixed-selection-summary').text()).toBe('3 of 4 annotations · 1 changed since saved')
+    expect(find('fixed-selection-summary').text()).toBe('3 of 4 annotations · 1 changed since selected')
     expect(find('fixed-selection-deleted').text()).toContain('1 deleted')
     expect(find('saved-filter-status').exists()).toBe(false) // never "unsaved changes"
     expect(find('saved-filter-save-as').exists()).toBe(false)
