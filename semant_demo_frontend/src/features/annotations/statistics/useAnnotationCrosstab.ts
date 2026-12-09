@@ -9,7 +9,9 @@ import { crosstabRequest, transposed, type CrosstabDimension } from './crosstab'
  * collection, the query or the dimensions change (not the sort order); nothing while `collectionId`
  * is null (the view is not shown) or the query is ranked (a top k is not cross-tabulated). A newer
  * query, another collection or a sign-out drops a late answer; a failed read is an error (the server's
- * reason for a refusal), never zeros. Swapping rows and columns transposes the last answer, without a read.
+ * reason for a refusal), never zeros. Swapping rows and columns transposes the last answer, without a read,
+ * only while it is current: leaving the view (a review there changes the counts unseen) or starting a read
+ * (a refresh after a review, another query) drops it, so a pending or failed read is never covered by it.
  */
 export function useAnnotationCrosstab (collectionId: Ref<string | null>, filters: Ref<ConcordanceFilters>,
   rows: Ref<CrosstabDimension | null>, columns: Ref<CrosstabDimension | null>) {
@@ -20,7 +22,7 @@ export function useAnnotationCrosstab (collectionId: Ref<string | null>, filters
   const crosstab = shallowRef<AnnotationCrosstab | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
-  /** The last answer and its query without the dimensions: swapping them transposes it, no read. */
+  /** The current answer and its query without the dimensions: swapping them transposes it, no read. */
   let last: { query: string, result: AnnotationCrosstab } | null = null
 
   async function load () {
@@ -33,6 +35,7 @@ export function useAnnotationCrosstab (collectionId: Ref<string | null>, filters
     if (!id || !r || !c || r === c || filters.value.mode !== RetrievalMode.lexical) {
       crosstab.value = null
       error.value = null
+      last = null
       return
     }
     const query = JSON.stringify([id, queryOf()])
@@ -42,6 +45,7 @@ export function useAnnotationCrosstab (collectionId: Ref<string | null>, filters
       error.value = null
       return
     }
+    last = null // the counts are being read again: an answer of before is not transposed meanwhile
     const isCurrent = requests.capture()
     const inSession = captureSession()
     const applies = () => isCurrent() && inSession()

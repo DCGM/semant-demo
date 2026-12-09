@@ -287,6 +287,20 @@ query's own restrictions plus confirmed status, the attribute's applicable tags 
 whose current tag the attribute applies to; values kept after the attribute stopped applying
 (#500) are a different population, shown only on request and without shares.
 
+A **cross-tabulation** (#820) is a distribution broken down by a second dimension: every
+statistics card has *Break down…*, and a distribution's detail
+(`?view=statistics&dimension=<d>`, also `attribute:<id>`) has *Break down by* (`&by=<d>`).
+`POST annotations/crosstab` counts the lexical query (ranked queries are refused) by both values
+at once, with each axis's Missing line, margins and total. With an attribute among the
+dimensions the population is the attribute statistics' one above. A tag, status or attribute
+dimension is the outer one, and the other is counted over the query narrowed to each of its
+values, so every cell is exact, also for multi-valued attributes. Each axis shows at most 50
+values with most annotations (the rest reported as `truncated`), and an inner attribute counts
+only its shown values, so one request makes at most about 50 × 51 counts. Swapping rows and
+columns transposes the current answer without a read; counts changed by a review, undo,
+boundary edit or assignment are read again. A cell, line or total lists exactly its annotations
+where the list's filters can express them; otherwise it is not a link.
+
 ### Selection, review and undo
 
 - **Selection** (#459) is a fixed set of annotation ids, never a live query: *Select all

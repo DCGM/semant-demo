@@ -125,15 +125,21 @@ async def _by_document(store: service.AnnotationStore, cid: UUID, name: str, sco
 
 
 async def _by_attribute(store: service.AnnotationStore, cid: UUID, facet: str, scope: _Scope, attribute,
-                        limiter: asyncio.Semaphore, statistics: bool = False, inapplicable: bool = True) -> Facet:
+                        limiter: asyncio.Semaphore, statistics: bool = False, inapplicable: bool = True,
+                        only: "set[str] | None" = None) -> Facet:
     """Approved annotations holding each value of the attribute (as the attribute filter matches), and
     of them those whose current tag the attribute no longer applies to (#500). An annotation holding
     several values counts once under each.
 
     ``statistics`` (#819) adds the applicable-only population the accepted-value statistics count:
     ``eligible`` (approved annotations of a tag the attribute applies to), ``with_value`` (of them, those
-    with at least one value) and ``assignments`` (their values, one per annotation and value)."""
+    with at least one value) and ``assignments`` (their values, one per annotation and value).
+
+    ``only`` counts just those values (their ids as text), for a caller that shows no other: a
+    cross-tabulation's lines (#820) count the at most ``MAX_CROSSTAB_VALUES`` values shown, not every one
+    of up to ``MAX_VALUES_PER_ATTRIBUTE``. Not with ``statistics``."""
     query, documents = scope.query, scope.document_ids
+    defined = attribute.values if only is None else [d for d in attribute.values if str(d.id) in only]
 
     async def count(q: AnnotationQuery) -> int:
         async with limiter:
@@ -168,9 +174,9 @@ async def _by_attribute(store: service.AnnotationStore, cid: UUID, facet: str, s
 
     unassigned = query.model_copy(update={"attribute_unassigned": [*query.attribute_unassigned, attribute.id]})
     extra = (eligible(), with_value()) if statistics else ()
-    answers = await asyncio.gather(*(value(v) for v in attribute.values), count(unassigned), *extra)
-    values, (missing, *rest) = answers[:len(attribute.values)], answers[len(attribute.values):]
-    shown = [v for v, d in zip(values, attribute.values) if v.count or not d.retired]
+    answers = await asyncio.gather(*(value(v) for v in defined), count(unassigned), *extra)
+    values, (missing, *rest) = answers[:len(defined)], answers[len(defined):]
+    shown = [v for v, d in zip(values, defined) if v.count or not d.retired]
     result = Facet(facet=facet, values=shown, missing=missing, total=scope.total)
     if statistics:
         result.eligible, result.with_value = rest

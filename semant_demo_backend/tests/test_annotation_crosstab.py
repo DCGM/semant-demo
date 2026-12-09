@@ -28,6 +28,9 @@ SIZE = UUID("00000000-0000-4000-8000-0000000000a2")
 """Single-valued, applies to every tag."""
 RED, GREEN, OLD = (UUID(f"00000000-0000-4000-8000-0000000000c{i}") for i in range(3))
 BIG, SMALL = (UUID(f"00000000-0000-4000-8000-0000000000d{i}") for i in range(2))
+WIDE = UUID("00000000-0000-4000-8000-0000000000a3")
+"""Single-valued, applies to every tag, with 200 defined values (``MAX_VALUES_PER_ATTRIBUTE``)."""
+WIDE_VALUES = [UUID(f"00000000-0000-4000-8000-000000001{i:03d}") for i in range(200)]
 
 
 class Attributes:
@@ -39,10 +42,13 @@ class Attributes:
         if attribute_id == SIZE:
             values = [SimpleNamespace(id=BIG, retired=False), SimpleNamespace(id=SMALL, retired=False)]
             return SimpleNamespace(id=SIZE, values=values, all_tags=True, tag_ids=[])
+        if attribute_id == WIDE:
+            values = [SimpleNamespace(id=v, retired=False) for v in WIDE_VALUES]
+            return SimpleNamespace(id=WIDE, values=values, all_tags=True, tag_ids=[])
         return None
 
 
-ATTRIBUTES = {COLOR: (False, [TAG]), SIZE: (True, [])}
+ATTRIBUTES = {COLOR: (False, [TAG]), SIZE: (True, []), WIDE: (True, [])}
 DIMENSIONS = ["tag", "type", "document", "year", "library", "language", f"attribute:{COLOR}", f"attribute:{SIZE}"]
 
 
@@ -249,3 +255,35 @@ async def test_lines_reuse_the_population_documents_and_keep_its_document_filter
     assert filtered.total == listed.total
     assert {key: n for key, n in as_dict(filtered).items()} == {(str(BIG), "ces"): 1, (str(SMALL), "ces"): 1}
     assert result.total == 8
+
+
+async def test_an_untruncated_tag_axis_counts_the_annotations_without_a_tag(populated):
+    """The review of #915: with every tag shown, the No tag line is the margins less the tag lines."""
+    populated.spans.rows[0].tagId = None
+    request = AnnotationCrosstabRequest(rows="tag", columns=f"attribute:{COLOR}")
+    result = await tabulate(populated, request.rows, request.columns)
+    assert result.rows.truncated == 0 and None not in result.cells[-1]
+    total, cells = expected(populated.spans.rows, request)
+    assert result.total == total and as_dict(result) == cells
+
+
+async def test_a_line_counts_only_the_shown_values_of_a_large_attribute(populated, monkeypatch):
+    """The review of #915: a breakdown by an attribute with 200 values counts its values once for the margin,
+    and in each line only the values shown that annotations hold, not every defined value."""
+    for i, r in enumerate(populated.spans.rows):
+        r.attributeValues = [codec.encode(WIDE, WIDE_VALUES[i % 3])]
+    calls: list = []
+    count_rows = populated.spans.count_rows
+
+    async def counted(cid, query, document_ids=None):
+        calls.append(query)
+        return await count_rows(cid, query, document_ids)
+    monkeypatch.setattr(populated.spans, "count_rows", counted)
+    request = AnnotationCrosstabRequest(rows="tag", columns=f"attribute:{WIDE}")
+    result = await tabulate(populated, request.rows, request.columns)
+    total, cells = expected(populated.spans.rows, request)
+    assert result.total == total and as_dict(result) == cells
+    in_lines = [q for q in calls if q.holds_value and len(q.tag_ids or []) == 1]
+    assert {q.holds_value for q in in_lines} == {codec.encode(WIDE, v) for v in WIDE_VALUES[:3]}
+    assert len(in_lines) <= 2 * 3  # two tag lines, three values held (not 2 x 200)
+    assert len(calls) <= 201 + 12  # the margin's 200 values and Not assigned, then a few per line
