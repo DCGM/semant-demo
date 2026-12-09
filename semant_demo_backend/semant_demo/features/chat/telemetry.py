@@ -11,6 +11,7 @@ from time import perf_counter
 from typing import Literal, Protocol
 
 from semant_demo.adapters.llm.gateway import OperationScope
+from semant_demo.adapters.llm.usage import LlmOperation
 from semant_demo.core.request_context import current_request_id
 from semant_demo.features.chat.schemas import ChatDeltaEvent, ChatEndEvent, ChatErrorEvent, ChatEvent, \
     ChatSourcesEvent
@@ -94,8 +95,10 @@ def _log(chat: ChatKind, strategy: str, outcome: str, duration: float, first_del
             extra.update({"chat.calls": ended.started_calls, "chat.finished_calls": ended.finished_calls,
                           "chat.input_tokens": sum(c.input_tokens or 0 for c in ended.calls),
                           "chat.output_tokens": sum(c.output_tokens or 0 for c in ended.calls),
-                          "chat.cost_usd": round(ended.cost_usd, 8),
                           "chat.unknown_cost_calls": ended.unknown_cost_calls})
+            cost = _known_cost(ended)
+            if cost is not None:
+                extra["chat.cost_usd"] = round(cost, 8)
         request_id = current_request_id.get()
         if request_id is not None:
             extra["request.id"] = request_id
@@ -106,10 +109,18 @@ def _log(chat: ChatKind, strategy: str, outcome: str, duration: float, first_del
 
 def _record(metrics: ChatMetrics, chat: ChatKind, strategy: str, outcome: str, duration: float,
             first_delta: float | None, operation: OperationScope) -> None:
-    ended = operation.ended
     try:
+        ended = operation.ended
         metrics.record_chat_answer(
             attributes={"kind": chat, "strategy": strategy, "outcome": outcome}, duration_seconds=duration,
-            first_text_seconds=first_delta, cost_usd=ended.cost_usd if ended is not None else None)
+            first_text_seconds=first_delta, cost_usd=_known_cost(ended) if ended is not None else None)
     except Exception:
         logger.exception("Failed to record chat answer metrics")
+
+
+def _known_cost(operation: LlmOperation) -> float | None:
+    """The summed known cost of the finished calls; None when calls finished and none had a known
+    cost (an unpriced tier), so an unknown cost is never reported as zero."""
+    if operation.finished_calls and operation.unknown_cost_calls == operation.finished_calls:
+        return None
+    return operation.cost_usd

@@ -177,7 +177,7 @@ async def test_an_answer_is_recorded_in_the_metrics_by_kind_strategy_and_outcome
     assert answer["cost_usd"] == 0.0031 and answer["first_text_seconds"] <= answer["duration_seconds"]
 
 
-async def test_a_left_answer_without_an_ended_operation_records_no_cost():
+async def test_an_error_answer_without_an_ended_operation_records_no_cost():
     metrics = RecordingMetrics()
 
     async def events():
@@ -189,3 +189,40 @@ async def test_a_left_answer_without_an_ended_operation_records_no_cost():
     [answer] = metrics.answers
     assert (answer["attributes"]["outcome"], answer["cost_usd"], answer["first_text_seconds"]) == (
         "too_large", None, None)
+
+
+async def test_a_stream_closed_by_the_client_is_recorded_as_left():
+    metrics = RecordingMetrics()
+    stream = logged_events(answered(), chat="document", strategy="standard", operation=ended_operation(),
+                           started=perf_counter(), metrics=metrics)
+
+    await anext(stream)
+    await stream.aclose()
+
+    [answer] = metrics.answers
+    assert answer["attributes"]["outcome"] == "left" and answer["first_text_seconds"] is not None
+
+
+async def test_an_answer_whose_calls_have_no_known_cost_records_no_cost(caplog):
+    caplog.set_level(logging.INFO)
+    metrics = RecordingMetrics()
+    operation = ended_operation()
+    operation.ended.cost_usd, operation.ended.unknown_cost_calls = 0.0, 2
+
+    await drain(logged_events(answered(), chat="search", strategy="standard", operation=operation,
+                              started=perf_counter(), metrics=metrics))
+
+    assert metrics.answers[0]["cost_usd"] is None
+    line = finished_line(caplog).__dict__
+    assert "chat.cost_usd" not in line and line["chat.unknown_cost_calls"] == 2
+
+
+async def test_metrics_never_break_the_stream_off(caplog):
+    class Broken:
+        def record_chat_answer(self, **figures):
+            raise RuntimeError("exporter down")
+
+    events = await drain(logged_events(answered(), chat="search", strategy="standard",
+                                       operation=SimpleNamespace(), started=perf_counter(), metrics=Broken()))
+
+    assert len(events) == 4 and "Failed to record chat answer metrics" in caplog.text
