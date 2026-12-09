@@ -133,6 +133,6 @@ dataset, export when nobody is annotating.
 The collection's chunks are found through its documents (a document is linked to the
 collection when one of its chunks is added). A chunk linked to the collection whose document
 link failed to be written is not listed as a member; it appears only if an annotation needs it,
-with `in_collection: false`. A collection with more than 10,000 documents, or a document with
-more than 10,000 chunks in the collection, ends the download unfinished (an invalid ZIP)
-instead of being cut short.
+with `in_collection: false`. A document may have any number of chunks in the collection
+(#939). A collection with more than 10,000 documents ends the download unfinished (an invalid
+ZIP) instead of being cut short.
