@@ -6,10 +6,12 @@ import type { RouteLocationRaw } from 'vue-router'
  * entry resolves in the bundled manual, so renaming an article or heading cannot silently
  * break a page's link. Add an entry when a page links to a new article (#876).
  */
-export type HelpTopic = 'documentSearch'
+export type HelpTopic = 'documentSearch' | 'collections' | 'annotations'
 
 export const HELP_TOPICS: Record<HelpTopic, { article: string, section: string | null }> = {
-  documentSearch: { article: 'search', section: null }
+  documentSearch: { article: 'search', section: null },
+  collections: { article: 'collections', section: null },
+  annotations: { article: 'annotations', section: null }
 }
 
 /** The Help route of an article and optional section. */
