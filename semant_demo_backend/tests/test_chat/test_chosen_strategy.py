@@ -64,6 +64,31 @@ async def test_a_hyde_query_is_embedded_as_a_document():
     assert embeddings.calls == [("document", "Hypotetický úryvek")]
 
 
+async def test_a_long_or_blank_query_is_cut_or_finds_nothing_rather_than_failing():
+    chunks = FakeChunks([chunk("A")])
+    scoped = retriever(chunks)
+
+    blank = await scoped.search("   ", limit=5)
+    await scoped.search("x" * 4000, limit=500)
+
+    assert blank == []
+    [ranking] = chunks.queries
+    assert (len(ranking.text), ranking.limit) == (search_service.MAX_TEXT_QUERY_LENGTH,
+                                                  search_service.MAX_DOCUMENT_SEARCH_RESULTS)
+
+
+async def test_a_document_scope_leaves_out_chunks_without_an_order():
+    ordered, unordered = chunk("A"), chunk("B")
+    unordered.order = None
+    chunks = FakeChunks([ordered, unordered])
+    scoped = ScopedChunkRetriever.of_document(backends(chunks), DocumentScope(UUID(int=3), COLLECTION))
+
+    found = await scoped.search("kronika", limit=5)
+    read = await scoped.chunks([unordered.id, ordered.id])
+
+    assert [hit.id for hit in found] == [hit.id for hit in read] == [ordered.id]
+
+
 async def test_an_embedding_failure_is_the_scope_s_unavailable_message():
     class Failing(FakeEmbeddings):
         async def embed_query(self, text):
@@ -162,3 +187,17 @@ def test_the_adaptive_pipeline_searches_the_web_only_when_the_request_allows_it(
              "feedback": "not supported", "web_search_allowed": allowed}
 
     assert (pipeline.after_context_grade(state), pipeline.decide_after_generation(state)) == routes
+
+
+async def test_an_unavailable_search_fails_the_adaptive_answer_with_its_message():
+    """The scope's "search not available" reaches the chat (#986), not an empty retrieval round."""
+    class Unavailable:
+        async def search(self, *args, **kwargs):
+            raise ServiceUnavailableError("The search in the collection is not available right now.")
+
+    pipeline = IncrementalAdaptiveRagGenerator.__new__(IncrementalAdaptiveRagGenerator)
+    pipeline.chunk_limit, pipeline.alpha, pipeline.search_type = 5, 0.5, "hybrid"
+
+    with pytest.raises(ServiceUnavailableError, match="not available"):
+        await pipeline.node_retrieve({"question": "Kdo?", "retrieval_iteration_counter": 0},
+                                     {"configurable": {"retrieve": Unavailable()}})

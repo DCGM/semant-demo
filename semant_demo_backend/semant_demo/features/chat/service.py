@@ -756,11 +756,18 @@ async def search_chunk_retriever(backends: search_service.SearchBackends, user: 
                                  request: SearchChatRequest, filter_definitions: SearchFiltersResponse | None,
                                  max_results: int = 1000) -> ScopedChunkRetriever:
     """The search results' chunk retriever for a configuration the user chose (#986), checked as for
-    more results in :func:`prepare_search_chat` (``results_scope``), however many there are."""
-    scope = await search_service.results_scope(backends, user, list(dict.fromkeys(request.chunk_ids)),
-                                               request.criteria, request.user_collection_id, filter_definitions,
-                                               request.vector, max_results)
-    return ScopedChunkRetriever.of_results(backends, scope)
+    more results in :func:`prepare_search_chat` (``results_scope``), however many there are. Raises
+    ``NotFoundError`` before the answer is admitted when none of the results can be read any more
+    (as for a few results), read in windows of ``MAX_PUBLIC_CHUNK_IDS`` until one is."""
+    ranked = list(dict.fromkeys(request.chunk_ids))
+    scope = await search_service.results_scope(backends, user, ranked, request.criteria,
+                                               request.user_collection_id, filter_definitions, request.vector,
+                                               max_results)
+    window = search_service.MAX_PUBLIC_CHUNK_IDS
+    for start in range(0, len(ranked), window):
+        if await search_service.read_within(backends, scope.restrictions, ranked[start:start + window]):
+            return ScopedChunkRetriever.of_results(backends, scope)
+    raise NotFoundError("None of these search results can be read any more.")
 
 
 async def prepare_search_summary(backends: search_service.SearchBackends, user: Principal | None,

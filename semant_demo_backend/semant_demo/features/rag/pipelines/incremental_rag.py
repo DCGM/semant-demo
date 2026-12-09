@@ -24,6 +24,7 @@ from typing import Any, TypedDict
 from pydantic import BaseModel
 
 from semant_demo.adapters.llm.usage import LlmRequestRefused
+from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.rag.citations import check_citations
 from semant_demo.features.rag.registry import BaseRag, register_rag_class
 from semant_demo.config import Config
@@ -328,6 +329,8 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
             return  {"documents" : all_chunks, 
                     "retrieval_iteration_counter" : counter_value
                     }
+        except ServiceUnavailableError:
+            raise  # the search is unavailable (#986): the answer fails with its message
         except Exception as e:
             logger.error("RAG retrieval failed: %s", type(e).__name__)
             counter_value = state.get("retrieval_iteration_counter", 0) + 1
@@ -676,8 +679,9 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
 
             time_spent = time() - t1
 
-        except LlmRequestRefused:
-            # Refused by the server before sending (missing key, oversized input, call limit).
+        except (LlmRequestRefused, ServiceUnavailableError):
+            # Refused by the server before sending (missing key, oversized input, call limit), or the
+            # scope's search is unavailable (#986): the chat shows their own message.
             raise
         except (openai.AuthenticationError, langchain_google_genai.chat_models.ChatGoogleGenerativeAIError) as e:
             logger.warning("RAG provider rejected the API key: %s", type(e).__name__)
