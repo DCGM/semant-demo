@@ -611,6 +611,17 @@ def _linking(tmp_path, monkeypatch, target_text: str, links_text: str) -> list[s
     return links.broken_links("x.md")
 
 
+def test_link_check_derives_the_heading_ids_help_derives(tmp_path, monkeypatch):
+    """The user manual's supported headings (#875) get the same ids here as in Help, whose
+    unit test (helpManual.spec.ts) reads the same fixture."""
+    cases = json.loads((ROOT / "semant_demo_backend/tests/fixtures/heading_ids.json").read_text(encoding="utf-8"))["headings"]
+    target = "\n\nText.\n\n".join(heading for heading, _ in cases)
+    expected = [heading_id for _, heading_id in cases]
+
+    assert _linking(tmp_path, monkeypatch, target, " ".join(f"[x](T.md#{heading_id})" for heading_id in expected)) == []
+    assert links.anchors(tmp_path / "T.md") == frozenset(expected)
+
+
 def test_link_check_reports_a_missing_heading_in_another_file_and_in_the_same_file(tmp_path, monkeypatch):
     broken = _linking(tmp_path, monkeypatch, "# Title\n\n## Data\n",
                       "## Here\n[ok](T.md#data) [ok](#here) [gone](T.md#old-name) [gone](#nowhere)\n")

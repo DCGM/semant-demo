@@ -91,8 +91,36 @@ describe('the manual contract', () => {
     expect(errorsOf({ 'a.md': article('group: G\norder: 1', 'Text.') })).toEqual(['a.md: the article needs a level-1 heading, its title'])
     expect(errorsOf({ 'a.md': article('group: G\norder: 1', 'Text.\n\n# A') })).toEqual(['a.md: the title (level-1 heading) must come first'])
     expect(errorsOf({ 'a.md': article('group: G\norder: 1', '# A\n\n# B') })).toEqual(['a.md: a second level-1 heading "B"; the article has one title'])
-    expect(errorsOf({ 'a.md': article('group: G\norder: 1', '# A\n\n## See [B](a.md)') }))
-      .toEqual(['a.md: heading "See [B](a.md)": use plain text, emphasis or code (no links, images or HTML)'])
+  })
+
+  it('accepts only top-level # headings of plain text and code, which every reader gives the same id', () => {
+    const plainOnly = 'use plain text and `code` only (no emphasis, escapes, links, images or HTML)'
+    expect(errorsOf(basic('a', 1, '## See [B](a.md)'))).toEqual([`a.md: heading "See [B](a.md)": ${plainOnly}`])
+    expect(errorsOf(basic('a', 1, '## _Search_ filters'))).toEqual([`a.md: heading "_Search_ filters": ${plainOnly}`])
+    expect(errorsOf(basic('a', 1, '## **Bold** step'))).toEqual([`a.md: heading "**Bold** step": ${plainOnly}`])
+    expect(errorsOf(basic('a', 1, '## 1\\. step'))).toEqual([`a.md: heading "1\\. step": ${plainOnly}`])
+    expect(errorsOf(basic('a', 1, 'Underlined\n----------'))).toEqual(['a.md: heading "Underlined": write it with # (underlined headings are not supported)'])
+    expect(errorsOf(basic('a', 1, '> ## Quoted\n\n- ## Listed'))).toEqual([
+      'a.md: heading "Quoted": headings must not be inside a list or quote',
+      'a.md: heading "Listed": headings must not be inside a list or quote'
+    ])
+  })
+
+  it('derives the heading ids the repository link checker derives (shared fixture)', () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(REPO, 'semant_demo_backend/tests/fixtures/heading_ids.json'), 'utf-8')) as { headings: [string, string][] }
+    const markdown = fixture.headings.map(([heading]) => heading).join('\n\nText.\n\n')
+    const built = buildManual({ 'a.md': article('group: G\norder: 1', markdown) })
+    expect(built.errors).toEqual([])
+    const [only] = built.articles
+    expect(only.headings.map((heading) => heading.id)).toEqual(fixture.headings.map(([, id]) => id))
+    // Rendering and search use the same ids.
+    const rendered = [...renderArticle(only).matchAll(/<h\d id="([^"]+)"/g)].map((match) => match[1])
+    expect(rendered).toEqual(fixture.headings.map(([, id]) => id))
+    expect(only.sections.map((section) => section.id)).toEqual([null, ...fixture.headings.slice(1).map(([, id]) => id)])
+  })
+
+  it('accepts links to the title and to any repeated heading by its numbered id', () => {
+    expect(errorsOf(basic('a', 1, 'Back to [the top](#a-title), [second](#step-1).\n\n## Step\n\n## Step'))).toEqual([])
   })
 
   it('accepts author notes and refuses other raw HTML', () => {
@@ -136,11 +164,10 @@ describe('the manual contract', () => {
     expect(errorsOf(basic('a', 1, '![A scan](image:Bad_Id)'))).toEqual([`a.md: image "image:Bad_Id": ${notNamed}`])
   })
 
-  it('names sections by GitHub heading ids, repeated ones numbered', () => {
+  it('links search hits to the right one of repeated headings', () => {
+    const built = buildManual(basic('a', 1, '## Step\n\nFirst.\n\n## Step\n\nSecond needle.'))
+    expect(searchHelp(built.articles, 'needle').map((result) => result.section)).toEqual(['step-1'])
     expect(headingSlug('Filter the results')).toBe('filter-the-results')
-    expect(headingSlug('Co je *nového*? (2026)')).toBe('co-je-nového-2026')
-    const built = buildManual(basic('a', 1, '## Step\n\n## Step\n\n### `code` and **bold**'))
-    expect(built.articles[0].headings.map((heading) => heading.id)).toEqual(['step', 'step-1', 'code-and-bold'])
   })
 })
 
