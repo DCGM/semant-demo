@@ -19,13 +19,14 @@ Distinguish two categories in every review:
 findings or none. Can fix findings must never block approval or merging. Assess the
 change against its issue, existing contracts and the relevant
 [testing contract](../CONTRIBUTING.md#4-testing-contract).
-Further relevant aspects to review may include for example: 
-- alignment with application use cases
-- code and logical complexity considering the "value of the functionality"
-- computational and memory efficiency 
-- deploy, code, documentation, and test maintanance burnen
-- does a more elegant or simpler option exist?
-- Consider that app complexity will incur "future costs".
+Also consider:
+
+- Alignment with application use cases.
+- Code and logical complexity in relation to the value of the functionality.
+- Computational and memory efficiency.
+- Deployment, code, documentation and test maintenance burden.
+- Whether a simpler design would meet the same requirements.
+- The future costs of the complexity being added.
 
 ## 2. Review format
 

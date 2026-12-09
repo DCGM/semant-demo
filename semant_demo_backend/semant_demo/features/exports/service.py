@@ -10,8 +10,9 @@ at most one ticket and one running export: a new request replaces the unused tic
 running export (whose download then fails), so a paused or stalled download never locks the
 user out.
 
-Memory stays flat whatever the size: annotations are read through the tenant's cursor and
-chunks per document, both written to the ZIP in batches. The export is not a snapshot:
+The ZIP is streamed without buffering the whole archive. Memory includes retained annotation
+anchor/contributor IDs and materialized per-document text; see the format guide for the limits.
+The export is not a snapshot:
 annotations changed while it runs may appear in either state. ``manifest.json`` is written last,
 so an interrupted download is an invalid ZIP rather than a plausible partial dataset.
 """
