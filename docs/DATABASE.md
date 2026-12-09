@@ -9,140 +9,85 @@ The application uses two databases:
 
 ## Weaviate Schema
 
+The diagram shows the relationships the application reads and writes. Solid links are
+Weaviate references; dotted links are tenant ownership or UUID properties, not foreign keys.
+It is not a complete schema declaration or an empty-store bootstrap procedure. Collection
+names and the chunk-to-collection reference can be configured through
+[`CollectionNames`](../semant_demo_backend/semant_demo/adapters/weaviate/names.py).
+
 ```mermaid
 erDiagram
     Documents {
         uuid id PK
-        text library
-        text title
-        text subTitle
-        int partNumber
-        text partName
-        int yearIssued
-        date dateIssued
-        text_array authors
-        text publisher
-        text description
-        text url
         bool public
-        text documentType
-        text_array keywords
-        text genre
-        text placeTerm
-        text section
-        text region
-        text id_code
-        text seriesName
-        int seriesNumber
-        text edition
-        text manufacturePublisher
-        text manufacturePlaceTerm
-        text_array illustrators
-        text_array translators
-        text_array editors
-        text_array redaktors
     }
-
     Chunks {
         uuid id PK
         text text
-        vector embedding
-        text start_page_id
-        int from_page
-        int to_page
-        bool end_paragraph
-        text language
-        int yearIssued "copy of the document's"
-        bool documentPublic "derived from the document's public (#793)"
-        int startChar "UTF-16 units before it in the document (#463)"
-        int startWord "words started before it (#463)"
-        bool wordOpenAtStart "preceding text ends inside a word (#463)"
-        object layoutStart "optional start on the page scans (#541)"
-        text_array ner_P "Person"
-        text_array ner_T "Temporal"
-        text_array ner_A "Address"
-        text_array ner_G "Geographical"
-        text_array ner_I "Institution"
-        text_array ner_M "Media"
-        text_array ner_N "Unknown - legacy"
-        text_array ner_O "Cultural artifact"
+        int order
+        bool documentPublic
+        int startChar
     }
-
-    Tag {
-        uuid id PK
-        text tag_name
-        text tag_shorthand
-        text tag_color
-        text tag_pictogram
-        text tag_definition
-        text_array tag_examples
-        text collection_name "legacy / optional"
-    }
-
     UserCollection {
         uuid id PK
         text name
         text user_id
-        text description
-        text color
-        datetime created_at
-        datetime updated_at
+        uuid_array shared_with
     }
-
+    Tag {
+        uuid id PK
+        text tag_name
+    }
     Annotation {
         uuid id PK "unique within its tenant"
-        text tenant "user collection UUID"
         uuid tagId
-        uuid chunkId "anchor chunk"
+        uuid chunkId
         uuid documentId
-        int start
-        int end
+        int start "UTF-16, inclusive"
+        int end "UTF-16, exclusive"
         text type "pos | neg | auto"
-        text reason "AI-only, optional"
-        number confidence "AI-only, optional"
-        int revision "boundary changes (#328)"
-        text text "derived (#328)"
-        text leftContext "derived"
-        text rightContext "derived"
-        int documentStartChar "derived, absolute in the document"
-        int documentStartWord "derived, absolute in the document"
-        text origin "manual | ai | unknown (#460)"
-        uuid createdBy "user (#460)"
-        date reviewedAt "last approve/reject (#460)"
-        uuid aiRunId "suggestion run (#460)"
-        int editVersion "span writes (#460)"
     }
 
-    Chunks }o--|| Documents : "document (many:1)"
-    Chunks }o--o{ UserCollection : "userCollection (many:many)"
-    Tag }o--o{ UserCollection : "userCollection (many:many)"
-    Annotation }o--|| Chunks : "text_chunk (many:1)"
-    Annotation }o--|| UserCollection : "tenant = collection UUID"
+    Documents ||--o{ Chunks : "document"
+    Documents }o--o{ UserCollection : "collection"
+    Chunks }o--o{ UserCollection : "userCollection"
+    Tag }o--|| UserCollection : "userCollection"
+    Chunks ||--o{ Annotation : "text_chunk"
+    UserCollection ||..o{ Annotation : "tenant named by collection id"
+    Tag ||..o{ Annotation : "tagId"
 ```
 
-The legacy single-tenant `Span` collection (same span properties; references `tag` → Tag and
-`text_chunk` → Chunks) is no longer read by the application; it is the source of the
-annotation migration and kept for rollback ([below](#legacy-collection-span)).
+Document membership and included-passage membership are distinct. Adding a passage links its
+document too; a linked document need not have every passage included. The collection contract
+owns [membership and partial-write behavior](COLLECTIONS_AND_ANNOTATIONS.md#membership).
+Annotations store `chunkId`, `tagId` and `documentId` as UUID properties; their `text_chunk`
+reference supports collection-membership filters in annotation statistics. Their collection
+is the tenant, not a stored `tenant`
+property ([annotation schema](../semant_demo_backend/semant_demo/adapters/weaviate/spans.py)).
+
+The legacy single-tenant `Span` collection is no longer read by the application; it is the
+source for stores that still need the [annotation migration](#legacy-collection-span).
+Whether an old store has been migrated or retained for rollback must be checked for that store.
 
 ### Collection: `Documents`
 
 Stores bibliographic metadata for each digitised document (book, periodical issue, etc.). No vector index — documents are not directly searchable by similarity.
 
-The property list in the diagram above is older than the local development snapshot
-(`local_data/`, checked 2026-10-08), which stores `author` (`text[]`), `subtitle`,
-`partNumber` (`text`), `url` (`uuid`), `placeOfPublication`, `editors`, `seriesName`,
-`seriesNumber` (`text`), `edition`, `illustrators`, `translators`, `redaktors` and has no
-`library`, `authors`, `subTitle`, `description`, `keywords`, `genre`, `placeTerm`,
-`section`, `region` or `id_code`. The deployed production and shared test stores
-(checked 2026-10-24, #496) declare the same `Documents` properties: `library` (`text`, `field`
-tokenization), `yearIssued` and `yearIssuedMetadata` (`int`, range index), `dateIssued` and
-`dateIssuedMetadata` (`date`, range index), `title` and `language` (`word`); the disposable
-dev/test schema (`tests/weaviate_store.py`) declares `library` and `yearIssued` the same way.
-The API reads every
-store through one model, `features/documents/schemas.Document`: the snapshot's properties plus the
-older `library`, `description`, `keywords` (`text[]`), `genre` and `placeTerm`. Properties
-a store lacks are absent from the answer; stored properties the model does not name (e.g.
-`authors`, `subTitle`, `manufacturePublisher`) are not returned, as before #208.
+The current API metadata fields and accepted legacy types are defined by
+[`Document`](../semant_demo_backend/semant_demo/features/documents/schemas.py), shared by
+all document reads. It uses `author`, `subtitle` and `placeOfPublication`; older stores may
+have other names, and the [metadata mapping below](#document-metadata-from-the-kramerius-mirror)
+shows which aliases the maintenance writer supports. Missing properties produce absent/null
+values; properties the API model does not name, such as `authors` or `subTitle`, are not
+silently mapped on reads.
+
+The [24 October alignment record (#496)](https://github.com/DCGM/semant-demo/issues/496#issuecomment-6386013629)
+documents the production/shared-test schema at that time. The
+[disposable dev/test schema](../semant_demo_backend/tests/weaviate_store.py) declares the
+properties its fixtures need; it is not an authoritative production bootstrap. Inspect the
+target store before maintenance. Canonical schema creation and compatibility validation remain
+with [#128](https://github.com/DCGM/semant-demo/issues/128) and
+[#176](https://github.com/DCGM/semant-demo/issues/176).
 
 Key fields:
 - `library` — source digital library code (e.g. `"mzk"`, `"nkp"`), as in the Kramerius
@@ -153,10 +98,10 @@ Key fields:
   digitalniknihovna.cz serves (#255)
 - `yearIssued` / `dateIssued` — publication year and date; the search filters years on the
   chunks' copy (`Chunks.yearIssued`, below)
-- `authors` — array of author names
+- `author` — array of author names; `authors` is a legacy storage spelling, not an API field
 - `documentType`, `genre`, `keywords` — categorical metadata
-- `url` — in the local snapshot (`uuid`) the Kramerius record UUID, equal to the document
-  id, not a link; source links are built from `library` and the id (above)
+- `url` — may hold a Kramerius record UUID rather than an HTTP link in older stores;
+  source links are built from `library` and the document id (above)
 - `public` — the source library's rights (#279): `true` is readable by anyone; `false`
   (restricted) and no value (unknown) are readable only through a user collection that holds
   the document ([ADR 0007](adr/0007-access-and-collaboration.md#corpus-document-rights-279-decided-2026-11-18)).
@@ -202,12 +147,10 @@ otherwise the report lists it as undeclared or skipped.
 | library | the selected library (see the source library rule in DATA_MAINTENANCE) | `library` (`text`, field tokenization; added by `--add-library-property`) | yes |
 
 `url` and chunk `language` are not written. `in_library` of the selected row is shown in the
-report but does not change anything (the mirror sets it on rows added or updated since the
-column was introduced; `false` is not an access or deletion signal). The local snapshot
-declares no `library`; applying needs it declared first. In the snapshot (checked
-2026-10-10 against the mirror) 237 of 500 documents have mirror rows in one library and
-263 in several (207 of them `mzk` + `nkp`); for these the library comes from page evidence, the library
-whose row has MODS metadata (`--prefer-library-with-metadata`) or `--library-priority` (DATA_MAINTENANCE).
+report but does not change anything (`false` is not an access or deletion signal). A record
+may occur in several libraries; the source-library selection rules and the prerequisite for
+stores without `library` belong to
+[the metadata-sync procedure](DATA_MAINTENANCE.md#kramerius-metadata-sync-metadata_sync-257).
 
 ### Collection: `Chunks`
 
@@ -317,9 +260,10 @@ User-defined tags with:
 
 ### Collection: `UserCollection`
 
-Named collections of chunks per user:
+Research collections with document and included-chunk membership:
 - `name` — user-provided collection name
-- `user_id` — owner identifier
+- `user_id` — owner identifier, used for authorization; `owner` is the display name
+- `shared_with` — UUIDs of collaborators; users themselves live in SQL
 - `description` — optional description
 - `color` — UI color identifier
 - `created_at`, `updated_at` — timestamps managed by backend

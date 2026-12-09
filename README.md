@@ -18,7 +18,7 @@ current concepts and research workflows fit together: [CONCEPTS.md](docs/CONCEPT
 | **Search and Explore** | Text, vector or hybrid search over the corpus, as passages or as documents, with bibliographic and passage filters, and charts of what matched ([Explore](docs/EXPLORATION.md), [filters](docs/SEARCH_FILTERS.md)) |
 | **Document reader** | Read a document's text beside its page scans, with line-level correspondence where available, translate a passage or have it read aloud ([document reader](docs/DOCUMENT_READER.md), [page layout](docs/PAGE_LAYOUT.md)) |
 | **AI chats and summaries** | Ask questions about search results, a document, a collection or the public corpus, and follow answers back to their sources ([AI chats](docs/CHAT.md)) |
-| **Collections** | Build a research workspace with selected passages, tags, annotations and attributes; upload private text documents and share the workspace with collaborators ([concepts](docs/CONCEPTS.md#collections-a-workspace-for-an-investigation), [text upload](docs/TEXT_UPLOAD.md)) |
+| **Collections** | Build a research workspace from whole documents or selected passages, with tags, annotations and attributes; upload private text documents and share the workspace with collaborators ([concepts](docs/CONCEPTS.md#collections-a-workspace-for-an-investigation), [text upload](docs/TEXT_UPLOAD.md)) |
 | **Annotations** | Mark text spans with a collection's tags, review them in the collection's annotation workspace, describe them with attributes, and get AI tagging suggestions and a "discuss this span" chat |
 | **Export** | Download a collection with its annotations, provenance and passages as a ZIP of JSON, or filtered annotations as CSV or JSON ([export format](docs/EXPORT_FORMAT.md)) |
 | **Corpus overview** | Statistics of the public corpus |
@@ -35,7 +35,9 @@ together: [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Documentation
 
-Start from the task; each guide says what it covers in its first paragraph.
+The application's **About** page gives a brief feature overview. In the main navigation,
+**Document search** opens Explore. For more detail, start from the task in the table below;
+each guide says what it covers in its first paragraph.
 
 | I want to… | Read |
 |---|---|

@@ -6,12 +6,20 @@ A run selects only chunks whose `classification_provenance` is `UNPROCESSED` (#5
 
 ## Installation
 
-Activate your Conda environment and install the package in editable mode:
+Use the repository's `.venv` after the shared
+[development setup](../../docs/DEVELOPMENT.md#1-quick-start-the-seeded-local-application).
+Install this operator tool separately, from the repository root:
 
 ```bash
-conda activate semantdemo
-pip install -e .
+.venv/bin/python -m pip install -e data_tools/meta_data_enrichment
+source .venv/bin/activate
+cd data_tools/meta_data_enrichment
 ```
+
+The commands below run from this directory with that Python environment. A local model also
+needs its approved model files and runtime; `--check` loads no model. For the complete import
+sequence and authorization of a run, start with the
+[ingestion runbook](../../docs/INGESTION_RUNBOOK.md).
 
 ## Features
 
