@@ -1,20 +1,26 @@
 # Architecture
 
-This document describes the implemented application architecture and the
-[design principles](#design-principles) it keeps. For the implementation-independent
-research concepts and project goals, see [CONCEPTS.md](CONCEPTS.md) and [VISION.md](VISION.md).
-Adopted decisions and their reasons are in the [ADRs](adr/README.md), and outstanding work is in [TODO.md](TODO.md). Historical design and
-delivery records are [archived](archive/refactor-2026/README.md), including the original
+This document describes the implemented system: its components, who owns which data, how a
+request flows through it, the [design principles](#design-principles) it keeps and a
+[feature map](#feature-map) from each feature to its code, tests and contract. For a task,
+read the overview and principles, then the feature map row of the feature you are changing
+and the contract it links; do not read every section. The implementation-independent
+research concepts are in [CONCEPTS.md](CONCEPTS.md) and the project goals in
+[VISION.md](VISION.md). Adopted decisions and their reasons are in the [ADRs](adr/README.md),
+and outstanding work is in [TODO.md](TODO.md) and the issues. Historical design and delivery
+records are [archived](archive/refactor-2026/README.md), including the original
 [target architecture](archive/refactor-2026/TARGET_ARCHITECTURE.md) of the 2026 refactor.
 
 ## System Overview
 
-One FastAPI backend and one Vue/Quasar frontend. The backend owns all application state in two
-stores and calls separately deployed services and external AI APIs:
+One FastAPI backend and one Vue/Quasar frontend. The backend owns application-request access
+to the durable stores and calls separately deployed services and external AI APIs; offline
+maintenance commands also write the corpus, and the browser keeps its own state:
 
 ```mermaid
 flowchart TB
     Browser["Browser - Vue/Quasar SPA"]
+    MCPC["MCP clients (optional)"]
 
     subgraph App["Application"]
         BE["Backend API<br/>(FastAPI)"]
@@ -33,18 +39,19 @@ flowchart TB
     end
 
     subgraph External["External APIs"]
-        LLM["LLM APIs<br/>(OpenAI-compatible, Google Gemini)"]
+        LLM["LLM APIs<br/>(OpenAI-compatible: OpenRouter, also speech;<br/>Google Gemini)"]
         DDG["DuckDuckGo - web search (RAG)"]
     end
 
     Browser -- "REST / NDJSON /api/*" --> BE
+    MCPC -- "/mcp (read-only, public corpus)" --> BE
     BE --> WV
     BE --> SQL
     BE -- "reads" --> PAGES
     BE -- "embeddings" --> EMB
     BE -- "suggestions" --> TOP
     BE -- "chat / generate" --> OLLAMA
-    BE -- "chat / generate" --> LLM
+    BE -- "chat / generate / speech" --> LLM
     BE -- "search" --> DDG
 ```
 
@@ -52,6 +59,32 @@ Which store holds what: [DATABASE.md](DATABASE.md). Deployed endpoints, ports an
 legacy Gemma embedding service (`embedding_service/`, below): [DEPLOYMENT.md](DEPLOYMENT.md). The
 Kramerius metadata mirror (external PostgreSQL) is read only by maintenance commands
 ([DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)), not by the running application.
+
+### Component responsibilities
+
+| Component | Responsible for | Not responsible for |
+|---|---|---|
+| Frontend SPA (`semant_demo_frontend/`) | pages per feature, view state partitioned by user, collection, document and search; rejecting late answers; the session and its end; conversations, recent searches and preferences kept in the browser | authorization (it mirrors owner-only controls for convenience; the backend decides) |
+| Backend API (`semant_demo_backend/semant_demo/`) | authentication, resource-level authorization in the feature services, the stores' reads and writes made by application requests, scoped retrieval, request-scoped AI operations with their daily allowance, write outcomes | long-running jobs, durable job queues, corpus ingestion |
+| Maintenance commands (`semant_demo/maintenance/`), `data_tools/` | offline, reviewed corpus work: ingestion, metadata sync, embeddings, classification, page assets and anchors, data repairs | anything triggered by application requests |
+| Weaviate | corpus documents and chunks with their vectors, user collections, tags and annotations (one tenant per collection) | users, allowances, attributes, run history |
+| SQL database | accounts and application records listed below | corpus text or vectors |
+| Embedder, Topicer, LLM and speech providers | query/document embeddings, span proposals, chat and generation, speech | access checks, storage (the backend sends them only text the caller may read) |
+
+### Persistent data ownership
+
+| Data | Store | Written by | Contract |
+|---|---|---|---|
+| Corpus documents and chunks: metadata, canonical text, chunk order, vectors, classifications, document chunk-value summaries, `public` flags | Weaviate `Documents`, `Chunks` | offline ingestion and maintenance commands; private text uploads (owner, into one collection) | [DATABASE](DATABASE.md#weaviate-schema), [INGESTION_RUNBOOK](INGESTION_RUNBOOK.md), [DATA_MAINTENANCE](DATA_MAINTENANCE.md), [TEXT_UPLOAD](TEXT_UPLOAD.md) |
+| User collections, their documents and included passages, sharing | Weaviate `UserCollection` and references from `Documents`/`Chunks` | collection service (owner rights, [ADR 0007](adr/0007-access-and-collaboration.md)) | [DATABASE](DATABASE.md#collection-usercollection) |
+| Tags and annotations (spans with provenance, derived text and vector) | Weaviate `Tag`; `Annotation`, one tenant per collection | annotation and suggestion services | [DATABASE](DATABASE.md#collection-annotation-multi-tenant-327), [ADR 0010](adr/0010-annotation-provenance-and-edit-versions.md), [ADR 0013](adr/0013-no-chunk-tag-references.md) |
+| Accounts, RAG answer feedback, the daily AI allowance ledger, AI suggestion run history, annotation tenant activity, collection attributes and their change records, saved selections, speech telemetry | SQL (`SQL_DB_URL`, SQLite `tasks.db` by default); tables created at startup, never altered by it | the owning feature's `adapters/sql/` module | [DATABASE](DATABASE.md#sqlite-schema) |
+| Page scans, layout files, thumbnails, manifests | files under `PAGE_ASSETS_DIR`, read-only to the application | offline `page_layout`/`page_import` commands | [PAGE_LAYOUT](PAGE_LAYOUT.md#page-asset-store-and-reads-541) |
+| Session token, chat conversations, recent searches, reader and speech preferences | browser storage, per user | frontend only; the server stores no conversation | [Frontend](#3-frontend-semant_demo_frontend), [CHAT](CHAT.md#conversations) |
+
+Fixture and test stores are separate: automated tests create disposable Weaviate and SQL
+stores, and the seeded local application has its own development store with fake AI
+providers ([DEVELOPMENT.md](DEVELOPMENT.md#1-quick-start-the-seeded-local-application)).
 
 ### Repository layout
 
@@ -85,6 +118,71 @@ backend `users/`, and request dependency providers in `routes/dependencies.py`. 
    `tests/integration/`, browser tests under `semant_demo_frontend/test/e2e/`. Which to run:
    the [testing contract](../CONTRIBUTING.md#4-testing-contract).
 
+## Representative flows
+
+### Request, access and storage
+
+1. The browser calls the backend only through `src/shared/api` (one origin, the bearer token,
+   cookies on every request, the generated client or `postNdjson()` for streams).
+2. A route authenticates (`current_active_user`, or `current_active_optional_user` for public
+   reads) and calls one service function; it does not authorize.
+3. The service authorizes against the resource: collection rights through
+   `features/user_collections/access.py` (owner or shared user; there is no administrator
+   bypass), corpus documents by
+   `Documents.public` or through a collection the caller can read
+   ([ADR 0007](adr/0007-access-and-collaboration.md)). Without a collection, every reader,
+   signed in or not, sees public documents only; an unreadable collection is 404, not an empty
+   answer.
+4. Adapters read and write the stores; SDK objects never leave `adapters/`. Domain errors map
+   to fixed HTTP answers in `main.py` (`core/errors.py`): 404, 400, and 500 for an incomplete
+   write.
+5. Ids that come back from a client (a ranking's next page, cited chunks, a selection) are
+   untrusted: when they are read, access and the criteria sent with them are checked again,
+   and ids that do not pass are left out, never replaced. This does not prove that an id was
+   in the original ranking or matches its text query.
+
+Details: [Authentication](#authentication-users), [Application resources](#application-resources-bootstrappy-routesdependenciespy).
+
+### Retrieval
+
+Search, document browsing and Analytics share one definition of what is filtered,
+`SearchCriteria` ([Search criteria](#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy)).
+A search with a text query ranks once, within a configured limit, and later pages read the
+ranked ids; that ranking is the population its charts count. Without a text query, documents
+are browsed and counted as the whole matching population
+([Search Pipeline](#search-pipeline), [EXPLORATION.md](EXPLORATION.md)). Queries are embedded
+with a configured search vector. Chats and RAG retrieve only through the scoped retrievers of
+`features/search/scoped.py`, bound to a checked scope (a document in a collection, a
+collection, a search's results or the public corpus): a pipeline may narrow a search but never
+widen it. Bounded neighbouring context of a result, read under the same access, is the one
+explicit exception to a results scope ([ADR 0006](adr/0006-context-and-text.md),
+[CHAT.md](CHAT.md#scopes)).
+
+### AI generation and write outcomes
+
+- **AI work is request-scoped and bounded.** It runs within the request that asked for it,
+  after the access check, with bounded work (calls, input, units). Metered work is admitted
+  against the caller's daily allowance before the metered operation starts, so a refused
+  operation makes no metered provider call; work admitted in units, such as an AI suggestion
+  run, can be refused at a later unit and keeps what it already produced. Each admitted
+  operation is settled however it ends, including a client that leaves. How each feature
+  admits, streams and settles is in its own contract
+  ([LLM gateway](#llm-gateway-adaptersllm),
+  [Daily LLM allowances](#daily-llm-allowances-featuresquota-adapterssqlquotapy),
+  [AI Assistance](#ai-assistance-featuresannotationssuggestionspy-suggestion_routespy-span_chatpy-span_chat_routespy-adapterstopicer-adaptersllm),
+  [Read aloud](#read-aloud-featurestts-adaptersttsopenrouterpy-adapterssqltts_eventspy)). Chats,
+  summaries and document read-aloud read their source text on the server in the caller's
+  scope; only `/api/question`, translation and read-aloud of a shown text take text from the
+  client, and they claim no document scope. Retrieved text and model output are data, never
+  instructions or authorization.
+- **The browser keeps answers in their context.** Collection, document, search and
+  conversation state drops answers that arrive after its context changed; a change of user
+  clears user-scoped state ([Frontend](#3-frontend-semant_demo_frontend)).
+- **Writes report what happened.** A multi-step write (a span and its derived data, an upload's
+  chunks and vectors) answers *partial* with the failed steps rather than success or a rollback
+  ([ADR 0002](adr/0002-best-effort-writes.md)); concurrent annotation edits are detected by
+  revision ([ADR 0010](adr/0010-annotation-provenance-and-edit-versions.md)).
+
 ## Design principles
 
 These principles describe established architectural constraints. Do not change confirmed
@@ -95,6 +193,10 @@ maintainer and update the applicable decisions and documentation.
   explicit request dependencies and application-lifespan resources; storage and external
   provider calls belong in `adapters/`. Add layers or interfaces only for a demonstrated problem
   ([ADR 0001](adr/0001-simple-feature-monolith.md)).
+- **Clear service boundaries.** Features reuse other features' services rather than their
+  storage: access goes through the user collections access functions and retrieval through
+  Search's scoped retrievers. Avoid import cycles, and keep SDK objects inside `adapters/`, so
+  no service reaches a raw Weaviate or provider client ([module map](#module-map)).
 - **Services authorize.** Services enforce collection- and resource-level rights; routes do not
   ([ADR 0007](adr/0007-access-and-collaboration.md) defines what shared users may change).
 - **Annotations are spans.** Annotations are stored in Weaviate as spans only, in one tenant per
@@ -122,7 +224,38 @@ maintainer and update the applicable decisions and documentation.
   and small browser smoke tests; passing CI and the generated API client drift check are
   required before merging to protected `main` ([CONTRIBUTING](../CONTRIBUTING.md)).
 
+## Feature map
+
+Where each feature lives and which document holds its contract. Backend paths are under
+`semant_demo_backend/semant_demo/`, backend tests under `semant_demo_backend/tests/`
+(`integration/`: real Weaviate), frontend paths under `semant_demo_frontend/src/` and browser
+tests under `semant_demo_frontend/test/e2e/`. The listed tests are where to start, not all of
+them; frontend unit tests are under `semant_demo_frontend/test/unit/`.
+
+| Feature | Backend | Frontend | Contract | Tests to start with |
+|---|---|---|---|---|
+| Accounts and access | `users/`, `features/user_collections/access.py` | `features/auth/`, `app/session.ts`, `router/authGuard.ts` | [ADR 0007](adr/0007-access-and-collaboration.md), [Authentication](#authentication-users) | `test_auth/`, `test_user_collection_access.py`, `integration/test_access.py`; e2e `permissions`, `sessionRestore` |
+| Search and Explore | `features/search/`, `features/documents/criteria.py`, `adapters/weaviate/search.py`, `adapters/weaviate/criteria.py` | `features/search/`, `features/explore/` | [EXPLORATION](EXPLORATION.md), [SEARCH_FILTERS](SEARCH_FILTERS.md), [Search Pipeline](#search-pipeline), [Search criteria](#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy) | `test_search_service.py`, `test_search_criteria.py`, `integration/test_search.py`, `integration/test_document_search.py`; e2e `searchExplore` |
+| Corpus and result counts | `features/analytics/`, `adapters/weaviate/analytics.py` | `features/analytics/`, Explore Visualizations | [EXPLORATION](EXPLORATION.md#visualization-population-and-counts), [Corpus overview](#corpus-overview-featuresanalytics-adaptersweaviateanalyticspy) | `test_corpus_analytics.py`, `integration/test_corpus_analytics.py`, `integration/test_ranked_result_analytics.py`; e2e `corpusOverview`, `searchVisualizations` |
+| AI chats, RAG and summaries | `features/chat/`, `features/rag/`, `features/summarization/` | `features/chat/`, `features/rag/` | [CHAT](CHAT.md), [ADR 0012](adr/0012-contextual-chat.md), [RAG System](#rag-system), [Contextual chat](#contextual-chat-featureschat-adr-0012) | `test_chat/`, `test_rag_routes.py`, `test_summarization/`; e2e `documentChat`, `searchChat`, `collectionChat` |
+| LLM gateway and daily allowances | `adapters/llm/`, `features/quota/` | `features/quota/` | [LLM gateway](#llm-gateway-adaptersllm), [Daily LLM allowances](#daily-llm-allowances-featuresquota-adapterssqlquotapy), [OBSERVABILITY](OBSERVABILITY.md#llm-calls) | `test_llm/`, `test_quota/`; e2e `quota` |
+| Collections, sharing and text upload | `features/user_collections/` (with `text_upload`) | `features/user_collections/`, `features/documents/upload/` | [ADR 0007](adr/0007-access-and-collaboration.md), [TEXT_UPLOAD](TEXT_UPLOAD.md) | `test_user_collection_service.py`, `test_text_upload.py`, `integration/test_user_collections_store.py`; e2e `collections`, `textUpload` |
+| Tags, annotations and the annotation workspace | `features/annotations/`, `adapters/weaviate/spans.py`, `adapters/weaviate/tags.py` | `features/annotations/` | [Tags and Tag Spans](#tags-and-tag-spans-featuresannotations-adaptersweaviatespanspy-adaptersweaviatetagspy), [ADR 0010](adr/0010-annotation-provenance-and-edit-versions.md), [ADR 0013](adr/0013-no-chunk-tag-references.md) | `test_annotation_service.py`, `test_annotation_concordance.py`, `integration/test_annotations.py`; e2e `annotationWorkspace` |
+| Attributes and saved selections | `features/attributes/`, `features/saved_selections/` | `features/attributes/` | [ADR 0011](adr/0011-collection-attributes.md), [Collection attributes](#collection-attributes-331-adr-0011), [Saved live filters](#saved-live-filters-824-parent-335) | `test_attributes.py`, `test_saved_selections.py`, `integration/test_annotation_attributes.py`; e2e `attributes` |
+| AI suggestions and span chat | `features/annotations/suggestions.py`, `features/annotations/span_chat.py`, `adapters/topicer/` | `features/annotations/` (AI Tagging, span discussion) | [ADR 0003](adr/0003-request-scoped-ai.md), [AI Assistance](#ai-assistance-featuresannotationssuggestionspy-suggestion_routespy-span_chatpy-span_chat_routespy-adapterstopicer-adaptersllm) | `test_suggestions.py`, `test_span_chat.py`, `test_ai_runs.py`; e2e `aiSuggestions` |
+| Collection and annotation export | `features/exports/`, `features/annotations/export.py` | `features/user_collections/useCollectionExport.ts` | [EXPORT_FORMAT](EXPORT_FORMAT.md), [Collection export](#collection-export-featuresexports-656), [Annotation CSV export](#annotation-csv-export-719) | `test_collection_export.py`, `test_annotation_export.py`, `integration/test_collection_export.py` |
+| Document reader, pages and scans | `features/documents/`, `adapters/filesystem/page_assets.py` | `features/documents/` (`viewer/`, `scan/`, `correspondence/`, `workspace/`) | [PAGE_LAYOUT](PAGE_LAYOUT.md), [ADR 0006](adr/0006-context-and-text.md), [Frontend](#3-frontend-semant_demo_frontend) | `test_document_service.py`, `test_page_assets.py`, `integration/test_document_retrieval.py`; e2e `documentViewer`, `documentWorkspace`, `scanViewer` |
+| Right sidebar and language tools (translation, read aloud) | `features/translation/`, `features/tts/`, `adapters/tts/` | `app/sidebar/`, `features/languageTools/`, `features/translation/`, `features/tts/` | [RIGHT_SIDEBAR](RIGHT_SIDEBAR.md), [Read aloud](#read-aloud-featurestts-adaptersttsopenrouterpy-adapterssqltts_eventspy) | `test_translation.py`, `test_tts.py`; e2e `sidebar`, `translation`, `readAloud` |
+| MCP endpoint | `mcp/` | — | [MCP](MCP.md) | `test_mcp.py`, `integration/test_mcp.py` |
+| Application shell, configuration and telemetry | `main.py`, `bootstrap.py`, `config.py`, `routes/`, `opentelemetry.py` | `app/`, `shared/`, `router/` | [Configuration](#configuration-configpy), [Application resources](#application-resources-bootstrappy-routesdependenciespy), [OBSERVABILITY](OBSERVABILITY.md) | `test_app/`, `test_config.py`; e2e `smoke`, `navigation` |
+| Stores, ingestion and maintenance | `adapters/weaviate/`, `adapters/sql/`, `maintenance/` | — | [DATABASE](DATABASE.md), [DATA_MAINTENANCE](DATA_MAINTENANCE.md), [INGESTION_RUNBOOK](INGESTION_RUNBOOK.md), [DEPLOYMENT](DEPLOYMENT.md) | `integration/test_store_ownership.py`, `integration/test_partial_writes.py`, the command's own `test_<command>.py` |
+
 ## Component Details
+
+The sections below are the detailed reference of each component. They are being moved into
+the focused contracts the [feature map](#feature-map) links, one domain at a time
+([#962](https://github.com/DCGM/semant-demo/issues/962)); a section that has moved leaves a short
+summary and a link here.
 
 ### 1. Embedding Service (`embedding_service/`)
 
@@ -253,8 +386,10 @@ flowchart LR
     Adapters --> Stores[("Weaviate, SQLite")]
 ```
 
-Dependencies are one-way: Documents, Search and Annotations use the user collections access
-functions; RAG uses Search's authorized retrieval; nothing imports RAG. Summarization reads
+Documents, Search and Annotations use the user collections access functions; RAG and the
+contextual chats retrieve through Search's scoped retrievers. Chat and RAG share one chat
+infrastructure: RAG streams the chats' events and uses their schemas, and the chat routes call
+the RAG service and registry when a question names a Chat assistant strategy (#986). Summarization reads
 Search's schemas; Search calls the summarizer only through its `Summarizer` protocol, which
 the search route receives from `get_summarizer`. The document summary (#249) calls
 Documents' `read_chunks_in_collection` for access and chunk data instead of a new Weaviate
@@ -363,9 +498,11 @@ Routes authenticate; services authorize ([ADR 0007](adr/0007-access-and-collabor
 | `current_active_user` | Mandatory — returns `401` if no valid token | Collection, tag, span, AI suggestion, span chat, collection-scoped document reads, user search |
 | `current_active_optional_user` | Optional — `None` when unauthenticated | Public corpus reads and search, RAG, summaries (these services refuse collection- or tag-scoped requests from anonymous users) |
 
-Resource rights (owner, shared user, admin) are checked by the feature services through
+Resource rights (owner, shared user) are checked by the feature services through
 `features/user_collections/access.py`: shared users may read and annotate (spans, tag definitions)
-but not change membership, metadata or sharing. Public corpus reads (`GET /api/document/{id}`,
+but not change membership, metadata or sharing. There is no administrator bypass; the one
+admin-only action is changing a collection's owner
+(`PATCH /api/user_collections/{collection_id}/owner`, `require_admin`, `is_superuser`). Public corpus reads (`GET /api/document/{id}`,
 `/api/documents/browse` without a collection, `/api/documents/{id}/chunks/count`,
 `/api/documents/{id}/chunks/{chunk_id}/window` and `/adjacent` (a bounded passage around a
 chunk and its extension), search

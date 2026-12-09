@@ -9,8 +9,9 @@ linked guides hold task-specific procedures, not additional mandatory reading fo
 
 ## 1. Working on a change
 
-Read the affected code, callers and tests, the module map and relevant feature sections of
-[ARCHITECTURE.md](docs/ARCHITECTURE.md), and applicable constraints in its
+Read the affected code, callers and tests, the architecture
+[feature map](docs/ARCHITECTURE.md#feature-map) and the contract it links for the affected
+feature, and applicable constraints in its
 [design principles](docs/ARCHITECTURE.md#design-principles), the [ADRs](docs/adr/README.md) and
 [active follow-ups](docs/TODO.md). Do not read unrelated guides by default or treat
 [historical plans](docs/archive/refactor-2026/README.md) as current acceptance criteria.
