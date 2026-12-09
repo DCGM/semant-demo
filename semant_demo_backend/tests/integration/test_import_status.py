@@ -11,6 +11,7 @@ from uuid import UUID
 
 import pytest
 
+from semant_demo.adapters.weaviate import import_status as store
 from semant_demo.maintenance import chunk_summary_schema, import_status, metadata_sync
 from tests.append_pipeline import CHRONICLE, FREUDENTHAL, INPUT, KARLIN, mirror_connection, quiet, row, snapshot
 from tests.fakes import SECOND_VECTOR
@@ -52,7 +53,7 @@ async def run_stages(stages, *, leave_out: str | None = None) -> list[UUID]:
     if leave_out != "visibility":
         await stages.visibility(document_list)
     if leave_out != "titles":
-        await stages.titles_run()
+        await stages.titles_run(document_list)
     if leave_out != "vectors":
         await stages.embed()
     if leave_out != "classification":
@@ -72,7 +73,7 @@ def incomplete_ids(result: dict, stage: str) -> set[UUID]:
 
 
 async def test_after_every_stage_the_import_is_complete_but_for_the_restricted_documents_gaps(
-        prepared, collection_names, append_stages, tmp_path):
+        prepared, collection_names, append_stages, tmp_path, monkeypatch):
     ids = await run_stages(append_stages)
     before = await snapshot(prepared, collection_names)
 
@@ -92,6 +93,12 @@ async def test_after_every_stage_the_import_is_complete_but_for_the_restricted_d
     index = result["index"]
     assert (index["candidates"], index["sampled"], index["self_in_top_k"], index["retried"],
             index["found_by_id_filter"], index["missed"]) == (10, 10, 10, 0, 10, 0)
+
+    monkeypatch.setattr(store, "DOCUMENT_CHUNK_PAGE", 1)   # each document's chunks read in one-chunk queries
+    paged = await import_status.run(prepared, collection_names, report=tmp_path / "paged.json", document_ids=ids,
+                                    endpoint="test", vector_name=SECOND_VECTOR, progress=quiet, **API_CLASSIFIER)
+    assert (paged["chunks_examined"], paged["stages"], paged["index"]) == (
+        result["chunks_examined"], result["stages"], result["index"])
     assert await snapshot(prepared, collection_names) == before   # read-only
 
 

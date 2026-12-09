@@ -17,6 +17,7 @@ from weaviate.classes.query import QueryReference
 
 from semant_demo.adapters.llm.gateway import LlmGateway, ProviderSettings
 from semant_demo.adapters.llm.models import ModelCatalog
+from semant_demo.adapters.weaviate import chunk_titles as store
 from semant_demo.maintenance import chunk_titles
 from semant_demo.maintenance.chunk_titles import Refused, Selection, UsageTotals
 from tests.fake_providers import create_fake_provider_app, fake_title
@@ -138,7 +139,7 @@ async def test_check_write_touches_only_the_title_and_a_rerun_does_nothing(seede
 
 
 async def test_documents_without_a_title_are_deferred_until_allowed(seeded_store, collection_names, corpus,
-                                                                   chunk_run, provider):
+                                                                   chunk_run, provider, monkeypatch):
     gazette, gazette_1 = corpus.documents["gazette"], corpus.chunks["gazette_1"]
     await seeded_store.collections.get(collection_names.document_collection_name).data.update(
         uuid=gazette["id"], properties={"title": None})
@@ -153,6 +154,7 @@ async def test_documents_without_a_title_are_deferred_until_allowed(seeded_store
     assert await title_of(seeded_store, collection_names, gazette_1["id"]) is None
 
     selection = Selection(True, documents=(UUID(gazette["id"]),))
+    monkeypatch.setattr(store, "DOCUMENT_CHUNK_PAGE", 1)   # the document's two chunks are selected in two queries
     allowed = await chunk_run(write=True, selection=selection, allow_missing_document_title=True)
 
     assert allowed["counts"] == chunk_titles._counts() | {"examined": 2, "has_title": 1, "generate": 1,

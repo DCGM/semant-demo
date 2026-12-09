@@ -222,6 +222,44 @@ test('document view - popover, bulk bar and create-tag dialog (#379)', async ({ 
   await save(page, testInfo, 'document-view-create-tag-dialog')
 })
 
+test('document view - Translation panel (#349)', async ({ page }, testInfo) => {
+  await ensureLoggedIn(page, 'owner')
+  await page.goto(`/#/collections/${fixture.collection('chronicles').id}/documents/${fixture.document('chronicle').id}`)
+  await expect(page.locator('.gutter-item')).toHaveCount(2)
+  await expectSidebarsOpen(page, testInfo)
+  const first = fixture.chunk('chronicle_1').text
+  await selectText(page, 'chronicle_1', first.indexOf('hejtman'), 'chronicle_2', 'Kronikář'.length)
+  await expect(page.locator('.annotation-popover').getByTestId('popover-translate')).toBeVisible()
+  await save(page, testInfo, 'document-view-translate-popover')
+
+  await page.locator('.annotation-popover').getByTestId('popover-translate').click()
+  await expect(page.getByTestId('translation-result')).toBeVisible()
+  await expectRightSidebarIn(page)
+  await save(page, testInfo, 'document-view-translation')
+
+  // A second selection into Czech: the session's translations, newest first; the first one's source shown.
+  await page.getByTestId('translation-target').click()
+  await page.getByRole('option', { name: 'Czech', exact: true }).click()
+  await selectText(page, 'chronicle_2', 0, 'chronicle_2', 'Kronikář zaznamenal'.length)
+  await page.locator('.annotation-popover').getByTestId('popover-translate').click()
+  await expect(page.getByTestId('translation-result')).toHaveCount(2)
+  await page.keyboard.press('Escape')
+  await page.getByTestId('translation-show-source').nth(1).click()
+  await expect(page.locator('.chunk-annotator .is-active-passage').first()).toBeVisible()
+  await save(page, testInfo, 'document-view-translation-session')
+})
+
+test('public document - Translate a selection (#349)', async ({ page }, testInfo) => {
+  await page.goto(`/#/documents/${fixture.document('chronicle').id}`)
+  const first = fixture.chunk('chronicle_1').text
+  await selectText(page, 'chronicle_1', 0, 'chronicle_1', first.indexOf(' přijel'))
+  await expect(page.getByTestId('selection-translate')).toBeVisible()
+  await save(page, testInfo, 'public-document-translate-button')
+  await page.getByTestId('selection-translate').click()
+  await expect(page.getByTestId('translation-result')).toBeVisible()
+  await save(page, testInfo, 'public-document-translation')
+})
+
 test('annotation workspace (#329)', async ({ page, request }, testInfo) => {
   // A few more annotations than the fixture holds: a repeated name, a long cross-chunk span.
   const headers = { Authorization: `Bearer ${await apiToken(request, 'owner')}` }

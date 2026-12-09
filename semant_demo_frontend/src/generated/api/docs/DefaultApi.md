@@ -10,6 +10,7 @@ All URIs are relative to *http://localhost*
 | [**assignAttributeValuesApiUserCollectionsCollectionIdAnnotationsAttributesAssignPost**](DefaultApi.md#assignattributevaluesapiusercollectionscollectionidannotationsattributesassignpost) | **POST** /api/user_collections/{collection_id}/annotations/attributes/assign | Assign Attribute Values |
 | [**browseDocumentsApiDocumentsBrowseGet**](DefaultApi.md#browsedocumentsapidocumentsbrowseget) | **GET** /api/documents/browse | Browse Documents |
 | [**bulkUpdateTagSpansApiTagSpansBulkUpdatePost**](DefaultApi.md#bulkupdatetagspansapitagspansbulkupdatepost) | **POST** /api/tag_spans/bulk_update | Bulk Update Tag Spans |
+| [**chatAboutCollectionApiUserCollectionsCollectionIdChatPost**](DefaultApi.md#chataboutcollectionapiusercollectionscollectionidchatpost) | **POST** /api/user_collections/{collection_id}/chat | Chat About Collection |
 | [**chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost**](DefaultApi.md#chataboutdocumentapiusercollectionscollectioniddocumentsdocumentidchatpost) | **POST** /api/user_collections/{collection_id}/documents/{document_id}/chat | Chat About Document |
 | [**chatAboutSearchResultsApiSearchChatPost**](DefaultApi.md#chataboutsearchresultsapisearchchatpost) | **POST** /api/search/chat | Chat About Search Results |
 | [**collectionPassagesApiAnalyticsCollectionPassagesPost**](DefaultApi.md#collectionpassagesapianalyticscollectionpassagespost) | **POST** /api/analytics/collection/passages | Collection Passages |
@@ -91,6 +92,7 @@ All URIs are relative to *http://localhost*
 | [**suggestSpansSelectionApiAiSuggestSpansSelectionPost**](DefaultApi.md#suggestspansselectionapiaisuggestspansselectionpost) | **POST** /api/ai/suggest_spans/selection | Suggest Spans Selection |
 | [**suggestSpansThoroughApiAiSuggestSpansThoroughPost**](DefaultApi.md#suggestspansthoroughapiaisuggestspansthoroughpost) | **POST** /api/ai/suggest_spans/thorough | Suggest Spans Thorough |
 | [**textUploadAvailabilityApiTextDocumentsAvailabilityGet**](DefaultApi.md#textuploadavailabilityapitextdocumentsavailabilityget) | **GET** /api/text_documents/availability | Text Upload Availability |
+| [**translateApiTranslationPost**](DefaultApi.md#translateapitranslationpost) | **POST** /api/translation | Translate |
 | [**unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete**](DefaultApi.md#unsharecollectionapiusercollectionscollectionidshareuseriddelete) | **DELETE** /api/user_collections/{collection_id}/share/{user_id} | Unshare Collection |
 | [**updateAttributeApiUserCollectionsCollectionIdAttributesAttributeIdPatch**](DefaultApi.md#updateattributeapiusercollectionscollectionidattributesattributeidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id} | Update Attribute |
 | [**updateAttributeValueApiUserCollectionsCollectionIdAttributesAttributeIdValuesValueIdPatch**](DefaultApi.md#updateattributevalueapiusercollectionscollectionidattributesattributeidvaluesvalueidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id}/values/{value_id} | Update Attribute Value |
@@ -590,6 +592,84 @@ example().catch(console.error);
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## chatAboutCollectionApiUserCollectionsCollectionIdChatPost
+
+> chatAboutCollectionApiUserCollectionsCollectionIdChatPost(collectionId, collectionChatRequest)
+
+Chat About Collection
+
+Streams an answer to &#x60;&#x60;question&#x60;&#x60; about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\&#39;s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\&#39;s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // CollectionChatRequest
+    collectionChatRequest: ...,
+  } satisfies ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest;
+
+  try {
+    const data = await api.chatAboutCollectionApiUserCollectionsCollectionIdChatPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **collectionChatRequest** | [CollectionChatRequest](CollectionChatRequest.md) |  | |
+
+### Return type
+
+`void` (Empty response body)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **400** | An unknown search vector. |  -  |
+| **404** | The collection is not readable. |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -6613,6 +6693,79 @@ No authorization required
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## translateApiTranslationPost
+
+> TranslationResponse translateApiTranslationPost(translationRequest)
+
+Translate
+
+Translates a text the page shows the user (#349) into &#x60;&#x60;target_language&#x60;&#x60;; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\&#39;s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TranslateApiTranslationPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // TranslationRequest
+    translationRequest: ...,
+  } satisfies TranslateApiTranslationPostRequest;
+
+  try {
+    const data = await api.translateApiTranslationPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **translationRequest** | [TranslationRequest](TranslationRequest.md) |  | |
+
+### Return type
+
+[**TranslationResponse**](TranslationResponse.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 

@@ -8,7 +8,7 @@
 
 | Concept | UI term | Code/route convention |
 | --- | --- | --- |
-| Workspace | **Explore** | `/explore`; frontend `features/explore/` |
+| Workspace | **Explore** | `/search` (no `/explore` route, see Status); frontend `features/explore/` |
 | Main views | **Results**, **Visualizations** | `ExploreView = 'results' \| 'visualizations'` |
 | Results modes | **Documents**, **Passages** | `ResultsMode = 'documents' \| 'passages'` |
 | Shared submitted query and filters | **Search criteria** | Backend `SearchCriteria`; frontend `searchCriteria` |

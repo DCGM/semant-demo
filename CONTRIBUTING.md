@@ -1,15 +1,17 @@
 # Contributing to SemANT
 
 These rules apply to humans and agents. `main` is the base and target for routine PRs.
-New contributors: [Start here](docs/START_HERE.md). Issue preparation and ownership:
+New contributors: the [README](README.md#documentation) routes by task, and
+[DEVELOPMENT.md](docs/DEVELOPMENT.md#1-quick-start-the-seeded-local-application) sets up the
+local application and tests. Issue preparation and ownership:
 [Issue workflow](docs/ISSUE_WORKFLOW.md). This file is the shared implementation contract;
 linked guides hold task-specific procedures, not additional mandatory reading for every PR.
 
 ## 1. Working on a change
 
 Read the affected code, callers and tests, the module map and relevant feature sections of
-[ARCHITECTURE.md](docs/ARCHITECTURE.md), and applicable constraints in
-[TARGET_ARCHITECTURE.md](docs/TARGET_ARCHITECTURE.md), [ADRs](docs/adr/README.md) and
+[ARCHITECTURE.md](docs/ARCHITECTURE.md), and applicable constraints in its
+[design principles](docs/ARCHITECTURE.md#design-principles), the [ADRs](docs/adr/README.md) and
 [active follow-ups](docs/TODO.md). Do not read unrelated guides by default or treat
 [historical plans](docs/archive/refactor-2026/README.md) as current acceptance criteria.
 Resolve material uncertainty before implementation; do not reopen confirmed decisions
@@ -123,12 +125,18 @@ Keep successful best-effort writes and report failed/uncertain steps; no silent 
 automatic rollback or repair system. A timed-out write may have succeeded. AI generation
 is request-scoped: persist incrementally, cancel/await work on disconnect and retain saved
 results, without implying durable jobs ([ADRs 0002](docs/adr/0002-best-effort-writes.md)
-and [0003](docs/adr/0003-request-scoped-ai.md)). Annotation search stays on Weaviate chunk
-tag attributes, not SQL/ID-list bridges or a new span-query design during cleanup
-([ADR 0004](docs/adr/0004-storage-and-annotation-search.md)).
+and [0003](docs/adr/0003-request-scoped-ai.md)). Annotations are stored only as spans in
+per-collection Weaviate tenants. Chunk-level tag projections are no longer maintained or used;
+legacy references in existing stores are inert. Chunk search has no tag filter (an active
+legacy `tag_uuids` / `positive` / `automatic` filter is refused with 422).
+Do not add SQL/ID-list bridges or a new annotation-filtered chunk search without a separate
+product decision ([ADRs 0004](docs/adr/0004-storage-and-annotation-search.md),
+[0008](docs/adr/0008-multi-tenant-annotation-storage.md) and
+[0013](docs/adr/0013-no-chunk-tag-references.md)).
 
 Schema changes need a reviewed migration/compatibility plan; never mutate schema during
-requests. Never delete/recreate `tasks.db` as cleanup: it holds accounts and RAG feedback.
+requests. Never delete/recreate `tasks.db` as cleanup: it holds accounts, feedback, AI run history,
+attribute definitions and saved filters ([DATABASE](docs/DATABASE.md#sqlite-schema)).
 Shared/production access and `local_data/` snapshots require explicit task authorization.
 Destructive work needs separate review, a verified endpoint/ownership, dry run and backup;
 "test" in a name is not proof of safety. See [data maintenance](docs/DATA_MAINTENANCE.md).

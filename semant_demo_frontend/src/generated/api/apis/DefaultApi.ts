@@ -37,6 +37,7 @@ import type {
   BulkUpdateSpansRequest,
   BulkUpdateSpansResponse,
   Collection,
+  CollectionChatRequest,
   CollectionChunk,
   CollectionExportRequest,
   CollectionExportTicket,
@@ -117,6 +118,8 @@ import type {
   TextUploadAvailability,
   TextUploadResponse,
   TopicerConfigsResponse,
+  TranslationRequest,
+  TranslationResponse,
   UserSearchResult,
   WriteResult,
 } from '../models/index';
@@ -165,6 +168,8 @@ import {
     BulkUpdateSpansResponseToJSON,
     CollectionFromJSON,
     CollectionToJSON,
+    CollectionChatRequestFromJSON,
+    CollectionChatRequestToJSON,
     CollectionChunkFromJSON,
     CollectionChunkToJSON,
     CollectionExportRequestFromJSON,
@@ -325,6 +330,10 @@ import {
     TextUploadResponseToJSON,
     TopicerConfigsResponseFromJSON,
     TopicerConfigsResponseToJSON,
+    TranslationRequestFromJSON,
+    TranslationRequestToJSON,
+    TranslationResponseFromJSON,
+    TranslationResponseToJSON,
     UserSearchResultFromJSON,
     UserSearchResultToJSON,
     WriteResultFromJSON,
@@ -373,6 +382,11 @@ export interface BrowseDocumentsApiDocumentsBrowseGetRequest {
 
 export interface BulkUpdateTagSpansApiTagSpansBulkUpdatePostRequest {
     bulkUpdateSpansRequest: BulkUpdateSpansRequest;
+}
+
+export interface ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest {
+    collectionId: string;
+    collectionChatRequest: CollectionChatRequest;
 }
 
 export interface ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest {
@@ -764,6 +778,10 @@ export interface SuggestSpansThoroughApiAiSuggestSpansThoroughPostRequest {
     suggestSpansRequest: SuggestSpansRequest;
 }
 
+export interface TranslateApiTranslationPostRequest {
+    translationRequest: TranslationRequest;
+}
+
 export interface UnshareCollectionApiUserCollectionsCollectionIdShareUserIdDeleteRequest {
     collectionId: string;
     userId: string;
@@ -1006,6 +1024,32 @@ export interface DefaultApiInterface {
      * Bulk Update Tag Spans
      */
     bulkUpdateTagSpansApiTagSpansBulkUpdatePost(requestParameters: BulkUpdateTagSpansApiTagSpansBulkUpdatePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<BulkUpdateSpansResponse>;
+
+    /**
+     * Creates request options for chatAboutCollectionApiUserCollectionsCollectionIdChatPost without sending the request
+     * @param {string} collectionId 
+     * @param {CollectionChatRequest} collectionChatRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutCollectionApiUserCollectionsCollectionIdChatPostRequestOpts(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Streams an answer to ``question`` about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\'s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\'s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+     * @summary Chat About Collection
+     * @param {string} collectionId 
+     * @param {CollectionChatRequest} collectionChatRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutCollectionApiUserCollectionsCollectionIdChatPostRaw(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
+
+    /**
+     * Streams an answer to ``question`` about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\'s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\'s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+     * Chat About Collection
+     */
+    chatAboutCollectionApiUserCollectionsCollectionIdChatPost(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
      * Creates request options for chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost without sending the request
@@ -3128,6 +3172,30 @@ export interface DefaultApiInterface {
     textUploadAvailabilityApiTextDocumentsAvailabilityGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TextUploadAvailability>;
 
     /**
+     * Creates request options for translateApiTranslationPost without sending the request
+     * @param {TranslationRequest} translationRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    translateApiTranslationPostRequestOpts(requestParameters: TranslateApiTranslationPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Translates a text the page shows the user (#349) into ``target_language``; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * @summary Translate
+     * @param {TranslationRequest} translationRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    translateApiTranslationPostRaw(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TranslationResponse>>;
+
+    /**
+     * Translates a text the page shows the user (#349) into ``target_language``; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translate
+     */
+    translateApiTranslationPost(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TranslationResponse>;
+
+    /**
      * Creates request options for unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete without sending the request
      * @param {string} collectionId 
      * @param {string} userId 
@@ -3794,6 +3862,67 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     async bulkUpdateTagSpansApiTagSpansBulkUpdatePost(requestParameters: BulkUpdateTagSpansApiTagSpansBulkUpdatePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<BulkUpdateSpansResponse> {
         const response = await this.bulkUpdateTagSpansApiTagSpansBulkUpdatePostRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * Creates request options for chatAboutCollectionApiUserCollectionsCollectionIdChatPost without sending the request
+     */
+    async chatAboutCollectionApiUserCollectionsCollectionIdChatPostRequestOpts(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['collectionId'] == null) {
+            throw new runtime.RequiredError(
+                'collectionId',
+                'Required parameter "collectionId" was null or undefined when calling chatAboutCollectionApiUserCollectionsCollectionIdChatPost().'
+            );
+        }
+
+        if (requestParameters['collectionChatRequest'] == null) {
+            throw new runtime.RequiredError(
+                'collectionChatRequest',
+                'Required parameter "collectionChatRequest" was null or undefined when calling chatAboutCollectionApiUserCollectionsCollectionIdChatPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/user_collections/{collection_id}/chat`;
+        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: CollectionChatRequestToJSON(requestParameters['collectionChatRequest']),
+        };
+    }
+
+    /**
+     * Streams an answer to ``question`` about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\'s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\'s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+     * Chat About Collection
+     */
+    async chatAboutCollectionApiUserCollectionsCollectionIdChatPostRaw(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.chatAboutCollectionApiUserCollectionsCollectionIdChatPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Streams an answer to ``question`` about the collection (#247), from its passages and facts only: one planning call chooses a search within the collection\'s passages (never other passages of the corpus) and the facts to read: its statistics, its tags with their definitions, a list of its documents with their metadata. The collection\'s members are not given to the model. The client sends the earlier turns and never source text; there is no summary of a collection.
+     * Chat About Collection
+     */
+    async chatAboutCollectionApiUserCollectionsCollectionIdChatPost(requestParameters: ChatAboutCollectionApiUserCollectionsCollectionIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.chatAboutCollectionApiUserCollectionsCollectionIdChatPostRaw(requestParameters, initOverrides);
     }
 
     /**
@@ -8520,6 +8649,60 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async textUploadAvailabilityApiTextDocumentsAvailabilityGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TextUploadAvailability> {
         const response = await this.textUploadAvailabilityApiTextDocumentsAvailabilityGetRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for translateApiTranslationPost without sending the request
+     */
+    async translateApiTranslationPostRequestOpts(requestParameters: TranslateApiTranslationPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['translationRequest'] == null) {
+            throw new runtime.RequiredError(
+                'translationRequest',
+                'Required parameter "translationRequest" was null or undefined when calling translateApiTranslationPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/translation`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: TranslationRequestToJSON(requestParameters['translationRequest']),
+        };
+    }
+
+    /**
+     * Translates a text the page shows the user (#349) into ``target_language``; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translate
+     */
+    async translateApiTranslationPostRaw(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TranslationResponse>> {
+        const requestOptions = await this.translateApiTranslationPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => TranslationResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * Translates a text the page shows the user (#349) into ``target_language``; signed in or not. An empty, blank or too long text is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed model call 502. Nothing is stored.
+     * Translate
+     */
+    async translateApiTranslationPost(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TranslationResponse> {
+        const response = await this.translateApiTranslationPostRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
