@@ -60,7 +60,9 @@ Rules every chat follows:
 - **Nothing is stored on the server.** The client keeps the conversation and sends it with each
   question.
 - **Logs carry no content:** no question, history, document text, queries or answer; only counts,
-  kinds and exception classes.
+  kinds and exception classes. Each answer logs one `Chat answer finished` line with its chat,
+  strategy, outcome, times, citations and model cost (#846,
+  [OBSERVABILITY.md](OBSERVABILITY.md#llm-calls)).
 
 ## Building blocks
 

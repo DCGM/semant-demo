@@ -231,6 +231,8 @@ class OperationScope:
         self._entered = False
         self._operation: LlmOperation | None = None
         self._token: Token | None = None
+        self.ended: LlmOperation | None = None
+        """The operation once it has ended (left or released), for a summary of its calls."""
 
     async def admit(self) -> None:
         """Admit the operation against its budget now; raises the budget's refusal."""
@@ -258,6 +260,7 @@ class OperationScope:
         if operation is None:
             return
         current_llm_operation.reset(self._token)
+        self.ended = operation
         self.gateway.recorder.record_operation(operation)
         if self._admitted:
             await self.gateway._settle(self.budget, self._admission, operation)
@@ -269,6 +272,7 @@ class OperationScope:
             return
         self._entered = True
         operation = self._new_operation()
+        self.ended = operation
         self.gateway.recorder.record_operation(operation, released=True)
         await self.gateway._settle(self.budget, self._admission, operation)
 
