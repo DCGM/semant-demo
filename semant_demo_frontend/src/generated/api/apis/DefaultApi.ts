@@ -2468,7 +2468,7 @@ export interface DefaultApiInterface {
     ragChatApiRagChatPostRequestOpts(requestParameters: RagChatApiRagChatPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). ``rag_id`` ``standard`` (#991): the side chats\' own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of ``context_chat``, as in the side chats. A configuration is admitted as one AI operation of the ``rag`` feature. Either before the stream (429).
      * @summary Rag Chat
      * @param {RagChatRequest} ragChatRequest 
      * @param {*} [options] Override http request option.
@@ -2478,7 +2478,7 @@ export interface DefaultApiInterface {
     ragChatApiRagChatPostRaw(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
 
     /**
-     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). ``rag_id`` ``standard`` (#991): the side chats\' own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of ``context_chat``, as in the side chats. A configuration is admitted as one AI operation of the ``rag`` feature. Either before the stream (429).
      * Rag Chat
      */
     ragChatApiRagChatPost(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
@@ -7071,7 +7071,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). ``rag_id`` ``standard`` (#991): the side chats\' own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of ``context_chat``, as in the side chats. A configuration is admitted as one AI operation of the ``rag`` feature. Either before the stream (429).
      * Rag Chat
      */
     async ragChatApiRagChatPostRaw(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -7082,7 +7082,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). ``rag_id`` ``standard`` (#991): the side chats\' own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of ``context_chat``, as in the side chats. A configuration is admitted as one AI operation of the ``rag`` feature. Either before the stream (429).
      * Rag Chat
      */
     async ragChatApiRagChatPost(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {

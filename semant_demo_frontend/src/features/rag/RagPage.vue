@@ -409,6 +409,7 @@ const sendMessage = async () => {
   if (userQuery === '' || isAiThinking.value || !selectedRAG.value) return
 
   const history = ragHistory(messages.value)
+  const ragId = selectedRAG.value.id
   messages.value.push({ id: nextMessageId(), sender: 'me', text: userQuery })
   newMessage.value = ''
   scrollToBottom()
@@ -424,7 +425,7 @@ const sendMessage = async () => {
 
   try {
     // The previous answers go back with the chunk ids they cite, never their text (#554).
-    await postNdjson('/rag/chat', RagChatRequestToJSON({ ragId: selectedRAG.value.id, question: userQuery, history }), {
+    await postNdjson('/rag/chat', RagChatRequestToJSON({ ragId, question: userQuery, history }), {
       signal: controller.signal,
       onValue: (value) => {
         const event = value as RagEvent
@@ -441,8 +442,9 @@ const sendMessage = async () => {
       return
     }
     const answer = citedAnswer(got.text, got.sources)
-    // A pipeline that found nothing to answer from.
-    const nothingFound = got.usedChunks === 0
+    // A pipeline that found nothing to answer from. Standard (#991) says so itself, or answers from
+    // the conversation: its text is kept.
+    const nothingFound = got.usedChunks === 0 && ragId !== STANDARD
     messages.value.push({
       id: nextMessageId(),
       sender: 'AI',

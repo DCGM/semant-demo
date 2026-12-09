@@ -2,7 +2,7 @@
 points to ("plan once", ``plan_once``).
 
 The scope is the public documents (``search.service.PublicScope``), read only through
-``PublicRetriever``, so an answer never reads a restricted document, also for a signed-in user. The
+``ScopeRetriever.of_public``, so an answer never reads a restricted document, also for a signed-in user. The
 plan searches (one to three queries); there are no facts and no reads by position. A search hit
 comes with one neighbouring chunk on each side from its document, shown as its context as in the
 collection chat (``collection_evidence.passage_text``).

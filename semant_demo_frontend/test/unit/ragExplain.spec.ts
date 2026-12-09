@@ -97,15 +97,28 @@ describe('Standard on the Chat assistant page (#991)', () => {
     layout.unmount()
   })
 
-  it('answers when there is no configuration or the list cannot be read', async () => {
-    for (const configurations of [() => json([]), () => json({ detail: 'down' }, 500)]) {
-      answers['/api/rag/configurations'] = configurations
-      const layout = await askStandard()
+  it.each([
+    ['there is no configuration', () => json([])],
+    ['the configuration list cannot be read', () => json({ detail: 'down' }, 500)]
+  ])('answers when %s', async (_case, configurations) => {
+    answers['/api/rag/configurations'] = configurations
 
-      expect(bodies['/api/rag/chat']).toMatchObject({ rag_id: 'standard' })
-      expect(layout.text()).toContain('Answer that can be explained')
-      layout.unmount()
-    }
+    const layout = await askStandard()
+
+    expect(bodies['/api/rag/chat']).toMatchObject({ rag_id: 'standard' })
+    expect(layout.text()).toContain('Answer that can be explained')
+    layout.unmount()
+  })
+
+  it('shows its own text when it used no passages', async () => {
+    localStorage.clear()
+    answers['/api/rag/chat'] = () => ragAnswer('The passages found do not say.', [])
+
+    const layout = await askStandard()
+
+    expect(layout.text()).toContain('The passages found do not say.')
+    expect(layout.text()).not.toContain('Sorry we have no information')
+    layout.unmount()
   })
 })
 

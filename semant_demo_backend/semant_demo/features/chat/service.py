@@ -69,8 +69,8 @@ from semant_demo.features.documents import service as documents_service
 from semant_demo.features.documents.schemas import DocumentChunk
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import SearchFiltersResponse, SearchResultChunk
-from semant_demo.features.search.scoped import CollectionRetriever, PassageRetriever, PublicRetriever, \
-    ResultsRetriever, ScopedChunkRetriever
+from semant_demo.features.search.scoped import PassageRetriever, ResultsRetriever, ScopedChunkRetriever, \
+    ScopeRetriever
 from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
 from semant_demo.features.summarization.templated import SummaryInput, TemplatedSearchResultsSummarizer
 from semant_demo.features.user_collections.access import Principal
@@ -849,7 +849,7 @@ async def _read_search_results(backends: search_service.SearchBackends, user: Pr
 @dataclass(frozen=True)
 class CollectionChat:
     """An authorized collection chat question (#247): the collection's passages are readable only
-    through ``retriever`` (``CollectionRetriever``) and its facts through ``facts``. While the answer
+    through ``retriever`` (``ScopeRetriever.of_collection``) and its facts through ``facts``. While the answer
     is streamed, inside its operation (``answer_events``, so after the allowance admitted it), the
     collection's name, description and statistics are read (``read_info``), then one planning call
     chooses a search within the collection (or none) and the facts to read (``collection_evidence``)."""
@@ -894,9 +894,8 @@ async def prepare_collection_chat(documents: DocumentRepository, collections: Us
     scope = await search_service.collection_scope(backends, user, collection_id, request.vector)
     facts = StoreFacts(collections, tags, documents, user, collection_id)
     limits = llm.catalog.policy(FEATURE).limits
-    return CollectionChat(request=request, read_info=facts.info, retriever=CollectionRetriever(documents, backends,
-                                                                                               scope),
-                          facts=facts, documents=documents, settings=settings,
+    return CollectionChat(request=request, read_info=facts.info,
+                          retriever=ScopeRetriever.of_collection(documents, backends, scope), facts=facts, documents=documents, settings=settings,
                           max_input_tokens=limits.max_input_tokens)
 
 
@@ -914,7 +913,7 @@ async def collection_chunk_retriever(collections: UserCollectionRepository, back
 @dataclass(frozen=True)
 class CorpusChat:
     """A Chat assistant question answered by the Standard strategy (#991): the public documents'
-    passages are readable only through ``retriever`` (``PublicRetriever``). While the answer is
+    passages are readable only through ``retriever`` (``ScopeRetriever.of_public``). While the answer is
     streamed, inside its operation (``answer_events``), one planning call chooses searches and the
     passages they find are read (``corpus_evidence``). The cited passages are sent with their text
     (``ChatSource.passage``), read again after the answer by ``read_sources`` (public chunks by id,
@@ -936,7 +935,10 @@ class CorpusChat:
 
     async def prepare(self, llm: StreamingLlm) -> PreparedChat:
         plan = await corpus_evidence.plan_retrieval(llm, FEATURE, self.request, self.settings)
-        last_answer = next((turn for turn in reversed(self.request.history) if turn.role == "assistant"), None)
+        # The last answer with sources, as for the pipelines (``rag.service``): the page keeps an answer
+        # that used no passages without them, which must not drop the evidence of the one before.
+        last_answer = next((turn for turn in reversed(self.request.history)
+                            if turn.role == "assistant" and turn.chunk_ids), None)
         evidence = await corpus_evidence.gather_corpus(plan, self.retriever, self.documents, self.settings,
                                                        last_answer.chunk_ids if last_answer else [],
                                                        self.settings.evidence_tokens * CHARS_PER_TOKEN)
@@ -969,6 +971,6 @@ async def prepare_corpus_chat(documents: DocumentRepository, backends: search_se
     async def read_sources(chunk_ids: Sequence[UUID]) -> list[SearchResultChunk]:
         return await search_service.read_public_chunks(backends, chunk_ids)
 
-    return CorpusChat(request=request, retriever=PublicRetriever(documents, backends, scope),
+    return CorpusChat(request=request, retriever=ScopeRetriever.of_public(documents, backends, scope),
                       read_sources=read_sources, documents=documents, settings=settings,
                       max_input_tokens=limits.max_input_tokens)

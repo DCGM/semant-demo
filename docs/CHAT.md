@@ -90,7 +90,7 @@ Rules every chat follows:
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
 | Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant's pipelines |
-| Public documents, searchable (#991) | public documents' chunks, searched and read by id without the caller's rights (a signed-in user reads what a guest reads); a hit's neighbours from its public document | `public_scope`, `search_public_passages`, `read_public_contexts` (`PublicRetriever`) | Chat assistant's Standard |
+| Public documents, searchable (#991) | public documents' chunks, searched and read by id without the caller's rights (a signed-in user reads what a guest reads); a hit's neighbours from its public document | `public_scope`, `search_scope_passages`, `read_scope_contexts` (`ScopeRetriever.of_public`; the same functions and retriever as a collection's) | Chat assistant's Standard |
 
 ### Search chat: results, evidence, context and citations
 
@@ -149,7 +149,7 @@ How a chat chooses the passages it answers from.
   `After:` text of its result, so citing it cites the result. Budget
   `SEARCH_CHAT_EVIDENCE_TOKENS`, history `SEARCH_CHAT_HISTORY_TOKENS`.
   The collection chat (#247, `collection_evidence.py`) plans the same way over a whole collection
-  (`CollectionRetriever`: its chunks after a read check, never the rest of the corpus): `search`
+  (`ScopeRetriever.of_collection`: its chunks after a read check, never the rest of the corpus): `search`
   (queries within the collection, the last answer's cited chunks first, checked when read, one
   neighbour on each side) or `none`, and besides `facts` (user decision, 2026-12-07, instead of
   ADR 0012's model tools): `stats` (the collection's counts), `tags` (at most 100, by name, each
@@ -163,9 +163,9 @@ How a chat chooses the passages it answers from.
   (`facts`; a section left out for room is not listed); `retrieval` is `search` when the plan
   searched (also when nothing was found) and null when it read no passages. The members are never given to the model (ADR 0012).
   The Chat assistant's *Standard* (#991, `corpus_evidence.py`) plans the same way over the public
-  documents (`PublicRetriever`): `search` only (one to three queries, a query in Czech added for a
-  question in another language; the last answer's cited chunks first, checked when read, one
-  neighbour on each side). The passages are framed as the collection chat's. The library's size
+  documents (`ScopeRetriever.of_public`): `search` only (one to three queries, a query in Czech added for a
+  question in another language; the cited chunks of the last answer with sources first, checked when
+  read, one neighbour on each side). An answer that used no passages is shown as the model wrote it. The passages are framed as the collection chat's. The library's size
   is not counted, so `total_chunks` is the passages given (as for the pipelines). The cited
   passages are read again by id after the answer (`read_public_chunks`) and sent with their
   `passage`, which the page lists; one no longer public goes without it. Budget
