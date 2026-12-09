@@ -243,6 +243,7 @@
 import { ref, nextTick, onMounted, onUpdated, watch } from 'vue'
 import { marked } from 'marked'
 import { uid, useQuasar } from 'quasar'
+import { useChatStrategyStore } from 'src/features/chat/chatStrategyStore'
 import { RagChatRequestToJSON, type FeedbackSource, type RagRouteConfig, type SearchResultChunk } from 'src/generated/api'
 import { aiErrorMessage, createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quotaRefusalOf, reportAiOperation, useApi } from 'src/shared/api'
 import { useUserStore } from 'src/features/auth/userStore'
@@ -257,6 +258,7 @@ import { citedAnswer, ragHistory, type RagEvent } from './ragChat'
 import { MAX_QUESTION_CHARS } from 'src/features/chat/useScopedChat'
 const $q = useQuasar() // notifications
 const api = useApi().default
+const chatStrategy = useChatStrategyStore()
 // ---------------------------------------------------
 type Source = SearchResultChunk
 
@@ -326,7 +328,8 @@ async function loadRagConfigs () {
     isLoadingRagConfigs.value = true
     rags.value = await api.getAvalaibleRagConfigurationsApiRagConfigurationsGet()
     if (rags.value.length > 0) {
-      selectedRAG.value = rags.value[0]
+      // The app-wide AI chat strategy (#986) when it is one of these; Standard is not offered here.
+      selectedRAG.value = rags.value.find(rag => rag.id === chatStrategy.selected) ?? rags.value[0]
     } else {
       // Without a configuration nothing can be asked (the question box is disabled).
       messages.value.push({ id: nextMessageId(), sender: 'AI', text: NO_CONFIGURATION })
@@ -354,10 +357,18 @@ whileShown(
 const conversation = createContextGuard()
 
 // reset chat when change RAG configuration
-watch(() => selectedRAG.value?.id, (_, oldId) => {
+watch(() => selectedRAG.value?.id, (id, oldId) => {
   if (oldId) {
     resetChat()
+    // Choosing here changes the app-wide AI chat strategy (#986); the first preselection does not.
+    if (id) chatStrategy.selected = id
   }
+})
+
+// Changed in Settings while this page is kept alive: follow it when it is offered here.
+watch(() => chatStrategy.selected, (id) => {
+  const rag = rags.value.find(r => r.id === id)
+  if (rag && rag.id !== selectedRAG.value?.id) selectedRAG.value = rag
 })
 
 // The questions and answers belong to whoever asked them: signing out, an expired session

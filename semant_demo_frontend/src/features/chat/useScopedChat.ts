@@ -99,7 +99,9 @@ export interface ChatFocus {
  * of the document (#843) or the search's best-ranked results (`top`, #931) (`retrieval`). `focus`: the answer was given the user's
  * selection or annotation; retrieved without `retrieval`, it read only that and its surroundings.
  * `facts` (collection chat, #247): the collection facts it was given besides the passages; a
- * collection answer without `retrieval` searched no passages.
+ * collection answer without `retrieval` searched no passages. `strategy` (#986): the Chat Assistant
+ * configuration the user chose that answered; `standardInstead`: one was chosen, but the chat's own
+ * strategy answered (a question about a selection or annotation).
  */
 export interface ChatCoverage {
   coverage: 'all' | 'part' | 'retrieved'
@@ -108,6 +110,8 @@ export interface ChatCoverage {
   retrieval?: ChatRetrieval | null
   focus?: ChatFocusKind | null
   facts?: ChatFact[]
+  strategy?: string
+  standardInstead?: boolean
 }
 
 export type ChatMessageStatus = 'streaming' | 'done' | 'stopped' | 'interrupted' | 'error'
@@ -157,6 +161,7 @@ type ChatEvent =
     retrieval?: ChatRetrieval | null
     focus?: ChatFocusKind | null
     facts?: ChatFact[]
+    strategy?: string | null
   }
   | { event: 'error', code: string, message: string }
 
@@ -171,7 +176,7 @@ const FAILED = 'The assistant could not answer.'
 const INTERRUPTED = 'The answer was interrupted.'
 
 /** What a request asks: a question with the earlier turns, or a summary of the scope (no history). */
-type ChatAsk = { question: string, history: ChatTurn[] } | { summarize: SummaryLength }
+type ChatAsk = { question: string, history: ChatTurn[], strategy?: string } | { summarize: SummaryLength }
 
 /** The route and body of a request about `scope` (generated request models, so a schema change breaks the type check here). */
 function chatRequest (scope: ChatScope, ask: ChatAsk, focus: ChatFocus | null): { path: string, body: unknown } {
@@ -257,6 +262,11 @@ export interface ScopedChatOptions<S extends ChatScope = ChatScope> {
    * keep it in memory only (also when nobody is signed in).
    */
   storageKey?: (scope: S) => string | null
+  /**
+   * The strategy that answers a question (#986, `chatStrategyStore.requestStrategy`): a Chat
+   * Assistant configuration's id, or undefined for the chat's own. Read when a question is sent.
+   */
+  strategy?: () => string | undefined
 }
 
 export function useScopedChat<S extends ChatScope> (scope: () => S | null, options: ScopedChatOptions<S> = {}) {
@@ -424,7 +434,9 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
             totalChunks: event.total_chunks,
             ...(event.retrieval ? { retrieval: event.retrieval } : {}),
             ...(event.focus ? { focus: event.focus } : {}),
-            ...(event.facts?.length ? { facts: event.facts } : {})
+            ...(event.facts?.length ? { facts: event.facts } : {}),
+            ...(event.strategy ? { strategy: event.strategy } : {}),
+            ...('strategy' in ask && ask.strategy && !event.strategy ? { standardInstead: true } : {})
           }
           reply.status = 'done'
         } else if (event.event === 'error') {
@@ -439,7 +451,10 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
   /** Asks `text`; `focus` (document chat) is the reader's selection the question is about. */
   async function ask (text: string, focus: ChatFocus | null = null): Promise<void> {
     const shown = scope()?.kind === 'document' ? focus : null
-    await runTurn(text, turn => stream({ question: turn.prompt, history: turn.history }, shown, turn), shown)
+    const strategy = options.strategy?.()
+    await runTurn(text, turn => stream({
+      question: turn.prompt, history: turn.history, ...(strategy ? { strategy } : {})
+    }, shown, turn), shown)
   }
 
   /**

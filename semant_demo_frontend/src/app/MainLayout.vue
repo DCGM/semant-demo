@@ -215,6 +215,7 @@
     <LoginDialog v-model="showLogin" />
     <RegisterDialog v-model="showRegister" />
     <UserInfoDialog v-model="showUserInfo" />
+    <SettingsDialog @account="showUserInfo = true" />
   </q-layout>
 </template>
 
@@ -229,6 +230,8 @@ import RightSidebar from 'src/app/sidebar/RightSidebar.vue'
 import LoginDialog from 'src/features/auth/LoginDialog.vue'
 import RegisterDialog from 'src/features/auth/RegisterDialog.vue'
 import UserInfoDialog from 'src/features/auth/UserInfoDialog.vue'
+import SettingsDialog from './SettingsDialog.vue'
+import { useChatStrategyStore } from 'src/features/chat/chatStrategyStore'
 import QuotaIndicator from 'src/features/quota/QuotaIndicator.vue'
 import QuotaBanner from 'src/features/quota/QuotaBanner.vue'
 import { errorStatus } from 'src/shared/api'
@@ -238,6 +241,7 @@ const drawerMiniState = ref(false)
 
 const userStore = useUserStore()
 const rightSidebar = useRightSidebarStore()
+const chatStrategy = useChatStrategyStore()
 const $q = useQuasar()
 
 // Starts closed: show-if-above opens it above the breakpoint, below it stays on demand.
@@ -270,10 +274,11 @@ const drawerLinks1 = computed(() => [
   { label: 'About', icon: 'info', to: { name: 'about' } }
 ])
 
-// Account settings live in the account dialog; there is no settings page.
-const drawerLinks2 = computed<DrawerAction[]>(() => userStore.isLoggedIn
-  ? [{ label: 'Settings', icon: 'settings', action: () => { showUserInfo.value = true } }]
-  : [])
+// Settings (#986): the app's settings (the AI chat strategy, per browser, so also for guests);
+// the account's own settings are in the account dialog, opened from there or the avatar menu.
+const drawerLinks2 = computed<DrawerAction[]>(() => [
+  { label: 'Settings', icon: 'settings', action: () => { chatStrategy.settingsOpen = true } }
+])
 
 const drawerLinks3 = [
   { label: 'Send feedback', icon: '', to: { name: 'feedback' } }

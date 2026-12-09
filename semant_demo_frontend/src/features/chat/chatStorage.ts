@@ -60,7 +60,9 @@ function isCoverage (value: unknown): value is ChatCoverage {
     isNumber(c.usedChunks) && isNumber(c.totalChunks) &&
     (c.retrieval === undefined || c.retrieval === null || RETRIEVALS.includes(c.retrieval as ChatRetrieval)) &&
     (c.focus === undefined || c.focus === null || FOCUS_KINDS.includes(c.focus as ChatFocusKind)) &&
-    (c.facts === undefined || (Array.isArray(c.facts) && c.facts.every(fact => FACTS.includes(fact))))
+    (c.facts === undefined || (Array.isArray(c.facts) && c.facts.every(fact => FACTS.includes(fact)))) &&
+    (c.strategy === undefined || isString(c.strategy)) &&
+    (c.standardInstead === undefined || typeof c.standardInstead === 'boolean')
 }
 
 function isFocus (value: unknown): value is ChatMessage['focus'] {

@@ -92,6 +92,20 @@ describe('chatStorage', () => {
     expect(loadConversation(collectionChatKey('u1', 'c1'))).toBeNull()
   })
 
+  it('keeps the configuration that answered, and that Standard answered instead (#986)', () => {
+    const [question, answer] = conversation('Q')
+    const chosen: ChatMessage = {
+      ...answer, coverage: { coverage: 'retrieved', usedChunks: 4, totalChunks: 90, retrieval: 'search', strategy: 'agent' }
+    }
+    const instead: ChatMessage = { ...answer, coverage: { coverage: 'all', usedChunks: 2, totalChunks: 2, standardInstead: true } }
+
+    saveConversation(key('d1'), [question, chosen, question, instead])
+
+    expect(loadConversation(key('d1'))).toEqual([question, chosen, question, instead])
+    localStorage.setItem(key('d2'), JSON.stringify({ savedAt: Date.now(), messages: [question, { ...answer, coverage: { ...chosen.coverage, strategy: 7 } }] }))
+    expect(loadConversation(key('d2'))).toBeNull()
+  })
+
   it('keeps what a question was asked about, without its text (#843)', () => {
     const [question, answer] = conversation('Q')
     const about: ChatMessage = { ...question, focus: { kind: 'annotation', tag: 'Person' } }
