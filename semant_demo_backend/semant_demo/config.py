@@ -141,6 +141,19 @@ class Config:
         # Most recent RAG history messages sent to the model; older ones are left out.
         self.RAG_HISTORY_LIMIT = int(env.get("RAG_HISTORY_LIMIT", 20))
 
+        # Read aloud (#350): the allowed speech models and voices (features/tts/catalog.py), the
+        # timeout of one synthesis request, the longest segment synthesized at once (the first
+        # of a playback is shorter, for a quick start) and the key of the text fingerprints in
+        # speech telemetry (derived from JWT_SECRET when unset).
+        self.TTS_MODELS_CONFIG = env.get("TTS_MODELS_CONFIG", str(SCRIPT_PATH / "configs" / "tts_models.yaml"))
+        self.TTS_TIMEOUT_SECONDS = float(env.get("TTS_TIMEOUT_SECONDS", 60.0))
+        self.TTS_SEGMENT_CHARS = int(env.get("TTS_SEGMENT_CHARS", 600))
+        self.TTS_FIRST_SEGMENT_CHARS = int(env.get("TTS_FIRST_SEGMENT_CHARS", 250))
+        self.TTS_FINGERPRINT_KEY = env.get("TTS_FINGERPRINT_KEY", "")
+        if self.TTS_TIMEOUT_SECONDS <= 0 or not 50 <= self.TTS_FIRST_SEGMENT_CHARS <= self.TTS_SEGMENT_CHARS <= 4000:
+            raise ValueError("TTS_TIMEOUT_SECONDS must be positive and "
+                             "50 <= TTS_FIRST_SEGMENT_CHARS <= TTS_SEGMENT_CHARS <= 4000.")
+
         # Daily LLM allowances (features/quota): USD-equivalent estimates per UTC calendar day,
         # separately for guests (anonymous cookie) and signed-in accounts. Not a bill.
         self.LLM_QUOTA_GUEST_DAILY_USD = float(env.get("LLM_QUOTA_GUEST_DAILY_USD", 0.25))
