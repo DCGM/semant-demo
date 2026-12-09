@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { answerChat, chatAnswerStream, ensureLoggedIn, fixture, logOut, offerChatConfiguration } from './support'
+import { answerChat, chatAnswerStream, chooseChatConfiguration, ensureLoggedIn, fixture, logOut, offerChatConfiguration } from './support'
 
 // #267: ending or switching a session removes the old user's UI, in this tab and in every
 // other open tab of the app (they share localStorage), without a reload.
@@ -103,6 +103,7 @@ test('signing out in another tab while an explanation is open closes it without 
     status: 200, contentType: 'application/json', body: JSON.stringify({ explanation: 'The explanation of the claim.', chunk_ids: ['c1'] })
   }))
   await page.goto('/#/rag')
+  await chooseChatConfiguration(page)
   await page.getByPlaceholder('Vaše otázka?').fill('Question')
   await page.getByPlaceholder('Vaše otázka?').press('Enter')
   const answer = page.locator('.markdown-body').filter({ hasText: 'An answer worth explaining' })

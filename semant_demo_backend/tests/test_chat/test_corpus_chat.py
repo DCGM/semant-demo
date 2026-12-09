@@ -138,3 +138,18 @@ async def test_passages_stay_within_the_evidence_budget():
     await answer(llm, corpus, settings=PlanOnceSettings(evidence_tokens=1000))
 
     assert corpus.context_calls[0][3] == 1000 * 4
+
+
+async def test_an_answer_without_sources_does_not_drop_the_evidence_of_the_one_before():
+    corpus = PublicCorpus()
+    earlier = corpus.add("Hejtman Novák")
+    history = [ChatTurn(role="user", text="Kdo byl hejtman?"),
+               ChatTurn(role="assistant", text="Novák [doc1].", chunk_ids=[earlier]),
+               ChatTurn(role="user", text="A purkmistr?"),
+               # The page keeps an answer that used no passages without sources.
+               ChatTurn(role="assistant", text="Sorry we have no information about this topick.")]
+    llm = FakeLlm(plan=search("Novák"), deltas=["Novák [doc1]."])
+
+    await answer(llm, corpus, ask("Kam odešel hejtman?", history))
+
+    assert corpus.context_calls[0][0] == [earlier]

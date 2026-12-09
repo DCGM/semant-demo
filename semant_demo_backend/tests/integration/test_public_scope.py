@@ -11,7 +11,7 @@ import pytest
 from semant_demo.core.errors import InvalidRequestError
 from semant_demo.features.search import service
 from semant_demo.features.search.schemas import SearchType
-from semant_demo.features.search.scoped import PublicRetriever
+from semant_demo.features.search.scoped import ScopeRetriever
 from tests.integration.test_results_scope import backends, keys_of, passages, update  # noqa: F401 (fixtures)
 
 pytestmark = pytest.mark.integration
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 async def retriever(backends, documents):  # noqa: F811
-    return PublicRetriever(documents, backends, await service.public_scope(backends))
+    return ScopeRetriever.of_public(documents, backends, await service.public_scope(backends))
 
 
 async def restrict_chronicle(update):  # noqa: F811
@@ -31,7 +31,7 @@ async def restrict_chronicle(update):  # noqa: F811
 
 @pytest.mark.parametrize("mode", [SearchType.text, SearchType.hybrid])
 async def test_a_search_ranks_the_public_chunks(retriever, backends, ids, mode):
-    found = await service.search_public_passages(backends, retriever.scope, "Požár v roce 1850", mode=mode)
+    found = await service.search_scope_passages(backends, retriever.scope, "Požár v roce 1850", mode=mode)
 
     assert keys_of(ids, found)[0] == "chronicle_3"
 

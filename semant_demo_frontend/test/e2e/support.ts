@@ -256,16 +256,20 @@ export function chatAnswerStream (answer: ChatAnswer): string {
 
 /**
  * Offers this page's chat assistant one configuration that reads the history and explains (the
- * e2e server loads none) and chooses it app-wide, as the page preselects Standard otherwise
- * (#991); call before opening the page.
+ * e2e server loads none); call before opening the page. The page preselects Standard (#991):
+ * choose the configuration with `chooseChatConfiguration` where it matters (Explain).
  */
 export async function offerChatConfiguration (page: Page): Promise<void> {
   await page.route('**/api/rag/configurations', (route) => route.fulfill({
     json: [{ id: 'r', name: 'Test RAG', description: 'A configuration for the tests', history: true, explain: true }]
   }))
-  await page.addInitScript(() => {
-    if (!localStorage.getItem('semant.chat.strategy')) localStorage.setItem('semant.chat.strategy', 'r')
-  })
+}
+
+/** Chooses the offered configuration (`offerChatConfiguration`) in the open Chat Assistant page's selector. */
+export async function chooseChatConfiguration (page: Page): Promise<void> {
+  await page.getByLabel('RAG configuration').click()
+  await page.getByRole('option', { name: /Test RAG/ }).click()
+  await expect(page.getByTestId('rag-explain-tip')).toBeVisible()
 }
 
 /**

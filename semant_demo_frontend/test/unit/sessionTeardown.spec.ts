@@ -506,6 +506,8 @@ describe('Chat Assistant on sign-out', () => {
 
   async function mountRag (onError?: (err: unknown) => void) {
     answers['/api/rag/configurations'] = () => json(RAG_CONFIGURATIONS)
+    // The configuration r1 (it explains) chosen app-wide; the page preselects Standard otherwise (#991).
+    localStorage.setItem('semant.chat.strategy', 'r1')
     const pinia = createPinia()
     setActivePinia(pinia)
     const store = useUserStore()
