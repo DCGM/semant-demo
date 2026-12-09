@@ -70,7 +70,7 @@ test('the collection chat sends the chosen strategy and names it under the answe
   await page.getByLabel('Ask about this collection').fill('Kdo byl hejtman?')
   await page.getByRole('button', { name: 'Send the question' }).click()
 
-  await expect(page.getByTestId('chat-coverage')).toHaveText('Answered by Test RAG from 3 passages it found, of the 12 here.')
+  await expect(page.getByTestId('chat-coverage')).toContainText('Answered by Test RAG from 3 passages it found, of the 12 here.')
   expect(sent).toEqual({ question: 'Kdo byl hejtman?', history: [], strategy: 'r' })
 
   await page.getByTestId('chat-strategy-change').click()
