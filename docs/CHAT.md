@@ -2,8 +2,8 @@
 
 semANT has several AI chats. They differ in what they may read (their *scope*) and in how they
 choose the passages a model answers from (their *strategy*), but most share one request flow.
-This page describes them together: what exists, how a request runs, where the code is and what
-is planned. Decisions and their reasons are in [ADR 0012](adr/0012-contextual-chat.md)
+This page describes them together: what exists, how a request runs, where the code is and which
+directions are open. Decisions and their reasons are in [ADR 0012](adr/0012-contextual-chat.md)
 (contextual chat) and [ADR 0006](adr/0006-context-and-text.md) (context and source text); the
 rules of each route are under [Route rules](#route-rules), the panels' place in the app in
 [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md#6-existing-tools). Models, limits, the daily allowance and cost accounting
@@ -411,44 +411,14 @@ it answers with the side chats' own strategy over the public documents (#991).
   result is a source of its own, with no corpus document to open.
 - Answer feedback stores sources by chunk id and web results by address, never their text.
 
-## Planned
+## Open directions
 
-**Span discussion and contextual chat stay separate for now** (decided on #897): the annotation
-workspace's *AI Chat* reuses the span discussion (its own route, stream format, prompt and
-in-memory history) rather than the contextual chat's scopes, strategies and citations, so both
-can stabilize without blocking each other. It answers about the open annotation only, without
-citations, and proposes no edits. Consolidating the chat UI and infrastructure, questions about
-selected or all filtered annotations (#339) and workspace actions with an explicit review step
-(#336) are drafted in [#938](https://github.com/DCGM/semant-demo/issues/938); a cheap
-single-annotation discussion should stay possible.
-
-[#846](https://github.com/DCGM/semant-demo/issues/846) makes choosing the passages a shared,
-swappable *strategy* behind one contract, for the contextual chats and the Chat assistant. The
-server fixes the scope; a strategy decides how to answer inside it and can never widen it. The
-direction agreed so far (2026-12-03):
-
-1. A scope type and a retriever limited to it, checked on the server (#930, done): a document,
-   or a search's results (its whole ranked list or a selection of it), never other passages; a
-   user collection (#247).
-2. A strategy contract (`ChatStrategy`, done in the first PR of #931), with *plan once*
-   generalized as the first strategy. A strategy produces
-   the answer itself but emits the common events above (#931). The Search chat (second PR of
-   #931, done) asks about all the search's results or the selection, and searches within them
-   when there are more than 20.
-   The Search chat exists only in Passages mode; what a chat reads in Documents mode (a ranked
-   list of documents, not passages) is left for later (user decision for #931).
-3. The Chat assistant's pipelines behind the same contract, its page kept working meanwhile
-   (#932, done). Decided 2026-12-07: the Chat assistant keeps the public corpus (checked, through
-   `PublicCorpusRetriever`); the pipelines on the scoped retriever with a common answer
-   (`[docN]`, configuration id, capabilities) and `RagStrategy`, then the page on the streamed
-   events with sources read by id (#554), replacing `POST /api/rag`.
-4. The side-panel chats answer with a configuration the user chose (#986): one app-wide setting,
-   chosen in *Settings* (also by a guest) or from a panel's *Change*, remembered per browser, sent as
-   `strategy`; the Chat Assistant page's selector is the same setting (`features/chat/chatStrategyStore.ts`, key `semant.chat.strategy`).
-5. The Chat Assistant page answers with Standard too (#991, its default): the side chats' *plan
-   once* over the public documents (`rag_id: "standard"`). All the AI chats then share one
-   implementation; only the scope differs.
-
-Related: the annotation workspace chat (#679, #978; kept separate from the collection chat, see
-#938), authenticated MCP
-(#845), summaries research (#357).
+- **Span discussion stays separate from the contextual chats** (decided on #897): the
+  annotation workspace's *AI Chat* keeps its own route, stream format, prompt and in-memory
+  history, so both can stabilize independently, and a cheap single-annotation discussion stays
+  possible. Consolidating them, questions about selected or filtered annotations (#339, #978)
+  and workspace actions with an explicit review step (#336) are drafted in
+  [#938](https://github.com/DCGM/semant-demo/issues/938).
+- **Search chat in Documents mode.** The Search chat exists only in Passages mode; what it
+  should read for a ranked list of documents is undecided (user decision on #931).
+- Related open work: authenticated MCP (#845) and summaries research (#357).

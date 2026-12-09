@@ -13,7 +13,7 @@ Read the affected code, callers and tests, the architecture
 [feature map](docs/ARCHITECTURE.md#feature-map) and the contract it links for the affected
 feature, and applicable constraints in its
 [design principles](docs/ARCHITECTURE.md#design-principles), the [ADRs](docs/adr/README.md) and
-[active follow-ups](docs/TODO.md). Do not read unrelated guides by default or treat
+the open GitHub issues of the area. Do not read unrelated guides by default or treat
 [historical plans](docs/archive/refactor-2026/README.md) as current acceptance criteria.
 Resolve material uncertainty before implementation; do not reopen confirmed decisions
 incidentally.

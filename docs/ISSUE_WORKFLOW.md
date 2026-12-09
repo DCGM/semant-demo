@@ -111,8 +111,8 @@ marking an issue ready. Ask the agent to:
 - Search related **open and closed issues, PRs and planned work**; identify
   duplicates, overlaps, dependencies and conflicting requirements.
 - Read `AGENTS.md`, `CONTRIBUTING.md`, relevant
-  [architecture](ARCHITECTURE.md), [ADRs](adr/README.md) and
-  [TODO index](TODO.md). Inspect affected code, callers, interfaces and tests;
+  [architecture](ARCHITECTURE.md), [ADRs](adr/README.md) and the
+  open issues of the area. Inspect affected code, callers, interfaces and tests;
   distinguish implemented behavior from proposed behavior.
 - Check fit with existing architecture, shared contracts and access rules, plus
   implications for API/schema compatibility, data, security, failure behavior,
