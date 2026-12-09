@@ -28,9 +28,10 @@ layer and the workspace, `concordance/`), `features/attributes/`. Tests: the fea
 
 ### Rights
 
-Every collection-scoped route is under `/api/user_collections/{collection_id}/…`, and every
-service function checks access itself (`features/user_collections/access.py`) before any other
-read, write or provider call:
+Most collection-scoped routes are under `/api/user_collections/{collection_id}/…`; span and AI
+routes (`/api/tag_spans`, `/api/ai/…`) name the collection in a parameter instead. Every service
+function checks access itself (`features/user_collections/access.py`) before any other read,
+write or provider call; an anonymous request is 401:
 
 | Right | Owner | Shared user | Anyone else |
 |---|---|---|---|
@@ -48,6 +49,11 @@ for shared users (`permissions.ts`) as a convenience only.
 
 ### Membership
 
+Annotations and their queries and exports are authorized by **collection rights**, not by the
+current readability of their documents (ADR 0007). Removing documents or passages from a
+collection does not remove their annotations, which remain collection data; only span
+discussion additionally requires the anchor chunk to be still included.
+
 A collection holds **documents** and **included passages** (chunks), linked by references in
 Weaviate. Adding a passage also links its document; adding a document links all its chunks;
 removing a document unlinks its chunks first and keeps the document linked if that failed
@@ -57,7 +63,9 @@ included passage, and Explore and the statistics use them deliberately for diffe
 
 Adding a document or passage requires that the user can already read the document (public, or
 linked to another collection the user can read, #279); otherwise any signed-in user could unlock
-a restricted document by adding its id to a collection of their own. A collection-scoped document
+a restricted document by adding its id to a collection of their own. Adding a restricted or
+access-unknown document seen through a shared collection to one's own collection creates an
+independent, durable access route: it survives revocation of the original share. A collection-scoped document
 read also needs the document to be linked to that collection. Owners can add private text
 documents of their own ([TEXT_UPLOAD](TEXT_UPLOAD.md)).
 
@@ -66,9 +74,11 @@ documents of their own ([TEXT_UPLOAD](TEXT_UPLOAD.md)).
 Multi-step writes report the step that failed instead of rolling back (ADR 0002). Deleting a
 collection deletes it with its tags and its annotation tenant, then its attribute definitions and
 change records, then its saved filters; a failure answers 500 with the `step` and the completed
-steps, and deleting again continues. The SQL rows go last, so a failed collection deletion never
-costs a surviving collection its definitions; rows left behind belong to a collection id that
-is never reused.
+steps. Deleting again continues only while the collection still exists: once it is deleted, a
+failed SQL cleanup (attribute definitions, saved filters) cannot be retried through the API,
+because the request fails its access check; the unreachable rows are left for maintenance
+cleanup. The SQL rows go last, so a failed collection deletion never costs a surviving
+collection its definitions, and collection ids are never reused.
 
 Creating a tag inserts it and then links it to its collection; when the link fails the tag is
 deleted again (`step: link_collection`, or `delete_unlinked_tag` when an unreachable tag may
@@ -130,8 +140,9 @@ refused before any write. Nothing scans tenants to find a span.
 
 ### Derived data and revisions
 
-The anchor chunk, tag and offsets are authoritative. Everything else on the annotation is
-derived from them and the document's canonical chunk text (`derivation.py`, ADR 0009), so the
+The anchor chunk, tag and offsets are authoritative, and so are the review state, provenance
+and attribute assignments. The text, contexts, positions, sort keys and vector are derived from
+the anchor, offsets and the document's canonical chunk text (`derivation.py`, ADR 0009), so the
 workspace reads annotations only, never their chunks:
 
 - **Text and contexts.** `text` is exactly what the offsets select (cross-chunk spans joined in
@@ -156,7 +167,8 @@ workspace reads annotations only, never their chunks:
   unsearchable; stale keys are recomputed from stored text.
 - **Contextual vector.** One named vector embeds the configured template (default
   `{left}<<<{text}>>>{right}`) with the embedder of `ANNOTATION_VECTOR_CONFIG`. Tag, type and AI
-  metadata are not embedded, so changing them never re-embeds.
+  metadata are not embedded, so changing them never re-embeds. A vector counts only while the
+  derived text is current, for the same revision, and for the configured embedding.
 
 **Write protocol.** A create or an offset change derives and stores the span with its derived
 fields and a new `revision` in one write, then embeds and stores the vector. A failure keeps the
@@ -215,19 +227,22 @@ annotations everywhere. Filters combine with AND, values of one filter with OR.
   how many there were. Work is bounded (positions of at most 10,000 annotations per side, at most
   5,000,000 comparisons); more is refused, never truncated.
 
-**Limits are refusals, never truncation.** Weaviate does not page past 10,000 rows, and document
-order needs a per-document count of at most 10,000 documents; a query beyond either is refused
-with 400, as are id resolutions over 5,000 and proximity over its bounds.
+**Limits are refusals, never truncation.** One Weaviate query reads at most 10,000 rows (its
+query window). Document order pages through more than that overall, document by document, but a
+page past 10,000 rows within one document, a text-ordered page past 10,000, or more than 10,000
+annotated documents is refused with 400, as are id resolutions over 5,000 and proximity over its
+bounds.
 
 **Order is total.** Every order ends with the annotation id, so pages neither overlap nor skip
 while the annotations do not change. Document order is title, year, document, then position.
 Text and context orders use the sort keys; rows without a current key take Weaviate's placement
 of missing values (first ascending, last descending, observed on 1.40.1), and the page reports
-how many such rows there are. On a store without sort keys, context orders are 503. The
+how many such rows there are. Missing document titles, years and attribute values are different:
+they stay last in both directions. On a store without sort keys, context orders are 503. The
 attribute order (active values in definition order, then retired values, then annotations
 without a value, each in document order) lists an annotation once, under its first value, so
 totals stay annotation counts. `descending` reverses titles, years, text and values, but missing
-values stay last and rows of one document stay in reading order.
+titles, years and values stay last and rows of one document stay in reading order.
 
 ### Ranked retrieval (#664)
 
@@ -237,13 +252,15 @@ vector), `hybrid` (that vector and BM25 over text and both contexts, alpha 0.5) 
 (the stored vector of one annotation, excluded unless asked). Every filter applies **before**
 ranking, so the ranked population is the filtered one. A ranked result is the top `k` (at most
 500), says whether more could have been ranked and how many matching annotations have no current
-vector, and cannot be re-sorted. A ranked export of the whole filter is refused: a top `k` is not
-the complete matching set.
+vector, and cannot be re-sorted. A ranked result can be exported only as its explicit top `k` (JSON), never
+as the complete population of the filter.
 
 Whether a vector belongs to the current revision cannot be filtered in Weaviate, so the service
 reads more candidates (doubling, bounded) and skips stale ones until it has `k` current ones. A
-ranked mode without a configured vector, or a failing embedding call, is 503 with a fixed
-message; lexical search and Find similar still work. Validation precedes the provider call.
+ranked mode without a configured annotation vector is 503. A failing embedding call is 503
+with a fixed message for `semantic` and `hybrid`; lexical search and Find similar still work,
+since Find similar uses the source's stored vector (400 when the source has no current
+vector). Validation precedes the provider call.
 
 ### Facets and statistics
 
@@ -257,8 +274,10 @@ statistics request whose population cannot be read fails as a whole.
 
 The Statistics view and sidebar (#334) use the facets with `self_exclusion: false`, so every
 distribution counts exactly what the list lists. A ranked query's statistics say they are of the
-top `k`, not the collection, and offer no drill-down, which would rank again. Clicking a value
-narrows the query to exactly that value. Attribute statistics count the **confirmed** annotations
+top `k`, not the collection, and offer no drill-down, which would rank again. Drill-down reproduces exactly the counted
+population, not merely a filter on the clicked value: for accepted attribute values that is the
+query's own restrictions plus confirmed status, the attribute's applicable tags and the value or
+"not assigned". When the query cannot express that intersection, the row is not a link. Attribute statistics count the **confirmed** annotations
 whose current tag the attribute applies to; values kept after the attribute stopped applying
 (#500) are a different population, shown only on request and without shares.
 
@@ -277,8 +296,10 @@ whose current tag the attribute applies to; values kept after the attribute stop
   the same coordinates.
 - **Undo** reverses the last review or boundary edit of at most 200 annotations once, in memory
   only. The server returns the previous values only for annotations the request itself wrote,
-  and restores each only while it still has the version the change left. Deletions and
-  attribute assignments are not undone.
+  and restores each only while it still has the version the change left; it needs the
+  provenance properties (versions) and is refused without them. Deletions and attribute
+  assignments cannot be undone; an assignment that changed something replaces the pending undo.
+- **Retry** sends only failed and uncertain items, never conflicts or parts not sent.
 
 ### Saved live filters (#824)
 
@@ -302,16 +323,19 @@ annotations (#331, ADR 0011).
   `attributeVersion` of their own, independent of `editVersion`. Filters match the array
   exactly; "no value of A" is the negation of the prefix `A:`.
 - **Assignment** adds, removes, replaces or clears one attribute's values on at most 200
-  annotations, each on its own (at most 16 written at a time). It is refused per item when the
-  annotation is not confirmed, the attribute does not apply to its tag, a retired value is
-  added, a single-valued attribute would get two values, Unknown or Not applicable would not
-  stand alone, or the expected `attributeVersion` differs (`edit_conflict`). An annotation
+  annotations, each on its own (at most 16 written at a time). **Adding** values requires a
+  confirmed annotation, an attribute that applies to its tag and is not retired, and values that
+  are not retired. **Removing and clearing** are allowed on any annotation and for retired or
+  inapplicable attributes; on a confirmed annotation a `replace` that only leaves values out can
+  also clean up inapplicable values of an attribute that is not retired. A single-valued
+  attribute takes one value, Unknown and Not applicable stand alone, and an item whose expected
+  `attributeVersion` differs is `edit_conflict`. An annotation
   already as asked counts as done and is not written again, so retrying a lost answer is safe.
   Every saved change appends a change record with the definitions' names at that time; a failed
   record is reported for that annotation and does not undo the assignment.
 - **Applicability follows the current tag.** Values are kept when an annotation is retagged to a
   tag the attribute does not apply to; they still match their filter and can be removed, but none
-  can be added. Narrowing an attribute's tags so that held values stop applying needs
+  can be added. Attribute-value filters match confirmed annotations only. Narrowing an attribute's tags so that held values stop applying needs
   confirmation with the number of affected annotations (409 `confirm: narrowing` until resent
   with that number); it changes only the definition. Values stay stored on rejected annotations
   but are shown only on confirmed ones.
@@ -356,6 +380,15 @@ last `SPAN_CHAT_HISTORY_LIMIT` messages the client sends. How it relates to the 
 [CHAT.md](CHAT.md#the-chats).
 
 ## Frontend state
+
+Interaction contracts of the workspace:
+
+- Opening or focusing an annotation does not select it; selection is explicit.
+- Reviewed rows that no longer match the filters stay visibly marked until the query is read
+  again.
+- The focused annotation stays open and reachable when an edit takes it out of the filtered
+  list.
+- Statistics of an earlier query are dimmed and offer no drill-down.
 
 The workspace keeps its state per collection and clears it on sign-out: the query, page, open
 annotation and scroll position survive a visit to a document (`concordanceStore`), the selection
