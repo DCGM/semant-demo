@@ -166,8 +166,9 @@ the scope, never by a separate option (#826).
 **Resolution, then reading.** Before the first byte, the ids are resolved with the same query as
 the workspace, by id queries without offsets so concurrent edits cannot make them skip or repeat
 annotations (in batches of whole documents past 10,000 matches). What cannot be resolved
-completely (more than 10,000 annotated documents, or 10,000 matches in one document) is refused
-with 400, never truncated. The file holds exactly the resolved annotations; one created later is
+completely (more than 10,000 annotated documents, more than 10,000 matches in one document, or,
+beyond 10,000 matches, annotations without a recorded document) is refused with 400, never
+truncated. The file holds exactly the resolved annotations; one created later is
 not in it. Records are then read by id in pages, with their values at that moment, so the file
 is not a snapshot. In CSV, an annotation deleted meanwhile or a failed read aborts the response,
 so the browser saves nothing. In JSON, annotations deleted meanwhile are skipped and listed;
