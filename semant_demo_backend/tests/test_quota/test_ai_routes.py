@@ -483,6 +483,8 @@ async def test_a_chat_left_mid_stream_closes_the_provider_stream_and_settles(ai,
     assert sorted(ai.rows("SELECT outcome FROM llm_quota_call")) == sorted([("cancelled",), *planned])
     status = await ai.status(headers)
     assert status["reserved_usd"] == 0 and status["charged_usd"] > 0
+
+
 SCOPED_CHATS = pytest.mark.parametrize("route", ["document_chat", "search_chat", "collection_chat"])
 
 
@@ -496,7 +498,11 @@ async def test_a_chosen_strategy_answers_in_the_chat_as_a_rag_operation(ai, rout
 
     assert response.status_code == 200, response.text
     events = [json.loads(line) for line in response.text.splitlines()]
-    assert events[-1]["event"] == "end" and events[-1]["strategy"] == "agent", events
+    end = events[-1]
+    assert (end["event"], end["strategy"], end["coverage"], end["retrieval"]) \
+        == ("end", "agent", "retrieved", "search"), events
+    # The scope's size: the document's two chunks, the two results, the collection's five chunks.
+    assert end["total_chunks"] == {"document_chat": 2, "search_chat": 2, "collection_chat": 5}[route]
     assert ai.rows("SELECT feature, status FROM llm_quota_operation") == [("rag", "settled")]
     assert len(ai.provider.paths) >= 2
 

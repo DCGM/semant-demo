@@ -24,6 +24,8 @@ class BaseRag:
    # Whether a follow-up starts from the previous answer's sources (``RagRequest.previous_documents``);
    # only then are they read again and the previous answer's citations kept for the model.
    uses_previous_sources = False
+   # Whether the pipeline can search the web (when its ``web_search_enabled`` param is set).
+   supports_web_search = False
 
    def __init__(self, global_config, param_config, llm: LlmGateway | None = None):
        self.global_config = global_config
@@ -106,7 +108,8 @@ def rag_load_single_config(global_config, filepath: str, llm: LlmGateway | None 
         #create frontend config
         frontend_config = RagRouteConfig(id=id, name=name, description=desc, history=RagClass.supports_history,
                                          explain=RagClass.supports_explain,
-                                         web_search=bool(params.get("web_search_enabled", False)))
+                                         web_search=RagClass.supports_web_search
+                                         and bool(params.get("web_search_enabled", False)))
 
         return id, frontend_config, instance
         

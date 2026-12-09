@@ -90,21 +90,23 @@ async def prepare_chat(registry: RagRegistry, backends: SearchBackends, body: Ra
 
 
 def scoped_chat(registry: RagRegistry, rag_id: str, retriever: ChunkRetriever, question: str,
-                history: Sequence[ChatTurn], history_limit: int = 20) -> RagStrategy:
+                history: Sequence[ChatTurn], history_limit: int = 20, scope_total: int = 0) -> RagStrategy:
     """The answer of the configuration ``rag_id`` to ``question`` in a side-panel chat (#986), reading
     only through ``retriever``, bound to the chat's checked scope (``ScopedChunkRetriever``). As
     :func:`prepare_chat` (history, the previous answer's sources read again through ``retriever``, so
     only those still in the scope), but the pipeline does not search the web and only the cited
-    passages are sent. An unknown configuration is ``InvalidRequestError`` (400): the caller checks
+    passages are sent; the ``end`` event says they were found by search among the scope's
+    ``scope_total``. An unknown configuration is ``InvalidRequestError`` (400): the caller checks
     the scope first, so an outsider learns nothing from it."""
     pipeline = _pipeline(registry, rag_id, " for a chat")
     return _strategy(rag_id, pipeline, retriever, question, history, history_limit, {"rag.scope": "chat"},
-                     scoped=True)
+                     scope_total=scope_total)
 
 
 def _strategy(rag_id: str, pipeline: BaseRag, retriever: ChunkRetriever, question: str,
               history: Sequence[ChatTurn], history_limit: int, log: dict[str, object], *,
-              scoped: bool = False) -> RagStrategy:
+              scope_total: int | None = None) -> RagStrategy:
+    scoped = scope_total is not None
     turns = list(history)[-max(1, history_limit):] if pipeline.supports_history else []
     cited = next((turn for turn in reversed(turns) if turn.role == "assistant" and turn.chunk_ids), None)
     if not pipeline.uses_previous_sources:
@@ -118,7 +120,7 @@ def _strategy(rag_id: str, pipeline: BaseRag, retriever: ChunkRetriever, questio
                           rag_search=RagSearch(search_query=question), previous_documents=previous,
                           web_search_allowed=not scoped)
 
-    return RagStrategy(rag_id, pipeline, prepare, retriever, cited_only=scoped)
+    return RagStrategy(rag_id, pipeline, prepare, retriever, cited_only=scoped, scope_total=scope_total)
 
 
 SOURCES_UNAVAILABLE = "The answer's sources could not be read right now. Please try again later."
