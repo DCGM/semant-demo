@@ -25,7 +25,7 @@ from uuid import UUID
 
 from weaviate import WeaviateAsyncClient
 from weaviate.classes.aggregate import GroupByAggregate
-from weaviate.classes.config import DataType, Property, Tokenization
+from weaviate.classes.config import Configure, DataType, Property, Tokenization
 from weaviate.classes.query import Filter, Metrics, Sort
 
 from semant_demo.adapters.weaviate.names import CollectionNames
@@ -107,11 +107,14 @@ def collection_properties(names: CollectionNames) -> dict[str, tuple[Property, .
 async def create_entity_collections(client: WeaviateAsyncClient, names: CollectionNames,
                                     only: Sequence[str] | None = None) -> None:
     """Create the empty ``Entity`` and ``Mention`` collections (or those named in ``only``), without
-    vectors."""
+    vectors: an explicit self-provided vector (flat index) that nothing writes, so the server's
+    default vectorizer module never applies."""
     for name, properties in collection_properties(names).items():
         if only is not None and name not in only:
             continue
-        await client.collections.create(name, properties=list(properties))
+        await client.collections.create(
+            name, properties=list(properties),
+            vector_config=Configure.Vectors.self_provided(vector_index_config=Configure.VectorIndex.flat()))
 
 
 @dataclass(frozen=True)
@@ -324,7 +327,9 @@ class EntityRepository:
 
     async def entity_mentions(self, entity_ids: Sequence[UUID], *, ascending: bool, offset: int, limit: int
                               ) -> list[MentionRecord]:
-        """A page of the entity's visible mentions by ``yearIssued``, then position."""
+        """A page of the entity's visible mentions by ``yearIssued``, then position in the document
+        (``docStart``, ``start``; Weaviate cannot sort by a ``uuid``, so mentions of documents of one
+        year interleave), then id."""
         response = await self._mentions().query.fetch_objects(
             filters=linked_to(entity_ids), offset=offset, limit=limit,
             sort=Sort.by_property("yearIssued", ascending=ascending).by_property("docStart").by_property("start").by_id())

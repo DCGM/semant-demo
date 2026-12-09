@@ -9,7 +9,8 @@ shown. ``document_mentions`` first requires the document itself to be public
 Stale flags: ``Mention.documentPublic`` is lowered only by the import's audit (#945), so what is
 shown is also checked against ``Documents.public``: an entity none of whose counted documents is
 public now is not shown, nor is a mention row or source of such a document. Until the audit has
-run, counts and ``total`` may still include those mentions (upper bounds; a page may be short).
+run, the aggregates (counts, ``total``, first / last year, name variants) may still include those
+mentions: counts are upper bounds and a page may be short.
 
 Merges (``resolve_entities``): an entity with ``mergedInto`` answers with the entity it was merged
 into, followed while the target exists, and the mentions still linked to it count for that
@@ -51,7 +52,7 @@ async def resolve_entities(entities: EntityRepository, entity_ids: Sequence[UUID
     paths = {start: [start] for start in starts if start in records}
     answer = {start: start for start in paths}
     active = set(paths)
-    for _ in range(MAX_MERGE_CHAIN):
+    for _ in range(MAX_MERGE_CHAIN + 1):  # a move in the last round would be one hop too many
         targets = {records[answer[s]].merged_into for s in active} - {None} - records.keys()
         if targets:
             records.update(await entities.read_entities(list(targets)))
@@ -70,7 +71,7 @@ async def resolve_entities(entities: EntityRepository, entity_ids: Sequence[UUID
         if not active:
             break
     for start in active:
-        answer[start] = start  # cut: not merged
+        answer[start] = start  # longer than MAX_MERGE_CHAIN: not merged
     return {start: records[answer[start]] for start in paths}
 
 
@@ -200,11 +201,13 @@ async def entity_mentions(entities: EntityRepository, documents: DocumentReposit
                           order: MentionOrder, offset: int, limit: int) -> MentionPage:
     """A page of the entity's mentions in public documents, by date, with their documents."""
     record, ids = await _visible_entity(entities, entity_id)
-    total, per_document = await asyncio.gather(entities.count(ids), entities.mentions_per_document(ids))
-    if total == 0 or not await public_in_order(documents, [d for d, _ in per_document.counts], 1):
-        raise _not_found(entity_id)
-    mentions = await entities.entity_mentions(ids, ascending=order == "year_asc", offset=offset, limit=limit)
+    total, mentions = await asyncio.gather(
+        entities.count(ids), entities.entity_mentions(ids, ascending=order == "year_asc", offset=offset, limit=limit))
     public = {d.id: d for d in await public_in_order(documents, [m.document_id for m in mentions], len(mentions))}
+    if not public:  # nothing to show on this page: is any counted document public now?
+        per_document = await entities.mentions_per_document(ids)
+        if total == 0 or not await public_in_order(documents, [d for d, _ in per_document.counts], 1):
+            raise _not_found(entity_id)
     answers = dict.fromkeys(ids, record)
     items = [_item(m, answers, public[m.document_id]) for m in mentions if m.document_id in public]
     return MentionPage(items=items, total=total, offset=offset, limit=limit)

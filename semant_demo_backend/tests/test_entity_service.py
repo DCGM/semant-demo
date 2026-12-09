@@ -69,6 +69,9 @@ class FakeEntities:
     async def count(self, ids):
         return sum(self._mentions.get(i, 0) for i in ids)
 
+    async def entity_mentions(self, ids, *, ascending, offset, limit):
+        return []
+
     async def document_mentions(self, document_id, *, offset, limit):
         self.reads.append("document_mentions")
         return 0, []
@@ -130,8 +133,8 @@ async def test_merge_chains_resolve_while_their_targets_exist():
 async def test_a_chain_longer_than_the_limit_counts_as_not_merged():
     chain = [UUID(int=100 + i) for i in range(service.MAX_MERGE_CHAIN + 2)]
     records = [entity(e, nxt) for e, nxt in zip(chain, chain[1:])] + [entity(chain[-1])]
-    assert (await resolved(records, [chain[0]]))[chain[0]] == chain[0]
-    assert (await resolved(records, [chain[-3]]))[chain[-3]] == chain[-1]
+    assert (await resolved(records, [chain[0]]))[chain[0]] == chain[0]  # MAX_MERGE_CHAIN + 1 hops
+    assert (await resolved(records, [chain[1]]))[chain[1]] == chain[-1]  # exactly MAX_MERGE_CHAIN hops
 
 
 async def test_an_entity_merged_into_a_missing_one_keeps_its_mentions():

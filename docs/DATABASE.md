@@ -468,7 +468,7 @@ The application never creates the collection; the migration does
 Corpus-wide located mentions linked to identities (#353, ADR 0006): a person's mentions are
 `Mention` objects, kept separate from the identity (`Entity`), so repeated or identical names can
 be told apart and a link can be corrected without touching the mention. Not multi-tenant, no
-vectors, **no cross-references**: ids are `uuid` properties filtered by value (filters through
+vectors (an explicit self-provided vector that nothing writes, so no vectorizer module applies), **no cross-references**: ids are `uuid` properties filtered by value (filters through
 references are slow on the corpus, ADR 0013). Defined in `adapters/weaviate/entities.py`. Filled by
 the PeopleGator import (#945); the application only reads them (`features/entities/`). Existing
 stores get them from `entity_schema`
@@ -521,8 +521,10 @@ without them reads as one without entities, and nothing creates them automatical
 Reads (`/api/entities…`, `/api/documents/{id}/mentions`): public documents only. An entity is
 listed and readable only while it has a currently linked mention in a public document, so a name
 known only from restricted documents is not shown. Until the audit lowers stale flags, what is
-shown is also checked against `Documents.public` (counts and totals may then still include such
-mentions). Counts and summaries are grouped aggregates
+shown is also checked against `Documents.public`; the aggregates (counts, totals, first / last
+year, name variants) may then still include such mentions. A document's mentions are paged by
+offset, so at most the first 10,000 of one document can be read; a `docStart` range filter can be
+added when the reader needs more. Counts and summaries are grouped aggregates
 over `Mention`, computed on read (not stored on `Entity`). No copy is kept on `Chunks` or
 `Documents`: `Mention` is the single source.
 

@@ -13,7 +13,7 @@ Check (read-only, the default) and apply::
 Repeatable: applying again creates nothing. An existing collection lacking one of the
 properties, or declaring one with another type or tokenization, is refused before anything is
 created: it needs a separate, reviewed migration; so is one whose filtered properties are not
-filterable. Rollback:
+filterable, one that is multi-tenant or one with a vectorizer module. Rollback:
 delete the two collections (nothing else depends on them), then restart the application.
 
 Exit code 0 when both collections exist as expected, 1 when a check finds one missing,
@@ -63,6 +63,14 @@ async def _differences(client: WeaviateAsyncClient, collection: str, properties:
             found.data_type, found.tokenization, found.filterable if expected[2] is not None else None)
         if actual != expected:
             differences[prop.name] = {"expected": list(expected), "declared": list(actual) if actual else None}
+    config = await client.collections.get(collection).config.get()
+    if config.multi_tenancy_config.enabled:
+        differences["multiTenancy"] = {"expected": False, "declared": True}
+    vectorizers = {str(getattr(v.vectorizer.vectorizer, "value", v.vectorizer.vectorizer))
+                   for v in (config.vector_config or {}).values()}
+    legacy = getattr(config.vectorizer, "value", config.vectorizer)
+    if vectorizers - {"none"} or legacy not in (None, "none"):
+        differences["vectorizer"] = {"expected": "none", "declared": sorted(vectorizers | {str(legacy)})}
     return differences
 
 

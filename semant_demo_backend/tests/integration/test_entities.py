@@ -9,11 +9,11 @@ that must never count: one in ``secret``, one without ``documentPublic``, one wi
 from uuid import UUID, uuid4
 
 import pytest
-from weaviate.classes.config import DataType, Property
+from weaviate.classes.config import Configure, DataType, Property
 from weaviate.classes.data import DataObject
 from weaviate.classes.query import Filter
 
-from semant_demo.adapters.weaviate.entities import create_entity_collections
+from semant_demo.adapters.weaviate.entities import ENTITY_PROPERTIES, create_entity_collections
 from semant_demo.features.annotations.offsets import utf16_offset
 from semant_demo.maintenance import entity_schema
 
@@ -306,3 +306,16 @@ async def test_an_entity_whose_documents_all_stopped_being_public_is_hidden_befo
     assert "Karel Havlíček" not in {r["name"] for r in listed["items"]}
     assert (await api_client.get(f"/api/entities/{KAREL}")).status_code == 404
     assert (await api_client.get(f"/api/entities/{KAREL}/mentions")).status_code == 404
+
+
+@pytest.mark.parametrize("config", [
+    {"multi_tenancy_config": Configure.multi_tenancy(enabled=True)},
+], ids=["multi-tenant"])
+async def test_the_schema_command_refuses_a_collection_configured_differently(without_entity_store,
+                                                                           collection_names, config):
+    client, names = without_entity_store, collection_names
+    await client.collections.create("Entity", properties=list(ENTITY_PROPERTIES), **config)
+
+    with pytest.raises(entity_schema.Refused, match="multiTenancy"):
+        await entity_schema.update(client, names, apply=True)
+    assert not await client.collections.exists("Mention")

@@ -14,7 +14,8 @@ EntitySort = Literal["mentions", "name"]
 """``mentions``: most mentions first; ``name``: by name (Czech collation)."""
 
 MentionOrder = Literal["year_asc", "year_desc"]
-"""By the document's ``yearIssued``, then by position in the document."""
+"""By the document's ``yearIssued``, then by position in its document (``docStart``, ``start``);
+mentions of different documents of the same year interleave."""
 
 
 class EntityListItem(BaseModel):
