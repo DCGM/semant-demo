@@ -413,11 +413,15 @@ it answers with the side chats' own strategy over the public documents (#991).
 
 ## Open directions
 
+- **Questions about a set of annotations** in the workspace's *AI Chat* (selected or
+  filtered, citing individual annotations) are ready to implement:
+  [#978](https://github.com/DCGM/semant-demo/issues/978) (part of #339). It does not wait for
+  the consolidation below.
 - **Span discussion stays separate from the contextual chats** (decided on #897): the
   annotation workspace's *AI Chat* keeps its own route, stream format, prompt and in-memory
   history, so both can stabilize independently, and a cheap single-annotation discussion stays
-  possible. Consolidating them, questions about selected or filtered annotations (#339, #978)
-  and workspace actions with an explicit review step (#336) are drafted in
+  possible. Whether and how to consolidate them, and workspace actions with an explicit review
+  step (#336), are an undecided design discussion in
   [#938](https://github.com/DCGM/semant-demo/issues/938).
 - **Search chat in Documents mode.** The Search chat exists only in Passages mode; what it
   should read for a ranked list of documents is undecided (user decision on #931).
