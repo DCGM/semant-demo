@@ -5,7 +5,7 @@ operation, the daily allowance that meters it, cost accounting, and the AI featu
 not chats (search summaries, the question endpoint, translation, speech). The chats themselves
 (scopes, strategies, evidence, citations, RAG pipelines) are in [CHAT.md](CHAT.md); AI span
 suggestions and span discussion in the annotation contract
-([ARCHITECTURE.md](ARCHITECTURE.md#ai-assistance-featuresannotationssuggestionspy-suggestion_routespy-span_chatpy-span_chat_routespy-adapterstopicer-adaptersllm)).
+([COLLECTIONS_AND_ANNOTATIONS.md](COLLECTIONS_AND_ANNOTATIONS.md#ai-span-suggestions-and-span-discussion)).
 What each call records and the metrics are in [OBSERVABILITY.md](OBSERVABILITY.md#llm-calls), the
 ledger tables in [DATABASE.md](DATABASE.md#llm-quota-ledger--daily-ai-allowances-371), the
 current tiers, limits and reserves in `configs/llm_models.yaml`, and the dated model review in
