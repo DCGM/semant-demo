@@ -349,7 +349,7 @@ describe('MainLayout while the session awaits verification', () => {
     const wrapper = mount(MainLayout, {
       global: {
         plugins: [[Quasar, { plugins: { Notify } }], pinia, router],
-        stubs: { RightSidebar: true, LoginDialog: true, RegisterDialog: true, UserInfoDialog: true }
+        stubs: { RightSidebar: true, LoginDialog: true, RegisterDialog: true, UserInfoDialog: true, SettingsDialog: true }
       }
     })
     await flushPromises()
@@ -368,7 +368,7 @@ describe('MainLayout while the session awaits verification', () => {
 
     expect(banner(wrapper).text()).toContain('Your previous sign-in is stored on this device')
     expect(drawerLabels(wrapper)).toContain('Sign out')
-    expect(drawerLabels(wrapper).filter((label) => ['Log in', 'Register', 'Collections', 'Settings'].includes(label))).toEqual([])
+    expect(drawerLabels(wrapper).filter((label) => ['Log in', 'Register', 'Collections'].includes(label))).toEqual([])
   })
 
   it('Sign out ends it here without a server answer', async () => {

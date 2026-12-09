@@ -312,8 +312,9 @@ direction agreed so far (2026-12-03):
    `PublicCorpusRetriever`); the pipelines on the scoped retriever with a common answer
    (`[docN]`, configuration id, capabilities) and `RagStrategy`, then the page on the streamed
    events with sources read by id (#554), replacing `POST /api/rag`.
-4. The side-panel chats answer with a configuration the user chose (#986): the backend above; the
-   setting in the app follows in a second PR.
+4. The side-panel chats answer with a configuration the user chose (#986): one app-wide setting,
+   chosen in *Settings* (also by a guest) or from a panel's *Change*, remembered per browser, sent as
+   `strategy`; the Chat Assistant page's selector is the same setting ([RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md)).
 
 Related: the annotation workspace chat (#679; to be joined with the collection chat, a later PR of
 #247), authenticated MCP
