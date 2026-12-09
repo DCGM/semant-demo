@@ -243,7 +243,7 @@
 import { ref, nextTick, onMounted, onUpdated, watch } from 'vue'
 import { marked } from 'marked'
 import { uid, useQuasar } from 'quasar'
-import { useChatStrategyStore } from 'src/features/chat/chatStrategyStore'
+import { STANDARD, STANDARD_NAME, useChatStrategyStore } from 'src/features/chat/chatStrategyStore'
 import { RagChatRequestToJSON, type FeedbackSource, type RagRouteConfig, type SearchResultChunk } from 'src/generated/api'
 import { aiErrorMessage, createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quotaRefusalOf, reportAiOperation, useApi } from 'src/shared/api'
 import { useUserStore } from 'src/features/auth/userStore'
@@ -321,22 +321,27 @@ const selectedErrorTypes = ref<string[]>([])
 
 // ----------------------Load RAGs----------------------
 
-const NO_CONFIGURATION = 'No assistant configuration is available.'
+/** Standard as the selector lists it; it uses the conversation and has no Explain. */
+const STANDARD_CONFIG: RagRouteConfig = {
+  id: STANDARD,
+  name: STANDARD_NAME,
+  description: 'One planning call chooses passages of the public documents, then the answer. The cheapest.',
+  history: true,
+  explain: false,
+  webSearch: false
+}
 
 async function loadRagConfigs () {
   try {
     isLoadingRagConfigs.value = true
-    rags.value = await api.getAvalaibleRagConfigurationsApiRagConfigurationsGet()
-    if (rags.value.length > 0) {
-      // The app-wide AI chat strategy (#986) when it is one of these; Standard is not offered here.
-      selectedRAG.value = rags.value.find(rag => rag.id === chatStrategy.selected) ?? rags.value[0]
-    } else {
-      // Without a configuration nothing can be asked (the question box is disabled).
-      messages.value.push({ id: nextMessageId(), sender: 'AI', text: NO_CONFIGURATION })
-    }
+    // Standard (#991) first: the side chats' own strategy over the public documents, the default.
+    rags.value = [STANDARD_CONFIG, ...await api.getAvalaibleRagConfigurationsApiRagConfigurationsGet()]
   } catch (error) {
-    messages.value.push({ id: nextMessageId(), sender: 'AI', text: NO_CONFIGURATION })
+    // Standard answers without the configurations.
+    rags.value = [STANDARD_CONFIG]
   } finally {
+    // The app-wide AI chat strategy (#986) when it is offered here, otherwise Standard.
+    selectedRAG.value = rags.value.find(rag => rag.id === chatStrategy.selected) ?? STANDARD_CONFIG
     isLoadingRagConfigs.value = false
   }
 }

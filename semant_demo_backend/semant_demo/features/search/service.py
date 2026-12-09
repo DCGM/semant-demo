@@ -467,6 +467,47 @@ async def read_collection_contexts(documents: DocumentRepository, backends: Sear
 
 
 @dataclass(frozen=True)
+class PublicScope:
+    """The passages of the public documents (#991): what a guest may read, also for a signed-in
+    caller (no collection, no user). Build it only with ``public_scope``; every search and passage
+    read through it stays among public documents' chunks."""
+    restrictions: ChunkQuery
+    """The public authorized query (no collection); its text, mode and limit do not apply."""
+    vector: SearchVector
+    """The search vector a query in the scope is embedded with."""
+
+
+async def public_scope(backends: SearchBackends, vector: str | None = None) -> PublicScope:
+    """The scope of the public documents; an unknown ``vector`` is refused (``InvalidRequestError``)
+    before anything is read or embedded."""
+    _, query, resolved = await _passage_query(backends, None, SearchCriteria(), None, None, limit=1,
+                                              type=SearchType.text, vector=vector)
+    return PublicScope(restrictions=replace(query, text="", vector=None, target_vector=None), vector=resolved)
+
+
+async def search_public_passages(backends: SearchBackends, scope: PublicScope, query: str, *,
+                                 mode: SearchType = SearchType.hybrid, limit: int = 10, alpha: float = 0.5,
+                                 ) -> list[UUID]:
+    """The ids of the ``limit`` public passages that best match ``query``, best first (#991); as
+    ``search_collection_passages`` but over the public documents. No keyword fallback when the query
+    cannot be embedded (``QueryEmbeddingUnavailable``)."""
+    return await _rank_within(backends, scope.restrictions, scope.vector, query, mode, limit, alpha)
+
+
+async def read_public_contexts(documents: DocumentRepository, backends: SearchBackends, scope: PublicScope,
+                               chunk_ids: Sequence[UUID | str], before: int, after: int,
+                               max_chars: int | None = None) -> HitContexts:
+    """The public passages among ``chunk_ids`` (priority order) with up to ``before``/``after``
+    neighbouring chunks each, within ``max_chars`` (#991). Ids of chunks gone or of documents that
+    are not public are ``omitted_chunk_ids``; neighbours are read from the public document, without
+    the caller's rights (a signed-in caller reads what a guest reads)."""
+    document_service.check_context_request(len(chunk_ids), before, after, max_chars)
+    requested = list(dict.fromkeys(i for i in map(document_service.uuid_or_none, chunk_ids) if i is not None))
+    return await _contexts_within(documents, backends, None, scope.restrictions, requested, requested,
+                                  before, after, max_chars)
+
+
+@dataclass(frozen=True)
 class DocumentLimits:
     """The technical bounds of document search (``config.py``)."""
     browse: int

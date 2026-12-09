@@ -271,7 +271,7 @@ chat's own) or a Chat Assistant configuration, remembered per browser (`semant.c
 question then carries it (`strategy`); an answer by a configuration says "Answered by *name* from N
 passages it found, of the M here", and a question about a selection or annotation, answered with
 Standard although a configuration was chosen, says so. The Chat Assistant page's selector is the same
-setting (Standard is not offered there; it then preselects its first configuration).
+setting (#991: Standard is listed first there and is its default).
 
 The ids of the document panels are in `features/documents/viewer/documentSidebar.ts`. The
 panels get the collection and document ids through props; the annotation, tag navigation
