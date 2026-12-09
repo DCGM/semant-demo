@@ -532,8 +532,9 @@ filtered, `SearchCriteria` (`features/documents/criteria.py`). A search with a t
 ranks once within a configured limit; later pages and the charts of that search read the
 ranked ids, with access and criteria checked again. Counts are native Weaviate aggregates that
 share one filter, so they add up, and an unavailable property is reported as unavailable,
-never as zero. `POST /api/search` remains for RAG and existing clients, with the configured
-filters and optional AI titles and summaries ([below](#summarisation-featuressummarization)).
+never as zero. `POST /api/search` remains as an API for existing clients, with the configured
+filters and optional AI titles and summaries ([below](#summarisation-featuressummarization));
+RAG uses its retrieval implementation in process through the scoped retrievers, not the route.
 The contract (views, results modes, retrieval and ranking, counted populations, and the
 measured Weaviate behaviour behind them) is [EXPLORATION.md](EXPLORATION.md); the configured
 filters and exactly how each filter matches are in [SEARCH_FILTERS.md](SEARCH_FILTERS.md).

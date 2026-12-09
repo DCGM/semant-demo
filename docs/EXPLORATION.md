@@ -26,6 +26,16 @@ from them keep the collection (#279,
 [ADR 0007](adr/0007-access-and-collaboration.md#corpus-document-rights-279-decided-2026-11-18)).
 Other collections a user can read are never added to an unscoped search.
 
+What "in the collection" means differs by results mode, on purpose:
+
+- **Passages** searches the passages *included* in the collection (`Chunks.userCollection`).
+- **Documents** searches the documents *linked* to the collection (`Documents.collection`),
+  also linked documents with no included passage. Ranking them by a text query may use any
+  passage of those documents, not only the included ones, and their chunk filters use the
+  whole-document chunk-value summaries, not values of the included passages.
+- Collection counts follow the same split: document counts are of the linked documents,
+  passage counts (#807) of the included passages.
+
 | Concept | UI term | Code/route convention |
 | --- | --- | --- |
 | Workspace | **Explore** | `/search`; frontend `features/explore/` (shared state) and `features/search/` (the page) |
@@ -50,8 +60,9 @@ returned as `SearchResultChunk`. Keep **Chunk** in the database, backend schemas
 - **URL and history.** The applied criteria, the view, the results mode and the search vector
   are in the URL (`features/explore/criteria.ts`), so reload, Back/Forward and shared links
   restore a search. Applying pushes a history entry. Values a link holds that are malformed or
-  no longer offered are left out with a notice. Neither the ranking nor any private data is
-  put in the URL, and a later search from a link is a new search, not a frozen result set.
+  no longer offered are left out with a notice. The collection scope, the ranking and
+  retrieved text are never put in the URL; the text query is, and may itself be sensitive
+  when a link is shared. A later search from a link is a new search, not a frozen result set.
 - **Collection scope.** The scope is a page setting, not part of the URL. The collection page
   hands it over in memory (`exploreHandoff`, #795: user and collection for one navigation,
   never in the URL, history state or local storage). It is used only once the user's
@@ -93,8 +104,9 @@ returned as `SearchResultChunk`. Keep **Chunk** in the database, backend schemas
 
 One backend `SearchCriteria` (`features/documents/criteria.py`) has an optional text query,
 `DocumentFilters` and `ChunkFilters`. Search, document browsing, Analytics and the MCP tools
-share its definitions, normalization, validation and predicates, so the same criteria select
-the same documents everywhere. Retrieval settings (method, limit, vector) belong to each
+share its definitions, normalization, validation and predicates. Document browsing, Documents
+eligibility and document counts select the same documents for the same criteria; Passages
+intentionally differ (same-chunk filters, included passages of a collection, below). Retrieval settings (method, limit, vector) belong to each
 endpoint's request, and collections, tags and annotations are not criteria.
 
 - Different filters combine with **AND**, values of one filter with **OR**.
@@ -134,7 +146,7 @@ endpoint's request, and collections, tags and annotations are not criteria.
 | `POST /api/search/passages`, `…/passages/read` | Passages: rank once, then read further pages of the ranking |
 | `POST /api/search/documents`, `…/documents/read` | Documents: browse the filtered documents, or rank them by a text query and read further pages |
 | `GET /api/search/vectors`, `GET /api/search/filters` | the configured search vectors and filters |
-| `POST /api/search` | the older search with optional AI titles and summaries; RAG and existing clients |
+| `POST /api/search` | the older search API with optional AI titles and summaries, kept for existing clients |
 
 ### Rank once, then read by id
 
@@ -197,6 +209,9 @@ ranking at a time. Filter-only Passages ask for a text query (browsing them is d
   Eligibility restricts both queries inside the query, before the limit. The best chunk need
   not satisfy the chunk filters itself (a document admitted by a Czech chunk can rank by a
   German one, #527). Each result names its match (metadata or text) and shows its best passage.
+  On later pages the evidence chunk is read among the eligible documents' chunks and kept only
+  when it belongs to its own document; a chunk gone or mismatched leaves the result without
+  evidence rather than substituting another chunk or dropping the document.
   `total_count` is exact only when neither limit cut the ranking; otherwise the answer is
   bounded and `eligible_count` is an upper bound.
 - **Why not `group_by`.** Weaviate's `group_by` on the `document` reference returned no groups
@@ -261,8 +276,10 @@ All corpus and collection counts (`features/analytics/`) are native Weaviate agg
 `Documents` (or `Chunks` for included passages), never objects or vectors.
 
 - **One filter for every count.** The total, the grouped aggregates and the per-library counts
-  of one answer share one filter, so they describe the same documents. For each dimension,
-  listed counts + `other_count` + `unknown_count` = the total. Counts that do not add up (the
+  of one answer share one filter, so they describe the same documents. For each single-valued
+  dimension (year, library, document language), listed counts + `other_count` +
+  `unknown_count` = the total; multi-valued counts (chunk values, passage classifications)
+  overlap and need not add up. Counts that do not add up (the
   data changed between the aggregates, or more than 10 000 groups) are answered with an error,
   never as numbers that do not fit together; the heatmap and the collection passage counts,
   which combine several readings, count once more before failing.
@@ -301,6 +318,8 @@ All corpus and collection counts (`features/analytics/`) are native Weaviate agg
   is the difference to the distributions. Those distributions are computed with it, never
   taken from the cache, because older totals and live per-library counts would not add up. It
   costs about twice the distributions, so the page asks for it only when the heatmap is opened.
+  Library values that differ only in surrounding whitespace match the same documents (`field`
+  tokenization) and form one row.
   At most 4 libraries are counted at once over all requests (`PER_VALUE_CONCURRENCY`), as the
   endpoint is public.
 - **Included passages of a collection** (`POST /api/analytics/collection/passages`, #807;
@@ -310,8 +329,10 @@ All corpus and collection counts (`features/analytics/`) are native Weaviate agg
   language. Every configured value is listed in vocabulary order, then stored values outside it
   (`configured: false`); a value differing only in case or whitespace is listed as stored, not
   merged, since merging would count a passage twice. A passage counts once per value it holds.
-  `without_value_count` is exact only while every stored value is configured
-  (`without_value_approximate` otherwise, #533).
+  `without_value_count` is the total minus the passages matching any *configured* value, not
+  necessarily the passages without any stored value. Because the classifications are
+  `word`-tokenized (#533), it is exact only while every stored value is configured; a stored
+  value outside the vocabulary sets `without_value_approximate`.
 - **Ranked results** (`POST /api/analytics/results/distributions`, public, a collection needs
   read access): per year, library and language of the ranking's documents; `members` returns
   each result's values in ranking order. A request without a text query or naming an id twice
@@ -328,9 +349,11 @@ All corpus and collection counts (`features/analytics/`) are native Weaviate agg
   document browsing live in `features/documents/`. There is no backend Explore feature, and no
   generic query endpoint.
 - **Compatibility:** `/corpus`, `GET /api/analytics/corpus/overview` and `POST /api/search` stay.
-  `POST /api/search` serves RAG and existing clients with the configured filters
+  `POST /api/search` is kept as an API for existing clients, with the configured filters
   ([SEARCH_FILTERS](SEARCH_FILTERS.md#4-applying-filters-in-search)) and optional AI titles and
-  summaries ([Summarisation](ARCHITECTURE.md#summarisation-featuressummarization)). Whether
+  summaries ([Summarisation](ARCHITECTURE.md#summarisation-featuressummarization)). Its
+  retrieval implementation (`search.service.retrieve`) is shared in process: RAG's
+  public-corpus retriever calls it through `features/search/scoped.py`, never the HTTP route. Whether
   `/corpus` remains a statistics page is to be decided later.
 - **Outside this contract:** user collections, tags, annotations and their analytics
   ([#311](https://github.com/DCGM/semant-demo/issues/311)), RAG workflows, the document reader,
