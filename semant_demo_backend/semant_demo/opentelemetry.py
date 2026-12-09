@@ -107,6 +107,10 @@ class _SkipExporterInternals(logging.Filter):
         return not record.name.startswith("opentelemetry.exporter")
 
 
+CHAT_SECONDS_BUCKETS = (0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.5, 10.0, 15.0, 20.0, 30.0, 45.0, 60.0, 90.0, 120.0)
+"""Bucket edges of the chat answer time histograms, in seconds (the SDK's defaults suit milliseconds)."""
+
+
 @dataclass
 class OpenTelemetry:
     """Providers and instrumentors owned by the application."""
@@ -421,11 +425,13 @@ def initialize_opentelemetry(config: Config) -> OpenTelemetry | None:
         "semant_demo.chat.answer.duration",
         unit="s",
         description="Duration of AI chat answers, from the start of the route to the end of the stream.",
+        explicit_bucket_boundaries_advisory=CHAT_SECONDS_BUCKETS,
     )
     chat_first_text_histogram = meter.create_histogram(
         "semant_demo.chat.answer.first_text",
         unit="s",
         description="Time from the start of an AI chat route to the first answer text.",
+        explicit_bucket_boundaries_advisory=CHAT_SECONDS_BUCKETS,
     )
     chat_cost_counter = meter.create_counter(
         "semant_demo.chat.cost",
