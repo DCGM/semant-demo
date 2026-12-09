@@ -20,6 +20,7 @@
         </form>
         <q-expansion-item
           v-if="$q.screen.lt.md"
+          v-model="chaptersOpen"
           dense
           dense-toggle
           icon="menu_book"
@@ -116,6 +117,9 @@ const route = useRoute()
 const router = useRouter()
 const articleBody = ref<HTMLElement | null>(null)
 
+// On a phone the chapters fold away again once one is chosen, so the article is in view.
+const chaptersOpen = ref(false)
+
 const articleId = computed(() => typeof route.params.articleId === 'string' ? route.params.articleId : '')
 const article = computed(() => articleId.value ? findArticle(manual, articleId.value) : undefined)
 const html = computed(() => article.value ? articleHtml(article.value) : '')
@@ -156,10 +160,13 @@ const summaries = computed<Record<string, string>>(() => Object.fromEntries(manu
   return [item.id, opening.length > 180 ? `${opening.slice(0, opening.lastIndexOf(' ', 180))} …` : opening]
 })))
 
+/** The article's heading `hash` names (the router's decoded fragment), or its title without one. */
 function targetOf (hash: string): HTMLElement | null {
-  if (!articleBody.value) return null
-  if (!hash) return articleBody.value.querySelector('h1')
-  return document.getElementById(decodeURIComponent(hash.slice(1)))
+  const body = articleBody.value
+  if (!body) return null
+  if (!hash) return body.querySelector('h1')
+  const id = hash.slice(1).toLowerCase()
+  return Array.from(body.querySelectorAll<HTMLElement>('[id]')).find((element) => element.id === id) ?? null
 }
 
 function scrollToSection (element: HTMLElement) {
@@ -169,6 +176,7 @@ function scrollToSection (element: HTMLElement) {
 // Arriving at an article or a section moves the focus to its heading (without scrolling: the
 // router's scroll behavior places it), so keyboard and screen-reader users continue there.
 watch(() => [articleId.value, route.hash], async () => {
+  chaptersOpen.value = false
   await nextTick()
   targetOf(route.hash)?.focus({ preventScroll: true })
 })
