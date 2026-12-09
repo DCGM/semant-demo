@@ -186,8 +186,8 @@ Use them when implementing or investigating a particular feature:
 | Chat scope, evidence and available tools | [AI chats](CHAT.md) |
 | Export contents and formats | [Export format](EXPORT_FORMAT.md) |
 
-For a brief overview of current features inside the application, open **About** in
-the main navigation. Step-by-step Help and research cookbooks are being developed under the
-[user manual roadmap](https://github.com/DCGM/semant-demo/issues/382). The
+For step-by-step guidance, use the [user manual](user/getting-started.md) and its
+research cookbooks, also available through **Help** in the application. **About**
+gives a brief feature overview. The
 [project vision](VISION.md) describes future directions, including linked entities,
 broader assistant integration and research with real users.
