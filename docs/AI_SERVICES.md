@@ -20,6 +20,9 @@ Code: `adapters/llm/` (gateway, tiers, usage), `features/quota/` (allowance), `a
 
 ## Execution contract
 
+The shared principles come first; the gateway, Topicer and speech then each have their own
+admission and execution contract (below).
+
 - **Request-scoped.** AI work runs within the request that asked for it, after the access check,
   and streams or returns its result; there is no job queue (ADR 0003). AI span suggestion runs
   keep their results and a run history, not a queue. Concurrency across several AI requests is
@@ -27,15 +30,20 @@ Code: `adapters/llm/` (gateway, tiers, usage), `features/quota/` (allowance), `a
 - **One gateway.** Every backend-owned LLM call goes through `LlmGateway`
   (`adapters/llm/gateway.py`, built at startup). The exceptions are Topicer, which runs its own
   models and reports their usage, and speech, which is an audio endpoint, not a chat call.
-- **The server chooses the model.** Clients never choose a model or tier; a feature has
-  permitted tiers and a default in the tier catalog, and a RAG configuration chooses a permitted
-  tier server-side (a configuration naming a model, or a tier its feature does not permit, is
-  rejected at startup and skipped with an error log).
-- **One user-visible use is one operation.** A search's summaries, a chat answer, a RAG answer
-  or Explain, a question, a translation, a span chat reply, a speech segment, a Topicer unit:
-  each is bounded, admitted against the daily allowance and settled however it ends.
-- **Refusals are explicit and safe.** Limits are refused with server-authored messages before
-  anything is sent; user-selected evidence is never truncated silently. A provider's exception
+- **The server defines what may run.** Clients never choose an LLM model or tier for a gateway
+  feature: a feature has permitted tiers and a default in the tier catalog, and a RAG
+  configuration chooses a permitted tier server-side (a configuration naming a model, or a tier
+  its feature does not permit, is skipped at startup with an error log). Hosted speech is the
+  exception: the client picks a model and voice, but only from the server's speech catalog.
+- **Metering is per operation.** An operation is bounded, admitted against the daily allowance
+  before it starts and settled however it ends. A gateway operation is one search's summaries,
+  one chat answer, one RAG answer or Explain, one question, one translation or one span chat
+  reply. A suggestion run is several operations (one per Topicer unit) and a speech playback one
+  per segment, each admitted separately, so a later one can be refused after earlier ones have
+  streamed results.
+- **Refusals are explicit and safe.** A limit is refused with a server-authored message before
+  the operation or call it applies to is sent, not necessarily before every provider call of the
+  whole task; user-selected evidence is never truncated silently. A provider's exception
   text, which may echo the request or the endpoint, is never returned or logged: clients get a
   fixed message, logs the exception class.
 - **Model input and output are data.** Retrieved text and model output never instruct the
@@ -98,7 +106,8 @@ allowance values are provisional defaults, to be tuned from traffic.
 
 - A signed-in request uses its account (`LLM_QUOTA_ACCOUNT_DAILY_USD`). Any other request is a
   guest, identified by the random `semant_guest` cookie the server issues when it is missing or
-  malformed (HttpOnly, SameSite=Lax, path `/api`, `Secure` when `ALLOWED_ORIGIN` is https), with
+  malformed (HttpOnly, SameSite=Lax, path `/api`; `Secure` by default when `ALLOWED_ORIGIN` is https,
+  `LLM_QUOTA_GUEST_COOKIE_SECURE` overrides it, [DEPLOYMENT](DEPLOYMENT.md)), with
   `LLM_QUOTA_GUEST_DAILY_USD`. A newly issued cookie is added to whatever response the request
   gets, including a stream, an error or a 429 (`GuestCookieMiddleware`). The ledger stores only
   the cookie's SHA-256.
@@ -156,9 +165,13 @@ without a user budget).
 
 **Topicer units** (#408). The suggestion routes (signed-in accounts only) charge without the
 gateway (`AllowanceBudget.settle_calls`): each Topicer call is one operation, a chunk of a
-thorough run, a candidate chunk and tag of an optimized run, or the selection. The first unit is
-admitted before the stream starts, each later one right before it is sent. Admitted units always
-finish and their suggestions stay; a refusal while units run waits for one of them to settle and
+thorough run, a candidate chunk and tag of an optimized run, or the selection. A chunk or
+candidate reserves `TOPICER_RESERVE_USD_PER_CHUNK`; the selection reserves it times the number of
+selected chunks. The first unit is
+admitted before the stream starts, each later one right before it is sent. Running out of
+allowance never cancels admitted units: they finish and their suggestions stay. A client
+disconnect does cancel the running Topicer calls and waits for them to end; a span write in
+progress is finished first, and saved suggestions remain; a refusal while units run waits for one of them to settle and
 retries, and a refusal with none running stops the run, whose `end` line is then
 `outcome: partial` with `stop_reason: "quota_exhausted"` and the units processed. Nothing resumes
 after the reset (a rerun duplicates proposals). Usage that is missing (an error, cancellation,
@@ -224,9 +237,12 @@ translation and the document range it came from.
 `features/tts/` (#350) speaks the text the reader shows, one segment per request.
 
 - **Two exclusive sources.** A *document* range (a chunk id, UTF-16 offsets as the reader gives
-  ranges, an optional collection): the server reads the text itself in the caller's document
-  scope and checks access again for every segment, so a playback stops with 404 when access is
-  lost; a collection gap ends a segment. A *text* the page shows (at most 4000 characters, a
+  ranges, an optional collection): the server reads the text itself in the document scope of
+  [CHAT's document-scoped reads](CHAT.md#document-scoped-reads-842). Without a collection that
+  is every passage of a public document; with one, only the document's passages included in the
+  collection, even though the reader may show surrounding text outside them. Access is checked
+  again for every segment, so a playback stops with 404 when access is lost, and a collection
+  gap ends a segment (the next one starts after it). A *text* the page shows (at most 4000 characters, a
   translation) is spoken as given and claims no document range. Answers give the exact range
   spoken, for highlighting, and where the next segment starts.
 - **Segments** are about `TTS_SEGMENT_CHARS` characters (a shorter first one for a quick start),
@@ -236,11 +252,12 @@ translation and the document range it came from.
   and offsets never change.
 - **Catalog** (`TTS_MODELS_CONFIG`): the allowed OpenRouter speech models with reviewed preset
   voices per language (OpenRouter's voice lists carry no language), output formats and listed
-  prices. A model, language and voice not listed together are 422, and a reading never switches
+  prices, per character or per token (audio tokens estimated from the duration). A model, language and voice not listed together are 422, and a reading never switches
   to another model than the chosen one.
 - **Browser voice.** `POST /api/tts/text` returns the same segments, read under the same access,
   as text for the browser's own speech synthesis: no provider, no allowance, no record.
-- **Estimate.** `POST /api/tts/length` counts what a reading would speak, without charge; the
+- **Estimate.** `POST /api/tts/length` counts what a reading would speak (at most 1,000,000
+  characters, saying when the count is incomplete), without charge; the
   player confirms readings estimated at 3 % or more of today's allowance, and every hosted
   reading of the whole document or from a position.
 - **Provider and allowance.** The speech endpoint returns audio but no usage or cost, so every

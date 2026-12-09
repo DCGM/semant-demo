@@ -18,7 +18,7 @@ are in [AI_SERVICES.md](AI_SERVICES.md).
 | **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
-| **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public documents (also for a signed-in user); a pipeline may narrow by year, date and language | *Standard* (the default, #991): *plan once* over the public documents (below); or a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `context_chat` (Standard), `rag` (pipelines) |
+| **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public documents (also for a signed-in user); a pipeline may narrow by year and language | *Standard* (the default, #991): *plan once* over the public documents (below); or a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `context_chat` (Standard), `rag` (pipelines) |
 | **Collection chat** (#247) | collection pages but Annotations (AI Chat panel; the annotation workspace keeps its own chat, #679, #978) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
 
 Not chats, but related:
@@ -90,7 +90,7 @@ Rules every chat follows:
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
 | Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
-| Public corpus | public documents, narrowed by year, date and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant's pipelines |
+| Public corpus | public documents, narrowed by year and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant's pipelines |
 | Public documents, searchable (#991) | public documents' chunks, searched and read by id without the caller's rights (a signed-in user reads what a guest reads); a hit's neighbours from its public document | `public_scope`, `search_scope_passages`, `read_scope_contexts` (`ScopeRetriever.of_public`; the same functions and retriever as a collection's) | Chat assistant's Standard |
 
 ### Search chat: results, evidence, context and citations
@@ -351,7 +351,8 @@ public documents ([MCP.md](MCP.md)).
 - The client sends the chosen results' ids (the selection, or the search's whole ranking, up to
   `SEARCH_PASSAGES_LIMIT`) with the search's criteria, collection and vector. They are read
   again under the search's own restrictions, shared with the search's Load more
-  (`read_search_hits`): ids the search could not have returned are left out and never
+  (`read_search_hits`): each id is checked against access and the criteria sent with it, not
+  against the original ranking or its text query; ids that do not pass are left out and never
   replaced, nothing is ranked again, none left is 404, an unavailable filter 422.
 - Each result goes to the model with its document's title and year. With more than
   `SEARCH_CHAT_WHOLE_MAX_RESULTS` results the planning reply is not trusted: an action it may not
@@ -386,7 +387,8 @@ it answers with the side chats' own strategy over the public documents (#991).
 - **Shared instances.** Pipeline instances are shared between requests, so each uses the
   retriever passed with its request and never keeps it (the adaptive pipeline passes it to its
   graph nodes in the run's `configurable`). Pipelines contain no vector logic and cannot widen
-  their scope; they may only narrow a search by year, date or language.
+  their scope; they may only narrow a search by year or language (date bounds are accepted but
+  not applied, as for the legacy search fields).
 - **Adaptive-RAG** is a LangGraph state machine: it detects the question's language (Czech or
   English prompts), rewrites a follow-up into a standalone question, reuses the previous
   answer's sources when a sufficiency check passes, and otherwise retrieves in up to three

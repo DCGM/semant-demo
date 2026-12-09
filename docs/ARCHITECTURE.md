@@ -542,9 +542,10 @@ filters and exactly how each filter matches are in [SEARCH_FILTERS.md](SEARCH_FI
 #### AI features (`features/chat/`, `features/rag/`, `features/summarization/`, `features/translation/`, `features/tts/`, `features/quota/`, `adapters/llm/`)
 
 Every backend-owned model call goes through one LLM gateway (`adapters/llm/`) with tiers chosen
-by the server per feature. Each user-visible AI use is one bounded operation, admitted against
-the caller's daily allowance (`features/quota/`) and settled however it ends; Topicer
-suggestions and speech are metered without the gateway. The chats (Search, document,
+by the server per feature. AI work is metered in bounded operations, each admitted against the
+caller's daily allowance (`features/quota/`) before it starts and settled however it ends; a
+suggestion run or a speech playback consists of several separately admitted operations, and
+Topicer and speech are metered without the gateway. The chats (Search, document,
 collection, the Chat assistant and its RAG pipelines) read their sources on the server inside a
 checked scope and stream common NDJSON events. Contracts: [CHAT.md](CHAT.md) for the chats,
 their scopes, strategies, citations and RAG pipelines; [AI_SERVICES.md](AI_SERVICES.md) for
