@@ -1,0 +1,89 @@
+"""One log line per chat answer (#846): which chat and strategy answered, how it ended, how long
+it took and what its model calls cost, so strategies can be compared on real use.
+
+The line never holds the question, the answer, passages or ids of documents; only counts,
+times and the server's own labels.
+"""
+import logging
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
+from time import perf_counter
+from typing import Literal
+
+from semant_demo.adapters.llm.gateway import OperationScope
+from semant_demo.core.request_context import current_request_id
+from semant_demo.features.chat.schemas import ChatDeltaEvent, ChatEndEvent, ChatErrorEvent, ChatEvent, \
+    ChatSourcesEvent
+from semant_demo.features.chat.service import CITATION
+
+logger = logging.getLogger(__name__)
+
+ChatKind = Literal["search", "document", "collection", "assistant"]
+"""The chat that answered: a side panel's (Search, Document, Collection) or the Chat assistant page."""
+
+STANDARD = "standard"
+"""The strategy label of a side-panel chat's own strategy (whole scope or plan once)."""
+
+SUMMARY = "summary"
+"""The strategy label of a side-panel summary."""
+
+
+async def logged_events(events: AsyncGenerator[ChatEvent, None], *, chat: ChatKind, strategy: str,
+                        operation: OperationScope) -> AsyncGenerator[ChatEvent, None]:
+    """``events`` unchanged; when they end, are closed (the client left) or fail, one "Chat answer
+    finished" line is logged with the ended ``operation``'s calls, tokens and cost."""
+    started = perf_counter()
+    first_delta: float | None = None
+    answer: list[str] = []
+    citations: set[int] = set()
+    end: ChatEndEvent | None = None
+    outcome = "left"
+    try:
+        async with aclosing(events):
+            async for event in events:
+                if isinstance(event, ChatDeltaEvent):
+                    if first_delta is None:
+                        first_delta = perf_counter() - started
+                    answer.append(event.text)
+                elif isinstance(event, ChatSourcesEvent):
+                    citations = {source.citation for source in event.sources}
+                elif isinstance(event, ChatEndEvent):
+                    end, outcome = event, "answered"
+                elif isinstance(event, ChatErrorEvent):
+                    outcome = event.code
+                yield event
+    except Exception:
+        outcome = "failed"
+        raise
+    finally:
+        _log(chat, strategy, outcome, perf_counter() - started, first_delta, "".join(answer), citations, end,
+             operation)
+
+
+def _log(chat: ChatKind, strategy: str, outcome: str, duration: float, first_delta: float | None, answer: str,
+         citations: set[int], end: ChatEndEvent | None, operation: OperationScope) -> None:
+    try:
+        cited = {int(number) for number in CITATION.findall(answer)} & citations
+        extra: dict[str, object] = {
+            "chat.kind": chat, "chat.strategy": strategy, "chat.outcome": outcome,
+            "chat.duration_ms": round(duration * 1000, 2), "chat.cited_passages": len(cited)}
+        if first_delta is not None:
+            extra["chat.first_text_ms"] = round(first_delta * 1000, 2)
+        if end is not None:
+            extra.update({"chat.coverage": end.coverage, "chat.used_chunks": end.used_chunks,
+                          "chat.total_chunks": end.total_chunks})
+            if end.retrieval is not None:
+                extra["chat.retrieval"] = end.retrieval
+        ended = operation.ended
+        if ended is not None:
+            extra.update({"llm.operation.calls": ended.started_calls,
+                          "llm.input_tokens": sum(c.input_tokens or 0 for c in ended.calls),
+                          "llm.output_tokens": sum(c.output_tokens or 0 for c in ended.calls),
+                          "llm.operation.cost_usd": round(ended.cost_usd, 8),
+                          "llm.operation.unknown_cost_calls": ended.unknown_cost_calls})
+        request_id = current_request_id.get()
+        if request_id is not None:
+            extra["request.id"] = request_id
+        logger.info("Chat answer finished", extra=extra)
+    except Exception:
+        logger.exception("Failed to log the chat answer")

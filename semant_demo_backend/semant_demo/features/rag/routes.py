@@ -13,13 +13,12 @@ from semant_demo.features.quota.schemas import QUOTA_EXHAUSTED_RESPONSES
 from semant_demo.features.quota.service import AllowanceBudget
 from semant_demo.features.rag import service
 from semant_demo.features.rag.registry import RagRegistry
-from semant_demo.features.chat.routes import NDJSON_MEDIA_TYPE, ndjson
+from semant_demo.features.chat.routes import chat_response
 from semant_demo.features.rag.schemas import ExplainSelectionRequest, Explanation, FeedbackRequest, RagChatRequest, \
     RagRouteConfig
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.routes.dependencies import get_async_session, get_config, get_llm, get_rag_registry, \
     get_search_backends
-from semant_demo.routes.streaming import OperationStreamingResponse
 from semant_demo.users.auth import current_active_optional_user
 from semant_demo.users.models import User
 
@@ -55,7 +54,7 @@ async def rag_chat(body: RagChatRequest, search_backends: SearchBackends = Depen
     chat = await service.prepare_chat(rag_registry, search_backends, body, config.RAG_HISTORY_LIMIT)
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)
+    return chat_response(chat, llm, operation, "assistant", body.rag_id)
 
 
 @exp_router.post("/api/rag/explain", response_model=Explanation, responses=QUOTA_EXHAUSTED_RESPONSES)

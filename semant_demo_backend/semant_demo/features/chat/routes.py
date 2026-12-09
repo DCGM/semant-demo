@@ -25,7 +25,7 @@ from contextlib import aclosing
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from semant_demo.adapters.llm.gateway import LlmGateway
+from semant_demo.adapters.llm.gateway import LlmGateway, OperationScope
 from semant_demo.adapters.llm.usage import LlmInputTooLarge
 from semant_demo.adapters.weaviate.criteria import UnavailableFilter
 from semant_demo.adapters.weaviate.documents import DocumentRepository
@@ -41,6 +41,7 @@ from semant_demo.features.annotations.service import AnnotationStore
 from semant_demo.features.chat.schemas import ChatEvent, CollectionChatRequest, ContextChatRequest, \
     DocumentChatRequest, SearchChatRequest
 from semant_demo.features.chat.strategy import ChatStrategy
+from semant_demo.features.chat.telemetry import STANDARD, SUMMARY, ChatKind, logged_events
 from semant_demo.features.quota.principal import get_allowance_budget
 from semant_demo.features.rag import service as rag_service
 from semant_demo.features.rag.registry import RagRegistry
@@ -97,6 +98,14 @@ async def ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[byte
             yield (event.model_dump_json() + "\n").encode("utf-8")
 
 
+def chat_response(chat: ChatStrategy, llm: LlmGateway, operation: OperationScope, kind: ChatKind,
+                  strategy: str) -> OperationStreamingResponse:
+    """The streamed answer of ``chat`` in the admitted ``operation``, logged as the ``kind`` chat's
+    answer by ``strategy`` (``telemetry``, #846)."""
+    events = logged_events(chat.events(llm, operation), chat=kind, strategy=strategy, operation=operation)
+    return OperationStreamingResponse(ndjson(events), operation, NDJSON_MEDIA_TYPE)
+
+
 @exp_router.post(
     "/api/user_collections/{collection_id}/documents/{document_id}/chat",
     response_class=StreamingResponse,
@@ -130,10 +139,13 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
         return await annotations_service.read_span_with_tag(annotations, current_user, collection_id, span_id)
 
     chat: ChatStrategy
+    strategy = STANDARD
     if body.summarize is not None:
+        strategy = SUMMARY
         chat = await service.prepare_document_summary(documents, collections, current_user, collection_id,
                                                       document_id, body, load_summarizer)
     elif body.strategy is not None and body.focus is None:
+        strategy = body.strategy
         retriever, total = await service.document_chunk_retriever(documents, collections, backends, current_user,
                                                                   collection_id, document_id)
         chat = _chosen(rag_registry, body.strategy, retriever, total, body, config)
@@ -143,7 +155,7 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
                                                    read_span)
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)
+    return chat_response(chat, llm, operation, "document", strategy)
 
 
 @exp_router.post(
@@ -180,11 +192,14 @@ async def chat_about_search_results(body: SearchChatRequest,
     instead (#651).
     """
     chat: ChatStrategy
+    strategy = STANDARD
     try:
         if body.summarize is not None:
+            strategy = SUMMARY
             chat = await service.prepare_search_summary(backends, current_user, body, available_filters,
                                                         load_summarizer)
         elif body.strategy is not None:
+            strategy = body.strategy
             retriever, total = await service.search_chunk_retriever(backends, current_user, body, available_filters,
                                                                     config.SEARCH_PASSAGES_LIMIT)
             chat = _chosen(rag_registry, body.strategy, retriever, total, body, config)
@@ -198,7 +213,7 @@ async def chat_about_search_results(body: SearchChatRequest,
         raise HTTPException(status_code=413, detail=str(e))
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)
+    return chat_response(chat, llm, operation, "search", strategy)
 
 
 @exp_router.post(
@@ -235,4 +250,4 @@ async def chat_about_collection(collection_id: str, body: CollectionChatRequest,
                                                      collection_id, body, collection_chat_settings(config))
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
-    return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)
+    return chat_response(chat, llm, operation, "collection", body.strategy or STANDARD)
