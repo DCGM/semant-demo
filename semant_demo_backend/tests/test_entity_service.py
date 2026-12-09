@@ -142,3 +142,19 @@ async def test_an_entity_merged_into_a_missing_one_keeps_its_mentions():
     listed = await service.list_entities(entities, FakeDocuments(), None, "mentions", 0, 10)
     assert [(item.id, item.mention_count) for item in listed.items] == [(B, 2)]
     assert (await service.read_entity(entities, FakeDocuments(), B)).id == B
+
+
+async def test_a_visibility_check_reads_a_bounded_number_of_documents():
+    reads = []
+
+    class CountingDocuments(FakeDocuments):
+        async def read_many(self, document_ids):
+            reads.append(len(document_ids))
+            return {}
+
+    many = Groups([(uuid4(), 1) for _ in range(service.VISIBILITY_SCAN_BATCHES * service.DOCUMENT_READ_BATCH + 1)],
+                  True)
+    assert await service.any_public(CountingDocuments(), many) is True  # beyond the scan the flag is trusted
+    assert len(reads) == service.VISIBILITY_SCAN_BATCHES
+    few = Groups(many.counts[:3], True)
+    assert await service.any_public(CountingDocuments(), few) is False

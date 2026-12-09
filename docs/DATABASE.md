@@ -521,7 +521,8 @@ without them reads as one without entities, and nothing creates them automatical
 Reads (`/api/entities…`, `/api/documents/{id}/mentions`): public documents only. An entity is
 listed and readable only while it has a currently linked mention in a public document, so a name
 known only from restricted documents is not shown. Until the audit lowers stale flags, what is
-shown is also checked against `Documents.public`; the aggregates (counts, totals, first / last
+shown is also checked against `Documents.public` (for an entity's visibility: its 500 documents
+with most mentions, beyond which the flag is trusted); the aggregates (counts, totals, first / last
 year, name variants) may then still include such mentions. A document's mentions are paged by
 offset, so at most the first 10,000 of one document can be read; a `docStart` range filter can be
 added when the reader needs more. Counts and summaries are grouped aggregates

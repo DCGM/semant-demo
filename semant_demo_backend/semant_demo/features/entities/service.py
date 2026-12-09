@@ -42,6 +42,8 @@ MAX_MERGE_CHAIN = 32
 """Longer ``mergedInto`` chains are treated as not merged."""
 DOCUMENT_COUNT_CONCURRENCY = 8
 DOCUMENT_READ_BATCH = 100
+VISIBILITY_SCAN_BATCHES = 5
+"""The most document batches a visibility check reads (the documents with most mentions first)."""
 
 
 async def resolve_entities(entities: EntityRepository, entity_ids: Sequence[UUID]) -> dict[UUID, EntityRecord]:
@@ -107,19 +109,29 @@ def _name_key(entity: EntityRecord) -> tuple[str, str]:
     return collation_key(name.split()), str(entity.id)
 
 
-async def public_in_order(documents: DocumentRepository, document_ids: Sequence[UUID], want: int
-                          ) -> list[Document]:
+async def public_in_order(documents: DocumentRepository, document_ids: Sequence[UUID], want: int,
+                          max_batches: int | None = None) -> list[Document]:
     """The first ``want`` documents of ``document_ids`` (in that order) that are public now
-    (``Documents.public`` true), read in batches until enough are found."""
+    (``Documents.public`` true), read in batches until enough are found (at most ``max_batches``)."""
     found: list[Document] = []
     ids = list(dict.fromkeys(document_ids))
-    for i in range(0, len(ids), DOCUMENT_READ_BATCH):
+    for i in range(0, min(len(ids), (max_batches or len(ids)) * DOCUMENT_READ_BATCH), DOCUMENT_READ_BATCH):
         batch = ids[i:i + DOCUMENT_READ_BATCH]
         read = await documents.read_many(batch)
         found += [read[d] for d in batch if d in read and read[d].public is True]
         if len(found) >= want:
             break
     return found[:want]
+
+
+async def any_public(documents: DocumentRepository, per_document: Groups) -> bool:
+    """Whether a counted document is public now. Checks the documents with most mentions, at most
+    ``VISIBILITY_SCAN_BATCHES`` batches; beyond them the stored flag is trusted (the issue's
+    enforcement), so one check never reads an unbounded number of documents."""
+    ids = [d for d, _ in per_document.counts]
+    if await public_in_order(documents, ids, 1, VISIBILITY_SCAN_BATCHES):
+        return True
+    return len(ids) > VISIBILITY_SCAN_BATCHES * DOCUMENT_READ_BATCH
 
 
 async def list_entities(entities: EntityRepository, documents: DocumentRepository, entity_type: str | None,
@@ -150,8 +162,7 @@ async def list_entities(entities: EntityRepository, documents: DocumentRepositor
     async def documents_of(record: EntityRecord) -> tuple[Groups, bool]:
         async with limiter:
             per_document = await entities.mentions_per_document(sources[record.id])
-            public = await public_in_order(documents, [d for d, _ in per_document.counts], 1)
-            return per_document, bool(public)
+            return per_document, await any_public(documents, per_document)
 
     checked = await asyncio.gather(*(documents_of(record) for record, _ in page))
     items = [_list_item(record, mentions, len(per_document.counts))
@@ -178,8 +189,8 @@ async def read_entity(entities: EntityRepository, documents: DocumentRepository,
     record, ids = await _visible_entity(entities, entity_id)
     stats, variants = await asyncio.gather(entities.stats(ids), entities.name_variants(ids))
     per_document = dict(stats.per_document.counts)
-    sources = await public_in_order(documents, list(per_document), SOURCE_LIMIT)
-    if stats.mentions == 0 or not sources:
+    sources = await public_in_order(documents, list(per_document), SOURCE_LIMIT, VISIBILITY_SCAN_BATCHES)
+    if stats.mentions == 0 or not (sources or await any_public(documents, stats.per_document)):
         raise _not_found(entity_id)
     return EntityDetail(
         id=record.id, type=record.type, name=record.name, aliases=list(record.aliases),
@@ -206,7 +217,7 @@ async def entity_mentions(entities: EntityRepository, documents: DocumentReposit
     public = {d.id: d for d in await public_in_order(documents, [m.document_id for m in mentions], len(mentions))}
     if not public:  # nothing to show on this page: is any counted document public now?
         per_document = await entities.mentions_per_document(ids)
-        if total == 0 or not await public_in_order(documents, [d for d, _ in per_document.counts], 1):
+        if total == 0 or not await any_public(documents, per_document):
             raise _not_found(entity_id)
     answers = dict.fromkeys(ids, record)
     items = [_item(m, answers, public[m.document_id]) for m in mentions if m.document_id in public]
