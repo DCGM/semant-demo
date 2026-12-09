@@ -44,7 +44,8 @@ require an explicit issue, review and ADR update; do not silently broaden scope.
 
 ## Deferred implementation decisions
 
-Q6 (persistent/shared chat history) remains future work; preserve current request-scoped
+Q6 (server-side persistent or shared chat history) remains future work; conversations kept
+in the browser are implemented ([CHAT](../CHAT.md#conversations)); preserve current request-scoped
 behavior until deliberately changed. Alignment placement, matching algorithm, optional polygon schema, export
 formats, and annotation-selector field mappings belong to their feature changes, not
 unrelated feature changes. Do not invent extra stored fields merely to anticipate them.

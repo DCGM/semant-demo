@@ -77,7 +77,11 @@ change records, then its saved filters; a failure answers 500 with the `step` an
 steps. Deleting again continues only while the collection still exists: once it is deleted, a
 failed SQL cleanup (attribute definitions, saved filters) cannot be retried through the API,
 because the request fails its access check; the unreachable rows are left for a maintenance
-check that does not exist yet ([#499](https://github.com/DCGM/semant-demo/issues/499)). The SQL rows go last, so a failed collection deletion never costs a surviving
+check that does not exist yet ([#499](https://github.com/DCGM/semant-demo/issues/499)). The
+same check is to find the opposite case, annotations whose stored values name an attribute or
+value that no longer exists, as after a restore of Weaviate and SQL from different times or a
+definition deleted concurrently with an assignment; until then such values are shown as
+unknown and filters on them stay exact (ADR 0011). The SQL rows go last, so a failed collection deletion never costs a surviving
 collection its definitions, and collection ids are never reused.
 
 Creating a tag inserts it and then links it to its collection; when the link fails the tag is
