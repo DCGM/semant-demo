@@ -36,7 +36,8 @@
       >
         Hosted speech models are not set up on this server; the browser voice can still read aloud.
       </q-banner>
-      <TtsPlayer v-if="tts.item" class="q-mb-sm" />
+      <!-- Also without an item: a reading that could not begin says why (e.g. no passage in view). -->
+      <TtsPlayer v-if="tts.item || tts.status === 'error'" class="q-mb-sm" />
       <div v-else class="text-body2 text-grey-8 q-mb-sm" data-testid="tts-empty">
         {{ listenEmptyText }}
       </div>

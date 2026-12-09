@@ -594,6 +594,19 @@ describe('read aloud', () => {
       expect(tools.view).toBe('translate')
     })
 
+    it('shows why "Read from here" read nothing when no passage is in view', async () => {
+      const wrapper = mountPanel(LanguageToolsPanel, { selection: SOURCE, canReadDocument: true })
+      useLanguageToolsStore().show('listen')
+      await useTtsStore().readDocument({ documentId: 'd1', collectionId: 'c1', languageHint: 'ces' }, 'here', null)
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="tts-view"] [data-testid="tts-error"]').text())
+        .toBe('No passage to read from is in view. Scroll to the text to read from, or choose Read the whole document.')
+      expect(wrapper.find('[data-testid="tts-replay"]').exists()).toBe(false) // nothing to read again
+      expect(wrapper.find('[data-testid="tts-empty"]').exists()).toBe(false)
+      expect(requests).toEqual([])
+    })
+
     it('names the language setting for what it does: pronunciation, not translation', async () => {
       const wrapper = mountPanel(TtsSettings)
       await useTtsStore().loadCapabilities()

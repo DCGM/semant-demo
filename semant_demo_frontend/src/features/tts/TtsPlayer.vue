@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="(tts.item || tts.status === 'error') && (tts.status !== 'idle' || !compact)"
+    v-if="(tts.item || (tts.status === 'error' && !compact)) && (tts.status !== 'idle' || !compact)"
     class="tts-player"
     :class="{ 'tts-player--compact': compact }"
     role="region"
