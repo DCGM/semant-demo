@@ -17,8 +17,8 @@ current concepts and research workflows fit together: [CONCEPTS.md](docs/CONCEPT
 |---|---|
 | **Search and Explore** | Text, vector or hybrid search over the corpus, as passages or as documents, with bibliographic and passage filters, and charts of what matched ([Explore](docs/EXPLORATION.md), [filters](docs/SEARCH_FILTERS.md)) |
 | **Document reader** | Read a document's text beside its page scans, with line-level correspondence where available, and translate a passage ([page layout](docs/PAGE_LAYOUT.md)) |
-| **AI chats and summaries** | Ask about ranked search results (all or a selected subset) or a document's content within a collection, summarize them, and chat with the public corpus in the Chat Assistant; answers cite their sources ([AI chats](docs/CHAT.md)) |
-| **Collections** | Gather documents and passages, upload private text documents, and share a collection with other users ([text upload](docs/TEXT_UPLOAD.md)) |
+| **AI chats and summaries** | Ask questions about search results, a document, a collection or the public corpus, and follow answers back to their sources ([AI chats](docs/CHAT.md)) |
+| **Collections** | Build a research workspace with selected passages, tags, annotations and attributes; upload private text documents and share the workspace with collaborators ([concepts](docs/CONCEPTS.md#collections-a-workspace-for-an-investigation), [text upload](docs/TEXT_UPLOAD.md)) |
 | **Annotations** | Mark text spans with a collection's tags, review them in the collection's annotation workspace, describe them with attributes, and get AI tagging suggestions and a "discuss this span" chat |
 | **Export** | Download a collection with its annotations, provenance and passages as a ZIP of JSON, or filtered annotations as CSV or JSON ([export format](docs/EXPORT_FORMAT.md)) |
 | **Corpus overview** | Statistics of the public corpus |
@@ -39,10 +39,11 @@ Start from the task; each guide says what it covers in its first paragraph.
 
 | I want to… | Read |
 |---|---|
-| Understand the application and its research workflows | [Concepts](docs/CONCEPTS.md): current terminology, source and collection scope, annotations and AI evidence |
+| Understand the application and its research workflows | [Concepts](docs/CONCEPTS.md): source material, collections, annotations and how researchers work with them |
 | Understand why the project exists and where it is going | [Vision](docs/VISION.md); the proposed [collection annotation and analysis workspace](docs/COLLECTION_ANNOTATION_WORKSPACE_VISION.md) |
 | Run the application locally or run the tests | [Local development](docs/DEVELOPMENT.md#1-quick-start-the-seeded-local-application): prerequisites, `make setup`, the seeded application (`make dev-up`); no project data, GPU or credentials needed |
 | Make a change and open a PR | [Contributing](CONTRIBUTING.md): the shared contract, checks and the [testing contract](CONTRIBUTING.md#4-testing-contract) |
+| Review a PR, respond to feedback or re-review | [PR review policy](docs/PR_REVIEW.md): findings, verdicts, thread resolution and merge responsibilities |
 | Choose, draft or refine an issue | [Issue workflow](docs/ISSUE_WORKFLOW.md); for users without technical knowledge, the [user-feedback guide](docs/USER_FEEDBACK_ISSUES.md) |
 | Find my way around the code | [Architecture](docs/ARCHITECTURE.md): system overview, [repository layout](docs/ARCHITECTURE.md#repository-layout), [design principles](docs/ARCHITECTURE.md#design-principles), module map and feature sections; [decisions (ADRs)](docs/adr/README.md) |
 | Work on Search, Explore or the AI chats | [Explore](docs/EXPLORATION.md), [search filters](docs/SEARCH_FILTERS.md), [AI chats](docs/CHAT.md), [right sidebar panels](docs/RIGHT_SIDEBAR.md), [LLM gateway](docs/ARCHITECTURE.md#llm-gateway-adaptersllm) and [model configuration](semant_demo_backend/semant_demo/configs/llm_models.yaml) |

@@ -134,6 +134,10 @@ def get_span_chat(connection: HTTPConnection) -> FeatureChat:
 def get_llm(connection: HTTPConnection) -> LlmGateway:
     return get_resources(connection).llm
 
+def get_chat_metrics(connection: HTTPConnection):
+    """The app's OpenTelemetry (``features/chat/telemetry.ChatMetrics``), None when telemetry is off."""
+    return connection.app.state.telemetry
+
 async def get_summarizer(connection: HTTPConnection) -> TemplatedSearchResultsSummarizer:
     return get_resources(connection).get_summarizer()
 

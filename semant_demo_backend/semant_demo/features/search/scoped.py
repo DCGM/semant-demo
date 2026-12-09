@@ -14,14 +14,17 @@ other ids. The scope is checked before the retriever is built:
 * the public corpus with one search vector (the Chat assistant's pipelines, #932):
   :class:`PublicCorpusRetriever`, a :class:`ChunkRetriever`. It returns the chunks' text, which
   those pipelines number and show the model themselves, and it can only be narrowed
-  (:class:`Narrowing`), never widened to a collection, another vector or a user's rights.
+  (:class:`Narrowing`), never widened to a collection, another vector or a user's rights;
+* any of the checked scopes above for those pipelines, when a user chooses one for a side-panel
+  chat (#986): :class:`ScopedChunkRetriever`, a :class:`ChunkRetriever` within the scope's
+  authorized query, which it can likewise only narrow.
 
 A chat strategy (``features/chat/strategy.py``, #931) is built with such a retriever.
 """
 import logging
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -30,10 +33,14 @@ from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.documents.schemas import HitContexts
 from semant_demo.features.search import service as search_service
-from semant_demo.features.search.schemas import SearchRequest, SearchResultChunk, SearchType
+from semant_demo.features.documents.service import DocumentScope
+from semant_demo.features.search.schemas import ChunkQuery, FieldCondition, Op, SearchRequest, SearchResultChunk, \
+    SearchType
+from semant_demo.features.search.vectors import SearchVector
 
 logger = logging.getLogger(__name__)
 
+DOCUMENT_SEARCH_UNAVAILABLE = "The search within the document is not available right now. Please try again later."
 RESULTS_SEARCH_UNAVAILABLE = "The search within the results is not available right now. Please try again later."
 COLLECTION_SEARCH_UNAVAILABLE = "The search in the collection is not available right now. Please try again later."
 
@@ -154,3 +161,67 @@ class PublicCorpusRetriever:
 
     async def chunks(self, chunk_ids: Sequence[UUID | str]) -> list[SearchResultChunk]:
         return await search_service.read_public_chunks(self.backends, chunk_ids)
+
+
+ORDERED = FieldCondition("order", Op.greater_or_equal, 0)
+"""A chunk with an order (a null order matches no range condition)."""
+
+
+@dataclass(frozen=True)
+class ScopedChunkRetriever:
+    """:class:`ChunkRetriever` within one checked scope (#986): a search's results, a user collection or
+    a document, as a side-panel chat checked it. Every search and read runs under the scope's
+    authorized query (``restrictions``), so a pipeline reaches only the scope's chunks; a
+    :class:`Narrowing` adds conditions to it (years, language; dates are not narrowed, as in the
+    older search fields), never removes any. Chunks without an order are left out (``ORDERED``). Build it with :meth:`of_results`,
+    :meth:`of_collection` or :meth:`of_document`."""
+    backends: search_service.SearchBackends
+    restrictions: ChunkQuery
+    vector: SearchVector
+    unavailable: str
+    label: str
+
+    def __post_init__(self) -> None:
+        # Only chunks with an order (#986), as the chats' own strategies read them, so a cited passage
+        # can be shown in the reader; in the query, so a search still returns ``limit`` of them.
+        if ORDERED not in self.restrictions.conditions:
+            object.__setattr__(self, "restrictions", replace(
+                self.restrictions, conditions=(*self.restrictions.conditions, ORDERED)))
+
+    @classmethod
+    def of_results(cls, backends: search_service.SearchBackends,
+                   scope: search_service.ResultsScope) -> "ScopedChunkRetriever":
+        return cls(backends, scope.restrictions, scope.vector, RESULTS_SEARCH_UNAVAILABLE, "Results")
+
+    @classmethod
+    def of_collection(cls, backends: search_service.SearchBackends,
+                      scope: search_service.CollectionScope) -> "ScopedChunkRetriever":
+        return cls(backends, scope.restrictions, scope.vector, COLLECTION_SEARCH_UNAVAILABLE, "Collection")
+
+    @classmethod
+    def of_document(cls, backends: search_service.SearchBackends, scope: DocumentScope,
+                    vector: str | None = None) -> "ScopedChunkRetriever":
+        """The document scope's retriever, searching with ``vector`` (None: the default; an unknown
+        one raises ``InvalidRequestError``)."""
+        return cls(backends, search_service.document_restrictions(scope), backends.vectors.resolve(vector),
+                   DOCUMENT_SEARCH_UNAVAILABLE, "Document")
+
+    async def search(self, query: str, *, limit: int, mode: SearchType = SearchType.hybrid, alpha: float = 0.5,
+                     narrowing: Narrowing | None = None, hyde: bool = False) -> list[SearchResultChunk]:
+        """An embedding failure is ``ServiceUnavailableError`` (``search_unavailable``). A blank query
+        finds nothing, and a query or ``limit`` beyond what a scoped search takes is cut to it
+        (``MAX_TEXT_QUERY_LENGTH``, ``MAX_DOCUMENT_SEARCH_RESULTS``): a pipeline searches with the
+        question itself or a passage a model wrote, either of which may be longer."""
+        query = query.strip()[:search_service.MAX_TEXT_QUERY_LENGTH]
+        limit = min(limit, search_service.MAX_DOCUMENT_SEARCH_RESULTS)
+        if not query or limit < 1:
+            return []
+        narrowing = narrowing or Narrowing()
+        conditions = search_service.narrowing_conditions(narrowing.min_year, narrowing.max_year, narrowing.language)
+        with search_unavailable(self.unavailable, self.label):
+            return await search_service.search_within(
+                self.backends, self.restrictions, self.vector, query, mode=mode, limit=limit, alpha=alpha,
+                conditions=conditions, hyde=hyde)
+
+    async def chunks(self, chunk_ids: Sequence[UUID | str]) -> list[SearchResultChunk]:
+        return await search_service.read_within(self.backends, self.restrictions, chunk_ids)

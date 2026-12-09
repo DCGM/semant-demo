@@ -18,7 +18,7 @@ the panels in [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md).
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
 | **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public corpus, with year, date and language filters | a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `rag` |
-| **Collection chat** (#247) | collection pages (panel: second PR of #247) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
+| **Collection chat** (#247) | collection pages but Annotations (AI Chat panel; Annotations: a later PR of #247) | `POST /api/user_collections/{cid}/chat` | the collection's chunks, and its facts: statistics, tags, documents' metadata (not its members) | *plan once* within the collection, plus the facts the plan asks for (below) | `context_chat` |
 
 Not chats, but related:
 
@@ -60,7 +60,9 @@ Rules every chat follows:
 - **Nothing is stored on the server.** The client keeps the conversation and sends it with each
   question.
 - **Logs carry no content:** no question, history, document text, queries or answer; only counts,
-  kinds and exception classes.
+  kinds and exception classes. Each answer logs one `Chat answer finished` line with its chat,
+  strategy, outcome, times, citations and model cost (#846,
+  [OBSERVABILITY.md](OBSERVABILITY.md#llm-calls)).
 
 ## Building blocks
 
@@ -192,6 +194,27 @@ How a chat chooses the passages it answers from.
   answered from (each with the `passage` the server read, for the page's source list; web results
   with their address) and `end` with the configuration as `strategy`. See ARCHITECTURE.md,
   *RAG System*.
+- **A chosen configuration in a side-panel chat** (#986). A Search, document or collection chat
+  question may name a configuration (`strategy`, an id of `/api/rag/configurations`); its pipeline
+  then answers instead of the chat's own strategy, within the same checked scope. The route checks
+  the scope first (an outsider gets 401/404 whatever it names), then refuses an unknown
+  configuration (400). The pipeline gets a `ScopedChunkRetriever` (`features/search/scoped.py`): it
+  searches and reads by id only under the scope's authorized query (the search's results, the
+  collection's chunks, the document's chunks in the collection; only chunks with a position), with display
+  text; a narrowing (years, language) only adds conditions, HyDE embeds the query as a document, a
+  blank query finds nothing and a longer one is cut to the search's limit. Search results of which
+  none can be read any more are 404 before admission (looked up without their text), as for the chat's own strategy; a search that
+  is unavailable fails the answer with its own message. It does not
+  search the web (`RagRequest.web_search_allowed`; `/api/rag/configurations` says which
+  configurations could, `web_search`), and only the cited passages are sent, as the chats' own
+  strategies send them. The previous answer's sources are read again through the same retriever,
+  so only those still in the scope. One operation of the `rag` feature (its tiers and call
+  limit). Summaries, and a document question with a selection or open annotation (`focus`), keep
+  the chat's own strategy (the `end` event's `strategy` is then null); the collection's facts are
+  given only by its own strategy. A chosen configuration's `end` event follows the side-panel rules:
+  `coverage: retrieved`, `retrieval: search`, `used_chunks` the passages it read, `total_chunks` the
+  scope's (the document's chunks with an order, the readable results, the collection's chunks).
+  Every scope leaves out chunks without an order, so a citation can always be opened in the reader.
 
 ## Events and citations
 
@@ -229,6 +252,9 @@ announced once to screen readers, and the streamed answer's Markdown is rendered
 - **Search chat:** in memory only; a new search or selection starts a new one.
 - **Document chat:** kept in this browser per signed-in user and document of a collection (the
   20 most recently used, 30 days, removed on sign-out; `chatStorage.ts`).
+- **Collection chat:** the same, one per collection (`collectionChatKey`), and the same on every
+  collection tab that shows it; the 20 most recently used count the document and collection
+  conversations together.
 - **Span discussion and Chat assistant:** in memory, sent whole with each question; the server
   uses the last `SPAN_CHAT_HISTORY_LIMIT` or `RAG_HISTORY_LIMIT` messages. The dialog's
   conversation ends when it closes. The annotation workspace keeps one conversation per
@@ -287,8 +313,10 @@ direction agreed so far (2026-12-03):
    (#932, done). Decided 2026-12-07: the Chat assistant keeps the public corpus (checked, through
    `PublicCorpusRetriever`); the pipelines on the scoped retriever with a common answer
    (`[docN]`, configuration id, capabilities) and `RagStrategy`, then the page on the streamed
-   events with sources read by id (#554), replacing `POST /api/rag`. The sidebar chats offer no
-   strategy choice yet (planned later).
+   events with sources read by id (#554), replacing `POST /api/rag`.
+4. The side-panel chats answer with a configuration the user chose (#986): one app-wide setting,
+   chosen in *Settings* (also by a guest) or from a panel's *Change*, remembered per browser, sent as
+   `strategy`; the Chat Assistant page's selector is the same setting ([RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md)).
 
 Related: the annotation workspace chat (#679; to be joined with the collection chat, a later PR of
 #247), authenticated MCP

@@ -10,6 +10,7 @@ Name | Type
 `question` | string
 `summarize` | [SummaryLength](SummaryLength.md)
 `history` | [Array&lt;ChatTurn&gt;](ChatTurn.md)
+`strategy` | string
 `chunkIds` | Array&lt;string&gt;
 `criteria` | [SearchCriteria](SearchCriteria.md)
 `userCollectionId` | string
@@ -25,6 +26,7 @@ const example = {
   "question": null,
   "summarize": null,
   "history": null,
+  "strategy": null,
   "chunkIds": null,
   "criteria": null,
   "userCollectionId": null,

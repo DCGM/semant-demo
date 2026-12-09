@@ -32,15 +32,20 @@ The project consortium comprises:
 1. **Discovery at corpus scale.** Combine word-based and semantic retrieval with
    bibliographic and textual evidence, so researchers can both locate known material
    and discover less obvious sources.
-2. **AI-assisted understanding.** Help researchers orient themselves in long texts
-   and large sets of documents, ask questions grounded in sources, and discover
-   themes and occurrences worth investigating.
+2. **AI assistance throughout research.** Help researchers orient themselves in long
+   texts and large sets of documents, ask questions grounded in sources, and discover
+   themes and occurrences worth investigating. Develop assistants that can also help
+   navigate the application and carry out work on collection data.
 3. **Collaborative annotation and analysis.** Support building a research collection,
    defining phenomena of interest, identifying and reviewing their occurrences,
    comparing them systematically and sharing or exporting the resulting evidence.
 4. **Accessibility.** Make these methods useful to historians, literary scholars,
    digital humanists, librarians and students without requiring programming or
    machine-learning expertise.
+5. **Evaluate AI functions with real users.** Use Quezio to investigate how AI helps
+   researchers with their actual work. Study which functions are useful, where they
+   fail or mislead, and how people use and assess their results. Let these findings
+   guide both application development and further research on the methods.
 
 ## Research philosophy
 
@@ -113,16 +118,33 @@ limitations and biases of the methods rather than take model output at face valu
 
 ## Long-term direction
 
-The aim is an interconnected research workspace, not a collection of unrelated AI
-demonstrations. Corpus discovery should lead naturally to reading and assembling
-evidence; annotation should lead to comparing evidence and refining the inquiry.
+The aim is an interconnected research workspace. Corpus discovery should lead
+naturally to reading and assembling evidence; annotation should lead to comparing
+evidence and refining the inquiry. Research with real users will help establish
+which combinations of AI assistance and researcher control support this work.
 
 Directions for continued research and development include:
 
 - More effective discovery and navigation by meaning and wording, including
   multi-step retrieval and the investigation of related passages.
+- Linked named entities, such as people, places and organisations, as a shared layer
+  of information about the corpus. Researchers should be able to find entities and
+  their mentions through Explore, inspect them in the document view, and compare
+  occurrences in keyword-in-context (KWIC) views. We are also exploring a knowledge
+  graph connecting entities and their relationships to the mentions and sources
+  supporting them.
 - Faithful AI-assisted interpretation and synthesis at document and collection
   scale, with transparent evidence coverage.
+- A general-purpose contextual assistant integrated into the research workspace.
+  The current work on a consistent Chat assistant is a step towards an assistant
+  that understands the document, collection, selections and activity the researcher
+  is working with. It should be able to answer questions and take actions in the
+  interface and on collection data, such as applying filters, organising evidence
+  and helping create or revise annotations.
+- Integration with external assistants through the Model Context Protocol (MCP), so
+  researchers can work with semANT through assistants of their own choice. Public
+  read-only corpus access is the starting point; the wider direction includes work
+  with personal and shared collections, annotations and other research data.
 - More powerful annotation and analysis of research-specific phenomena, including
   topic discovery, learning from reviewed examples and exploring alternative
   groupings. Visualisations and quantitative comparisons should support inspection
@@ -139,6 +161,8 @@ beyond today's workspace. [CONCEPTS.md](CONCEPTS.md) describes the implemented
 subset. Current work, experiments and unresolved decisions belong in the
 [issue tracker](https://github.com/DCGM/semant-demo/issues), including
 [Explore (#346)](https://github.com/DCGM/semant-demo/issues/346),
+[linked entities and person exploration (#353)](https://github.com/DCGM/semant-demo/issues/353),
+[assistant and MCP integration (#138)](https://github.com/DCGM/semant-demo/issues/138),
 [collection annotation and analysis (#311)](https://github.com/DCGM/semant-demo/issues/311),
 [document and collection summaries (draft #357)](https://github.com/DCGM/semant-demo/issues/357)
 and the [user manual (#382)](https://github.com/DCGM/semant-demo/issues/382).
@@ -156,10 +180,10 @@ maintenance are described in [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md) and
 
 | Output | Description |
 | --- | --- |
-| **Topicer** | Software for unsupervised topic discovery and zero/few/many-shot topic tagging |
+| **Topicer** | Software for discovering topics and suggesting topic annotations |
 | **TextBite** | Logical page segmentation for historical Czech documents |
-| **TextJuicer** | Summarisation model evaluation and distillation |
-| **BenCzechMark** | Czech LLM benchmark |
+| **TextJuicer** | Evaluation of summarisation models and training smaller models from their outputs |
+| **BenCzechMark** | Benchmark for evaluating language models on Czech tasks |
 | Embedding study | _"A Comparative Study of Text Retrieval Models on DaReCzech"_ |
 
 ## Design Inspirations

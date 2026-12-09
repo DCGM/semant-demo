@@ -7,7 +7,8 @@ later amendments dated below). Implementation is partial:
 |---|---|
 | Document chat and summary (#248, #843, #651) | implemented |
 | Search chat and summary (#245, #931, #651) | implemented |
-| Collection chat (#247) | backend route implemented (#949, plan once, not model tools); sidebar panel planned |
+| Collection chat (#247) | implemented (#949 backend, plan once, not model tools; sidebar panel on the collection pages but Annotations); the Annotations tab planned |
+| A strategy the user chooses for these chats (#846, #986) | backend implemented (a Chat assistant configuration answers within the chat's scope, no web search); the app setting planned |
 
 The current behaviour is described in [CHAT.md](../CHAT.md); where this ADR's technical
 contract below differs from it (it was written as the target before delivery), CHAT.md and

@@ -40,10 +40,16 @@ class ChatTurn(BaseModel):
 class ContextChatRequest(BaseModel):
     """A ``question`` about the scope, or a summary of it (``summarize``: its length level, #651);
     exactly one of them. A summary is made with the page's summarizer configuration and its own
-    model tier, from the scope alone: ``history`` is not given to it."""
+    model tier, from the scope alone: ``history`` is not given to it.
+
+    ``strategy`` (#986): the Chat assistant configuration (``GET /api/rag/configurations``) that answers a
+    question, within the same scope and without web search; None: the chat's own strategy. It does not
+    apply to a summary, nor to a document question with a ``focus``, which the chat's own strategy
+    answers (the end event's ``strategy`` is then None). An unknown one is refused (400)."""
     question: str | None = Field(None, min_length=1, max_length=MAX_QUESTION_CHARS)
     summarize: SummaryLength | None = None
     history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
+    strategy: str | None = Field(None, min_length=1, max_length=200)
 
     @field_validator("question")
     @classmethod
@@ -179,9 +185,9 @@ class ChatEndEvent(BaseModel):
     annotation (#843); a retrieved answer without ``retrieval`` read only the focus and the
     passages around it. ``facts``: the collection facts the answer was given besides passages (collection
     chat, #247); a retrieved answer without ``retrieval`` and with facts read no passages.
-    ``strategy``: the Chat assistant configuration that answered (#932); its
-    pipeline retrieved from the public corpus, so ``total_chunks`` is ``used_chunks``, the passages it
-    gave the model."""
+    ``strategy``: the Chat assistant configuration that answered (#932; in a side-panel chat when the
+    user chose it, #986); its pipeline retrieved from the public corpus or the chat's scope, so
+    ``total_chunks`` is ``used_chunks``, the passages it gave the model."""
     event: Literal["end"] = "end"
     coverage: Literal["all", "part", "retrieved"]
     used_chunks: int

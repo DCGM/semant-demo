@@ -668,7 +668,7 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
-| **400** | An unknown search vector. |  -  |
+| **400** | An unknown search vector or answering configuration (strategy). |  -  |
 | **404** | The collection is not readable. |  -  |
 | **422** | Validation Error |  -  |
 
@@ -749,6 +749,7 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **400** | Offsets outside the selection\&#39;s passage, a document too long to index, or an unknown answering configuration (strategy). |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -823,7 +824,7 @@ example().catch(console.error);
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
 | **401** | The search is in a user collection and the caller is not signed in. |  -  |
-| **400** | More results than a search returns, or an unknown search vector. |  -  |
+| **400** | More results than a search returns, an unknown search vector, or an unknown answering configuration (strategy). |  -  |
 | **404** | None of the search results can be read any more, or the collection is not readable. |  -  |
 | **422** | A filter of the criteria is not available in this corpus database. |  -  |
 | **413** | The question and the first search result do not fit the input limit. |  -  |

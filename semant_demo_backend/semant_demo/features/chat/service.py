@@ -66,7 +66,8 @@ from semant_demo.features.documents import service as documents_service
 from semant_demo.features.documents.schemas import DocumentChunk
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import SearchFiltersResponse, SearchResultChunk
-from semant_demo.features.search.scoped import CollectionRetriever, PassageRetriever, ResultsRetriever
+from semant_demo.features.search.scoped import CollectionRetriever, PassageRetriever, ResultsRetriever, \
+    ScopedChunkRetriever
 from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
 from semant_demo.features.summarization.templated import SummaryInput, TemplatedSearchResultsSummarizer
 from semant_demo.features.user_collections.access import Principal
@@ -648,6 +649,17 @@ def _summary(summary: SummaryInput, chunks: list[DocumentChunk], total_chunks: i
                         context_size=summary.context_size, failed_message=SUMMARY_FAILED_MESSAGE)
 
 
+async def document_chunk_retriever(documents: DocumentRepository, collections: UserCollectionRepository,
+                                   backends: search_service.SearchBackends, user: Principal | None,
+                                   collection_id: str | UUID, document_id: str | UUID,
+                                   ) -> tuple[ScopedChunkRetriever, int]:
+    """The document scope's chunk retriever for a configuration the user chose (#986), checked as for
+    :func:`prepare_document_chat` (collection read access, the document in the collection, some of
+    its chunks in it), with the number of the scope's chunks that have an order."""
+    scope, index = await _read_scope(documents, collections, user, collection_id, document_id)
+    return ScopedChunkRetriever.of_document(backends, scope), index.total - index.unordered
+
+
 async def prepare_document_summary(documents: DocumentRepository, collections: UserCollectionRepository,
                                    user: Principal | None, collection_id: str | UUID, document_id: str | UUID,
                                    request: ContextChatRequest,
@@ -741,6 +753,25 @@ async def prepare_search_chat(backends: search_service.SearchBackends, llm: Stre
                       documents=documents, settings=settings, max_input_tokens=limits.max_input_tokens)
 
 
+async def search_chunk_retriever(backends: search_service.SearchBackends, user: Principal | None,
+                                 request: SearchChatRequest, filter_definitions: SearchFiltersResponse | None,
+                                 max_results: int = 1000) -> tuple[ScopedChunkRetriever, int]:
+    """The search results' chunk retriever for a configuration the user chose (#986), checked as for
+    more results in :func:`prepare_search_chat` (``results_scope``), however many there are. Raises
+    ``NotFoundError`` before the answer is admitted when none of the results can be read any more
+    (as for a few results): their references are looked up, without text. Returns the retriever and
+    how many results remain (the scope's size for the answer's coverage)."""
+    ranked = list(dict.fromkeys(request.chunk_ids))
+    scope = await search_service.results_scope(backends, user, ranked, request.criteria,
+                                               request.user_collection_id, filter_definitions, request.vector,
+                                               max_results)
+    retriever = ScopedChunkRetriever.of_results(backends, scope)
+    readable = await backends.chunks.document_values(ranked, retriever.restrictions, [])
+    if not readable:
+        raise NotFoundError("None of these search results can be read any more.")
+    return retriever, len(readable)
+
+
 async def prepare_search_summary(backends: search_service.SearchBackends, user: Principal | None,
                                  request: SearchChatRequest, filter_definitions: SearchFiltersResponse | None,
                                  load_summarizer: Callable[[], TemplatedSearchResultsSummarizer]) -> PreparedChat:
@@ -829,3 +860,14 @@ async def prepare_collection_chat(documents: DocumentRepository, collections: Us
                                                                                                scope),
                           facts=facts, documents=documents, settings=settings,
                           max_input_tokens=limits.max_input_tokens)
+
+
+async def collection_chunk_retriever(collections: UserCollectionRepository, backends: search_service.SearchBackends,
+                                     user: Principal | None, collection_id: str, request: CollectionChatRequest,
+                                     ) -> tuple[ScopedChunkRetriever, int]:
+    """The collection's chunk retriever for a configuration the user chose (#986), checked as for
+    :func:`prepare_collection_chat`, with the collection's number of chunks. Such a configuration
+    reads passages only, not the collection's facts."""
+    scope = await search_service.collection_scope(backends, user, collection_id, request.vector)
+    stats = await collections.read_collection_stats(scope.restrictions.collection_id)
+    return ScopedChunkRetriever.of_collection(backends, scope), stats.chunks_count
