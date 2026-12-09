@@ -1,5 +1,7 @@
 # Test audit, November 2026
 
+> **Archived ledger (November 2026, #847, completed with #858).** Every stage is decided; the counts and timings are of that time. Current testing rules: [CONTRIBUTING §4](../../../CONTRIBUTING.md#4-testing-contract), [ADR 0005](../../adr/0005-testing-contract.md) and [DEVELOPMENT](../../DEVELOPMENT.md).
+
 Ledger of the test audit [#847](https://github.com/DCGM/semant-demo/issues/847): which stage
 reviews each test file, what each stage decided, and the measured cost before and after its
 changes. Stage 1 ([#848](https://github.com/DCGM/semant-demo/issues/848)) made the inventory on
@@ -8,7 +10,7 @@ the 21 November 2026 `main` tree; a stage that finishes replaces `pending` in it
 adds its completion note under [Stage outcomes](#stage-outcomes). A test file added later belongs
 to the stage of its feature; [#858](https://github.com/DCGM/semant-demo/issues/858) reconciles
 the ledger at the end. The rules for writing tests are in
-[CONTRIBUTING.md §4](../CONTRIBUTING.md#4-testing-contract); this is not CI scheduling or
+[CONTRIBUTING.md §4](../../../CONTRIBUTING.md#4-testing-contract); this is not CI scheduling or
 sharding ([#454](https://github.com/DCGM/semant-demo/issues/454)).
 
 ## Inventory

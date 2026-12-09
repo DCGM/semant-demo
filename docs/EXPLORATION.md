@@ -1,79 +1,360 @@
-# Explore — interface and query contract
+# Explore — search, results and counts
 
-**Status:** Agreed design (2026-10-31); the shared search criteria are implemented (#526, [ARCHITECTURE.md](ARCHITECTURE.md#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy)). Passages results, draft/applied criteria and their URL are implemented by evolving the Search page (#605, `features/explore/`, `POST /api/search/passages`), and so are Documents results with the Results mode switch, filter-only (#606, `POST /api/search/documents`) and ranked by a text query (#607); the Visualizations view is implemented for Documents without a text query (#618: every matching document, counted by `POST /api/analytics/corpus/distributions` with the same document and per-dimension chunk filters; with a collection scope, the collection's documents, #768, the same charts the collection's Overview tab shows, whose "Explore this collection" and chart clicks open Explore with that collection as the scope, handed over in memory and never put in the URL, #795; filter-only Passages show why they are not charted), and for a text query in either mode, any collection scope included (#620: the counts of exactly the ranked ids the Results hold, `POST /api/analytics/results/distributions`, #619, labelled with their unit, ranking and whether the retrieval limit cut it; a clicked chart category is applied as a filter, which starts a new search); there is no `/explore` route yet: Explore grows from `/search` rather than as a second, incomplete destination (maintainer decision on #527). Planning parent: [#346](https://github.com/DCGM/semant-demo/issues/346). The current application is described in [ARCHITECTURE.md](ARCHITECTURE.md); this file specifies the intended Explore behavior.
+Explore is how researchers find material in the corpus: a text query and filters, results as
+**Documents** or **Passages**, and charts of what was found. This document is its contract:
+what the views mean, how retrieval and counting behave, and why. How the configured filters
+are defined and how each filter matches stored values is in
+[SEARCH_FILTERS.md](SEARCH_FILTERS.md). Request and response fields are in the OpenAPI schema
+(`/docs` on a running backend). Code and tests: the
+[feature map](ARCHITECTURE.md#feature-map) rows *Search and Explore* and *Corpus and result
+counts*.
+
+**Status.** Implemented on the `/search` page; there is no `/explore` route, Explore grows from
+`/search` rather than as a second, incomplete destination (maintainer decision on #527).
+Planning parent: [#346](https://github.com/DCGM/semant-demo/issues/346). Not yet implemented:
+filter-only Passages browsing, ranking fusion and marking semantic evidence (#926). The
+`/corpus` page and `POST /api/search` stay for their current users (see
+[Compatibility](#ownership-and-compatibility)).
 
 ## Scope and terminology
 
-**Explore** is the public-corpus discovery workspace, combining search, document browsing and linked visualizations. It is not a new backend service. Without a collection scope it covers only public documents (`Documents.public` true), for anonymous and signed-in users alike, in results, counts and charts; a selected collection scope also covers that collection's restricted and unknown documents, labelled **Restricted** or **Access unknown** on their results, and links from them keep the collection (#279, [ADR 0007](adr/0007-access-and-collaboration.md#corpus-document-rights-279-decided-2026-11-18)). Other collections a user can read are never added to an unscoped search.
+Explore is not a backend service of its own. Without a collection scope it covers only public
+documents (`Documents.public` true), for anonymous and signed-in users alike, in results,
+counts and charts. A selected collection scope also covers that collection's restricted and
+unknown documents, labelled **Restricted** or **Access unknown** on their results, and links
+from them keep the collection (#279,
+[ADR 0007](adr/0007-access-and-collaboration.md#corpus-document-rights-279-decided-2026-11-18)).
+Other collections a user can read are never added to an unscoped search.
+
+What "in the collection" means differs by results mode, on purpose:
+
+- **Passages** searches the passages *included* in the collection (`Chunks.userCollection`).
+- **Documents** searches the documents *linked* to the collection (`Documents.collection`),
+  also linked documents with no included passage. Ranking them by a text query may use any
+  passage of those documents, not only the included ones, and their chunk filters use the
+  whole-document chunk-value summaries, not values of the included passages.
+- Collection counts follow the same split: document counts are of the linked documents,
+  passage counts (#807) of the included passages.
 
 | Concept | UI term | Code/route convention |
 | --- | --- | --- |
-| Workspace | **Explore** | `/search` (no `/explore` route, see Status); frontend `features/explore/` |
+| Workspace | **Explore** | `/search`; frontend `features/explore/` (shared state) and `features/search/` (the page) |
 | Main views | **Results**, **Visualizations** | `ExploreView = 'results' \| 'visualizations'` |
 | Results modes | **Documents**, **Passages** | `ResultsMode = 'documents' \| 'passages'` |
 | Shared submitted query and filters | **Search criteria** | Backend `SearchCriteria`; frontend `searchCriteria` |
 | Optional free-text input | **Text query** | `SearchCriteria.text_query` (TypeScript `textQuery`) |
-| Bibliographic restrictions | **Document filters** | Existing `DocumentFilters` contract, shared across consumers |
-| Restrictions on stored chunks | **Passage filters** in UI | `ChunkFilters` backend model (chunk language, configured classifications) |
-| Existing statistics page | **Corpus overview** | Keep `/corpus` and `CorpusOverviewPage.vue` |
-| Source reading | **Document reader** | Application-wide viewer; [#351](https://github.com/DCGM/semant-demo/issues/351) |
+| Bibliographic restrictions | **Document filters** | `DocumentFilters` |
+| Restrictions on stored chunks | **Passage filters** in UI | `ChunkFilters` (chunk language, configured classifications) |
+| Statistics page | **Corpus overview** | `/corpus`, `CorpusOverviewPage.vue` |
+| Source reading | **Document reader** | the application-wide reader ([#351](https://github.com/DCGM/semant-demo/issues/351)) |
 
-**Passage** names a user-facing search result, not a new stored entity. The underlying record remains a `Chunk` / `DocumentChunk`, returned as `SearchResultChunk` for text search, optionally with relevance/highlight/excerpt information. Keep **Chunk** in database, backend schemas and APIs; use **Passage** in UI labels, view names and UX documentation. A text query is not the same as the document-title metadata filter.
+**Passage** names a user-facing search result, not a stored entity: the record is a `Chunk`,
+returned as `SearchResultChunk`. Keep **Chunk** in the database, backend schemas and APIs; use
+**Passage** in UI labels and UX documentation. A text query is not the document-title filter.
 
 ## Views and interaction
 
-- **Results** offers a `Documents | Passages` switch. Both modes use the same applied Search criteria, but request independently ranked results. Without a text query, default to **Documents**; filter-only Passages browsing is deferred.
-- **Visualizations** is a dedicated view with room for charts. Results may also include **compact visualizations** where space permits; on small screens the dedicated view remains accessible and compact charts can be omitted.
-- Switching between Results, Visualizations and results modes preserves applied criteria. Changing modes does not silently change the text query or filters.
-- Charts and content are linked through the applied criteria: selecting a category applies it as a filter, which changes the criteria and reruns the relevant queries; the Results of the new criteria show the contributing records. Charts never relabel an earlier bounded result set as the new one. Implemented (#620) as **apply only**: clicking a publication-year bin, a library or a document-language bar (or the Filter of its row in the chart's data table, collapsed by default) applies it as the filter of its own dimension, replacing that dimension's values and keeping the text query, other filters, results mode, vector and collection. It is a new search, whose ranking and counts may differ from the charted bounded population; Results then show it with the usual paging, selection, summary and reader. The document-language bar applies the document's bibliographic language (`DocumentFilters.languages`), also when the chart counts passages. Unknown and Other have no filter and are not clickable. Dragging across the timeline zooms it (view only). There is no separate inspection of the former snapshot (maintainer decision on #627).
-- Chart **zoom/pan** changes presentation only, not the filtered population. Give it a separate reset. Applied filters remain visible and removable, with **Clear all**.
-- Typing edits **draft criteria**; **Enter** or **Apply** commits them as the criteria for both Results and Visualizations. Some chart interactions may commit immediately when practical; they are optional, not first-release requirements. Pending edits must not relabel old results as new ones.
-- Record committed criteria changes in browser history; Back/Forward restores them. Encode applied criteria, active view and results mode in the Explore URL for navigation/sharing, without persisting private data or pretending a subsequent search reproduces a frozen result set.
-- Opening a document or a passage uses the **application-wide document reader**, focused on the relevant document/chunk/text when available, and preserves return navigation. Explore must not implement another reader.
+- **Draft and applied criteria.** Typing edits draft criteria; Enter or Search applies them to
+  both views. Results never show under criteria they were not found by: while a search runs,
+  older results are not relabelled as new ones.
+- **URL and history.** The applied criteria, the view, the results mode and the search vector
+  are in the URL (`features/explore/criteria.ts`), so reload, Back/Forward and shared links
+  restore a search. Applying pushes a history entry. Values a link holds that are malformed or
+  no longer offered are left out with a notice. The collection scope, the ranking and
+  retrieved text are never put in the URL; the text query is, and may itself be sensitive
+  when a link is shared. A later search from a link is a new search, not a frozen result set.
+- **Collection scope.** The scope is a page setting, not part of the URL. The collection page
+  hands it over in memory (`exploreHandoff`, #795: user and collection for one navigation,
+  never in the URL, history state or local storage). It is used only once the user's
+  collections, loaded again, confirm the collection can be read; otherwise it is left out with
+  a notice. Until then the views show a loading state, never earlier results under the
+  handed-over criteria.
+- **Switching** between Results and Visualizations or between results modes keeps the applied
+  criteria. It searches or counts again only when the shown answers belong to other criteria;
+  an explicit Search, Retry or a changed collection scope always does. Without a text query
+  the default mode is Documents.
+- **Chips.** Applied filters are removable chips; removing one searches again at once, and
+  Clear all removes all of them.
+- **Charts filter, they do not inspect.** Clicking a year bin, a library or a document-language
+  bar (or the Filter of its row in the chart's collapsed data table) applies it as the filter
+  of its own dimension, replacing that dimension's values and keeping the text query, other
+  filters, mode, vector and collection. It is a new search whose ranking and counts may differ
+  from the charted population; there is no separate inspection of the former result (#627).
+  The language bar applies the document's bibliographic language, also on charts that count
+  passages. Unknown and Other are not filters. Zooming or dragging the timeline changes the
+  view only.
+- **Late answers.** Each search, page read and count belongs to the criteria and scope it was
+  sent for; an answer for an earlier state is dropped (`usePassageSearch`, `useExploreCharts`,
+  `useCorpusOverview`). On `/corpus` every filter change is built on the filters last
+  requested, and once answered on the server's normalized ones, so a change made while
+  counting never undoes the previous one (#548).
+- **Opening a result** uses the application-wide document reader, focused on the passage, with
+  a back link to the same search (the kept-alive page and its last URL). Explore does not
+  implement another reader.
+- **Recent searches** (`shared/searchHistory/`, #558) are kept in this browser, one list per
+  signed-in user and one for signed-out use, never merged and kept after sign-out. An entry
+  holds what decides the results (query, type, vector, collection, filters), not generated
+  text. It is run only once filters, vectors and the user's collections are loaded; criteria
+  no longer available are left out and named. The list records its own format and its
+  criteria's version: older criteria are converted or dropped, and a list written by a newer
+  version is neither read nor overwritten. A failed search is not saved, and clearing the
+  history is refused while a search runs (that search would be saved into it).
 
 ## Shared criteria and matching
 
-One typed backend `SearchCriteria` structure (`features/documents/criteria.py`) has an **optional text query**, `DocumentFilters` and `ChunkFilters`. Share filter definitions, normalization, validation and predicate semantics among Search, document browsing and Analytics. Keep retrieval parameters (method, limit, vector configuration) in endpoint-specific requests; no user-visible retrieval-method selector is required initially.
+One backend `SearchCriteria` (`features/documents/criteria.py`) has an optional text query,
+`DocumentFilters` and `ChunkFilters`. Search, document browsing, Analytics and the MCP tools
+share its definitions, normalization, validation and predicates. Document browsing, Documents
+eligibility and document counts select the same documents for the same criteria; Passages
+intentionally differ (same-chunk filters, included passages of a collection, below). Retrieval settings (method, limit, vector) belong to each
+endpoint's request, and collections, tags and annotations are not criteria.
 
-- Combine different filter dimensions with **AND**; multiple accepted values within one dimension use **OR**. Reject invalid/unavailable filters explicitly rather than treating them as zero matches.
-- **Document filters** refer to document metadata (publication year, source library, title and **document language**). **Passage language** refers to `Chunks.language`, not `Documents.language`. Do not merge these fields or their statistics.
-- **Chunk filters** are categorical matches on the chunk language and the configured classifications (no year, no named entities); "missing"/"unknown" values cannot be selected. How they apply depends on the unit (decided on [#526](https://github.com/DCGM/semant-demo/issues/526#issuecomment-6549472480)):
-  - **Passages: same-chunk.** A passage qualifies when **the passage itself** satisfies every chunk filter, and its document every document filter.
-  - **Documents: per dimension.** A document qualifies when, **for each selected chunk filter, at least one of its chunks** has one of the selected values; different filters may be satisfied by different chunks. The document filters must hold as well. Minimum counts or proportions per dimension are deferred. Document results and document-level Analytics use this same rule.
-  - The two rules differ only with two or more chunk filters: for "Czech AND narration", a document with a Czech chunk and a separate narration chunk qualifies as a document, but neither passage does.
-  - **Accuracy limitation (accepted for now):** the existing `Chunks` classification properties are `word`-tokenized, so a value is matched by its words, excluding the configured values that contain all of them (`easy` without `very_easy`). A chunk holding both (`["easy", "very_easy"]`) is therefore not found by the shorter value. Correcting this needs a separately scoped chunk-schema migration ([#533](https://github.com/DCGM/semant-demo/issues/533)); the document summaries of #529 use `field` tokenization and are exact.
-- Document-level chunk filtering (document browsing, document-level Analytics) uses derived per-dimension unions of the chunks' values stored on `Documents` (**document metadata summaries**, [#529](https://github.com/DCGM/semant-demo/issues/529)): `Documents.chunk_<dimension>`, `field`-tokenized and matched exactly, and `Documents.chunk_summaries_computed_at`. They are a snapshot recomputed by an explicit, rerunnable full-database command (`chunk_summaries`, [DATA_MAINTENANCE](DATA_MAINTENANCE.md#document-chunk-value-summaries-chunk_summary_schema-chunk_summaries-529)) that replaces the old values and records each document's recomputation time; between runs they may be stale, which is accepted without a warning in responses, and they are never synchronized at write time or during a request. A document never recomputed matches no chunk filter; a store without the summary properties rejects chunk filters on document endpoints explicitly (422).
-- Apply document and chunk restrictions **during retrieval or eligible-population resolution**, never merely discard nonmatching hits from an already limited top-k search and call the remainder complete.
-- The same criteria must mean the same thing in Search and Analytics even though their execution, counts and response schemas differ. Do not require a generic all-purpose database query endpoint.
+- Different filters combine with **AND**, values of one filter with **OR**.
+- Invalid or unavailable filters are rejected explicitly, never answered as zero matches: an
+  unknown value is 400, a property the store lacks or holds with another type is 422
+  (`UnavailableFilter`).
+- **Document filters** refer to document metadata (year, source library, title, document
+  language). **Passage language** is `Chunks.language`, not `Documents.language`; the two
+  are never merged, in filters or statistics.
+- **Chunk filters** match the chunk language and the configured classifications; no year, no
+  named entities, and missing values cannot be selected. How they apply depends on the unit
+  (decided on [#526](https://github.com/DCGM/semant-demo/issues/526#issuecomment-6549472480)):
+  - **Passages: same chunk.** The passage itself satisfies every chunk filter, and its
+    document every document filter.
+  - **Documents: per dimension.** For each selected chunk filter, at least one of the
+    document's chunks has one of the values; different filters may be satisfied by different
+    chunks. Document results and document-level counts use this rule.
+  - The rules differ only with two or more chunk filters: for "Czech AND narration", a document
+    with a Czech chunk and a separate narration chunk qualifies, but neither passage does.
+- Document-level chunk filtering uses the documents' **chunk-value summaries**
+  (`Documents.chunk_<dimension>`, #529), a snapshot recomputed only by the `chunk_summaries`
+  maintenance command
+  ([DATA_MAINTENANCE](DATA_MAINTENANCE.md#document-chunk-value-summaries-chunk_summary_schema-chunk_summaries-529)).
+  They may be stale between runs, which is accepted without a warning; a document never
+  recomputed matches no chunk filter; a store without them rejects chunk filters on document
+  endpoints (422).
+- Restrictions apply **inside the retrieval or counting query**, never by discarding hits from
+  an already limited top k and calling the rest complete.
+- The exact matching of each filter (tokenization, years, titles, the accepted
+  classification limitation of #533) is in
+  [SEARCH_FILTERS.md](SEARCH_FILTERS.md#5-matching-the-shared-criteria).
 
-## Results and ranking
+## Results and retrieval
 
-**Documents mode**:
-- With a text query, the **filters decide eligibility** and the **text query decides ranking**, independently: a document qualifies by the rules above, and its best text match need not be a chunk that satisfies the chunk filters.
-- Retrieve **document metadata matches first** (especially titles; authors/publishers when available), ahead of all documents found only through text. Rank within the metadata group by metadata relevance.
-- Rank the remaining eligible distinct documents by their **best text-matching chunk** in the existing chunk-search order, initially without score fusion; that chunk need not satisfy the document's chunk filters (see above, and #527). A document appears once; retain useful matching chunk evidence for navigation.
-- Use a separately defined, appropriately bounded document-retrieval strategy. Deduplicating a small passage top-k list is **not** exhaustive document search.
-- Implemented (#607, [ARCHITECTURE.md](ARCHITECTURE.md), *Documents for a text query*): metadata matches need every word of the query in one of title, subtitle, authors or publisher (BM25 `and`, title weighted double), at most `SEARCH_DOCUMENTS_METADATA_LIMIT`; the other documents rank by their best chunk among the best `SEARCH_DOCUMENTS_CHUNK_LIMIT` chunks of eligible documents, eligibility applied inside both queries. The ranking is read once and paged by id; its number of documents is exact only when neither limit cut it, otherwise the response says it is bounded and gives the exact number of eligible documents as an upper bound. Each result names its match (metadata or text) and shows its best passage, which opens the reader there. Documents chosen for a text query stay for the next one.
-- Without text query, browse matching document records with pagination; any default sort must be stable and clearly indicated. Implemented (#606): publication year, oldest first, then id, documents without a year last; the exact number of matching documents; pages up to Weaviate's `QUERY_MAXIMUM_RESULTS` (10 000), beyond which the page asks to narrow the filters. Passages without a text query ask for one; applying new criteria shows their default mode, except that Documents chosen for a text query stay for the next one (#607).
+| Endpoint | Used for |
+|---|---|
+| `POST /api/search/passages`, `…/passages/read` | Passages: rank once, then read further pages of the ranking |
+| `POST /api/search/documents`, `…/documents/read` | Documents: browse the filtered documents, or rank them by a text query and read further pages |
+| `GET /api/search/vectors`, `GET /api/search/filters` | the configured search vectors and filters |
+| `POST /api/search` | the older search API with optional AI titles and summaries, kept for existing clients |
 
-**Passages mode**:
-- With a text query, use current chunk-level keyword/semantic/hybrid retrieval and ranking. A result is presented as a **Passage**, backed by `SearchResultChunk`; highlighting the relevant part is desirable when reliable.
-- Additional ranking fusion is future work. Filter-only browsing of passages is **not required initially**.
+### Rank once, then read by id
 
-## Visualization population and counts
+A search with a text query ranks once, within a configured limit, and returns the ranked ids
+with the first page read in full; later pages (Load more) send ids of that ranking back and
+nothing is ranked or embedded again. The browser keeps the ranking in its search state only,
+and it is the population that charts of the same search count.
 
-- **No text query:** visualize the **full population matching the applied filters**, where technically feasible, with each chart explicitly naming its counting unit (documents or chunks). If an exhaustive calculation is unavailable, report the limitation; never silently substitute a sample or zero.
-- **With a text query:** visualize only the **retrieved results for the active Results mode**, bounded by a configurable technical limit. A relevance threshold may be added later only when the chosen retrieval scores support meaningful thresholding. For Passages, that population is the search's bounded ranking (`ranked_ids` of `POST /api/search/passages`, at most `SEARCH_PASSAGES_LIMIT`), which the page already holds for Load more (#611); charts of it need not search again. Without a text query, the Documents population is every matching document: `total_count` of `POST /api/search/documents`, an exact count; its pages (at most 10 000 documents reachable) are not a sample to chart. With one, it is the search's bounded ranking of documents (`ranked`, #607), complete when `bounded` is false (`total_count`), else the best ones only, with `eligible_count` documents eligible.
-- State the unit, input size, retrieval method/limit and whether counts cover the full matching population or only retrieved results. A chart of 100 passages from 40 distinct documents is **not** a corpus-wide distribution.
-- Switching Results mode changes which retrieved population query-based charts describe. A chart can show a different counting unit (e.g. distinct source documents) **within that same retrieved population**, but must not silently widen it.
-- Keep missing/unknown/unavailable values distinguishable; retain exact record-level evidence for the displayed groups when practicable.
-- Document distributions over a chunk dimension (from the document metadata summaries) are **multi-valued**: a document with Czech and German chunks counts under both, so the groups overlap and do not add up to the total. Label such charts accordingly ("documents with at least one such chunk").
+- **Why.** A page is never a query of its own: on Weaviate 1.40.1 hybrid `offset` returns
+  nothing past about the first 200 results, and the hybrid ranking itself depends on `limit`
+  (the top 21 at limit 21 and at limit 2000 differ), so offset or growing-limit pages would
+  skip or repeat results (measured read-only on production, 8.3M chunks, 2026-11-06).
+- **Read pages are checked again.** The ids come from the client, so access and the criteria
+  sent with them are checked again and the ids are read under the same restrictions as the
+  search (collection, document and same-chunk filters, plus the ids). An id that does not pass
+  (deleted, changed, outside the scope) is left out, never replaced. This proves the passage
+  matches the criteria, not that it was in the ranking or matches the text query.
+- **Bounded results.** The limits are `SEARCH_PASSAGES_LIMIT` for passages and
+  `SEARCH_DOCUMENTS_METADATA_LIMIT`/`SEARCH_DOCUMENTS_CHUNK_LIMIT` for documents. Each is at
+  most 9999: a search ranks one more than its limit to tell whether the limit cut it, within
+  Weaviate's `QUERY_MAXIMUM_RESULTS` (10 000). Every answer says whether the ranking is
+  `bounded` and, when it is not, gives the exact `total_count`. Vector and hybrid search match
+  every passage the filters admit, so they are bounded unless the filters leave fewer than the
+  limit.
+- **Search vectors** (#217) are the named vectors of `SEARCH_VECTORS_CONFIG`, validated at
+  startup and never discovered from Weaviate (fields and the population prerequisite: the
+  comments in `configs/search_vectors_qwen.yaml`). A request without a selection uses the
+  default; an unknown id is 400 before any embedding or query, also for text search. A vector
+  marked `private_text` may embed uploaded private text; uploads need every configured vector
+  marked ([TEXT_UPLOAD](TEXT_UPLOAD.md)).
+- **No tag filter** ([ADR 0013](adr/0013-no-chunk-tag-references.md)): an active tag filter
+  from an older client is refused with 422 rather than answered unfiltered.
 
-## Ownership, rollout and exclusions
+### Passages
 
-- **Frontend:** `features/explore/` owns criteria, URL/history, view switching and linked presentation; reuse existing Search, document and Vega components.
-- **Backend:** keep `features/search/` for two distinct retrieval endpoints (`/api/search/documents` and `/api/search/passages`), `features/analytics/` for aggregates, and existing document services for reading. The shared `SearchCriteria` and filter logic must not create a new backend Explore feature.
-- **Compatibility:** retain the current `/search`, `/api/search` and `/corpus` while the replacement is built and verified. Later decide whether `/corpus` remains a statistics page or is deprecated; do not remove it as part of this design.
-- **Outside this scope:** user collections, tags, annotations/attributes, their analytics ([#311](https://github.com/DCGM/semant-demo/issues/311)), new RAG workflows, implementing the document reader (#351), filter-only Passages browsing, an initial search-method selector, and speculative graph/map features.
+With a text query, Passages use chunk-level keyword, vector or hybrid retrieval (HyDE
+optional), presented as Passages. The first page is 20, then Load more reads 100 ids of the
+ranking at a time. Filter-only Passages ask for a text query (browsing them is deferred).
 
-**Implementation order:** (1) shared `SearchCriteria` and filter semantics; (2) Explore Results and separate retrieval; (3) Explore Visualizations and chart/results linking. The existing [#254](https://github.com/DCGM/semant-demo/issues/254) and [#361](https://github.com/DCGM/semant-demo/issues/361) provide document-level analytics foundations. Verify shared filter/count agreement, retrieval limits and performance on representative data before claiming the workflow complete.
+### Documents
+
+- **Without a text query** Documents lists every document the filters admit, with the exact
+  number (`total_count`, an aggregate, never an estimate) through the same document browsing
+  as `GET /api/documents/browse` and Analytics, so the counts agree. The order is stable for
+  paging: publication year, oldest first, then id, undated documents last. Weaviate sorts
+  missing values first ascending and cannot filter by a missing value without
+  `indexNullState`, which the stores do not enable (1.40), so a page is read in at most two
+  parts, the dated and the undated documents. Weaviate reads nothing past `offset + limit` =
+  10 000, so only that many can be paged through; beyond it the answer is `bounded` and the
+  page asks to narrow the filters. The page loads 20 documents, then 100 per Load more, by
+  offset; a document already shown is not added again when the corpus changes between pages.
+- **With a text query** the filters decide **eligibility** and the text query only the
+  **ranking**:
+  1. eligible documents whose bibliographic metadata holds every word of the query first, by
+     BM25 relevance (title weighted double, subtitle, authors, publisher; Weaviate applies the
+     `and` operator per property, so all words must be in one field);
+  2. then the other eligible documents in the order of their best chunk in the chunk ranking
+     (BM25, vector or hybrid, as Passages), without score fusion.
+
+  Eligibility restricts both queries inside the query, before the limit. The best chunk need
+  not satisfy the chunk filters itself (a document admitted by a Czech chunk can rank by a
+  German one, #527). Each result names its match (metadata or text) and shows its best passage.
+  On later pages the evidence chunk is read among the eligible documents' chunks and kept only
+  when it belongs to its own document; a chunk gone or mismatched leaves the result without
+  evidence rather than substituting another chunk or dropping the document.
+  `total_count` is exact only when neither limit cut the ranking; otherwise the answer is
+  bounded and `eligible_count` is an upper bound.
+- **Why not `group_by`.** Weaviate's `group_by` on the `document` reference returned no groups
+  for BM25 and hybrid search and grouped only the first `limit` chunks of a vector search on
+  1.40.1, so documents are deduplicated from the chunk ranking instead
+  (`tests/integration/test_document_search_benchmark.py`).
+- **Known cost.** A chunk-summary filter through the `document` reference makes the chunk
+  ranking slow: `chunk_language=ces`, which nearly every document has, took 1.4–1.9 s for
+  hybrid at depth 2001, against about 250 ms unfiltered (production, 2026-11-08).
+
+### Query words in results
+
+The text query is composed to NFC when the request is read, and every retrieval's text again:
+the corpus is stored composed, and a decomposed query (pasted text) would otherwise find nothing
+by BM25 (#925, checked on 1.40.1).
+
+Explore marks the query's words in Passages and in a document's best passage
+(`features/search/queryMatches.ts`). The browser computes the marks with BM25's rule on
+`Chunks.text`, so a mark means BM25 matched that word:
+
+- whole words of the `word` tokenization;
+- lowercased letter by letter as Weaviate's tokenizer does (Go's simple case mapping: a final
+  `Σ` is `σ`, `İ` is `i`, unlike `toLowerCase()` of a whole word);
+- without the collection's `en` stopwords (`BM25_STOPWORDS`);
+- no diacritics folding or morphology.
+
+The browser shows display text, in which a hyphenated line break is joined ("Mas-\naryk"
+shows "Masaryk") while the store holds two words. Each hit therefore reports the joins
+(`text_joins`, UTF-16 offsets) and the browser splits words there. The terms come from the
+query that found the shown results, not the draft (`searchTerms`, the one place to change when
+lexical search expands its terms, #880). A passage with none of the words (found by meaning, or
+by its title or classifications) says so. `tests/integration/test_search_highlighting.py`
+checks that the store agrees with the rule.
+
+## Visualizations and counts
+
+### Which population a chart describes
+
+- **No text query:** the full population the filters admit, with the unit named (documents).
+  The Documents results' `total_count` is that population, never counted from their pages.
+  Filter-only Passages state why they are not charted.
+- **With a text query:** exactly the ranking the Results hold, in either mode
+  (`POST /api/analytics/results/distributions`, #619, #620). Nothing is ranked again, embedded
+  or scanned, and no other search stands in for the Results. Each chart names its unit
+  (documents, or passages with their distinct documents), the ranking and whether the
+  retrieval limit cut it. A chart of 100 passages from 40 documents is not a corpus-wide
+  distribution.
+- **Collection scope without a text query:** the documents linked to the collection (#768),
+  the same population as its document list, its statistics and its Overview charts. The
+  collection is part of the count's key, so another collection or signing out counts again.
+  Adding results to that collection from the selection toolbar marks its counts stale; changes
+  made in another tab or by a collaborator appear after an explicit Search or Retry.
+- A chart may show another unit **within** the same population (distinct documents of
+  passages) but never silently widen it. Missing, unknown and unavailable values stay
+  distinguishable.
+- Document distributions over a chunk dimension are **multi-valued**: a document with Czech and
+  German chunks counts under both, so the groups overlap.
+
+### Counting rules
+
+All corpus and collection counts (`features/analytics/`) are native Weaviate aggregates over
+`Documents` (or `Chunks` for included passages), never objects or vectors.
+
+- **One filter for every count.** The total, the grouped aggregates and the per-library counts
+  of one answer share one filter, so they describe the same documents. For each single-valued
+  dimension (year, library, document language), listed counts + `other_count` +
+  `unknown_count` = the total; multi-valued counts (chunk values, passage classifications)
+  overlap and need not add up. Counts that do not add up (the
+  data changed between the aggregates, or more than 10 000 groups) are answered with an error,
+  never as numbers that do not fit together; the heatmap and the collection passage counts,
+  which combine several readings, count once more before failing.
+- **Missing is derived.** The stores do not index null state, so missing values are
+  `total − known`. Empty or blank values are unknown. Years that are not whole numbers from 1 to
+  the current year are unknown or invalid. Up to 50 libraries or languages are listed, the
+  rest is `other_count`. Stored values are returned unchanged, and the page adds names.
+- **Unavailable is not zero.** A property the collection lacks (e.g. `library` before
+  `metadata_sync`) or holds as another type is `available: false` with null counts. The rest of
+  the answer is still returned.
+- **Public population.** Without a collection, only public documents are counted, one scope for
+  every reader, so the overview cache needs no per-user key. Documents without chunks are not
+  checked per request: their absence is a maintenance invariant (#281, #313).
+- **Collections are checked every time.** With a collection, read access is checked on every
+  request (401 without a user, 404 for one the caller cannot read; never a fallback to the
+  corpus) and the counts are always computed live. Responses name their `scope`, from which
+  clients label them; a client shows only answers of the scope it asked for.
+- **Ranked results** (#619): the ids are untrusted and are read again under the mode's
+  eligibility, as later pages are. Ids that do not pass are not counted but reported
+  (`missing_count`). The values are read in batches rather than aggregated, three document
+  properties only.
+
+### Endpoints and their costs
+
+- **Corpus overview and distributions** (`GET /api/analytics/corpus/overview`,
+  `POST /api/analytics/corpus/distributions`, public): documents per year, library and
+  language, for optional document and chunk filters. The unfiltered counts are cached per
+  backend process for `CORPUS_OVERVIEW_MAX_AGE` seconds (default 600). Concurrent requests wait
+  for one computation, and a failure is not cached. Filtered and collection counts are always
+  live. The cache exists because the unfiltered overview took about 1.9 s for 300 000
+  synthetic documents, and 20 concurrent computations 26 s (Weaviate 1.34.4, local). A filtered
+  request costs more the more documents it matches.
+- **Library × year heatmap** (`POST /api/analytics/corpus/library-years`, public, #361): one row
+  per library (at most 20, most documents first) and a remaining row. Weaviate groups by one
+  property only, so years are counted per library with a filter on it, and the remaining row
+  is the difference to the distributions. Those distributions are computed with it, never
+  taken from the cache, because older totals and live per-library counts would not add up. It
+  costs about twice the distributions, so the page asks for it only when the heatmap is opened.
+  Library values that differ only in surrounding whitespace match the same documents (`field`
+  tokenization) and form one row.
+  At most 4 libraries are counted at once over all requests (`PER_VALUE_CONCURRENCY`), as the
+  endpoint is public.
+- **Included passages of a collection** (`POST /api/analytics/collection/passages`, #807;
+  readers of the collection): the passages included in the collection, not every chunk of its
+  documents. Without a dimension it returns their total and detected language; with one of the
+  configured classifications, only that one, so changing the chart never recounts the
+  language. Every configured value is listed in vocabulary order, then stored values outside it
+  (`configured: false`); a value differing only in case or whitespace is listed as stored, not
+  merged, since merging would count a passage twice. A passage counts once per value it holds.
+  `without_value_count` is the total minus the passages matching any *configured* value, not
+  necessarily the passages without any stored value. Because the classifications are
+  `word`-tokenized (#533), it is exact only while every stored value is configured; a stored
+  value outside the vocabulary sets `without_value_approximate`.
+- **Ranked results** (`POST /api/analytics/results/distributions`, public, a collection needs
+  read access): per year, library and language of the ranking's documents; `members` returns
+  each result's values in ranking order. A request without a text query or naming an id twice
+  is 422, and more ids than the mode's limit is 400.
+
+## Ownership and compatibility
+
+- **Frontend:** `features/explore/` owns criteria, URL and history, the collection hand-off,
+  passage retrieval and the Visualizations view; `features/search/` the page, result cards and
+  the filter editors; `features/analytics/` the corpus overview and the chart components shared
+  with Explore and the collection Overview tab.
+- **Backend:** `features/search/` has the two retrieval endpoints and the scoped retrievers the
+  chats use ([CHAT](CHAT.md#scopes)); `features/analytics/` the counts; the shared criteria and
+  document browsing live in `features/documents/`. There is no backend Explore feature, and no
+  generic query endpoint.
+- **Compatibility:** `/corpus`, `GET /api/analytics/corpus/overview` and `POST /api/search` stay.
+  `POST /api/search` is kept as an API for existing clients, with the configured filters
+  ([SEARCH_FILTERS](SEARCH_FILTERS.md#4-applying-filters-in-search)) and optional AI titles and
+  summaries ([Summarisation](AI_SERVICES.md#search-titles-and-summaries)). Its
+  retrieval implementation (`search.service.retrieve`) is shared in process: RAG's
+  public-corpus retriever calls it through `features/search/scoped.py`, never the HTTP route. Whether
+  `/corpus` remains a statistics page is to be decided later.
+- **Outside this contract:** user collections, tags, annotations and their analytics
+  ([#311](https://github.com/DCGM/semant-demo/issues/311)), RAG workflows, the document reader,
+  and speculative graph or map features.

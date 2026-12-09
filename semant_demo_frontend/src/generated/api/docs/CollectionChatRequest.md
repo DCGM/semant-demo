@@ -10,6 +10,7 @@ Name | Type
 `question` | string
 `summarize` | [SummaryLength](SummaryLength.md)
 `history` | [Array&lt;ChatTurn&gt;](ChatTurn.md)
+`strategy` | string
 `vector` | string
 
 ## Example
@@ -22,6 +23,7 @@ const example = {
   "question": null,
   "summarize": null,
   "history": null,
+  "strategy": null,
   "vector": null,
 } satisfies CollectionChatRequest
 

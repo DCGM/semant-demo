@@ -6,7 +6,7 @@
 # surcharges, reasoning output and promotional discounts may change. A cost reported
 # by OpenRouter for a call (usage.cost) is preferred to them. A self-hosted tier sets
 # `price_basis: local_rate` and both prices: a USD-equivalent accounting rate, not a bill.
-# See docs/LLM_MODEL_SELECTION_2026-10.md for evidence and trade-offs.
+# See docs/archive/reports-2026/LLM_MODEL_SELECTION_2026-10.md (dated 2026-10) for evidence and trade-offs.
 #
 # The tier also defines OpenRouter's reasoning request field (enabled/effort/exclude).
 # If supports_temperature is false, the gateway omits sampling temperature even

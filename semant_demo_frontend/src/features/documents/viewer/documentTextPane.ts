@@ -44,4 +44,6 @@ export interface DocumentTextPaneApi {
   scrollToRange: (range: ChunkRange, options?: { adaptive?: boolean }) => void
   /** Scrolls only when the start of the range is not visible enough; whether it scrolled. */
   revealRange: (range: Pick<ChunkRange, 'chunkId' | 'start'>, options?: { margin?: number }) => boolean
+  /** The first chunk (of those `eligible`) visible below the top of the view, or null (#350: read from here). */
+  firstVisibleChunk: (eligible?: (chunkId: string) => boolean) => string | null
 }

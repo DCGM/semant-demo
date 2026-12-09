@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collectionCoverageText, documentCoverageText, searchCoverageText } from 'src/features/chat/chatCoverage'
+import { collectionCoverageText, documentCoverageText, searchCoverageText, strategyCoverageText } from 'src/features/chat/chatCoverage'
 import type { ChatFact } from 'src/features/chat/useScopedChat'
 
 describe('documentCoverageText', () => {
@@ -61,5 +61,16 @@ describe('collectionCoverageText', () => {
     expect(text(0, null)).toBe("Based on the collection's name and description only.")
     expect(collectionCoverageText({ coverage: 'retrieved', usedChunks: 0, totalChunks: 0, retrieval: 'search', facts: ['stats'] }))
       .toBe("The collection has no passages to search. Also read the collection's statistics.")
+  })
+})
+
+describe('strategyCoverageText (#986)', () => {
+  it('names the configuration and how many passages it found of the scope', () => {
+    expect(strategyCoverageText({ coverage: 'retrieved', usedChunks: 5, totalChunks: 120, retrieval: 'search', strategy: 'a' }, 'Agentic-RAG'))
+      .toBe('Answered by Agentic-RAG from 5 passages it found, of the 120 here.')
+    expect(strategyCoverageText({ coverage: 'retrieved', usedChunks: 1, totalChunks: 3, strategy: 'a' }, 'Basic'))
+      .toBe('Answered by Basic from 1 passage it found, of the 3 here.')
+    expect(strategyCoverageText({ coverage: 'retrieved', usedChunks: 0, totalChunks: 3, strategy: 'a' }, 'Basic'))
+      .toBe('Answered by Basic from no passage it found, of the 3 here.')
   })
 })

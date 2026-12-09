@@ -390,7 +390,7 @@ describe('MainLayout session teardown', () => {
     const wrapper = mount(MainLayout, {
       global: {
         plugins: [[Quasar, { plugins: { Notify } }], pinia, router],
-        stubs: { RightSidebar: true, LoginDialog: true, RegisterDialog: true, UserInfoDialog: true }
+        stubs: { RightSidebar: true, LoginDialog: true, RegisterDialog: true, UserInfoDialog: true, SettingsDialog: true }
       }
     })
     // The layout and the notifications it shows end with the test, so none of their timers
@@ -465,7 +465,9 @@ describe('MainLayout session teardown', () => {
     const { wrapper, store } = await mountLayout()
     const accountDialog = () => wrapper.findComponent({ name: 'UserInfoDialog' })
 
-    await drawerItem(wrapper, 'Settings')?.trigger('click')
+    // Settings → Account… (#986)
+    const openAccount = () => wrapper.findComponent({ name: 'SettingsDialog' }).vm.$emit('account')
+    openAccount()
     await flushPromises()
     expect(accountDialog().props('modelValue')).toBe(true)
     store.forgetSession()
@@ -475,7 +477,7 @@ describe('MainLayout session teardown', () => {
     store.token = jwt('uA')
     store.user = userA as never
     await flushPromises()
-    await drawerItem(wrapper, 'Settings')?.trigger('click')
+    openAccount()
     await flushPromises()
     store.token = jwt('uB')
     store.user = userB as never // switched without passing through signed-out
@@ -504,6 +506,8 @@ describe('Chat Assistant on sign-out', () => {
 
   async function mountRag (onError?: (err: unknown) => void) {
     answers['/api/rag/configurations'] = () => json(RAG_CONFIGURATIONS)
+    // The configuration r1 (it explains) chosen app-wide; the page preselects Standard otherwise (#991).
+    localStorage.setItem('semant.chat.strategy', 'r1')
     const pinia = createPinia()
     setActivePinia(pinia)
     const store = useUserStore()

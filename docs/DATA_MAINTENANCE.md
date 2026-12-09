@@ -199,8 +199,9 @@ python -m semant_demo.maintenance.page_import anchors --check check_after.json -
   A document that was not exported (ambiguous, conflicting) is reported as `not_exported`.
   The chunking parameters default to the legacy 0.6/768/1152; they are recorded in the
   manifest and every plan line.
-- **`assets`** writes only files, and reads the chunks read-only from the configured Weaviate.
-  Per document, in input order, it runs the converter (#540) against the stored chunks, then
+- **`assets`** writes only files, and reads the chunks read-only from the configured Weaviate
+  (a document may have any number of chunks, read in queries of at most `QUERY_MAXIMUM_RESULTS`,
+  #939). Per document, in input order, it runs the converter (#540) against the stored chunks, then
   per page:
   - makes the stored scan, a **derived viewing JPEG**, from the original source JPEG with the
     fixed import profile v1 (below). The originals stay in source storage, and a stored scan
@@ -568,9 +569,11 @@ its cursor after every batch and resumes from `STATE`; run the same command agai
 interruption. `verify` compares every valid legacy span with its copy and lists the tenants'
 spans without a legacy original. The module docstring (`--help`) is the reference.
 
-### Cutover (production, test store)
+### Cutover of a store still on `Span`
 
-Needs explicit authorization for the store. The deployed Weaviate instances enable the
+Production and the shared test store were migrated in October 2026 (records on #327); this is
+the procedure for any other store that still holds annotations only in `Span`, such as one
+restored from an older backup. Needs explicit authorization for the store. The deployed Weaviate instances enable the
 `backup-filesystem` module (`--backup-id`); an offline copy of the data directory, or an
 existing backup recorded with `--offline-backup`, also qualifies. Production serves `Chunks`,
 `Tag`, `Documents`, `UserCollection` and `Span` as aliases of `*_test` collections: the
@@ -580,11 +583,15 @@ collection behind `Chunks`, since Weaviate refuses a reference to an alias.
 1. Before the pause, on the running store: `backfill --state dry.json`. Review the skipped records, the tag inventory
    and the counts; expect the pause to take about as long as the dry run plus writing (the
    rehearsal wrote ~16,000 spans/s into existing tenants and created ~16 tenants/s).
-2. **Write pause:** stop the backend (`./update.sh app-down`, for the test store every app
-   instance that uses it: `test-main` and the PR previews). Topicer and maintenance commands
+2. **Write pause:** identify the target store and stop every app instance that uses it, and
+   check that they are stopped. The `./update.sh` commands in these steps are the production
+   examples (`app-down`, `database-down` act on the `semant-demo` project only); the shared
+   test store is used by `test-main` and every PR preview and is stopped with
+   `test-database-down`, and a separately restored store needs its own commands. Topicer and maintenance commands
    must not write either. The release with #327 must not be started before the backfill
    finished: until then it cannot read annotations, and once `Annotation` exists it writes there.
-3. Back up: stop Weaviate (`./update.sh database-down`), copy its data directory, start it again.
+3. Back up the target store: stop its Weaviate (production: `./update.sh database-down`), copy
+   its data directory, start it again, and record where the copy is.
 4. With the new release's code (its image or a checkout with its `.venv`) and `WEAVIATE_*` set
    to the store: `backfill --state run.json --execute --confirm-endpoint HOST:PORT
    --offline-backup PATH`, until it exits 0 (`failed` and `conflict` empty).
@@ -607,9 +614,9 @@ copy also returns to the pre-migration state, losing every later write in all co
 and a command-line run on a bind-mounted store): dry run, refusal without a backup, execute,
 idempotent rerun, interrupted and resumed backfill, conflicts, verify before and after
 application writes, an offline copy of a migrated store with active and inactive tenants
-(restored with their statuses and spans), and the pre-migration copy as rollback target. Not
-rehearsed at production size; the production span count and duration are unknown until the
-dry run.
+(restored with their statuses and spans), and the pre-migration copy as rollback target. The
+dry run of step 1 gives a store's own counts and inventory time; the write itself takes longer
+and was not measured at production size.
 
 ## Chunk positions (`chunk_positions`, #463)
 
@@ -887,121 +894,31 @@ python -m semant_demo.maintenance.chunk_ingest --write write.json --confirm-endp
     repetition. A line cut off by a killed run is removed when the run resumes.
 - Exit 0 only when nothing was rejected, invalid or blocked.
 
-**Afterwards**, as separate commands. An arrow means that a step uses the result of the
-previous one; steps without an arrow between them are independent. `chunk_year` and
-`chunk_summaries` expect nothing else to write chunks, so do not run them alongside the
-embedder, the classifier or another chunk writer.
+**Afterwards.** The import writes no document metadata, chunk years or visibility, titles,
+vectors, classifications or document summaries; until the follow-up commands run, the new
+chunks are missing from year filters, vector and hybrid search and the chunk filters of
+document browsing, and the new documents stay not public. The order of those commands, the
+preflight, the checks after each step, resumption and the run record are the
+[ingestion runbook](INGESTION_RUNBOOK.md); each command's behaviour is in its section here.
+Two of them take no document list and can also process older eligible chunks: the embedder
+(`data_tools/embedder`, [README](../data_tools/embedder/README.md); it selects chunks whose
+[`haveVector`](#stored-named-vectors-on-chunks-chunk_have_vector-805) lacks the vector's name)
+and the [classifier](#chunk-classification-data_toolsmeta_data_enrichment-590); their
+`--confirm-endpoint` confirms the host and port, not the collection, so check `collection` in
+their configs too.
 
-```mermaid
-flowchart LR
-  ingest["chunk_ingest --write"] --> meta["metadata_sync<br/>--document-ids"]
-  meta --> year["chunk_year<br/>--document-ids"]
-  meta --> vis["chunk_document_public<br/>--document-ids"]
-  meta --> titles["chunk_titles<br/>--documents-from"]
-  ingest --> emb["data_tools/embedder"]
-  vis --> cls["data_tools/<br/>meta_data_enrichment"]
-  cls --> sum["chunk_summaries<br/>--document-ids"]
-```
+The import changes nothing of existing annotations: their positions stay valid, and context
+near the former document end keeps its old right boundary. Scans and anchors for newly
+imported documents are not covered yet: `page_order --document-ids` exports their page lists,
+but `page_import` was built for the existing corpus (#542; open questions in
+[#591](https://github.com/DCGM/semant-demo/issues/591)).
 
-1. `metadata_sync --report REPORT --document-ids CHECKPOINT.documents.txt`, then
-   `--apply REPORT`, fills the new documents' metadata (`--sync` takes no document list).
-   The import creates the documents without `library`, so give the report an evidence-backed
-   source: `--infer-library-from-pages` (from the chunks' `start_page_id`), a verified
-   `--library-map`, or `--infer-library-from-mirror` for documents without page evidence;
-   otherwise every new document is `unresolved`. Check the unresolved entries and sample the
-   inferred libraries (`--inferred FILE`) before `--apply`, which refuses unresolved documents
-   unless `--accept-incomplete` is given
-   ([`metadata_sync`](#kramerius-metadata-sync-metadata_sync-257)).
-2. `chunk_year --write --document-ids CHECKPOINT.documents.txt` copies their year to the
-   chunks; it needs the metadata.
-   `chunk_document_public --write --document-ids CHECKPOINT.documents.txt` copies their access
-   (`public`) to the chunks, which the import created not public
-   ([visibility](#document-visibility-on-chunks-chunk_document_public-793)); it needs the
-   metadata too.
-3. `chunk_titles --write --documents-from CHECKPOINT.documents.txt` generates the titles of the
-   listed documents' untitled chunks; after `metadata_sync`, since it uses the document titles
-   ([Chunk titles](#chunk-titles-chunk_titles-575)). Without the list it selects every untitled
-   chunk in the store, including older chunks outside the import (#87), and sends them all to the
-   model. It defers the chunks of documents that are not public (e.g. an `unresolved` one) unless
-   `--include-restricted-documents` is given.
-4. `data_tools/embedder` (with `--confirm-endpoint`) computes the `Qwen3_Embedding_0_6B`
-   vectors; until then the new chunks are missing from vector and hybrid search. It reads only
-   the chunks whose `haveVector` lacks the name (#816), which the import leaves without a list,
-   and adds the name with each vector; the store needs the property
-   ([`chunk_have_vector`](#stored-named-vectors-on-chunks-chunk_have_vector-805)). `--check`
-   counts the chunks still without the vector, read-only. The flag confirms the host and port,
-   not the collection: check `collection` in the config too. It takes no document list: it
-   can also embed older chunks still without the vector. Compare the check's `selected` count
-   with the import's `chunks_inserted` as a warning, not proof of scope: an equal or smaller
-   count can still include older chunks. Explicitly authorize and record the potentially
-   store-wide selection, including model input permissions and resource use, before running.
-   If broader processing is not authorized, stop (see [runbook step 6](INGESTION_RUNBOOK.md#6-vectors-data_toolsembedder)).
-5. `data_tools/meta_data_enrichment` (with `--confirm-endpoint`) classifies the new chunks. The
-   import marks them `classification_provenance=UNPROCESSED`
-   ([status](#chunk-classification-status-classification_provenance_schema-590)); a run selects
-   only those, fills their missing classification fields and records the model in the status
-   ([Chunk classification](#chunk-classification-data_toolsmeta_data_enrichment-590)). Until
-   then the new chunks have no classification. `--check` counts the chunks still `UNPROCESSED`,
-   read-only. As with the embedder, the flag confirms the host and port, not the collection:
-   check `collection` in the config too. Run it after step 2: with an API model and
-   `include_restricted_documents` unset it selects only chunks with `documentPublic == true`,
-   and the import creates every new chunk not public, so a run straight after the import selects
-   none of them (they stay `UNPROCESSED` for a later run). A local model, or
-   `include_restricted_documents: true`, also selects the chunks of documents that are not public.
-   Like the embedder it takes no import document list: it can also classify older
-   `UNPROCESSED` chunks subject to configured filters and document rights. Compare the
-   check's `selected` count with the import's `chunks_inserted` as a warning, not scope
-   verification. Explicitly authorize and record the potentially store-wide selection and
-   provider permissions and costs before running, even if the count is small. If broader
-   processing is not authorized, stop. Plan how to identify affected documents outside
-   the import for the separate summary refresh (see [runbook step 7](INGESTION_RUNBOOK.md#7-classification-data_toolsmeta_data_enrichment)).
-6. `chunk_summaries --write --document-ids CHECKPOINT.documents.txt` is the final pass, after
-   the classification, since it summarizes the chunks' classifications. Until it runs, the new
-   documents have no summaries and match no chunk filter. A run before the classification (e.g.
-   for the language filter) is only interim: the import is not complete while the classification
-   is pending. If classification changed chunks of documents outside the import list, their
-   summaries may be stale; identify those documents and perform a separately authorized
-   scoped summary write and verification as in [runbook step 8](INGESTION_RUNBOOK.md#8-document-summaries-chunk_summaries).
-   If the IDs cannot be established, record the outstanding work and agree on a separate
-   maintenance plan. Without `--document-ids` it is a full-corpus pass, which an import does
-   not need (#909); do not broaden it implicitly.
-7. `import_status --document-ids CHECKPOINT.documents.txt` checks, read-only, that every step
-   above reached the imported documents and that the index finds their vectors
-   ([Import status](#import-status-import_status-884)).
-
-The [ingestion runbook](INGESTION_RUNBOOK.md) puts these steps, from the preflight to the run's
-record, in one checklist with the expected exit codes.
-
-`semant_demo_backend/tests/integration/test_append_pipeline.py` (#798) runs this order on the
-disposable test store with fake models, as a smoke test of the hand-offs: a new document, one
-missing from the Kramerius mirror and chunks appended to an existing document go through the
-import, the metadata (with the library flags of the production sync, #259) and every step above.
-It checks that the new public chunks are searchable, that the unresolved document stays hidden
-and is not sent to an API model, that the existing corpus keeps its data, and that a replay of
-every step writes nothing.
-
-`page_order --document-ids CHECKPOINT.documents.txt` exports the new documents' page lists.
-Scans and anchors for newly imported documents are not covered yet: `page_import` was built for
-the existing corpus (#542), and its production import has open questions
-([#591](https://github.com/DCGM/semant-demo/issues/591)).
-
-The import does none of this, nor anything to existing annotations: their positions stay valid,
-and context near the former document end keeps its old right boundary.
-
-Procedure on a shared store (authorized per task):
-1. Once per store, before its first import: the collections must already exist (nothing here
-   creates them, [#128](https://github.com/DCGM/semant-demo/issues/128)), and
-   `classification_provenance_schema --apply`
-   ([status](#chunk-classification-status-classification_provenance_schema-590)); otherwise
-   `--check` and `--write` are refused.
-2. Back up.
-3. Stop other chunk writers.
-4. Run `--check` and review the plan and the manifest.
-5. Run `--write`.
-6. Run `--check` again with a new checkpoint (expect `replayed` only).
-7. Run the follow-up commands.
-
-Record the counts and the backup id on the issue.
+`semant_demo_backend/tests/integration/test_append_pipeline.py` (#798) runs the runbook's order
+on the disposable test store with fake models, as a smoke test of the hand-offs: a new
+document, one missing from the Kramerius mirror and chunks appended to an existing document go
+through every step. It checks that the new public chunks are searchable, that the unresolved
+document stays hidden and is not sent to an API model, that the existing corpus keeps its data,
+and that a replay of every step writes nothing.
 
 ## Import status (`import_status`, #884)
 
@@ -1069,7 +986,7 @@ python -m semant_demo.maintenance.import_status --report status.json --document-
   while nothing writes the imported documents.
 
 `semant_demo_backend/tests/integration/test_import_status.py` runs it after the order of
-*Afterwards* on the [append test's](#chunk-import-chunk_ingest-313) data and after leaving out
+runbook's steps on the [append test's](#chunk-import-chunk_ingest-313) data and after leaving out
 each step.
 
 ## Annotation derived data (`annotation_enrichment`, #328)

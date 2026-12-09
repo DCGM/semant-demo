@@ -49,7 +49,7 @@ def test_documentation_only_paths_select_the_docs_mode(files):
     "semant_demo_backend/README.md",  # pyproject.toml readme: installed with the package
     "data_tools/embedder/README.md",
     "semant_demo_frontend/src/generated/api/docs/Values.md",  # generated client
-    "docs/weaviate-audit-2026-10/inventory-2026-10-16b.json",
+    "docs/archive/reports-2026/weaviate-audit-2026-10/inventory-2026-10-16b.json",
     "docs/screenshot.png",
     "docs/README.MD",
     ".github/workflows/ci-cd.yml",

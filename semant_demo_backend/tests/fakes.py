@@ -68,6 +68,8 @@ class FakeOperation:
     def __init__(self, budget=None):
         self.budget = budget
         self.events: list[str] = []
+        self.ended = None
+        """As ``OperationScope.ended``: no calls are made, so none is summarized."""
 
     async def admit(self) -> None:
         self.events.append("admit")

@@ -22,7 +22,12 @@ from weaviate.classes.config import DataType, Property
 from weaviate.classes.query import Filter
 
 from semant_demo.adapters.weaviate.documents import LAYOUT_START
-from semant_demo.adapters.weaviate.paging import fetch_all
+from semant_demo.adapters.weaviate.paging import fetch_all_excluding
+from semant_demo.config import MAX_QUERY_RESULTS
+
+DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
+"""Chunks per query of ``read_document_chunks`` (``paging.fetch_all_excluding``): a document
+may have more chunks than one query can reach (#939)."""
 
 NESTED_TYPES = {"pageId": DataType.TEXT, "lineId": DataType.TEXT, "offset": DataType.INT, "match": DataType.TEXT}
 """The declared type of each field of ``layoutStart``."""
@@ -84,11 +89,12 @@ def _chunk(obj) -> AnchoredChunk:
 
 async def read_document_chunks(client: WeaviateAsyncClient, collection: str, document_id: UUID,
                                with_anchor: bool) -> list[AnchoredChunk]:
-    """Every chunk of the document (any order). ``with_anchor``: the collection declares
-    ``layoutStart`` (an undeclared property cannot be read)."""
-    objects = await fetch_all(client.collections.get(collection),
-                              filters=Filter.by_ref("document").by_id().equal(document_id),
-                              return_properties=CHUNK_PROPERTIES + ([LAYOUT_START] if with_anchor else []))
+    """Every chunk of the document, any number of them (#939), in any order. ``with_anchor``: the
+    collection declares ``layoutStart`` (an undeclared property cannot be read)."""
+    objects = await fetch_all_excluding(client.collections.get(collection),
+                                        filters=Filter.by_ref("document").by_id().equal(document_id),
+                                        page_size=DOCUMENT_CHUNK_PAGE,
+                                        return_properties=CHUNK_PROPERTIES + ([LAYOUT_START] if with_anchor else []))
     return [_chunk(o) for o in objects]
 
 
