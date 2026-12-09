@@ -856,7 +856,9 @@ Required automated tests should use deterministic fake providers wherever practi
 ## 7. Destructive database utilities and data maintenance
 
 Some utilities under `weaviate_utils/` drop collections or delete data (for example
-`delete_*.py` and schema reset/build scripts). Before using such a command:
+`delete_*.py` and schema reset/build scripts) as soon as they run, without arguments or
+confirmation, on a hard-coded `localhost` port, and an SSH tunnel to a server store also looks
+like `localhost` ([#444](https://github.com/DCGM/semant-demo/issues/444)). Before using such a command:
 
 1. verify that the intended local Weaviate is running;
 2. verify the configured endpoint is `localhost` and the intended port (8080 snapshot, 8180 seeded environment);

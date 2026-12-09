@@ -340,14 +340,15 @@ async def test_vector_search_uses_the_injected_embeddings(post_search, keys, mon
         return fake_embedding(text)
     monkeypatch.setattr(GemmaEmbeddings, "embed_query", embed_query)
     monkeypatch.setattr(GemmaEmbeddings, "embed_document", embed_document)
-    text = corpus.chunks["gazette_1"]["text"]
+    # gazette_2: its text is composed, so the composed query (#925) has its fake embedding exactly.
+    text = corpus.chunks["gazette_2"]["text"]
 
     unscoped = await post_search("owner", query=text, type=search_type, is_hyde=is_hyde, limit=3)
     scoped = await post_search("owner", query=text, type=search_type, is_hyde=is_hyde, limit=3, collection="chronicles")
 
     assert unscoped.status_code == scoped.status_code == 200
-    assert unscoped.json()["results"][0]["id"] == corpus.chunks["gazette_1"]["id"]
-    assert "gazette_1" not in keys(scoped.json()["results"])
+    assert unscoped.json()["results"][0]["id"] == corpus.chunks["gazette_2"]["id"]
+    assert "gazette_2" not in keys(scoped.json()["results"])
     assert calls == ["document" if is_hyde else "query"] * 2
 
 
@@ -431,7 +432,8 @@ HYDE_PATH = {"gemma": "/embed_documents", "small": "/openai/v1/embeddings"}
 @pytest.mark.parametrize("selected", [None, "gemma", "small"])
 async def test_search_embeds_with_the_selected_vector_and_queries_it(post_search, keys, vector_calls, corpus,
                                                                      search_type, is_hyde, selected):
-    text = corpus.chunks["gazette_1"]["text"]
+    # gazette_2: its text is composed, so the composed query (#925) has its fake embedding exactly.
+    text = corpus.chunks["gazette_2"]["text"]
 
     unscoped = await post_search("owner", query=text, type=search_type, is_hyde=is_hyde, limit=3, vector=selected)
     scoped = await post_search("owner", query=text, type=search_type, is_hyde=is_hyde, limit=3, vector=selected,
@@ -439,8 +441,8 @@ async def test_search_embeds_with_the_selected_vector_and_queries_it(post_search
 
     used = selected or "gemma"
     assert unscoped.status_code == scoped.status_code == 200, unscoped.text
-    assert unscoped.json()["results"][0]["id"] == corpus.chunks["gazette_1"]["id"]
-    assert "gazette_1" not in keys(scoped.json()["results"])
+    assert unscoped.json()["results"][0]["id"] == corpus.chunks["gazette_2"]["id"]
+    assert "gazette_2" not in keys(scoped.json()["results"])
     assert unscoped.json()["vector"] == used and unscoped.json()["search_request"]["vector"] == selected
     assert vector_calls == [(HYDE_PATH if is_hyde else QUERY_PATH)[used]] * 2
 

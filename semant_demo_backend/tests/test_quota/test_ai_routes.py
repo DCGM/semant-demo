@@ -518,6 +518,86 @@ async def test_a_chat_left_mid_stream_closes_the_provider_stream_and_settles(ai,
     assert sorted(ai.rows("SELECT outcome FROM llm_quota_call")) == sorted([("cancelled",), *planned])
     status = await ai.status(headers)
     assert status["reserved_usd"] == 0 and status["charged_usd"] > 0
+
+
+SCOPED_CHATS = pytest.mark.parametrize("route", ["document_chat", "search_chat", "collection_chat"])
+
+
+@SCOPED_CHATS
+async def test_a_chosen_strategy_answers_in_the_chat_as_a_rag_operation(ai, route):
+    """#986: a side-panel question with a Chat assistant configuration is answered by its pipeline, in
+    one operation of the ``rag`` feature, and the end event names it."""
+    path, body, headers = await chat_request(ai, route)
+
+    response = await ai.client.post(path, json={**body, "strategy": "agent"}, headers=headers)
+
+    assert response.status_code == 200, response.text
+    events = [json.loads(line) for line in response.text.splitlines()]
+    end = events[-1]
+    assert (end["event"], end["strategy"], end["coverage"], end["retrieval"]) \
+        == ("end", "agent", "retrieved", "search"), events
+    # The scope's size: the document's two chunks, the two results, the collection's five chunks.
+    assert end["total_chunks"] == {"document_chat": 2, "search_chat": 2, "collection_chat": 5}[route]
+    assert ai.rows("SELECT feature, status FROM llm_quota_operation") == [("rag", "settled")]
+    assert len(ai.provider.paths) >= 2
+
+
+@SCOPED_CHATS
+async def test_an_unknown_strategy_is_refused_before_admission(ai, route):
+    path, body, headers = await chat_request(ai, route)
+
+    response = await ai.client.post(path, json={**body, "strategy": "nonexistent"}, headers=headers)
+
+    assert response.status_code == 400, response.text
+    assert ai.provider.paths == []
+    assert ai.rows("SELECT count(*) FROM llm_quota_operation") == [(0,)]
+
+
+async def test_search_results_that_cannot_be_read_are_not_found_before_admission(ai):
+    """#986: as with the chat's own strategy, none of the results readable any more is 404, not a
+    charged answer from no passages."""
+    path, body, headers = await chat_request(ai, "search_chat")
+
+    response = await ai.client.post(path, json={**body, "strategy": "agent", "chunk_ids": [str(UUID(int=1))]},
+                                    headers=headers)
+
+    assert response.status_code == 404, response.text
+    assert ai.provider.paths == []
+    assert ai.rows("SELECT count(*) FROM llm_quota_operation") == [(0,)]
+
+
+async def test_the_scope_is_checked_before_the_strategy(ai):
+    """An outsider gets the scope's 404 whatever strategy it names, so it learns nothing from it."""
+    path, body, headers = await chat_request(ai, "collection_chat")
+    outside = path.replace(str(documents.COLLECTION), str(documents.DOCUMENT))
+
+    known = await ai.client.post(outside, json={**body, "strategy": "agent"}, headers=headers)
+    unknown = await ai.client.post(outside, json={**body, "strategy": "nonexistent"}, headers=headers)
+
+    assert (known.status_code, unknown.status_code) == (404, 404)
+    assert ai.provider.paths == []
+
+
+async def test_a_focused_document_question_uses_the_chat_own_strategy(ai):
+    """A question about the user's selection is answered by the document chat itself (#986), which
+    reads the selection: the end event names no configuration."""
+    path, body, headers = await chat_request(ai, "document_chat")
+    chunks = ai.app.dependency_overrides[get_documents]()
+
+    async def read_chunk_orders(document_id, chunk_ids):
+        return {chunk.id: chunk.order for chunk in chunks._chunks if chunk.id in chunk_ids}
+
+    chunks.read_chunk_orders = read_chunk_orders
+    focus = {"kind": "selection", "chunk_id": str(chunks._chunks[0].id), "start": 0, "end": 3}
+
+    response = await ai.client.post(path, json={**body, "strategy": "agent", "focus": focus}, headers=headers)
+
+    assert response.status_code == 200, response.text
+    end = json.loads(response.text.splitlines()[-1])
+    assert (end["strategy"], end["focus"]) == (None, "selection")
+    assert ai.rows("SELECT feature FROM llm_quota_operation") == [("context_chat",)]
+
+
 async def test_search_chat_streams_for_a_guest_about_the_chosen_results_and_is_settled(ai):
     hits = [hit("Jan Novák byl kronikář."), hit("Obec měla školu."), hit("Jiný odstavec.")]
     ai.app.dependency_overrides[get_search_backends] = lambda: search_backends(FakeChunks(hits))

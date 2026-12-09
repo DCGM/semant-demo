@@ -1,6 +1,7 @@
 """Deterministic HTTP stand-ins for the embedding service, an OpenAI-compatible embedding
 endpoint (``/openai/v1/embeddings``: the second search vector), Topicer and LLM chat
-(Ollama ``/ollama/api/chat`` and OpenAI-compatible ``/openai/v1/chat/completions``).
+(Ollama ``/ollama/api/chat`` and OpenAI-compatible ``/openai/v1/chat/completions``) and speech
+(``/openai/v1/audio/speech``: silent wav).
 
 Used by the browser-test profile (``tests/e2e_server.py``), where the backend reaches its
 providers over HTTP, and as the ``llm_transport`` of the LLM gateway in tests. Every other
@@ -25,7 +26,7 @@ from typing import Any
 
 import yaml
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from semant_demo.benchmarks.search_relevance import prompts as benchmark_prompts
 from semant_demo.features.translation.prompts import TRANSLATION_REQUEST
@@ -40,6 +41,26 @@ DEFAULT_LLM_MODELS_CONFIG = Path(__file__).parents[1] / "semant_demo" / "configs
 # The annotation vector embedded by the fake embedding service; its `id` is the one stored in
 # existing local development data.
 FAKE_ANNOTATION_VECTOR_CONFIG = Path(__file__).parents[1] / "semant_demo" / "configs" / "annotation_vector_gemma.yaml"
+
+
+FAKE_SPEECH_SECONDS_PER_CHAR = 0.03
+"""Length of the fake speech: short, so a browser test plays segments through quickly."""
+FAKE_SPEECH_RATE = 8000
+
+
+def fake_speech_wav(text: str) -> bytes:
+    """A silent 8 kHz mono 8-bit wav of ``FAKE_SPEECH_SECONDS_PER_CHAR`` per character."""
+    samples = max(int(len(text) * FAKE_SPEECH_SECONDS_PER_CHAR * FAKE_SPEECH_RATE), 1)
+    header = (b"RIFF" + (36 + samples).to_bytes(4, "little") + b"WAVEfmt " + (16).to_bytes(4, "little")
+              + (1).to_bytes(2, "little") + (1).to_bytes(2, "little") + FAKE_SPEECH_RATE.to_bytes(4, "little")
+              + FAKE_SPEECH_RATE.to_bytes(4, "little") + (1).to_bytes(2, "little") + (8).to_bytes(2, "little")
+              + b"data" + samples.to_bytes(4, "little"))
+    return header + b"\x80" * samples
+
+
+def fake_speech_pcm(text: str) -> bytes:
+    """Silent raw 16-bit pcm, as long as ``fake_speech_wav`` at 8 kHz (shorter at a higher rate)."""
+    return b"\x00\x00" * max(int(len(text) * FAKE_SPEECH_SECONDS_PER_CHAR * FAKE_SPEECH_RATE), 1)
 
 
 def fake_provider_environ(config_dir: Path, fake_url: str, fake_port: int) -> dict[str, str]:
@@ -359,6 +380,21 @@ def create_fake_provider_app(corpus: Corpus, stream_delay: float = 0.0) -> FastA
             yield "data: [DONE]\n\n"
 
         return StreamingResponse(events(), media_type="text/event-stream")
+
+    @app.post("/openai/v1/audio/speech")
+    async def openai_speech(body: dict):
+        """Silent audio as long as ``FAKE_SPEECH_SECONDS_PER_CHAR`` per character of the input: raw
+        pcm when pcm is asked for, else wav whatever format was asked for; a model whose name
+        contains ``fail-speech`` fails (502)."""
+        if "fail-speech" in str(body.get("model", "")):
+            return JSONResponse(status_code=502, content={"error": {"message": "fake speech failure"}})
+        if not body.get("input") or not body.get("voice"):
+            return JSONResponse(status_code=400, content={"error": {"message": "input and voice are required"}})
+        if body.get("response_format") == "pcm":
+            return Response(content=fake_speech_pcm(str(body["input"])), media_type="audio/pcm",
+                            headers={"x-generation-id": "gen-tts-fake"})
+        return Response(content=fake_speech_wav(str(body["input"])), media_type="audio/wav",
+                        headers={"x-generation-id": "gen-tts-fake"})
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def not_faked(path: str, request: Request):

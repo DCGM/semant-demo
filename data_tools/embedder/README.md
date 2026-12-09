@@ -99,7 +99,7 @@ it writes `Qwen3_Embedding_0_6B` into `Chunks_test` through the embedding servic
 `deploy/docker-compose.embedder.yml`, truncating chunks to the server's 2048 tokens.
 
 **Production.** Adding a vector rewrites every chunk object and needs memory for another
-vector index (see `docs/WEAVIATE_AUDIT_2026-10.md`, *Named vectors*). Do not add one to the
+vector index (see `docs/archive/reports-2026/WEAVIATE_AUDIT_2026-10.md`, *Named vectors*). Do not add one to the
 production `Chunks` collection before its current vector index is complete (#375) and the
 memory is reserved, and only with the operator's approval. Try it on a copy or a test store
 first; `create_vector: true` adds the vector to the configured collection on the first run.

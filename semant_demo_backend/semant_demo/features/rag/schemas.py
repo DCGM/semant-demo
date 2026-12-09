@@ -34,6 +34,8 @@ class RagRouteConfig(BaseModel):
     # (without it, only the question is used) and explaining a part of an answer.
     history: bool = False
     explain: bool = False
+    # Whether it may search the web (the Adaptive pipeline); never in a side-panel chat (#986).
+    web_search: bool = False
 
 # rag message format for purpose of history
 
@@ -63,6 +65,9 @@ class RagRequest(BaseModel):
     # The previous answer's sources, read again on the server (#554): the Adaptive pipeline
     # starts a follow-up from them.
     previous_documents: list[SearchResultChunk] = []
+    # False in a side-panel chat (#986): the answer stays within the chat's scope, so a pipeline
+    # that can search the web does not.
+    web_search_allowed: bool = True
 
 
 class RagChatRequest(BaseModel):

@@ -61,6 +61,14 @@
           </div>
           <!-- pre-wrap: no whitespace around the text -->
           <blockquote class="translation-original" data-testid="translation-original">{{ entry.source.text }}</blockquote>
+          <q-btn
+            flat dense no-caps size="sm" color="primary"
+            :icon="tts.playingEntry(entry.id, 'original') ? 'stop' : 'volume_up'"
+            :label="tts.playingEntry(entry.id, 'original') ? 'Stop' : 'Listen to original'"
+            class="q-mb-xs"
+            data-testid="translation-listen-original"
+            @click="toggleOriginal(entry)"
+          />
           <div aria-live="polite">
             <div v-if="entry.loading" class="row items-center q-gutter-sm text-grey-8" data-testid="translation-loading">
               <q-spinner size="18px" color="primary" />
@@ -76,7 +84,16 @@
             >
               {{ entry.error }}
             </q-banner>
-            <div v-else-if="entry.result" class="translation-result" :lang="langTag(entry.target)" data-testid="translation-result">{{ entry.result.translation }}</div>
+            <template v-else-if="entry.result">
+              <div class="translation-result" :lang="langTag(entry.target)" data-testid="translation-result">{{ entry.result.translation }}</div>
+              <q-btn
+                flat dense no-caps size="sm" color="primary"
+                :icon="tts.playingEntry(entry.id, 'translation') ? 'stop' : 'volume_up'"
+                :label="tts.playingEntry(entry.id, 'translation') ? 'Stop' : `Listen to translation (${languageName(entry.target) ?? entry.target})`"
+                data-testid="translation-listen-translation"
+                @click="toggleTranslation(entry)"
+              />
+            </template>
           </div>
           <q-btn
             v-if="!entry.loading && !translated(entry.source, store.target)"
@@ -90,6 +107,8 @@
       </ol>
       <div class="text-caption text-grey-7 q-mt-sm">
         Machine translation by AI; it may contain errors. The original is the source. Kept only in this browser tab.
+        Listening with a hosted voice sends the original or the translation to an AI speech service;
+        the translation is read in its own language.
       </div>
     </template>
   </div>
@@ -98,6 +117,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { citeInReader } from 'src/features/documents/readerCitation'
+import { useTtsStore } from 'src/features/tts/ttsStore'
 import {
   TARGET_LANGUAGES, languageName, sameSource, useTranslationStore,
   type TargetLanguage, type TranslationEntry, type TranslationSource
@@ -132,6 +152,34 @@ function translated (source: TranslationSource, language: TargetLanguage): boole
 /** What the entry is: "Czech translation". Its source is shown by *Show source*, not described. */
 function reference (entry: TranslationEntry): string {
   return `${languageName(entry.target)} translation`
+}
+
+// Read aloud (#350): an entry's original is read from the document (the server reads it, in the
+// reader's access); its translation is read as the text shown, in its target language. A second
+// click on the playing one stops it.
+const tts = useTtsStore()
+
+function toggleOriginal (entry: TranslationEntry) {
+  if (tts.playingEntry(entry.id, 'original')) return tts.stop()
+  const { source } = entry
+  void tts.start({
+    kind: 'original',
+    documentId: source.documentId,
+    collectionId: source.collectionId,
+    chunkId: source.chunkId,
+    start: source.start,
+    end: source.end,
+    languageHint: source.languageHint ?? null,
+    scope: 'Translated passage',
+    entryId: entry.id,
+    characters: source.text.length
+  })
+}
+
+function toggleTranslation (entry: TranslationEntry) {
+  if (tts.playingEntry(entry.id, 'translation')) return tts.stop()
+  if (!entry.result) return
+  void tts.start({ kind: 'translation', text: entry.result.translation, language: entry.target, entryId: entry.id })
 }
 
 /** The page shows the exact source range again, loading its passages if needed. */

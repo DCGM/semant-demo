@@ -5,8 +5,8 @@ recording the state of a Weaviate deployment and measuring the application's rea
 low concurrency (#374). Use it again before and after a Weaviate upgrade, a quantization or
 index change, a vector-index rebuild or the introduction of named vectors, and compare the
 runs. The first production baseline and its findings are in
-[WEAVIATE_AUDIT_2026-10.md](WEAVIATE_AUDIT_2026-10.md); the audit after the Qwen migration is
-[WEAVIATE_AUDIT_2026-10-17.md](WEAVIATE_AUDIT_2026-10-17.md).
+[WEAVIATE_AUDIT_2026-10.md](archive/reports-2026/WEAVIATE_AUDIT_2026-10.md); the audit after the Qwen migration is
+[WEAVIATE_AUDIT_2026-10-17.md](archive/reports-2026/WEAVIATE_AUDIT_2026-10-17.md).
 
 It is not a load-test framework, a monitor or a CI gate. Run it from `semant_demo_backend/`
 with the repository `.venv`, like the [maintenance commands](DATA_MAINTENANCE.md); the module
@@ -176,7 +176,7 @@ relies on; do not commit the full JSON of every run. Keep the full JSON of a ref
 as a baseline before an index change) as an immutable, dated file outside the repository, with
 its SHA-256 checksum recorded where it is cited, and never overwrite it: a new measurement gets
 a new dated file. The 2026-10 audit archive is described in
-[WEAVIATE_AUDIT_2026-10.md](WEAVIATE_AUDIT_2026-10.md#saved-results).
+[WEAVIATE_AUDIT_2026-10.md](archive/reports-2026/WEAVIATE_AUDIT_2026-10.md#saved-results).
 
 ```bash
 python -m semant_demo.maintenance.db_benchmark sanitize results/run.json --out public/run-2026-10-16

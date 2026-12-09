@@ -19,7 +19,7 @@ with their values at that moment. When a resolved annotation was deleted meanwhi
 fails, the stream is aborted: the download fails instead of ending as a shorter, valid-looking
 file. There is no snapshot of values (#335).
 
-Columns (documented for users in docs/ARCHITECTURE.md, *Annotation CSV export*):
+Columns (documented for users in docs/EXPORT_FORMAT.md, *Annotation workspace export*):
 
 - Always: annotation id, tag id and name, ``status`` (``confirmed`` = ``pos``, ``proposal`` =
   ``auto``, ``rejected`` = ``neg``), ``text_status`` and, only when it is ``ready``, the annotated

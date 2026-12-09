@@ -12,6 +12,6 @@ These files preserve the planning, code-review evidence and per-issue history of
 
 The final reconciliation with `main` and merge of the completed refactor are tracked by [#236](https://github.com/DCGM/semant-demo/issues/236). The parent is [#197](https://github.com/DCGM/semant-demo/issues/197).
 
-**Use these living documents instead:** [contribution workflow](../../../CONTRIBUTING.md), [agent instructions](../../../AGENTS.md), [implemented architecture](../../ARCHITECTURE.md), [local development](../../DEVELOPMENT.md), [open risks index](../../TODO.md), and [architecture decisions](../../adr/README.md).
+**Use these living documents instead:** [contribution workflow](../../../CONTRIBUTING.md), [agent instructions](../../../AGENTS.md), [implemented architecture](../../ARCHITECTURE.md), [local development](../../DEVELOPMENT.md), [open issues](https://github.com/DCGM/semant-demo/issues), and [architecture decisions](../../adr/README.md).
 
 This archive does not imply that historical pending checks, branch-protection status, or issue states are still current.

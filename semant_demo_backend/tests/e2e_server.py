@@ -70,6 +70,9 @@ def profile_environ(endpoint: StoreEndpoint, work_dir: Path, static_dir: Path, f
         "PRODUCTION": "false",
         # Synthetic scans and layouts of fixture documents (tests/page_fixtures.py, #543).
         "PAGE_ASSETS_DIR": str(work_dir / "page_assets"),
+        # The shortest read aloud segments (#350): the short fixture texts are read in several.
+        "TTS_FIRST_SEGMENT_CHARS": "50",
+        "TTS_SEGMENT_CHARS": "50",
     }
 
 

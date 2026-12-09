@@ -338,6 +338,58 @@ describe('useScopedChat', () => {
     expect([chat.messages.value, chat.streaming.value]).toEqual([[], false])
   })
 
+  describe('chosen strategy (#986)', () => {
+    function mountChat (strategy: string | undefined) {
+      const scope = effectScope()
+      const chat = scope.run(() => useScopedChat(() => ({ kind: 'collection' as const, collectionId: 'c1' }), {
+        strategy: () => strategy
+      }))!
+      return chat
+    }
+
+    it('sends the chosen strategy with a question and keeps the configuration that answered', async () => {
+      const chat = mountChat('agent')
+
+      const asked = chat.ask('Who?')
+      await flush()
+      streams[0].push({ event: 'delta', text: 'Novák [doc1].' })
+      streams[0].push({ event: 'sources', sources: [wireSource(1, 'k1')] })
+      streams[0].push({ event: 'end', coverage: 'retrieved', used_chunks: 4, total_chunks: 120, retrieval: 'search', strategy: 'agent' })
+      streams[0].close()
+      await asked
+
+      expect(requests[0].body).toEqual({ question: 'Who?', history: [], strategy: 'agent' })
+      expect(chat.messages.value[1].coverage).toEqual({
+        coverage: 'retrieved', usedChunks: 4, totalChunks: 120, retrieval: 'search', strategy: 'agent'
+      })
+    })
+
+    it('notes when a strategy was chosen but the chat\'s own answered', async () => {
+      const chat = mountChat('agent')
+
+      const asked = chat.ask('This?')
+      await flush()
+      streams[0].push({ event: 'end', coverage: 'all', used_chunks: 2, total_chunks: 2, strategy: null, focus: 'selection' })
+      streams[0].close()
+      await asked
+
+      expect(chat.messages.value[1].coverage).toMatchObject({ focus: 'selection', standardInstead: true })
+    })
+
+    it('sends no strategy for Standard', async () => {
+      const chat = mountChat(undefined)
+
+      const asked = chat.ask('Who?')
+      await flush()
+      streams[0].push({ event: 'end', coverage: 'retrieved', used_chunks: 0, total_chunks: 1 })
+      streams[0].close()
+      await asked
+
+      expect(requests[0].body).toEqual({ question: 'Who?', history: [] })
+      expect(chat.messages.value[1].coverage?.standardInstead).toBeUndefined()
+    })
+  })
+
   describe('collection chat (#247)', () => {
     beforeEach(() => localStorage.clear())
     afterEach(() => localStorage.clear())
