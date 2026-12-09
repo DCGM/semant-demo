@@ -95,6 +95,12 @@ No archived report was needed as an implementation instruction.
   chain's metadata, and a rehearsal checks its actual data. Approximate/duplicate vectors do
   not guarantee first-place self-retrieval. The guide now uses bounded probes, quoted URLs,
   collision-checked preservation destinations and explicit stop points.
+  A read-only check on the production host then found that the server's directories differ
+  from a repository checkout: the app is CI-managed from `/opt/runner-workdir/semant-demo`
+  (with its `.env`), Weaviate runs from `/opt/semant-demo`, whose `update.sh` disables the
+  `app-*` commands. The restore steps now name both directories and stop/start the app
+  container without recreating it. The installed backup scripts and cron files matched the
+  repository, and `plan` printed the fields the selection step relies on.
 - **Storage/reference accuracy.** DATABASE's old property diagram contradicted its metadata
   text and current API names. The replacement shows relationships and directs exact fields to
   models, schema code and maintenance mapping. Tenant ownership differs from a property or
@@ -160,4 +166,3 @@ goal of evaluating AI functions with real users.
 - #964 and #951 remain open for review of corrections and human disposition of residual
   questions. This report does not automatically close either tracker or require delivery of
   the separate user manual.
-

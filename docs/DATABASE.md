@@ -100,7 +100,7 @@ Key fields:
   chunks' copy (`Chunks.yearIssued`, below)
 - `author` — array of author names; `authors` is a legacy storage spelling, not an API field
 - `documentType`, `genre`, `keywords` — categorical metadata
-- `url` — may hold a Kramerius record UUID rather than an HTTP link in older stores;
+- `url` — a Kramerius record UUID, not an HTTP link (a `uuid` property in the deployed schema);
   source links are built from `library` and the document id (above)
 - `public` — the source library's rights (#279): `true` is readable by anyone; `false`
   (restricted) and no value (unknown) are readable only through a user collection that holds
