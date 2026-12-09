@@ -705,8 +705,7 @@ python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:
   created; it needs a separate, reviewed migration.
 - Exit code 0 when both collections exist as expected, 1 when the check finds one missing, 2
   when refused.
-- An existing collection whose filtered properties are not filterable, or an `Entity` without the
-  null-state index (the merge lookup), is refused as well.
+- An existing collection whose filtered properties are not filterable is refused as well.
 - Rollback: delete the two collections (nothing else depends on them), then restart the
   application: it keeps them as present once it has seen them.
 - New test stores create them with the rest of the schema (`tests/weaviate_store.py`); the legacy

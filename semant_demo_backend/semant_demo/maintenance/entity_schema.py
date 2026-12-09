@@ -13,7 +13,7 @@ Check (read-only, the default) and apply::
 Repeatable: applying again creates nothing. An existing collection lacking one of the
 properties, or declaring one with another type or tokenization, is refused before anything is
 created: it needs a separate, reviewed migration; so is one whose filtered properties are not
-filterable, or an ``Entity`` without the null-state index the merge lookup needs. Rollback:
+filterable. Rollback:
 delete the two collections (nothing else depends on them), then restart the application.
 
 Exit code 0 when both collections exist as expected, 1 when a check finds one missing,
@@ -52,8 +52,8 @@ def _expected(prop: Property) -> tuple[str, str | None, bool | None]:
     return data_type, tokenization, True if prop.name in FILTERED else None
 
 
-async def _differences(client: WeaviateAsyncClient, collection: str, properties: tuple[Property, ...],
-                       null_state: bool) -> dict[str, Any]:
+async def _differences(client: WeaviateAsyncClient, collection: str, properties: tuple[Property, ...]
+                       ) -> dict[str, Any]:
     declared = await declared_properties(client, collection)
     differences: dict[str, Any] = {}
     for prop in properties:
@@ -63,10 +63,6 @@ async def _differences(client: WeaviateAsyncClient, collection: str, properties:
             found.data_type, found.tokenization, found.filterable if expected[2] is not None else None)
         if actual != expected:
             differences[prop.name] = {"expected": list(expected), "declared": list(actual) if actual else None}
-    if null_state:
-        config = await client.collections.get(collection).config.get()
-        if not config.inverted_index_config.index_null_state:
-            differences["indexNullState"] = {"expected": True, "declared": False}
     return differences
 
 
@@ -79,8 +75,7 @@ async def update(client: WeaviateAsyncClient, names: CollectionNames, *, apply: 
         if not await client.collections.exists(collection):
             missing.append(name)
             continue
-        differences = await _differences(client, collection, properties,
-                                         null_state=name == names.entity_collection_name)
+        differences = await _differences(client, collection, properties)
         if differences:
             raise Refused(f"{collection} exists but differs from the entity store of #944 "
                           f"({json.dumps(differences)}); this needs a separate, reviewed migration. "

@@ -24,12 +24,13 @@ async def list_entities(type: str | None = Query(default=None, description="e.g.
                         sort: EntitySort = Query(default="mentions"),
                         limit: int = Query(default=50, ge=1, le=200),
                         offset: int = Query(default=0, ge=0),
-                        entities: EntityRepository = Depends(get_entities)) -> EntityList:
+                        entities: EntityRepository = Depends(get_entities),
+                        documents: DocumentRepository = Depends(get_documents)) -> EntityList:
     """
     Entities with their mention and document counts, by mentions (most first) or by name. Lists
     only entities with a mention in a public document; counts cover those mentions only.
     """
-    return await service.list_entities(entities, type, sort, offset, limit)
+    return await service.list_entities(entities, documents, type, sort, offset, limit)
 
 
 @exp_router.get("/api/entities/{entity_id}", response_model=EntityDetail)

@@ -3,7 +3,7 @@
 A document's mentions are read only after the document is found public: for a restricted or
 unknown document nothing is read from the entity store. An entity without a mention in a public
 document is "not found". A store without the collections reads as one without entities. Merge
-chains resolve to their end, also when they loop.
+chains resolve while their targets exist; a loop or a cut chain counts as not merged.
 """
 from uuid import UUID, uuid4
 
@@ -11,6 +11,7 @@ import pytest
 
 from semant_demo.adapters.weaviate.entities import EntityRecord, Groups, MentionStats
 from semant_demo.core.errors import NotFoundError
+from semant_demo.features.documents.schemas import Document
 from semant_demo.features.entities import service
 
 PUBLIC, RESTRICTED = uuid4(), uuid4()
@@ -27,29 +28,28 @@ class FakeDocuments:
         return document_id == PUBLIC
 
     async def read_many(self, document_ids):
-        return {}
+        return {d: Document(id=d, public=True) for d in document_ids if d == PUBLIC}
 
 
 class FakeEntities:
     """Records every read; ``mentions`` = visible mentions per entity id."""
 
-    def __init__(self, *, available=True, mentions=None, merges=None, records=()):
+    def __init__(self, *, available=True, mentions=None, records=()):
         self._available = available
         self._mentions = dict(mentions or {})
-        self._merges = dict(merges or {})
         self._records = {r.id: r for r in records}
         self.reads: list[str] = []
 
     async def available(self):
         return self._available
 
-    async def merges(self):
-        self.reads.append("merges")
-        return self._merges
+    async def merged_into_any(self, ids):
+        return [r for r in self._records.values() if r.merged_into in ids]
 
     async def read_entities(self, ids, entity_type=None):
         self.reads.append("read_entities")
-        return {i: self._records[i] for i in ids if i in self._records}
+        return {i: self._records[i] for i in ids if i in self._records
+                and (entity_type is None or self._records[i].type == entity_type)}
 
     async def mentions_per_entity(self):
         self.reads.append("mentions_per_entity")
@@ -91,7 +91,7 @@ async def test_a_public_document_without_the_store_has_no_mentions():
 
 async def test_without_the_store_the_list_is_empty_and_entities_are_not_found():
     entities = FakeEntities(available=False)
-    listed = await service.list_entities(entities, "person", "mentions", 0, 10)
+    listed = await service.list_entities(entities, FakeDocuments(), "person", "mentions", 0, 10)
     assert (listed.items, listed.total, listed.complete) == ([], 0, True)
     with pytest.raises(NotFoundError):
         await service.read_entity(entities, FakeDocuments(), A)
@@ -100,7 +100,7 @@ async def test_without_the_store_the_list_is_empty_and_entities_are_not_found():
 
 async def test_an_entity_without_public_mentions_is_hidden_from_list_and_reads():
     entities = FakeEntities(mentions={A: 2}, records=[entity(A), entity(B)])
-    listed = await service.list_entities(entities, "person", "mentions", 0, 10)
+    listed = await service.list_entities(entities, FakeDocuments(), "person", "mentions", 0, 10)
     assert [item.id for item in listed.items] == [A]
     for read in (service.read_entity(entities, FakeDocuments(), B),
                  service.entity_mentions(entities, FakeDocuments(), B, "year_asc", 0, 10)):
@@ -109,23 +109,33 @@ async def test_an_entity_without_public_mentions_is_hidden_from_list_and_reads()
 
 
 async def test_a_merged_entity_counts_for_its_target_and_answers_with_it():
-    entities = FakeEntities(mentions={A: 2, B: 1}, merges={B: A}, records=[entity(A), entity(B, merged_into=A)])
-    listed = await service.list_entities(entities, None, "mentions", 0, 10)
+    entities = FakeEntities(mentions={A: 2, B: 1}, records=[entity(A), entity(B, merged_into=A)])
+    listed = await service.list_entities(entities, FakeDocuments(), None, "mentions", 0, 10)
     assert [(item.id, item.mention_count) for item in listed.items] == [(A, 3)]
     detail = await service.read_entity(entities, FakeDocuments(), B)
     assert (detail.id, detail.merged_ids, detail.mention_count) == (A, [B], 3)
 
 
-def test_merge_chains_resolve_to_their_end_and_loops_terminate():
-    assert service.resolve({A: B, B: C}, A) == C
-    assert service.merged_into({A: B, B: C}, C) == [C, A, B]
-    assert service.resolve({A: B, B: A}, A) in {A, B}
-    assert service.resolve({}, A) == A
+async def resolved(records, ids):
+    return {k: v.id for k, v in (await service.resolve_entities(FakeEntities(records=records), ids)).items()}
 
 
-async def test_entities_in_a_merge_cycle_stay_listed_and_readable():
-    entities = FakeEntities(mentions={A: 2, B: 1}, merges={A: B, B: A},
-                            records=[entity(A, merged_into=B), entity(B, merged_into=A)])
-    listed = await service.list_entities(entities, None, "mentions", 0, 10)
-    assert {(item.id, item.mention_count) for item in listed.items} == {(A, 2), (B, 1)}
-    assert (await service.read_entity(entities, FakeDocuments(), A)).id == A
+async def test_merge_chains_resolve_while_their_targets_exist():
+    assert await resolved([entity(A, B), entity(B, C), entity(C)], [A, B, C]) == {A: C, B: C, C: C}
+    assert await resolved([entity(A, B)], [A]) == {A: A}  # missing target: the last existing entity
+    assert await resolved([entity(A, B), entity(B, A)], [A, B]) == {A: A, B: B}  # a loop: not merged
+    assert await resolved([], [A]) == {}
+
+
+async def test_a_chain_longer_than_the_limit_counts_as_not_merged():
+    chain = [UUID(int=100 + i) for i in range(service.MAX_MERGE_CHAIN + 2)]
+    records = [entity(e, nxt) for e, nxt in zip(chain, chain[1:])] + [entity(chain[-1])]
+    assert (await resolved(records, [chain[0]]))[chain[0]] == chain[0]
+    assert (await resolved(records, [chain[-3]]))[chain[-3]] == chain[-1]
+
+
+async def test_an_entity_merged_into_a_missing_one_keeps_its_mentions():
+    entities = FakeEntities(mentions={B: 2}, records=[entity(B, merged_into=A)])
+    listed = await service.list_entities(entities, FakeDocuments(), None, "mentions", 0, 10)
+    assert [(item.id, item.mention_count) for item in listed.items] == [(B, 2)]
+    assert (await service.read_entity(entities, FakeDocuments(), B)).id == B

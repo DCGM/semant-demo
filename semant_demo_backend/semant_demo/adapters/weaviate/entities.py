@@ -25,7 +25,7 @@ from uuid import UUID
 
 from weaviate import WeaviateAsyncClient
 from weaviate.classes.aggregate import GroupByAggregate
-from weaviate.classes.config import Configure, DataType, Property, Tokenization
+from weaviate.classes.config import DataType, Property, Tokenization
 from weaviate.classes.query import Filter, Metrics, Sort
 
 from semant_demo.adapters.weaviate.names import CollectionNames
@@ -106,17 +106,12 @@ def collection_properties(names: CollectionNames) -> dict[str, tuple[Property, .
 
 async def create_entity_collections(client: WeaviateAsyncClient, names: CollectionNames,
                                     only: Sequence[str] | None = None) -> None:
-    """Create the empty ``Entity`` and ``Mention`` collections (or those named in ``only``).
-
-    Without vectors. ``Entity`` indexes the null state, so merged entities (``mergedInto`` set)
-    are selected directly."""
+    """Create the empty ``Entity`` and ``Mention`` collections (or those named in ``only``), without
+    vectors."""
     for name, properties in collection_properties(names).items():
         if only is not None and name not in only:
             continue
-        null_state = name == names.entity_collection_name
-        await client.collections.create(
-            name, properties=list(properties),
-            inverted_index_config=Configure.inverted_index(index_null_state=null_state))
+        await client.collections.create(name, properties=list(properties))
 
 
 @dataclass(frozen=True)
@@ -276,11 +271,16 @@ class EntityRepository:
             found.update((record.id, record) for record in map(_entity, response.objects))
         return found
 
-    async def merges(self) -> dict[UUID, UUID]:
-        """Each merged entity's id -> the entity it was merged into (``mergedInto``)."""
-        objects = await fetch_all(self._entities(), filters=Filter.by_property("mergedInto").is_none(False),
-                                  page_size=READ_BATCH, return_properties=["mergedInto"])
-        return {UUID(str(o.uuid)): UUID(str(o.properties["mergedInto"])) for o in objects}
+    async def merged_into_any(self, target_ids: Sequence[UUID]) -> list[EntityRecord]:
+        """The entities whose ``mergedInto`` is one of ``target_ids``."""
+        found: list[EntityRecord] = []
+        ids = list(dict.fromkeys(target_ids))
+        for i in range(0, len(ids), READ_BATCH):
+            objects = await fetch_all(self._entities(),
+                                      filters=Filter.by_property("mergedInto").contains_any(ids[i:i + READ_BATCH]),
+                                      page_size=READ_BATCH)
+            found += map(_entity, objects)
+        return found
 
     async def mentions_per_entity(self) -> Groups:
         """Visible, currently linked mentions per entity id."""

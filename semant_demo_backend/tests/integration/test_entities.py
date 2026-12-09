@@ -13,7 +13,7 @@ from weaviate.classes.config import DataType, Property
 from weaviate.classes.data import DataObject
 from weaviate.classes.query import Filter
 
-from semant_demo.adapters.weaviate.entities import ENTITY_PROPERTIES, create_entity_collections
+from semant_demo.adapters.weaviate.entities import create_entity_collections
 from semant_demo.features.annotations.offsets import utf16_offset
 from semant_demo.maintenance import entity_schema
 
@@ -297,11 +297,12 @@ async def test_a_mention_lacking_its_location_is_left_out_not_failing_the_page(
     assert "Karel" not in {m["text"] for m in response.json()["items"]}
 
 
-async def test_the_schema_command_refuses_an_entity_collection_without_the_null_state_index(
-        without_entity_store, collection_names):
-    client, names = without_entity_store, collection_names
-    await client.collections.create("Entity", properties=list(ENTITY_PROPERTIES))
+async def test_an_entity_whose_documents_all_stopped_being_public_is_hidden_before_the_audit(
+        entity_store, api_client, collection_names):
+    documents = entity_store.collections.get(collection_names.document_collection_name)
+    await documents.data.update(uuid=LEDGER, properties={"public": False})
 
-    with pytest.raises(entity_schema.Refused, match="indexNullState"):
-        await entity_schema.update(client, names, apply=True)
-    assert not await client.collections.exists("Mention")
+    listed = (await api_client.get("/api/entities", params={"type": "person"})).json()
+    assert "Karel Havlíček" not in {r["name"] for r in listed["items"]}
+    assert (await api_client.get(f"/api/entities/{KAREL}")).status_code == 404
+    assert (await api_client.get(f"/api/entities/{KAREL}/mentions")).status_code == 404

@@ -475,7 +475,7 @@ stores get them from `entity_schema`
 ([DATA_MAINTENANCE](DATA_MAINTENANCE.md#entity-and-mention-collections-entity_schema-944)); a store
 without them reads as one without entities, and nothing creates them automatically.
 
-`Entity` — one identity (`index_null_state` on, so merged entities are selected directly):
+`Entity` — one identity:
 - `type` (`TEXT`, field, filterable) — `person` now; `location`, `organization`… later
 - `name` (`TEXT`) — preferred name; `aliases` (`TEXT[]`) — name variants for lookup (BM25)
 - `wikidataId`, `nkcrId`, `peoplegatorId` (`TEXT`, field, optional) — external identifiers; an
@@ -484,8 +484,9 @@ without them reads as one without entities, and nothing creates them automatical
 - `attributes` (`OBJECT`, optional: `birthYear`, `deathYear` `INT`) — from an external record;
   further nested properties need a schema change
 - `status` (`TEXT`, field) — `automatic` / `verified` (the identity as a whole)
-- `mergedInto` (`UUID`, optional) — after a merge the old id answers with the target (followed to
-  the end of the chain), and mentions still linked to the old id count for the target
+- `mergedInto` (`UUID`, optional) — after a merge the old id answers with the target (followed
+  while the target exists), and mentions still linked to the old id count for the target; a
+  chain that loops or is longer than 32 counts as not merged
 - `origin`, `runId`, `dataVersion` (`TEXT`, field) — the source / run that created it
 
 `Mention` — one located occurrence:
@@ -519,7 +520,9 @@ without them reads as one without entities, and nothing creates them automatical
 
 Reads (`/api/entities…`, `/api/documents/{id}/mentions`): public documents only. An entity is
 listed and readable only while it has a currently linked mention in a public document, so a name
-known only from restricted documents is not shown. Counts and summaries are grouped aggregates
+known only from restricted documents is not shown. Until the audit lowers stale flags, what is
+shown is also checked against `Documents.public` (counts and totals may then still include such
+mentions). Counts and summaries are grouped aggregates
 over `Mention`, computed on read (not stored on `Entity`). No copy is kept on `Chunks` or
 `Documents`: `Mention` is the single source.
 

@@ -34,7 +34,8 @@ class EntityListItem(BaseModel):
 class EntityList(BaseModel):
     items: list[EntityListItem]
     total: int
-    """Entities with a mention in a public document (of the requested type)."""
+    """Entities with a mention in a public document (of the requested type); until the import's
+    audit lowers stale flags, an upper bound (a page may be short)."""
     offset: int
     limit: int
     complete: bool
@@ -131,5 +132,8 @@ class MentionItem(BaseModel):
 class MentionPage(BaseModel):
     items: list[MentionItem]
     total: int
+    """Mentions flagged public. Until the import's audit lowers stale flags (#945) it may include
+    mentions of documents that are no longer public, which no page shows (a page may be short),
+    and rows that cannot be located (left out)."""
     offset: int
     limit: int
