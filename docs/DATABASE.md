@@ -438,7 +438,10 @@ The application never creates the collection; the migration does
 > then the Tag. Deleting a collection removes its chunk/document links, its tags, then its tenant (all its
 > spans at once), then the collection; the tenant counts as removed only when a lookup no
 > longer finds it. Done by the backend (`adapters/weaviate/writes.py`), not atomic: a failed
-> step keeps the completed deletions and is reported, and deleting again continues.
+> step keeps the completed deletions and is reported, and deleting again continues while the
+> collection still exists. The collection's SQL rows (attribute definitions, saved filters) are
+> deleted after it; the full order and what a failure leaves are in
+> [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#deletion-and-partial-failures).
 
 ### Legacy collection: `Span`
 

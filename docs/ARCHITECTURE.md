@@ -80,7 +80,7 @@ Kramerius metadata mirror (external PostgreSQL) is read only by maintenance comm
 | Tags and annotations (spans with provenance, derived text and vector) | Weaviate `Tag`; `Annotation`, one tenant per collection | annotation and suggestion services | [DATABASE](DATABASE.md#collection-annotation-multi-tenant-327), [ADR 0010](adr/0010-annotation-provenance-and-edit-versions.md), [ADR 0013](adr/0013-no-chunk-tag-references.md) |
 | Accounts, RAG answer feedback, the daily AI allowance ledger, AI suggestion run history, annotation tenant activity, collection attributes and their change records, saved selections, speech telemetry | SQL (`SQL_DB_URL`, SQLite `tasks.db` by default); tables created at startup, never altered by it | the owning feature's `adapters/sql/` module | [DATABASE](DATABASE.md#sqlite-schema) |
 | Page scans, layout files, thumbnails, manifests | files under `PAGE_ASSETS_DIR`, read-only to the application | offline `page_layout`/`page_import` commands | [PAGE_LAYOUT](PAGE_LAYOUT.md#page-asset-store-and-reads-541) |
-| Session token, chat conversations, recent searches, reader and speech preferences | browser storage, per user | frontend only; the server stores no conversation | [Frontend](#3-frontend-semant_demo_frontend), [CHAT](CHAT.md#conversations) |
+| Session token, chat conversations, recent searches, reader and speech preferences | browser storage, per user | frontend only; the server stores no conversation | [Frontend](#frontend-semant_demo_frontend), [CHAT](CHAT.md#conversations) |
 
 Fixture and test stores are separate: automated tests create disposable Weaviate and SQL
 stores, and the seeded local application has its own development store with fake AI
@@ -91,11 +91,11 @@ providers ([DEVELOPMENT.md](DEVELOPMENT.md#1-quick-start-the-seeded-local-applic
 | Directory | Contents |
 |---|---|
 | `semant_demo_backend/` | the FastAPI application (`semant_demo/`, [module map](#module-map)), its maintenance commands (`semant_demo/maintenance/`, [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)) and tests (`tests/`, `tests/integration/`) |
-| `semant_demo_frontend/` | the Vue/Quasar SPA ([Frontend](#3-frontend-semant_demo_frontend)); `src/generated/` is the generated API client |
+| `semant_demo_frontend/` | the Vue/Quasar SPA ([Frontend](#frontend-semant_demo_frontend)); `src/generated/` is the generated API client |
 | `data_tools/` | offline corpus tools run by maintainers: `embedder/` (chunk vectors) and `meta_data_enrichment/` (chunk classification) |
 | `deploy/` | Docker Compose stacks, Dockerfiles and environment templates ([deploy/README.md](../deploy/README.md)) |
-| `embedding_service/` | the former Gemma embedding service, not deployed ([below](#1-embedding-service-embedding_service)) |
-| `weaviate_utils/` | older standalone Weaviate scripts, some destructive ([below](#4-weaviate--utilities-repository-root-weaviate_utils)) |
+| `embedding_service/` | the former Gemma embedding service, not deployed ([below](#stores-services-and-maintenance)) |
+| `weaviate_utils/` | older standalone Weaviate scripts, some destructive ([below](#stores-services-and-maintenance)) |
 | `scripts/` | development and CI helpers: the throwaway test Weaviate, lock and dependency checks, the documentation link check |
 | `docs/` | the guides; `docs/adr/` the decisions, `docs/archive/` historical records |
 
@@ -141,7 +141,7 @@ backend `users/`, and request dependency providers in `routes/dependencies.py`. 
    and ids that do not pass are left out, never replaced. This does not prove that an id was
    in the original ranking or matches its text query.
 
-Details: [Authentication](#authentication-users), [Application resources](#application-resources-bootstrappy-routesdependenciespy).
+Details: [Authentication](#authentication), [Application resources](#application-resources-and-lifecycle).
 
 ### Retrieval
 
@@ -177,7 +177,7 @@ explicit exception to a results scope ([ADR 0006](adr/0006-context-and-text.md),
   instructions or authorization.
 - **The browser keeps answers in their context.** Collection, document, search and
   conversation state drops answers that arrive after its context changed; a change of user
-  clears user-scoped state ([Frontend](#3-frontend-semant_demo_frontend)).
+  clears user-scoped state ([Frontend](#frontend-semant_demo_frontend)).
 - **Writes report what happened.** A multi-step write (a span and its derived data, an upload's
   chunks and vectors) answers *partial* with the failed steps rather than success or a rollback
   ([ADR 0002](adr/0002-best-effort-writes.md)); concurrent annotation edits are detected by
@@ -234,7 +234,7 @@ them; frontend unit tests are under `semant_demo_frontend/test/unit/`.
 
 | Feature | Backend | Frontend | Contract | Tests to start with |
 |---|---|---|---|---|
-| Accounts and access | `users/`, `features/user_collections/access.py` | `features/auth/`, `app/session.ts`, `router/authGuard.ts` | [ADR 0007](adr/0007-access-and-collaboration.md), [Authentication](#authentication-users) | `test_auth/`, `test_user_collection_access.py`, `integration/test_access.py`; e2e `permissions`, `sessionRestore` |
+| Accounts and access | `users/`, `features/user_collections/access.py` | `features/auth/`, `app/session.ts`, `router/authGuard.ts` | [ADR 0007](adr/0007-access-and-collaboration.md), [Authentication](#authentication) | `test_auth/`, `test_user_collection_access.py`, `integration/test_access.py`; e2e `permissions`, `sessionRestore` |
 | Search and Explore | `features/search/`, `features/documents/criteria.py`, `adapters/weaviate/search.py`, `adapters/weaviate/criteria.py` | `features/search/`, `features/explore/` | [EXPLORATION](EXPLORATION.md), [SEARCH_FILTERS](SEARCH_FILTERS.md) | `test_search_service.py`, `test_search_criteria.py`, `integration/test_search.py`, `integration/test_document_search.py`; e2e `searchExplore` |
 | Corpus and result counts | `features/analytics/`, `adapters/weaviate/analytics.py` | `features/analytics/`, Explore Visualizations | [EXPLORATION](EXPLORATION.md#visualizations-and-counts) | `test_corpus_analytics.py`, `integration/test_corpus_analytics.py`, `integration/test_ranked_result_analytics.py`; e2e `corpusOverview`, `searchVisualizations` |
 | AI chats, RAG and summaries | `features/chat/`, `features/rag/`, `features/summarization/` | `features/chat/`, `features/rag/` | [CHAT](CHAT.md), [ADR 0012](adr/0012-contextual-chat.md) | `test_chat/`, `test_rag_routes.py`, `test_summarization/`; e2e `documentChat`, `searchChat`, `collectionChat` |
@@ -247,132 +247,28 @@ them; frontend unit tests are under `semant_demo_frontend/test/unit/`.
 | Document reader, pages and scans | `features/documents/`, `adapters/filesystem/page_assets.py` | `features/documents/` (`viewer/`, `scan/`, `correspondence/`, `workspace/`) | [DOCUMENT_READER](DOCUMENT_READER.md), [PAGE_LAYOUT](PAGE_LAYOUT.md), [ADR 0006](adr/0006-context-and-text.md) | `test_document_service.py`, `test_page_assets.py`, `integration/test_document_retrieval.py`; e2e `documentViewer`, `documentWorkspace`, `scanViewer` |
 | Right sidebar and language tools (translation, read aloud) | `features/translation/`, `features/tts/`, `adapters/tts/` | `app/sidebar/`, `features/languageTools/`, `features/translation/`, `features/tts/` | [RIGHT_SIDEBAR](RIGHT_SIDEBAR.md), [DOCUMENT_READER](DOCUMENT_READER.md#language-tools-in-the-reader), [AI_SERVICES](AI_SERVICES.md#speech-read-aloud) | `test_translation.py`, `test_tts.py`; e2e `sidebar`, `translation`, `readAloud` |
 | MCP endpoint | `mcp/` | — | [MCP](MCP.md) | `test_mcp.py`, `integration/test_mcp.py` |
-| Application shell, configuration and telemetry | `main.py`, `bootstrap.py`, `config.py`, `routes/`, `opentelemetry.py` | `app/`, `shared/`, `router/` | [Configuration](#configuration-configpy), [Application resources](#application-resources-bootstrappy-routesdependenciespy), [OBSERVABILITY](OBSERVABILITY.md) | `test_app/`, `test_config.py`; e2e `smoke`, `navigation` |
+| Application shell, configuration and telemetry | `main.py`, `bootstrap.py`, `config.py`, `routes/`, `opentelemetry.py` | `app/`, `shared/`, `router/` | [Configuration](#configuration), [Application resources](#application-resources-and-lifecycle), [OBSERVABILITY](OBSERVABILITY.md) | `test_app/`, `test_config.py`; e2e `smoke`, `navigation` |
 | Stores, ingestion and maintenance | `adapters/weaviate/`, `adapters/sql/`, `maintenance/` | — | [DATABASE](DATABASE.md), [DATA_MAINTENANCE](DATA_MAINTENANCE.md), [INGESTION_RUNBOOK](INGESTION_RUNBOOK.md), [DEPLOYMENT](DEPLOYMENT.md) | `integration/test_store_ownership.py`, `integration/test_partial_writes.py`, the command's own `test_<command>.py` |
 
-## Component Details
+## Backend (`semant_demo_backend/semant_demo/`)
 
-The sections below are the detailed reference of each component. They are being moved into
-the focused contracts the [feature map](#feature-map) links, one domain at a time
-([#962](https://github.com/DCGM/semant-demo/issues/962)); a section that has moved leaves a short
-summary and a link here.
+### Module map
 
-### 1. Embedding Service (`embedding_service/`)
+One application organized by feature ([ADR 0001](adr/0001-simple-feature-monolith.md)). Routes
+parse HTTP and call one service function; services check access and coordinate work; concrete
+storage and provider clients live in `adapters/` and are built by `bootstrap.py`. No service
+reaches a raw Weaviate or OpenAI client: SDK objects stay inside `adapters/`.
 
-The **former** embedding service: a FastAPI server wrapping `BAAI/bge-multilingual-gemma2` via `sentence-transformers`. It is no longer deployed. The deployed embedder is `Qwen/Qwen3-Embedding-0.6B` on vLLM (`deploy/docker-compose.embedder.yml`, #385), which the backend queries through an `openai` search vector (`configs/search_vectors_qwen.yaml`, the default; see [Search vectors](EXPLORATION.md#rank-once-then-read-by-id)). `configs/search_vectors_gemma.yaml` and `configs/annotation_vector_gemma.yaml` still target this service.
-
-| Endpoint | Input | Output |
-|---|---|---|
-| `POST /embed_query` | `{"query": "..."}` | `{"embedding": [float…]}` |
-| `POST /embed_documents` | `{"texts": ["...", ...]}` | `{"embeddings": [[float…], ...]}` |
-
-The query endpoint prepends an instruction prefix for asymmetric retrieval. Document embeddings use no prefix.
-
-### 2. Backend API (`semant_demo_backend/`)
-
-The main application server. Built with FastAPI, it handles:
-
-#### Module Map
-
-The backend is one application organized by feature ([ADR 0001](adr/0001-simple-feature-monolith.md)).
-Routes parse HTTP and call one service function; services check access and coordinate work;
-concrete storage and provider clients live in `adapters/` and are built by `bootstrap.py`.
-
-```text
-semant_demo_backend/semant_demo/
-  main.py                 create_app, router registration, lifespan, error mapping
-  bootstrap.py            AppResources: SQL engine, Weaviate repositories, providers (per app)
-  config.py               Config (read once from the environment or an explicit mapping)
-  opentelemetry.py        OTLP logs/traces/metrics (off unless OTEL_ENABLED), request logging middleware
-  core/errors.py          NotFoundError (404), InvalidRequestError (400), IncompleteWriteError (500)
-  core/outcomes.py        WriteResult, StepFailure, WriteOutcome (best-effort multi-write results, ADR 0002)
-  features/
-    user_collections/     routes, service, access (rights checks, ADR 0007), schemas (incl. CollectionChunk);
-                          every collection-scoped route is under /api/user_collections/{collection_id}/...;
-                          text_upload (private .txt documents into a collection: validation, CSV
-                          metadata, chunking, embedding, write order; #785, TEXT_UPLOAD.md)
-    documents/            routes, service, schemas (Document, DocumentChunk, DocumentViewChunk, ...):
-                          corpus reads (/api/document(s)/...; public documents, or any through an
-                          optional collection_id, #279: readable_document, asset_access) and the collection's
-                          document view (GET /api/user_collections/{collection_id}/documents/{document_id});
-                          positions (the chunk position calculator and word rule, #463);
-                          criteria (the shared search criteria: SearchCriteria, DocumentFilters,
-                          ChunkFilters, their validation and predicates, #526);
-                          pages (page manifest, page assets and the chunks of a page, #541;
-                          [PAGE_LAYOUT.md](PAGE_LAYOUT.md#page-asset-store-and-reads-541))
-    annotations/          tags and spans (routes, service, offsets, schemas incl. internal AnnotationChunk),
-                          derived annotation data (derivation, source, enrichment, backfill; #328, #463),
-                          AI suggestions (suggestions, suggestion_routes), span chat (span_chat, span_chat_routes),
-                          CSV export (export, #719)
-    attributes/           collection attributes (#331): routes, service (definitions, accepted assignments),
-                          schemas; the stored `<attribute id>:<value id>` form is annotations/attribute_codec (ADR 0011)
-    search/               routes, service, filters, schemas (incl. SearchResultChunk, SummaryRequestBase,
-                          PassageSearchRequest/Response: POST /api/search/passages, #605;
-                          PassageReadRequest/Response: .../passages/read, #611;
-                          DocumentSearchRequest/Response: POST /api/search/documents, #606, #607;
-                          DocumentReadRequest/Response: .../documents/read, #607);
-                          scoped (PassageRetriever, ResultsRetriever: retrieval limited to a
-                          checked scope, a search's results or a document, #930)
-    rag/                  routes, service (answer, explain, answer feedback), registry (BaseRag,
-                          class registration, YAML factory), schemas, pipelines/ (RagGenerator,
-                          IncrementalAdaptiveRagGenerator, xmartiAgentRag, TestRag), run_demo
-    summarization/        routes and service (question), base and templated (search summarizer),
-                          document (document summary prompt), schemas (SummaryLength, SummaryResponse)
-    chat/                 contextual sidebar chat (ADR 0012): routes, service, schemas (NDJSON events);
-                          document chat (#248) and Search chat (#245)
-    translation/          text translation (#349): routes (POST /api/translation), service (the text the page
-                          shows, one `translation` call; reads no document), prompts, schemas (target languages)
-    tts/                  read aloud (#350): routes (GET /api/tts/capabilities, POST /api/tts/segment, /text,
-                          /length), service (one segment per request: a document range read in the caller's
-                          scope or a supplied text; synthesized, metered and recorded, or only its text for the
-                          browser's own voice; the length for the estimate), segments (cutting, speech text),
-                          catalog (allowed models, voices, languages, prices; configs/tts_models.yaml), schemas
-    exports/              collection export (#656): routes (ticket, ZIP download), service (ExportRegistry,
-                          streamed ZIP of JSON), schemas; format in [EXPORT_FORMAT.md](EXPORT_FORMAT.md)
-    saved_selections/     saved research selections (#824): routes, service (collection-scoped live filters;
-                          creator and owner edit), schemas (LiveQuery: AnnotationFilters, sort, shown columns)
-    feedback/             app feedback: routes, service (feedback log, webhook), schemas
-    analytics/            corpus overview and ranked-result counts (#619): routes, service (counting and filter rules, overview cache), schemas
-    quota/                daily LLM allowances: principal (account or guest cookie), service
-                          (status, admission, settlement), routes (GET /api/quota), schemas
-  adapters/
-    weaviate/             one repository per concern: user_collections, documents, tags, spans,
-                          search, analytics (document aggregates); layout_anchors (the
-                          Chunks.layoutStart declaration, #541); criteria (Weaviate filters
-                          of the search criteria predicates); text_upload (the upload's inserts,
-                          readbacks and final collection link, #785); client, paging, writes (best-effort cascades),
-                          names (CollectionNames: configured Weaviate collection names)
-    filesystem/           page_assets (PageAssetStore: page scans, layout files, thumbnails and
-                          manifests under PAGE_ASSETS_DIR, #541)
-    sql/                  base (declarative Base), tables (create_tables), users (UserLookup), feedback,
-                          quota (QuotaLedger: daily allowance ledger), attributes (AttributeRepository: attribute
-                          definitions and assignment change records, #331), saved_selections
-                          (SavedSelectionRepository, #824), tts_events (speech telemetry, #350)
-    tts/openrouter.py     OpenRouter speech endpoint (raw audio; not a chat call, so not the LLM gateway)
-    embeddings/gemma.py   embedding service client
-    topicer/client.py     Topicer client
-    llm/                  the one gateway for backend LLM calls: models (tier catalog and
-                          feature policy), gateway (metered LangChain chat models, complete,
-                          stream, FeatureChat), usage (token/cost records)
-  mcp/                    public read-only MCP endpoint at /mcp (#635, [MCP.md](MCP.md)): server (seven tools
-                          adapting the search and document services as an anonymous user; mount, lifespan),
-                          schemas (the tools' citation-oriented answers); off unless MCP_ENABLED
-  routes/                 dependencies.py (DI from AppResources), streaming.py (streamed AI replies,
-                          closed and settled however the response ends), router registration
-  configs/                YAML: llm_models, tts_models, search_summarizer, document_summarizer, search_filters, rag/ (RAG configurations)
-  users/                  FastAPI Users: model, manager, auth routers, schemas; routes (user search)
-  maintenance/            metadata_sync (reviewed report and apply, or single-pass sync),
-                          document_cleanup (audit, then gated delete of documents without chunks),
-                          chunk_year, chunk_titles (generated chunk titles through the LLM gateway, #575),
-                          chunk_summary_schema and chunk_summaries (documents' chunk-value
-                          summaries, #529), classification_provenance_schema (chunks' classification
-                          status, #590), import_status (read-only per-stage coverage of an import's documents, #884),
-                          db_benchmark (read-only Weaviate inventory and query benchmark, #374),
-                          page_order (read-only export of documents' ordered page lists from the Kramerius mirror, #571),
-                          page_layout (offline PAGE XML -> page layout files and chunk-start anchors, #540;
-                          [PAGE_LAYOUT.md](PAGE_LAYOUT.md)),
-                          page_import (existing-corpus page assets and chunk anchors, #542)
-```
+| Package | Holds |
+|---|---|
+| `main.py`, `bootstrap.py`, `config.py`, `routes/` | the app factory and lifespan, application resources, configuration, dependency providers and the streamed-reply helper (closed and settled however the response ends) |
+| `core/` | the shared errors (`NotFoundError` 404, `InvalidRequestError` 400, `IncompleteWriteError` 500) and the partial-write outcomes of ADR 0002 |
+| `features/<feature>/` | each feature's routes, service, schemas and rules; the [feature map](#feature-map) names their contracts |
+| `adapters/` | `weaviate/` (one repository per concern, best-effort write cascades, configured collection names), `sql/` (tables and repositories), `filesystem/` (the page asset store), `llm/` (the one LLM gateway), `embeddings/`, `topicer/`, `tts/` |
+| `users/` | accounts and authentication (FastAPI Users) |
+| `mcp/` | the public read-only MCP endpoint ([MCP.md](MCP.md)) |
+| `configs/` | YAML for models, prompts, search filters, vectors and RAG configurations |
+| `maintenance/` | operator commands ([DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)) |
 
 ```mermaid
 flowchart LR
@@ -396,136 +292,65 @@ Documents' `read_chunks_in_collection` for access and chunk data instead of a ne
 read. No service reaches
 a raw Weaviate or OpenAI client: SDK objects stay inside `adapters/`.
 
-#### Configuration (`config.py`)
+### Configuration
 
-A `Config` class that reads settings once, at construction, from the process environment or from an explicit mapping (`Config(environ={...})`, used by tests). `create_app(config)` stores it on `app.state.config`; routes and bootstrap read it through the `get_config` dependency. The process-wide `config` instance is only the entry-point configuration: `semant_demo.main:app`, `run.py` and the standalone scripts (`create_default_configurations.py`, `features/rag/run_demo.py`) read it; application code uses the app's `Config`. Key groups:
+`Config` (`config.py`) reads every setting once, at construction, from the process environment
+or from an explicit mapping (`Config(environ={...})`, as tests do). `create_app(config)` keeps
+it on `app.state.config`, and code reads it through the `get_config` dependency, never from the
+process environment later. The process-wide `config` instance is only for entry points
+(`semant_demo.main:app`, `run.py`, standalone scripts). Where the settings are documented:
 
-- **Weaviate connection** — host, REST port, gRPC port
-- **LLM providers** — `OPENAI_API_KEY` / `OPENAI_API_URL` (any OpenAI-compatible endpoint, OpenRouter by default), `OLLAMA_URLS` (only the first is used), `GOOGLE_API_KEY`, and `LLM_MODELS_CONFIG`, the tier catalog ([AI_SERVICES](AI_SERVICES.md#providers-and-tiers)). There are no per-feature model settings.
-- **Application** — port, CORS origin, static file path, `LOG_LEVEL`, `PAGE_ASSETS_DIR` (page asset store, #541)
-- **Observability** — `OTEL_ENABLED` (default off) and the `OTEL_*` / `DEPLOYMENT_ENVIRONMENT` export settings; see [OBSERVABILITY.md](OBSERVABILITY.md)
-- **Database** — `SQL_DB_URL` (default `sqlite+aiosqlite:///tasks.db`, relative to the working directory) for user accounts and RAG answer feedback (the file name `tasks.db` is historical; deployments keep it in a mounted host directory together with its rollback journal, so it is kept)
-- **Auth** — `JWT_SECRET` (override in production with a long random string); tokens are valid for 7 days (`users/auth.py`)
-- **Passage search** — `SEARCH_PASSAGES_LIMIT` (1000, at most 9999: a search ranks one more, within Weaviate's `QUERY_MAXIMUM_RESULTS` of 10000): the most ranked passages one search retrieves ([EXPLORATION](EXPLORATION.md#rank-once-then-read-by-id))
-- **Document search by text** — `SEARCH_DOCUMENTS_METADATA_LIMIT` (1000) and `SEARCH_DOCUMENTS_CHUNK_LIMIT` (2000), each at most 9999 for the same reason: the most metadata matches, and the most chunks ranked to find the documents matching by text, one text-query document search retrieves (#607, [EXPLORATION](EXPLORATION.md#documents))
-- **Document chat** — `DOCUMENT_CHAT_WHOLE_MAX_CHUNKS` (100, 0 to 200), `DOCUMENT_CHAT_EVIDENCE_TOKENS` (10000, 1000 to 40000) and `DOCUMENT_CHAT_HISTORY_TOKENS` (8000, 0 to 40000): when a document is sent whole, how many tokens of passages are chosen for a question otherwise, and the history budget ([CHAT](CHAT.md#document-chat), #843)
-- **Search vectors** — `SEARCH_VECTORS_CONFIG` (the configured Weaviate named vectors and their query embedding; [EXPLORATION](EXPLORATION.md#rank-once-then-read-by-id)) and `EMBEDDING_API_KEY` (bearer key of OpenAI-compatible embedding endpoints; empty sends none); `EMBEDDING_SERVICE_HOST` / `_PORT` locate the embedding service
-- **RAG** — config directory path
-- **Annotation vector** — `ANNOTATION_VECTOR_CONFIG` (default `configs/annotation_vector_qwen.yaml`, empty: none): the contextual vector of span annotations ([below](COLLECTIONS_AND_ANNOTATIONS.md#derived-data-and-revisions))
-- **Annotation tenants** — `ANNOTATION_TENANT_TOUCH_SECONDS` (60), `ANNOTATION_TENANT_IDLE_SECONDS` (3600) and `ANNOTATION_TENANT_DEACTIVATION_ENABLED` (false) for the recorded tenant use and the idle deactivation ([below](COLLECTIONS_AND_ANNOTATIONS.md#storage-one-tenant-per-collection))
-- **AI assistance** — `TOPICER_URL` / `TOPICER_CONFIG_NAME` / `TOPICER_TIMEOUT` for the external Topicer span-proposal service, `TOPICER_MAX_CHUNKS_PER_TAG` (40) and `TOPICER_RESERVE_USD_PER_CHUNK` ($0.005) for its per-tag limit and daily-allowance reservations ([AI_SERVICES](AI_SERVICES.md#daily-allowance)); `SPAN_CHAT_TEMPERATURE`, `SPAN_CHAT_MAX_TOKENS`, `SPAN_CHAT_CONTEXT_CHARS`, `SPAN_CHAT_HISTORY_LIMIT` for the "discuss this span" chat (its model is the `span_chat` tier)
+- every variable with its default: [DEPLOYMENT.md](DEPLOYMENT.md#environment-variables-reference);
+- what a feature setting means: that feature's guide, linked from the table;
+- prompts, model tiers, prices, filters and vectors: the YAML files in `configs/`, which are
+  the source of their values.
 
-#### Application resources (`bootstrap.py`, `routes/dependencies.py`)
+### Application resources and lifecycle
 
-`bootstrap.AppResources` holds the application-scoped resources of one running app. The lifespan creates it, stores it on `app.state.resources`, and closes it at shutdown. At startup it opens the one Weaviate client of the app (`adapters/weaviate/client.connect_weaviate`, which also checks readiness); startup fails if Weaviate cannot be reached. `create_app(config, weaviate_connector=...)` replaces the connector in tests. The dependency functions in `routes/dependencies.py` read from it:
+`bootstrap.AppResources` holds everything with a lifetime longer than a request: the SQL engine
+and session factory, the one Weaviate client and its repositories, the LLM gateway, provider
+clients, the quota ledger and the RAG registry. The lifespan creates it, keeps it on
+`app.state.resources` and closes it at shutdown; `routes/dependencies.py` hands its parts to
+routes. A request that needs them while the lifespan is not running gets 503. Database sessions
+are per request; the summarizers are built on first use.
 
-| Dependency | Manages | Lifetime |
-|---|---|---|
-| `get_config()` | The app's `Config` | App lifetime |
-| `get_async_session()` | Database sessions for individual requests | Per-request |
-| `get_user_lookup()` | SQL user lookups (`adapters/sql/users.UserLookup`) on a request session | Per-request |
-| `get_documents()`, `get_tags()`, `get_user_collections()` | Weaviate repositories (`adapters/weaviate/`) | Startup → shutdown |
-| `get_annotation_store()` | The repositories the Annotations service uses (collections, tags, spans, documents), the tenant activity record (`adapters/sql/tenant_activity.TenantActivity`) and the annotation enrichment decided at startup (`AppResources.annotation_enrichment`, #328) | Startup → shutdown |
-| `get_corpus_analytics()`, `get_corpus_overview_cache()` | Document and included-passage aggregates (`adapters/weaviate/analytics.py`); the app's last corpus overview | Startup → shutdown |
-| `get_search_backends()` | Search adapter, collection/tag repositories and the configured search vectors (each with its query embedder) for the search service and RAG retrieval | Startup → shutdown |
-| `get_search_vectors()` | The configured search vectors (`features/search/vectors.SearchVectors`) | Startup → shutdown |
-| `get_topicer()`, `get_span_chat()` | Topicer client; the span chat's `FeatureChat` | Startup → shutdown |
-| `get_llm()` | The `LlmGateway` (model tiers, metered chat models) | Startup → shutdown |
-| `get_quota_ledger()`, `get_quota_policy()` | The daily LLM allowance ledger (`adapters/sql/quota.QuotaLedger`, short transactions of its own) and the allowance settings | Startup → shutdown |
-| `get_summarizer()` | Search result summarization engine | First access → shutdown |
-| `get_document_summarizer()` | Whole-document summarization engine (#249) | First access → shutdown |
-| `get_rag_registry()` | Configured RAG instances | Startup → shutdown |
+- **Startup.** Building the resources contacts nothing, but an invalid model catalog or
+  quota settings fail startup. Missing SQL tables are created (`create_tables` never drops or
+  alters an existing table; schema changes are operator migrations). The Weaviate client is
+  opened and checked for readiness, and startup fails without it. Store capabilities that
+  vary between stores (the annotation enrichment properties, for example) are detected here
+  once. RAG configurations are loaded; one naming an unknown model or an unpermitted tier is
+  skipped with an error log.
+- **Shutdown,** also after a failed startup, closes the Weaviate client, disposes of the
+  engine and drops cached resources, so the same app can be started again.
+- **No connections without a lifespan.** `create_app()` and `app.openapi()` contact no store
+  or provider; `export_openapi.py` relies on this, and tests replace the Weaviate connector
+  through `create_app(config, weaviate_connector=...)`. With `OTEL_ENABLED`, `create_app()`
+  also installs process-wide telemetry providers, so a process should create one such app
+  ([OBSERVABILITY.md](OBSERVABILITY.md)).
 
-Requests that need these resources while the lifespan is not running get HTTP 503.
+### Authentication
 
-**Example** (the route only parses HTTP; the service checks access before any read):
-```python
-@exp_router.get("/api/user_collections/{collection_id}/documents/{document_id}", response_model=DocumentDetail)
-async def fetch_collection_document(collection_id: str, document_id: str,
-                                    documents: DocumentRepository = Depends(get_documents),
-                                    collections: UserCollectionRepository = Depends(get_user_collections),
-                                    current_user: User = Depends(current_active_user)) -> DocumentDetail:
-    return await service.read_chunks_in_collection(documents, collections, current_user, document_id, collection_id)
-```
+Accounts are FastAPI Users records in SQL, with JWT bearer tokens valid for 7 days; login
+accepts an email or a username (`users/manager.py`). The token secret is `JWT_SECRET`, which
+must be overridden outside local development; signed page-asset URLs and speech fingerprints
+use keys derived from it. Logout is local: the server keeps no session to revoke (#319).
 
-#### Application Startup & Shutdown
+Routes authenticate; services authorize ([ADR 0007](adr/0007-access-and-collaboration.md)):
 
-The FastAPI `@asynccontextmanager` lifespan handler orchestrates:
+- `current_active_user` (401 without a valid token) guards collection, tag, annotation, AI
+  suggestion, span chat, collection-scoped document reads and user search.
+- `current_active_optional_user` (`None` for a guest) serves the public corpus reads, search,
+  analytics, the chats and RAG, translation and speech. Without a collection these cover
+  public documents only, for signed-in users too; with a `collection_id`, a restricted or
+  access-unknown document is read through a collection the user can read. The MCP tools call
+  the same services as a guest.
+- Rights within a collection are the services' (`features/user_collections/access.py`;
+  [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#rights)). AI calls of guests
+  and accounts alike are admitted against the caller's daily allowance
+  ([AI_SERVICES](AI_SERVICES.md#daily-allowance)).
 
-1. **Startup** (`main.py` lifespan):
-   - Create `AppResources` (SQLAlchemy engine and session factory, provider clients and the LLM gateway; nothing external is contacted; an invalid tier catalog or invalid quota settings fail startup)
-   - Create missing SQL tables (`user`, `rag_user_feedback`, `llm_quota_day`, `llm_quota_operation`, `llm_quota_call`, `tts_segment_event` and the others of `adapters/sql/tables.py`; `adapters/sql/tables.create_tables` never drops or alters existing tables)
-   - Open the Weaviate client and build the repositories (startup fails if Weaviate is not ready)
-   - Load RAG configurations from YAML and instantiate RAG engines via `rag_factory()` (each gets its chat models from the gateway; a configuration naming a model or an unpermitted tier is skipped with an error log)
-
-2. **Request handling** — dependency injection provides fresh database sessions and reuses long-lived connections (Weaviate, summarizer)
-
-3. **Shutdown** (also after a failed startup):
-   - `AppResources.close()` closes the Weaviate client if one was opened, disposes of the database engine, and drops cached resources, so the same app can be started again.
-   - When telemetry is enabled, the providers are flushed and the instrumentation removed.
-
-`create_app()` and `app.openapi()` do not connect to Weaviate, SQL, or AI providers; `export_openapi.py` relies on this. With `OTEL_ENABLED=true`, `create_app()` also sets up the process-wide OpenTelemetry providers and exporters (export runs in the background; an unreachable collector does not fail requests), so a process should create one such app.
-
-#### Authentication (`users/`)
-
-User accounts are managed with [FastAPI Users](https://fastapi-users.github.io/fastapi-users/) using JWT Bearer tokens. User records are stored in the SQL database at `SQL_DB_URL` (SQLite by default), next to the RAG feedback table.
-
-| Module | Responsibility |
-|---|---|
-| `users/models.py` | SQLAlchemy `User` table (on `adapters/sql/base.Base`) — UUID PK, email, hashed password, active/superuser/verified flags, plus `username` (unique, indexed), `name`, `institution` |
-| `users/schemas.py` | Pydantic `UserRead` / `UserCreate` / `UserUpdate` schemas (all include the extra fields as optional) |
-| `users/manager.py` | `UserManager` — overrides `authenticate()` to accept **email or username** at login; lifecycle hooks (`on_after_register`, etc.) |
-| `users/auth.py` | JWT strategy, `FastAPIUsers` instance, exported routers; exports `current_active_user` (mandatory) and `current_active_optional_user` (optional) dependency shortcuts |
-| `users/routes.py` | `GET /api/users/search` (signed-in users; username substring of at least 3 characters, at most 4 matches) through `adapters/sql/users.UserLookup` |
-
-**API endpoints:**
-
-| Method | Path | Description |
-|---|---|---|
-| `POST` | `/api/auth/register` | Create a new account (email, password, username, name, institution) |
-| `POST` | `/api/auth/jwt/login` | Login with **email or username** — returns `access_token` |
-| `POST` | `/api/auth/jwt/logout` | Logout (client discards token) |
-| `GET` | `/api/users/me` | Current user info (requires Bearer token) |
-| `PATCH` | `/api/users/me` | Update current user (email / password / name / institution) |
-| `GET` | `/api/users/search?q=` | Find users by username substring (for sharing a collection) |
-
-**Route-level authentication:**
-
-Routes authenticate; services authorize ([ADR 0007](adr/0007-access-and-collaboration.md)). Two dependencies are used:
-
-| Dependency | Behaviour | Applied to |
-|---|---|---|
-| `current_active_user` | Mandatory — returns `401` if no valid token | Collection, tag, span, AI suggestion, span chat, collection-scoped document reads, user search |
-| `current_active_optional_user` | Optional — `None` when unauthenticated | Public corpus reads and search, RAG, summaries (these services refuse collection- or tag-scoped requests from anonymous users) |
-
-Resource rights (owner, shared user) are checked by the feature services through
-`features/user_collections/access.py`: shared users may read and annotate (spans, tag definitions)
-but not change membership, metadata or sharing. There is no administrator bypass; the one
-admin-only action is changing a collection's owner
-(`PATCH /api/user_collections/{collection_id}/owner`, `require_admin`, `is_superuser`). Public corpus reads (`GET /api/document/{id}`,
-`/api/documents/browse` without a collection, `/api/documents/{id}/chunks/count`,
-`/api/documents/{id}/chunks/{chunk_id}/window` and `/adjacent` (a bounded passage around a
-chunk and its extension), search
-without collection and tags, the corpus overview `/api/analytics/corpus/overview`,
-`/api/analytics/corpus/distributions` and `/corpus/library-years` without a collection, and
-`/api/analytics/results/distributions` without a collection) need no login, and so do the seven
-read-only tools of the MCP endpoint `/mcp`, which call the same services anonymously
-([MCP.md](MCP.md), off unless `MCP_ENABLED`). Without a collection, all of these cover public
-documents only (`Documents.public` true), for signed-in users too; the document reads, page
-manifest and page chunks take an optional `collection_id` through which a restricted or unknown
-document of that collection is read, and the manifest then gives signed asset URLs, valid while
-the user can read the collection and it holds the document
-([ADR 0007](adr/0007-access-and-collaboration.md#corpus-document-rights-279-decided-2026-11-18), #279).
-Documents a collection owner uploads as text (`POST /api/user_collections/{id}/text_documents`,
-[TEXT_UPLOAD.md](TEXT_UPLOAD.md), #785) are created private (`public` false) and text-only: their
-chunks have no page fields, which every chunk projection therefore leaves optional.
-The asset URLs are signed with a key derived from `JWT_SECRET`. RAG and
-`/api/question` are public too and call LLM providers with client-supplied text, within the
-caller's daily AI allowance (guest or account, [AI_SERVICES](AI_SERVICES.md#daily-allowance)).
-
-The JWT secret is configured via the `JWT_SECRET` environment variable (default is a placeholder — **must be overridden in production**).
-
-#### Search, Explore and counts (`features/search/`, `features/analytics/`)
+### Search, Explore and counts (`features/search/`, `features/analytics/`)
 
 Search, document browsing, Analytics and the MCP tools share one definition of what is
 filtered, `SearchCriteria` (`features/documents/criteria.py`). A search with a text query
@@ -539,7 +364,7 @@ The contract (views, results modes, retrieval and ranking, counted populations, 
 measured Weaviate behaviour behind them) is [EXPLORATION.md](EXPLORATION.md); the configured
 filters and exactly how each filter matches are in [SEARCH_FILTERS.md](SEARCH_FILTERS.md).
 
-#### AI features (`features/chat/`, `features/rag/`, `features/summarization/`, `features/translation/`, `features/tts/`, `features/quota/`, `adapters/llm/`)
+### AI features (`features/chat/`, `features/rag/`, `features/summarization/`, `features/translation/`, `features/tts/`, `features/quota/`, `adapters/llm/`)
 
 Every backend-owned model call goes through one LLM gateway (`adapters/llm/`) with tiers chosen
 by the server per feature. AI work is metered in bounded operations, each admitted against the
@@ -552,7 +377,7 @@ their scopes, strategies, citations and RAG pipelines; [AI_SERVICES.md](AI_SERVI
 providers, the gateway and its limits, the daily allowance, cost accounting, search summaries,
 the question endpoint, translation and speech.
 
-#### Collections and annotations (`features/user_collections/`, `features/annotations/`, `features/attributes/`, `features/saved_selections/`, `features/exports/`)
+### Collections and annotations (`features/user_collections/`, `features/annotations/`, `features/attributes/`, `features/saved_selections/`, `features/exports/`)
 
 Collection services check rights themselves (owner, shared user; outsiders get 404). Annotations
 are spans of canonical text in UTF-16 offsets on their anchor chunk, stored in one Weaviate
@@ -564,29 +389,16 @@ refuses rather than truncates what it cannot read completely. Contract:
 [COLLECTIONS_AND_ANNOTATIONS.md](COLLECTIONS_AND_ANNOTATIONS.md); both export formats and how
 they are produced: [EXPORT_FORMAT.md](EXPORT_FORMAT.md).
 
-### 3. Frontend (`semant_demo_frontend/`)
+## Frontend (`semant_demo_frontend/`)
 
-Vue 3 + Quasar 2 SPA with TypeScript. Code is grouped by feature under `src/features/`:
-each feature owns its pages, components, Pinia stores, composables and repository wrappers
-over the generated client. `app/` is the application shell (main layout, right sidebar, session
-scope, about and not-found pages), `shared/` holds code without a feature owner (`api/`,
-`ui/` buttons and error display, notifications, write outcomes, pagination, color picker,
-`searchHistory/`: recent searches kept in the browser for a search input (#558; list,
-storage and validation in `history.ts`, the input's dropdown state and keys in
-`useSearchHistory`, the list in `SearchHistoryDropdown`; one `localStorage` key per
-signed-in user and one for signed-out use, never merged, kept after sign-out, at most 50
-entries of which 10 are shown, the query saved as typed and not saved over 1000 characters,
-stored entries validated when read and shown as plain text; opened on focus or click the list shows the whole recent history, only typing narrows it (the input may still hold the last query); the module never reads the
-criteria: a search input's `HistoryCriteria` validates them and compares them by key; the
-stored list names its own format (`version`) and its criteria's (`criteriaVersion`, the
-input's), and every write stores the current ones; older criteria are converted or left out
-by the input; a list of a newer format is neither read nor written over, and the dropdown asks
-the user to reload the page or, when that does not help (e.g. after a rollback), to clear it),
-`visualization/VegaChart.vue`: draws a Vega-Lite or Vega specification with vega-embed,
-loaded on demand, fitted to its container width and disposed of on unmount; each redraw is
-made in a detached element and only the newest is shown, so overlapping redraws cannot
-overwrite one another),
-and `router/` the routes, the sign-in guard and the kept-alive pages (`keptPages.ts`: Search and Chat stay alive while a document opened from them is shown, with their scroll position and their last URL, `keptLocation`, which the drawer and the document view's back link use, so they return to the same search, #605).
+Vue 3 + Quasar 2 SPA in TypeScript. Code is grouped by feature under `src/features/`: each
+feature owns its pages, components, Pinia stores, composables and repository wrappers over the
+generated client. `app/` is the shell (main layout, right sidebar, session scope), `router/` the
+routes, the sign-in guard and the kept-alive pages (Search and Chat stay alive while a document
+opened from them is shown, #605), and `shared/` the code without a feature owner: the API
+transport, buttons and error display, write outcomes, recent-search history
+([EXPLORATION](EXPLORATION.md#views-and-interaction)) and `visualization/VegaChart.vue`, which
+loads vega-embed on demand and shows only the newest of overlapping redraws.
 
 | Feature | Contents |
 |---|---|
@@ -632,39 +444,60 @@ loading, dialogs).
 | `/documents/:did` | `documents/workspace/PublicDocumentPage` | The public document view, read-only, no sign-in for a public document ([DOCUMENT_READER.md](DOCUMENT_READER.md#two-views)) |
 | `/preview/scan/:did` | `documents/scan/ScanPreviewPage` | The scan viewer on its own, the harness of its browser tests, only in builds with `SEMANT_PREVIEW_ROUTES=1` (dev server, browser tests; `router/previewRoutes.ts`) |
 
-All network calls go through `src/shared/api`: one backend origin (`BACKEND_URL`), one bearer-token source, credentials (cookies) on every request, the OpenAPI-generated TypeScript client (`src/generated/`, via `useApi()`, used directly or through a feature's repository wrapper) and `postNdjson()` for the NDJSON streams (span suggestions, span discussion), which sends the same token and turns a refused request into an `ApiError` with the backend's `detail`. There is no other HTTP client. Some reads are cached with TanStack Vue Query (#630; a trial, so far the Search page's search vectors, #631, and collection statistics, #632): one client (`shared/query.ts`, registered by `boot/query.ts`) with no retries, no refetch on focus or reconnect, no polling, and requests sent also while the browser reports being offline (a paused request would never settle); the query function still calls `useApi()`, and keys and composables stay in the feature (`features/search/useSearchVectors.ts`: one answer per tab until a reload; the kept-alive Search page asks once, as before; `useSearchFilters.ts` likewise for the configured search filters, which the collection passage charts read (#807). `features/user_collections/useCollectionStats.ts`: keyed by user and collection, asked once the collection has loaded and again on every visit to the Overview tab, its only page, so writes made elsewhere, also by other members, show without invalidation; a deleted collection's entry is removed). On every change of user, signing in from no user included, `forgetUserQueries` (`shared/query.ts`, called from `app/session.ts`) treats every query not marked `meta: SHARED_QUERY` (configuration that is the same for everyone) as user-scoped. It drops those nobody shows, with answers still under way, and resets those still shown: they lose the old answer at once and are asked again under the new session. Finished mutations are dropped too. A query whose answer depends on the user builds its key reactively from `userScopedKey(userId, …)`, so a page kept open through an account switch asks under the new key. State that belongs to a context (collection, document, search, conversation) drops answers that arrive after the context changed (`createContextGuard`/`createScope`); signing out, an expired session or another account clears user-scoped stores (`app/session.ts`) and page state that belongs to the user (account dialog, chat conversation, search results of their collections), and a 401 answer to a request sent with the current token signs the user out locally (expired or revoked session). Availability is not authentication: only a 401 (or an explicit sign-out) ends a session; network errors and 5xx answers never change a verified session's identity, navigation, route, token or user data, the failed operation reports its error. A stored session whose account cannot be read on page load (server unreachable or failing) *awaits verification* (`userStore.awaitingVerification`/`restoreFailed`): neither signed-in nor signed-out navigation, no user data, a layout banner with Retry and Sign out (which ends it locally without a server request), and retries when the tab regains focus or the browser is back online (no polling). A protected link opened meanwhile waits on `/session-pending?redirect=…` and opens once the session is verified; it goes to search if the session ends there or another account's token arrives. A sign-in whose account cannot be read afterwards is dropped and reported as a server problem, not as wrong credentials. Open tabs follow each other through the `auth_token` storage event: a sign-out or another account's token ends the session in every tab, a new token of the same user (signed in again; renewal, #319) keeps it. Ending a session (logout, 401) removes the stored token only while it is still that session's; a restore that fails for another reason ends nothing, the session awaits verification, so a newer token stored by another tab meanwhile survives and is adopted. Only the session is cleared, never other localStorage preferences. Signing out ends the local session at once (token, user and user-scoped state), before and whatever the server answers; the server logout is then sent best effort with the old token named explicitly, so a hanging request never keeps the old session on screen and a late answer cannot touch a newer session. When that request fails the user is told the server did not confirm it (the JWT logout revokes nothing anyway; revocation is #319). The `/collections` routes need a signed-in user (`meta.requiresAuth`, `router/authGuard.ts`): a direct link waits for a stored session to be restored, otherwise goes to search, and signing out on such a route leaves it. The navigation drawer follows the session (Collections, Settings — the account dialog — and Sign out when signed in; Log in and Register otherwise). Back links (`shared/ui/BackLink`, a small text link above the page title, #479: collection workspace → collection list, document view → collection documents or annotations) go to a fixed parent route rather than browser history and never change drawer state; drawer collapse uses the separate neutral `MiniStateButton`. These are UI conveniences; the backend authorizes every request. The app-level right sidebar (`app/sidebar/`) hosts page tools such as the search summary, the document context of a search result and the sources of a chat answer; see [RIGHT_SIDEBAR.md](RIGHT_SIDEBAR.md). Owner-only collection controls are hidden for shared users (`features/user_collections/permissions.ts`, mirroring the backend rules).
+### Transport and caching
 
-### 4. Weaviate + Utilities (repository root `weaviate_utils/`)
+- **One transport.** Every call goes through `src/shared/api`: one backend origin
+  (`BACKEND_URL`), one bearer-token source, credentials on every request, the generated client
+  (`src/generated/`, through `useApi()`) and `postNdjson()` for NDJSON streams, which turns a
+  refused request into an `ApiError` with the backend's `detail`. There is no other HTTP client.
+- **Late answers are dropped.** State that belongs to a context (collection, document, search,
+  conversation) ignores answers that arrive after the context changed
+  (`createContextGuard`, `createScope`).
+- **Query cache** (TanStack Vue Query, #630, a trial: search vectors, configured search
+  filters, collection statistics). One client (`shared/query.ts`) with no retries, no refetch
+  on focus or reconnect, no polling, and requests sent also while the browser reports being
+  offline. Keys and composables stay in the feature. Every query not marked
+  `meta: SHARED_QUERY` is user-scoped: on any change of user, `forgetUserQueries` drops those
+  not shown and resets those shown, so they never show the old user's answer; a user-dependent
+  key is built reactively with `userScopedKey`.
 
-Weaviate runs via Docker Compose with persistent storage. Standalone maintenance scripts (not
-part of the backend package; several delete or rewrite data — check the endpoint first, see
-[DATA_MAINTENANCE.md](DATA_MAINTENANCE.md)):
+### Session
 
-| Script | Purpose |
-|---|---|
-| `inspect_chunks.py` | Dump chunks (pretty or JSON) |
-| `inspect_documents.py` | Dump documents (pretty or JSON) |
-| `inspect_all.py` | Inspect all collections |
+- **Only a 401 ends a session.** A 401 to a request sent with the current token, or an
+  explicit sign-out, ends it; network errors and 5xx answers never change a verified session's
+  identity, route, token or user data, and the failed operation reports its error.
+- **Ending a session** clears the token (only while it is still that session's), the user,
+  user-scoped stores and page state (`app/session.ts`), never other browser preferences.
+  Sign-out does this locally first, then sends the server logout best effort with the old
+  token named, so a hanging or late answer cannot touch a newer session; a failed logout is
+  reported (it revokes nothing anyway, #319).
+- **Awaiting verification.** A stored session whose account cannot be read on page load
+  (server unreachable or failing) is neither signed in nor signed out: no user data, a banner
+  with Retry and Sign out, retries on focus or when the browser is back online. A protected
+  link opened meanwhile waits on `/session-pending` and opens once the session is verified. A
+  sign-in whose account cannot be read afterwards is reported as a server problem, not as
+  wrong credentials.
+- **Tabs follow each other** through the `auth_token` storage event: a sign-out or another
+  account's token ends the session in every tab; a new token of the same user keeps it.
+- **Guards are conveniences.** `/collections` routes need a signed-in user
+  (`router/authGuard.ts`); owner-only controls are hidden for shared users
+  (`permissions.ts`); back links go to fixed parent routes. The backend authorizes every
+  request.
 
-Document metadata from the Kramerius PostgreSQL mirror is synchronized by the backend
-command `python -m semant_demo.maintenance.metadata_sync` (read-only report, then explicit
-apply, or a checkpointed single-pass `--sync`; source library only — see
-[DATA_MAINTENANCE.md](DATA_MAINTENANCE.md) and [DATABASE.md](DATABASE.md)). Documents without
-chunks are audited, and on explicit request deleted, by
-`python -m semant_demo.maintenance.document_cleanup` (#281). The document year that the
-search filters on is copied to the chunks, and checked, by
-`python -m semant_demo.maintenance.chunk_year` (#153). Chunk titles are generated, on
-explicit request and with an explicitly given model catalog, by
-`python -m semant_demo.maintenance.chunk_titles` (#575), the only maintenance command that
-calls a language model (through the LLM gateway, without a user budget). The documents' chunk-value summaries
-used by document-level chunk filters are declared by
-`python -m semant_demo.maintenance.chunk_summary_schema` and recomputed for the whole
-database, or for listed documents (`--document-ids`, #909), by
-`python -m semant_demo.maintenance.chunk_summaries` (#529). The chunks'
-classification status (`classification_provenance`, `UNPROCESSED` on imported chunks) is
-declared by `python -m semant_demo.maintenance.classification_provenance_schema` (#590);
-the offline classifier `data_tools/meta_data_enrichment` classifies only `UNPROCESSED` chunks
-and sets the status, reading the schema only.
+## Stores, services and maintenance
+
+- **Stores.** Weaviate and SQLite: schema, properties and tables in [DATABASE.md](DATABASE.md);
+  which component owns which data in [Persistent data ownership](#persistent-data-ownership).
+- **Corpus maintenance** runs as backend commands (`python -m semant_demo.maintenance.<command>`):
+  imports, metadata sync, derived fields, schema additions and migrations. What each writes,
+  its gates and order: [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md); the import procedure:
+  [INGESTION_RUNBOOK.md](INGESTION_RUNBOOK.md). `chunk_titles` is the only command that calls a
+  language model (through the gateway, without a user allowance).
+- **`weaviate_utils/`** holds older standalone inspection scripts outside the backend package;
+  check the endpoint before running any of them.
+- **`embedding_service/`** is the former Gemma embedding service, no longer deployed; the
+  deployed embedder is Qwen3-Embedding-0.6B on vLLM, and only the `*_gemma.yaml` vector
+  configurations still target the old service ([DEPLOYMENT.md](DEPLOYMENT.md#3-embedding-service)).
 
 ## Historical material
 

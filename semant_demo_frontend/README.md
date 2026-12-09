@@ -2,7 +2,7 @@
 
 Vue 3 + Quasar SPA. Shared setup and requirements:
 [CONTRIBUTING.md](../CONTRIBUTING.md#2-setup-and-commands); structure:
-[docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#3-frontend-semant_demo_frontend).
+[docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#frontend-semant_demo_frontend).
 Use Node 22 (`.nvmrc`). Commands below run in `semant_demo_frontend` unless stated otherwise.
 
 ## Install the dependencies
