@@ -1,5 +1,7 @@
 # semANT OpenRouter model selection — 16 October 2026
 
+> **Archived dated report (2026-10-16, #372).** The research behind the first OpenRouter tier selection, with prices of that day. The current tiers, models and prices are `semant_demo_backend/semant_demo/configs/llm_models.yaml`; their use is described in [AI_SERVICES](../../AI_SERVICES.md#providers-and-tiers).
+
 **Status:** configuration decision from public provider information and code inspection; **no live provider runs or task-specific quality evaluation**. The table is a dated snapshot, not a continuously updated benchmark. Tracked by issue #372.
 
 ## 1. What the app actually needs
@@ -14,7 +16,7 @@
 | `xmartiAgentRag` | Tool-calling agent plus synthesis/assessment/query expansion subcalls; current code requests **temperatures 0.2–0.7** | **Tool calling is mandatory**; multiple model calls make premium default disproportionately expensive. Use capable mid-tier and low reasoning |
 | Topicer AI annotation suggestions | External Topicer service and its own model configuration | **Outside this change** and outside the backend LLM gateway; not covered by these tiers or its cost telemetry |
 
-References: [LLM tier catalog](../semant_demo_backend/semant_demo/configs/llm_models.yaml), [gateway](../semant_demo_backend/semant_demo/adapters/llm/gateway.py), [basic RAG](../semant_demo_backend/semant_demo/features/rag/pipelines/rag_generator.py), [adaptive RAG](../semant_demo_backend/semant_demo/features/rag/pipelines/incremental_rag.py), [agentic RAG](../semant_demo_backend/semant_demo/features/rag/pipelines/agentic_rag.py).
+References: [LLM tier catalog](../../../semant_demo_backend/semant_demo/configs/llm_models.yaml), [gateway](../../../semant_demo_backend/semant_demo/adapters/llm/gateway.py), [basic RAG](../../../semant_demo_backend/semant_demo/features/rag/pipelines/rag_generator.py), [adaptive RAG](../../../semant_demo_backend/semant_demo/features/rag/pipelines/incremental_rag.py), [agentic RAG](../../../semant_demo_backend/semant_demo/features/rag/pipelines/agentic_rag.py).
 
 The former default tiers were self-hosted Ollama Qwen 2.5 32B (tiny), OpenRouter Gemma 3 12B without a configured price (small), GPT-4.1 mini (medium) and GPT-5.1 (large). This release selects **only OpenRouter-hosted models**; it does not delete the unused Ollama/native Google adapters, nor change provider credentials.
 

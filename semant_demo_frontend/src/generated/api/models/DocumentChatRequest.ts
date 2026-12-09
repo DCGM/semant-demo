@@ -63,6 +63,12 @@ export interface DocumentChatRequest {
     history?: Array<ChatTurn>;
     /**
      * 
+     * @type {string}
+     * @memberof DocumentChatRequest
+     */
+    strategy?: string | null;
+    /**
+     * 
      * @type {DocumentChatRequestFocus}
      * @memberof DocumentChatRequest
      */
@@ -91,6 +97,7 @@ export function DocumentChatRequestFromJSONTyped(json: any, ignoreDiscriminator:
         'question': json['question'] == null ? undefined : json['question'],
         'summarize': json['summarize'] == null ? undefined : SummaryLengthFromJSON(json['summarize']),
         'history': json['history'] == null ? undefined : ((json['history'] as Array<any>).map(ChatTurnFromJSON)),
+        'strategy': json['strategy'] == null ? undefined : json['strategy'],
         'focus': json['focus'] == null ? undefined : DocumentChatRequestFocusFromJSON(json['focus']),
     };
 }
@@ -109,6 +116,7 @@ export function DocumentChatRequestToJSONTyped(value?: DocumentChatRequest | nul
         'question': value['question'],
         'summarize': SummaryLengthToJSON(value['summarize']),
         'history': value['history'] == null ? undefined : ((value['history'] as Array<any>).map(ChatTurnToJSON)),
+        'strategy': value['strategy'],
         'focus': DocumentChatRequestFocusToJSON(value['focus']),
     };
 }

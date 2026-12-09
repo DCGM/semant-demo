@@ -2,7 +2,7 @@
 
 > **Historical snapshot (2026-10-07).** These observations predate the completed
 > #197 refactor and must not be presented as current defects. Use
-> [ARCHITECTURE.md](../../ARCHITECTURE.md), [TODO.md](../../TODO.md) and open GitHub issues
+> [ARCHITECTURE.md](../../ARCHITECTURE.md) and open GitHub issues
 > for current behavior. The full #197 delivery log is
 > [archived](REFACTOR_STATUS.md).
 

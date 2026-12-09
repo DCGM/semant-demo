@@ -2,7 +2,7 @@
 points to ("plan once", ``plan_once``).
 
 The scope is one user collection (``search.service.CollectionScope``: its chunks, after a read check),
-read only through ``CollectionRetriever``, so an answer never reads another passage of the corpus.
+read only through ``ScopeRetriever.of_collection``, so an answer never reads another passage of the corpus.
 The plan searches the collection (one to three queries) or reads no passages (``none``), and may ask
 for facts besides (user decision, 2026-12-07; ADR 0012 planned tool calls): the collection's
 statistics, its tags with their definitions, or a list of its documents with their metadata,

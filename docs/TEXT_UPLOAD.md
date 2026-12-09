@@ -157,8 +157,10 @@ every collection that held them (or whose collections were deleted). They are un
 nobody can read them, so nobody can add them to a collection again (#279). An owner can add
 an uploaded document to another collection of theirs while it is still readable through the
 first one. A
-removal command is not part of #785 (see [TODO.md](TODO.md)); `document_cleanup` removes
-only documents without chunks.
+removal command is not part of #785 and does not exist yet; `document_cleanup` removes
+only documents without chunks. The original file name is not stored, and `chunk_summaries`
+does not run for an upload, so an uploaded document matches no chunk-value filter of document
+browsing until its next pass.
 
 **Downstream processing.** Uploaded chunks are found by `classification_provenance =
 UNPROCESSED` together with their document's `public = false`. Their text must reach only

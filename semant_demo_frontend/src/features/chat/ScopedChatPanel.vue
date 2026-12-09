@@ -1,7 +1,13 @@
 <template>
   <div class="column no-wrap scoped-chat-panel" data-testid="scoped-chat">
     <div class="row items-start no-wrap q-gutter-x-sm q-mb-sm">
-      <div class="col text-caption text-grey-7" data-testid="chat-scope">{{ scopeLabel }}</div>
+      <div class="col text-caption text-grey-7">
+        <div data-testid="chat-scope">{{ scopeLabel }}</div>
+        <div v-if="strategyName" data-testid="chat-strategy">
+          Strategy: {{ strategyName }} ·
+          <a href="#" class="text-primary" data-testid="chat-strategy-change" @click.prevent="emit('change-strategy')">Change</a>
+        </div>
+      </div>
       <q-btn
         flat dense no-caps
         size="sm"
@@ -44,14 +50,14 @@
             <q-spinner-dots size="1.2em" color="primary" />
           </div>
           <div
-            v-if="message.coverage && message.coverage.coverage !== 'all'"
+            v-if="message.coverage && (message.coverage.coverage !== 'all' || message.coverage.standardInstead)"
             class="text-caption q-mt-xs"
             :class="message.coverage.coverage === 'part' ? 'text-warning' : 'text-grey-7'"
             role="status"
             data-testid="chat-coverage"
           >
             <q-icon :name="message.coverage.coverage === 'part' ? 'warning' : 'manage_search'" size="16px" class="q-mr-xs" />
-            {{ coverageText(message.coverage) }}
+            {{ note(message.coverage) }}
           </div>
           <div v-if="message.status === 'stopped'" class="text-caption text-grey-7 q-mt-xs">Stopped.</div>
           <div v-if="message.error" class="text-negative text-body2 q-mt-xs" role="alert">{{ message.error }}</div>
@@ -166,11 +172,12 @@ import { SUMMARY_LENGTHS, summaryPrompt } from 'src/shared/summaryLength'
 import {
   chatTokens, MAX_QUESTION_CHARS, type ChatCoverage, type ChatFocus, type ChatFocusKind, type ChatMessage, type ChatSource
 } from './useScopedChat'
-import { documentCoverageText } from './chatCoverage'
+import { documentCoverageText, STANDARD_INSTEAD_TEXT, strategyCoverageText } from './chatCoverage'
 
 // Props-in/events-out only (docs/RIGHT_SIDEBAR.md section 3): the page owns
 // useScopedChat() and its scope and passes the conversation here.
 type CoverageText = (coverage: ChatCoverage) => string
+type NameOf = (id: string) => string
 type ShownFocus = Pick<ChatFocus, 'kind' | 'tag'> & { text: string }
 
 // The wording defaults to the document scope (#248); other scopes pass their own.
@@ -195,7 +202,13 @@ const props = withDefaults(defineProps<{
   suggestedQuestions?: readonly string[]
   /** The selection or annotation the next question is about, with its text as the reader shows it (#843). */
   focus?: ShownFocus | null
+  /** The AI chat strategy in effect (#986, app-wide setting), shown with a *Change* link; none: not shown. */
+  strategyName?: string
+  /** The name of a configuration an answer names as its `strategy`. */
+  answeredBy?: NameOf
 }>(), {
+  strategyName: '',
+  answeredBy: (id: string) => id,
   focus: null,
   summaries: false,
   suggestedQuestions: () => [],
@@ -215,7 +228,16 @@ const emit = defineEmits<{
   'new-conversation': []
   summarize: [length: SummaryLength]
   'dismiss-focus': []
+  /** *Change* next to the strategy: open the Settings dialog. */
+  'change-strategy': []
 }>()
+
+/** The note under an answer: the chosen configuration's, or the page's wording, and that Standard answered instead. */
+function note (coverage: ChatCoverage): string {
+  if (coverage.strategy) return strategyCoverageText(coverage, props.answeredBy(coverage.strategy))
+  const text = coverage.coverage === 'all' ? '' : props.coverageText(coverage)
+  return coverage.standardInstead ? `${text} ${STANDARD_INSTEAD_TEXT}`.trim() : text
+}
 
 function focusIcon (kind: ChatFocusKind): string {
   return kind === 'annotation' ? 'sell' : 'format_quote'

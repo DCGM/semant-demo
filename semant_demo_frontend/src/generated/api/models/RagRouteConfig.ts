@@ -49,6 +49,12 @@ export interface RagRouteConfig {
      * @memberof RagRouteConfig
      */
     explain?: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RagRouteConfig
+     */
+    webSearch?: boolean;
 }
 
 /**
@@ -76,6 +82,7 @@ export function RagRouteConfigFromJSONTyped(json: any, ignoreDiscriminator: bool
         'description': json['description'],
         'history': json['history'] == null ? undefined : json['history'],
         'explain': json['explain'] == null ? undefined : json['explain'],
+        'webSearch': json['web_search'] == null ? undefined : json['web_search'],
     };
 }
 
@@ -95,6 +102,7 @@ export function RagRouteConfigToJSONTyped(value?: RagRouteConfig | null, ignoreD
         'description': value['description'],
         'history': value['history'],
         'explain': value['explain'],
+        'web_search': value['webSearch'],
     };
 }
 

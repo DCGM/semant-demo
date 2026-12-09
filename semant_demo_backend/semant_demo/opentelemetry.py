@@ -107,6 +107,10 @@ class _SkipExporterInternals(logging.Filter):
         return not record.name.startswith("opentelemetry.exporter")
 
 
+CHAT_SECONDS_BUCKETS = (0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.5, 10.0, 15.0, 20.0, 30.0, 45.0, 60.0, 90.0, 120.0)
+"""Bucket edges of the chat answer time histograms, in seconds (the SDK's defaults suit milliseconds)."""
+
+
 @dataclass
 class OpenTelemetry:
     """Providers and instrumentors owned by the application."""
@@ -120,6 +124,10 @@ class OpenTelemetry:
     llm_call_duration_histogram: object
     llm_token_counter: object
     llm_cost_counter: object
+    chat_answer_counter: object
+    chat_answer_duration_histogram: object
+    chat_first_text_histogram: object
+    chat_cost_counter: object
     trace_provider: TracerProvider
     meter_provider: MeterProvider
     log_provider: LoggerProvider
@@ -174,6 +182,26 @@ class OpenTelemetry:
                 self.llm_token_counter.add(tokens, attributes={**attributes, "token_type": token_type})
         if cost_usd is not None:
             self.llm_cost_counter.add(cost_usd, attributes=attributes)
+
+    def record_chat_answer(
+        self,
+        *,
+        attributes: dict[str, str],
+        duration_seconds: float,
+        first_text_seconds: float | None,
+        cost_usd: float | None,
+    ) -> None:
+        """Record one finished AI chat answer (#846, ``features/chat/telemetry``).
+
+        ``attributes`` are the low-cardinality labels kind, strategy (a configured id) and outcome.
+        An answer without text has no time to its first text; an unknown cost is not recorded.
+        """
+        self.chat_answer_counter.add(1, attributes=attributes)
+        self.chat_answer_duration_histogram.record(duration_seconds, attributes=attributes)
+        if first_text_seconds is not None:
+            self.chat_first_text_histogram.record(first_text_seconds, attributes=attributes)
+        if cost_usd is not None:
+            self.chat_cost_counter.add(cost_usd, attributes=attributes)
 
     def instrument_app(self, app: FastAPI) -> None:
         self.fastapi_instrumentator.instrument_app(
@@ -388,6 +416,28 @@ def initialize_opentelemetry(config: Config) -> OpenTelemetry | None:
         unit="USD",
         description="LLM cost: provider-reported, or estimated from tier prices or local rates (see cost_source).",
     )
+    chat_answer_counter = meter.create_counter(
+        "semant_demo.chat.answers",
+        unit="{answer}",
+        description="Finished AI chat answers by chat kind, strategy and outcome.",
+    )
+    chat_answer_duration_histogram = meter.create_histogram(
+        "semant_demo.chat.answer.duration",
+        unit="s",
+        description="Duration of AI chat answers, from the start of the route to the end of the stream.",
+        explicit_bucket_boundaries_advisory=CHAT_SECONDS_BUCKETS,
+    )
+    chat_first_text_histogram = meter.create_histogram(
+        "semant_demo.chat.answer.first_text",
+        unit="s",
+        description="Time from the start of an AI chat route to the first answer text.",
+        explicit_bucket_boundaries_advisory=CHAT_SECONDS_BUCKETS,
+    )
+    chat_cost_counter = meter.create_counter(
+        "semant_demo.chat.cost",
+        unit="USD",
+        description="LLM cost of AI chat answers (their finished calls), by chat kind, strategy and outcome.",
+    )
 
     log_exporter = OTLPLogExporter(
         endpoint=urljoin(
@@ -435,6 +485,10 @@ def initialize_opentelemetry(config: Config) -> OpenTelemetry | None:
         llm_call_duration_histogram=llm_call_duration_histogram,
         llm_token_counter=llm_token_counter,
         llm_cost_counter=llm_cost_counter,
+        chat_answer_counter=chat_answer_counter,
+        chat_answer_duration_histogram=chat_answer_duration_histogram,
+        chat_first_text_histogram=chat_first_text_histogram,
+        chat_cost_counter=chat_cost_counter,
         trace_provider=trace_provider,
         meter_provider=meter_provider,
         log_provider=log_provider,
