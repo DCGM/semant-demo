@@ -583,11 +583,15 @@ collection behind `Chunks`, since Weaviate refuses a reference to an alias.
 1. Before the pause, on the running store: `backfill --state dry.json`. Review the skipped records, the tag inventory
    and the counts; expect the pause to take about as long as the dry run plus writing (the
    rehearsal wrote ~16,000 spans/s into existing tenants and created ~16 tenants/s).
-2. **Write pause:** stop the backend (`./update.sh app-down`, for the test store every app
-   instance that uses it: `test-main` and the PR previews). Topicer and maintenance commands
+2. **Write pause:** identify the target store and stop every app instance that uses it, and
+   check that they are stopped. The `./update.sh` commands in these steps are the production
+   examples (`app-down`, `database-down` act on the `semant-demo` project only); the shared
+   test store is used by `test-main` and every PR preview and is stopped with
+   `test-database-down`, and a separately restored store needs its own commands. Topicer and maintenance commands
    must not write either. The release with #327 must not be started before the backfill
    finished: until then it cannot read annotations, and once `Annotation` exists it writes there.
-3. Back up: stop Weaviate (`./update.sh database-down`), copy its data directory, start it again.
+3. Back up the target store: stop its Weaviate (production: `./update.sh database-down`), copy
+   its data directory, start it again, and record where the copy is.
 4. With the new release's code (its image or a checkout with its `.venv`) and `WEAVIATE_*` set
    to the store: `backfill --state run.json --execute --confirm-endpoint HOST:PORT
    --offline-backup PATH`, until it exits 0 (`failed` and `conflict` empty).
@@ -611,7 +615,8 @@ and a command-line run on a bind-mounted store): dry run, refusal without a back
 idempotent rerun, interrupted and resumed backfill, conflicts, verify before and after
 application writes, an offline copy of a migrated store with active and inactive tenants
 (restored with their statuses and spans), and the pre-migration copy as rollback target. The
-dry run of step 1 gives a store's own counts and duration.
+dry run of step 1 gives a store's own counts and inventory time; the write itself takes longer
+and was not measured at production size.
 
 ## Chunk positions (`chunk_positions`, #463)
 

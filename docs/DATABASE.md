@@ -654,7 +654,8 @@ afterwards; a failure of that second step is reported and leaves unreachable row
 
 ## Data Ingestion
 
-New chunks are added only by the append-only import `chunk_ingest` (#313), which inserts absent
+Corpus chunks are added only by the append-only import `chunk_ingest` (#313) (private text
+uploads create their own documents and chunks, [TEXT_UPLOAD](TEXT_UPLOAD.md)), which inserts absent
 `Chunks` and empty `Documents` objects into the existing collections and never changes the
 schema or an existing object. Its behaviour is in
 [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#chunk-import-chunk_ingest-313), and the follow-up
