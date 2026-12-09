@@ -42,10 +42,14 @@ Text of the article ...
     an exhaustive mapping; never shown or searched. The checks only require that they exist.
 - **Title.** The article starts with exactly one level-1 heading, its title in navigation and
   search. The title can change freely: links use the id.
-- **Sections.** Level-2 and level-3 headings divide the article. A section's id is GitHub's
-  heading id (lowercase, punctuation removed, spaces as `-`, `-1`, `-2`... for repeats), so a
-  link works the same on GitHub and in Help. Changing a heading's text changes its id: update
-  the links to it (the checks below find them). Headings are plain text, emphasis or code.
+- **Sections.** Level-2 and level-3 headings divide the article. Every heading, the title
+  included, has GitHub's heading id (lowercase, punctuation removed, spaces as `-`, `-1`,
+  `-2`... for repeats), so a link works the same on GitHub, in `make check-docs` and in Help.
+  Changing a heading's text changes its id: update the links to it (the checks below find
+  them). To keep those readers in agreement, headings are written with `#` at the top level of
+  the article (not underlined, not in a list or quote) and hold only plain text and `code`, no
+  emphasis, escapes, links or HTML. Shared cases:
+  [heading_ids.json](../../semant_demo_backend/tests/fixtures/heading_ids.json).
 - **Author notes** are HTML comments, `<!-- ... -->`. They are removed from Help and its search.
   Any other raw HTML is refused.
 

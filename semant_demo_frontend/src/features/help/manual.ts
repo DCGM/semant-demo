@@ -61,6 +61,7 @@ export interface HelpArticle {
   images: string[]
   /** Author-only pointers to the sources the article describes; never shown or searched. */
   sources: string[]
+  /** Every heading, the title included, in document order: the targets a link may name. */
   headings: HelpHeading[]
   sections: HelpSection[]
   /** The Markdown body, without front matter. */
@@ -139,8 +140,12 @@ class Slugger {
   }
 }
 
-// Headings are plain text, emphasis or code so that GitHub and Help derive the same id.
-const HEADING_INLINE = new Set(['text', 'escape', 'codespan', 'em', 'strong'])
+// The heading syntax Help supports, so that Help, GitHub and scripts/check_doc_links.py derive
+// the same id from it (the shared cases: semant_demo_backend/tests/fixtures/heading_ids.json):
+// `#` headings at the top level of the article (not underlined, not in a list or quote) whose
+// text is plain text and code spans (no emphasis, escapes, links, images or HTML).
+const HEADING_INLINE = new Set(['text', 'codespan'])
+const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
 
 function inlineText (tokens: Token[] | undefined): string {
   return (tokens ?? []).map((token) => {
@@ -254,23 +259,30 @@ function parseArticleFile (fileName: string, raw: string): ParsedFile {
 
   const body = text.slice(front[0].length)
   const tokens = new Lexer({ gfm: true }).lex(body)
+  // Every heading id, the title's included, in document order: links may name any of them.
   const slugger = new Slugger()
+  const headingIds = new Map<Token, string>()
   const headings: HelpHeading[] = []
   let title = ''
+  for (const token of tokens) {
+    if (token.type !== 'heading') continue
+    const heading = token as Tokens.Heading
+    const text = inlineText(heading.tokens)
+    const headingId = slugger.next(text)
+    headingIds.set(token, headingId)
+    headings.push({ id: headingId, text, depth: heading.depth })
+    if (!ATX_HEADING.test(heading.raw)) errors.push(`heading "${text}": write it with # (underlined headings are not supported)`)
+    if (heading.tokens.some((t) => !HEADING_INLINE.has(t.type))) {
+      errors.push(`heading "${heading.text}": use plain text and \`code\` only (no emphasis, escapes, links, images or HTML)`)
+    }
+    if (heading.depth === 1) {
+      if (title) errors.push(`a second level-1 heading "${text}"; the article has one title`)
+      else title = text
+    }
+  }
   new Marked().walkTokens(tokens, (token) => {
-    if (token.type === 'heading') {
-      const heading = token as Tokens.Heading
-      const text = inlineText(heading.tokens)
-      if (heading.tokens.some((t) => !HEADING_INLINE.has(t.type))) {
-        errors.push(`heading "${heading.text}": use plain text, emphasis or code (no links, images or HTML)`)
-      }
-      const headingId = slugger.next(text)
-      if (heading.depth === 1) {
-        if (title) errors.push(`a second level-1 heading "${text}"; the article has one title`)
-        else title = text
-      } else {
-        headings.push({ id: headingId, text, depth: heading.depth })
-      }
+    if (token.type === 'heading' && !headingIds.has(token)) {
+      errors.push(`heading "${(token as Tokens.Heading).text}": headings must not be inside a list or quote`)
     } else if (token.type === 'link') {
       links.push((token as Tokens.Link).href)
     } else if (token.type === 'image') {
@@ -303,7 +315,7 @@ function parseArticleFile (fileName: string, raw: string): ParsedFile {
       images: namedImages,
       sources,
       headings,
-      sections: sectionsOf(tokens, title),
+      sections: sectionsOf(tokens, title, headingIds),
       body
     },
     errors,
@@ -313,8 +325,7 @@ function parseArticleFile (fileName: string, raw: string): ParsedFile {
 }
 
 /** The article split at its level-2+ headings, with their user-visible text. */
-function sectionsOf (tokens: Token[], title: string): HelpSection[] {
-  const slugger = new Slugger()
+function sectionsOf (tokens: Token[], title: string, headingIds: Map<Token, string>): HelpSection[] {
   const sections: HelpSection[] = []
   let current: HelpSection = { id: null, heading: title, text: '' }
   let blocks: Token[] = []
@@ -325,7 +336,7 @@ function sectionsOf (tokens: Token[], title: string): HelpSection[] {
   for (const token of tokens) {
     if (token.type === 'heading') {
       const text = inlineText((token as Tokens.Heading).tokens)
-      const id = slugger.next(text)
+      const id = headingIds.get(token) ?? null
       if ((token as Tokens.Heading).depth === 1) continue
       close()
       current = { id, heading: text, text: '' }
@@ -422,12 +433,13 @@ export const hasSection = (article: HelpArticle, section: string) =>
  * any other image is its alt text; raw HTML is shown as text and author notes are left out.
  */
 export function renderArticle (article: HelpArticle): string {
-  const slugger = new Slugger()
+  // The ids the article was validated with, in document order (its headings are all top-level).
+  let nextHeading = 0
   const marked = new Marked({
     gfm: true,
     renderer: {
       heading ({ tokens, depth }: Tokens.Heading) {
-        const id = slugger.next(inlineText(tokens))
+        const id = article.headings[nextHeading++]?.id ?? headingSlug(inlineText(tokens))
         // tabindex -1: arriving at a section moves the focus to it (HelpPage).
         return `<h${depth} id="${escapeHtml(id)}" tabindex="-1">${this.parser.parseInline(tokens)}</h${depth}>\n`
       },
