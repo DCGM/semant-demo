@@ -198,10 +198,10 @@ How a chat chooses the passages it answers from.
   the scope first (an outsider gets 401/404 whatever it names), then refuses an unknown
   configuration (400). The pipeline gets a `ScopedChunkRetriever` (`features/search/scoped.py`): it
   searches and reads by id only under the scope's authorized query (the search's results, the
-  collection's chunks, the document's chunks in the collection that have a position), with display
+  collection's chunks, the document's chunks in the collection; only chunks with a position), with display
   text; a narrowing (years, language) only adds conditions, HyDE embeds the query as a document, a
   blank query finds nothing and a longer one is cut to the search's limit. Search results of which
-  none can be read any more are 404 before admission, as for the chat's own strategy; a search that
+  none can be read any more are 404 before admission (looked up without their text), as for the chat's own strategy; a search that
   is unavailable fails the answer with its own message. It does not
   search the web (`RagRequest.web_search_allowed`; `/api/rag/configurations` says which
   configurations could, `web_search`), and only the cited passages are sent, as the chats' own
@@ -209,7 +209,10 @@ How a chat chooses the passages it answers from.
   so only those still in the scope. One operation of the `rag` feature (its tiers and call
   limit). Summaries, and a document question with a selection or open annotation (`focus`), keep
   the chat's own strategy (the `end` event's `strategy` is then null); the collection's facts are
-  given only by its own strategy.
+  given only by its own strategy. A chosen configuration's `end` event follows the side-panel rules:
+  `coverage: retrieved`, `retrieval: search`, `used_chunks` the passages it read, `total_chunks` the
+  scope's (the document's chunks with an order, the readable results, the collection's chunks).
+  Every scope leaves out chunks without an order, so a citation can always be opened in the reader.
 
 ## Events and citations
 

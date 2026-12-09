@@ -13,7 +13,7 @@ from semant_demo.features.rag.registry import RagRegistry
 from semant_demo.features.rag.strategy import RagStrategy
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import ChunkQuery, FieldCondition, Op, SearchType
-from semant_demo.features.search.scoped import Narrowing, ScopedChunkRetriever
+from semant_demo.features.search.scoped import ORDERED, Narrowing, ScopedChunkRetriever
 from tests.test_rag_strategy import Answering, Operation, chunk
 from tests.test_search_service import FakeChunks, FakeEmbeddings, backends
 
@@ -50,7 +50,7 @@ async def test_narrowing_only_adds_conditions_to_the_scope():
 
     [ranking] = chunks.queries
     [(_, read_scope)] = chunks.read
-    expected = (FieldCondition("yearIssued", Op.greater_or_equal, 1900),
+    expected = (ORDERED, FieldCondition("yearIssued", Op.greater_or_equal, 1900),
                 FieldCondition("yearIssued", Op.less_or_equal, 1920), FieldCondition("language", Op.equal, "ces"))
     assert ranking.conditions == read_scope.conditions == expected
     assert (ranking.collection_id, read_scope.collection_id) == (COLLECTION, COLLECTION)
@@ -77,16 +77,21 @@ async def test_a_long_or_blank_query_is_cut_or_finds_nothing_rather_than_failing
                                                   search_service.MAX_DOCUMENT_SEARCH_RESULTS)
 
 
-async def test_a_document_scope_leaves_out_chunks_without_an_order():
-    ordered, unordered = chunk("A"), chunk("B")
-    unordered.order = None
-    chunks = FakeChunks([ordered, unordered])
-    scoped = ScopedChunkRetriever.of_document(backends(chunks), DocumentScope(UUID(int=3), COLLECTION))
+@pytest.mark.parametrize("build", ["results", "collection", "document"])
+def test_every_scope_reads_only_chunks_with_an_order(build):
+    """A cited passage can always be shown in the reader: chunks without an order are left out in the
+    query itself, so a search still returns ``limit`` of the others."""
+    found = backends(FakeChunks())
+    vector = found.vectors.resolve(None)
+    scoped = {
+        "results": lambda: ScopedChunkRetriever.of_results(found, search_service.ResultsScope(
+            chunk_ids=frozenset({uuid4()}), restrictions=RESTRICTIONS, vector=vector)),
+        "collection": lambda: ScopedChunkRetriever.of_collection(found, search_service.CollectionScope(
+            restrictions=RESTRICTIONS, vector=vector)),
+        "document": lambda: ScopedChunkRetriever.of_document(found, DocumentScope(UUID(int=3), COLLECTION)),
+    }[build]()
 
-    found = await scoped.search("kronika", limit=5)
-    read = await scoped.chunks([unordered.id, ordered.id])
-
-    assert [hit.id for hit in found] == [hit.id for hit in read] == [ordered.id]
+    assert scoped.restrictions.conditions.count(ORDERED) == 1
 
 
 async def test_an_embedding_failure_is_the_scope_s_unavailable_message():
@@ -107,7 +112,8 @@ async def test_chunks_are_read_by_id_only_within_the_scope():
 
     assert [hit.id for hit in found] == [inside.id]
     [(ids, read_scope)] = chunks.read
-    assert ids == [outside.id, inside.id] and read_scope is RESTRICTIONS
+    assert ids == [outside.id, inside.id]
+    assert read_scope.collection_id == COLLECTION and ORDERED in read_scope.conditions
     with pytest.raises(InvalidRequestError):
         await retriever(chunks).chunks([str(uuid4()) for _ in range(search_service.MAX_PUBLIC_CHUNK_IDS + 1)])
 
@@ -201,3 +207,22 @@ async def test_an_unavailable_search_fails_the_adaptive_answer_with_its_message(
     with pytest.raises(ServiceUnavailableError, match="not available"):
         await pipeline.node_retrieve({"question": "Kdo?", "retrieval_iteration_counter": 0},
                                      {"configurable": {"retrieve": Unavailable()}})
+
+
+@pytest.mark.parametrize("class_name, listed", [("RagGenerator", False), ("IncrementalAdaptiveRagGenerator", True)])
+def test_only_a_pipeline_that_can_search_the_web_is_listed_as_searching_it(tmp_path, class_name, listed):
+    import yaml
+    from semant_demo.adapters.llm.gateway import LlmGateway, ProviderSettings
+    from semant_demo.adapters.llm.models import ModelCatalog
+    from semant_demo.config import Config
+    from tests.app_support import write_offline_llm_catalog
+    from semant_demo.features.rag.registry import rag_load_single_config
+
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump({"id": "x", "name": "X", "description": "d", "class_name": class_name,
+                                    "params": {"tier": "small", "web_search_enabled": True}}))
+
+    llm = LlmGateway(ModelCatalog.load(write_offline_llm_catalog(tmp_path / "llm_models.yaml")), ProviderSettings())
+    _, config, _ = rag_load_single_config(Config(environ={}), str(path), llm)
+
+    assert config.web_search is listed

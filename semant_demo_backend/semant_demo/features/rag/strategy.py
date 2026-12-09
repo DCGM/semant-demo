@@ -60,12 +60,15 @@ class RagStrategy:
     ``prepare`` builds, reading only through ``retriever``. ``prepare`` (e.g. reading the previous
     answer's sources) and the model calls run inside the operation the caller admitted under the
     ``rag`` feature, so a refused operation reads nothing. ``cited_only``: send only the cited
-    passages (a side-panel chat, #986), not all the pipeline read."""
+    passages (a side-panel chat, #986), not all the pipeline read; ``scope_total``: that chat's
+    scope size, given with ``retrieval: search`` in the ``end`` event."""
     rag_id: str
     pipeline: BaseRag
     prepare: Callable[[], Awaitable[RagRequest]]
     retriever: ChunkRetriever
     cited_only: bool = False
+    scope_total: int | None = None
+    """In a side-panel chat (#986): how many passages the chat's scope holds, for the ``end`` event."""
 
     @property
     def feature(self) -> str:
@@ -102,5 +105,10 @@ class RagStrategy:
             yield ChatDeltaEvent(text=response.rag_answer)
         yield ChatSourcesEvent(sources=cited_sources(response.rag_answer, response.sources) if self.cited_only
                                else rag_sources(response.sources))
-        yield ChatEndEvent(coverage="retrieved", used_chunks=len(response.sources),
-                           total_chunks=len(response.sources), strategy=self.rag_id)
+        used = len(response.sources)
+        if self.scope_total is None:
+            yield ChatEndEvent(coverage="retrieved", used_chunks=used, total_chunks=used, strategy=self.rag_id)
+        else:
+            # A side-panel chat's rules for the event: passages found by search, of the scope's.
+            yield ChatEndEvent(coverage="retrieved", used_chunks=used, total_chunks=max(used, self.scope_total),
+                               retrieval="search", strategy=self.rag_id)

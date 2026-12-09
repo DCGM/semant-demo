@@ -65,6 +65,12 @@ class FakeChunks:
         by_id = {h.id: h for h in self.hits}
         return [by_id[i].model_copy() for i in ids if i in by_id and i not in self.out_of_scope]
 
+    async def document_values(self, ids, scope, properties):
+        """(chunk id, document id, {}) of the stored hits among ``ids``, as ``read_hits`` reads them."""
+        self.read.append((list(ids), scope))
+        by_id = {h.id: h for h in self.hits}
+        return [(i, by_id[i].document, {}) for i in ids if i in by_id and i not in self.out_of_scope]
+
 
 class FakeEmbeddings:
     def __init__(self, offset=0.0):

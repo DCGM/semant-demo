@@ -81,13 +81,14 @@ def collection_chat_settings(config: Config) -> CollectionChatSettings:
 NDJSON_MEDIA_TYPE = "application/x-ndjson"
 
 
-def _chosen(registry: RagRegistry, strategy: str, retriever: ScopedChunkRetriever,
+def _chosen(registry: RagRegistry, strategy: str, retriever: ScopedChunkRetriever, total: int,
             body: ContextChatRequest, config: Config) -> ChatStrategy:
     """The question ``body`` answered by the configuration ``strategy`` the user chose (#986), within the
-    scope ``retriever`` is bound to; an unknown configuration is ``InvalidRequestError`` (400)."""
+    scope ``retriever`` is bound to (``total`` passages); an unknown configuration is
+    ``InvalidRequestError`` (400)."""
     assert body.question is not None
     return rag_service.scoped_chat(registry, strategy, retriever, body.question, body.history,
-                                   config.RAG_HISTORY_LIMIT)
+                                   config.RAG_HISTORY_LIMIT, total)
 
 
 async def ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[bytes, None]:
@@ -99,7 +100,9 @@ async def ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[byte
 @exp_router.post(
     "/api/user_collections/{collection_id}/documents/{document_id}/chat",
     response_class=StreamingResponse,
-    responses={**QUOTA_EXHAUSTED_RESPONSES},
+    responses={**QUOTA_EXHAUSTED_RESPONSES,
+               400: {"description": "Offsets outside the selection's passage, a document too long to index, or an "
+                                    "unknown answering configuration (strategy)."}},
 )
 async def chat_about_document(collection_id: str, document_id: str, body: DocumentChatRequest,
                               documents: DocumentRepository = Depends(get_documents),
@@ -131,9 +134,9 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
         chat = await service.prepare_document_summary(documents, collections, current_user, collection_id,
                                                       document_id, body, load_summarizer)
     elif body.strategy is not None and body.focus is None:
-        retriever = await service.document_chunk_retriever(documents, collections, backends, current_user,
-                                                           collection_id, document_id)
-        chat = _chosen(rag_registry, body.strategy, retriever, body, config)
+        retriever, total = await service.document_chunk_retriever(documents, collections, backends, current_user,
+                                                                  collection_id, document_id)
+        chat = _chosen(rag_registry, body.strategy, retriever, total, body, config)
     else:
         chat = await service.prepare_document_chat(documents, collections, backends, llm, current_user,
                                                    collection_id, document_id, body, document_chat_settings(config),
@@ -148,7 +151,8 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
     response_class=StreamingResponse,
     responses={**QUOTA_EXHAUSTED_RESPONSES,
                401: {"description": "The search is in a user collection and the caller is not signed in."},
-               400: {"description": "More results than a search returns, or an unknown search vector."},
+               400: {"description": "More results than a search returns, an unknown search vector, or an unknown "
+                                    "answering configuration (strategy)."},
                404: {"description": "None of the search results can be read any more, or the collection is not "
                                     "readable."},
                422: {"description": "A filter of the criteria is not available in this corpus database."},
@@ -181,9 +185,9 @@ async def chat_about_search_results(body: SearchChatRequest,
             chat = await service.prepare_search_summary(backends, current_user, body, available_filters,
                                                         load_summarizer)
         elif body.strategy is not None:
-            retriever = await service.search_chunk_retriever(backends, current_user, body, available_filters,
-                                                             config.SEARCH_PASSAGES_LIMIT)
-            chat = _chosen(rag_registry, body.strategy, retriever, body, config)
+            retriever, total = await service.search_chunk_retriever(backends, current_user, body, available_filters,
+                                                                    config.SEARCH_PASSAGES_LIMIT)
+            chat = _chosen(rag_registry, body.strategy, retriever, total, body, config)
         else:
             chat = await service.prepare_search_chat(backends, llm, current_user, body, available_filters,
                                                      documents=documents, settings=search_chat_settings(config),
@@ -201,7 +205,7 @@ async def chat_about_search_results(body: SearchChatRequest,
     "/api/user_collections/{collection_id}/chat",
     response_class=StreamingResponse,
     responses={**QUOTA_EXHAUSTED_RESPONSES,
-               400: {"description": "An unknown search vector."},
+               400: {"description": "An unknown search vector or answering configuration (strategy)."},
                404: {"description": "The collection is not readable."}},
 )
 async def chat_about_collection(collection_id: str, body: CollectionChatRequest,
@@ -223,8 +227,9 @@ async def chat_about_collection(collection_id: str, body: CollectionChatRequest,
     """
     chat: ChatStrategy
     if body.strategy is not None:
-        retriever = await service.collection_chunk_retriever(backends, current_user, collection_id, body)
-        chat = _chosen(rag_registry, body.strategy, retriever, body, config)
+        retriever, total = await service.collection_chunk_retriever(collections, backends, current_user,
+                                                                    collection_id, body)
+        chat = _chosen(rag_registry, body.strategy, retriever, total, body, config)
     else:
         chat = await service.prepare_collection_chat(documents, collections, tags, backends, llm, current_user,
                                                      collection_id, body, collection_chat_settings(config))

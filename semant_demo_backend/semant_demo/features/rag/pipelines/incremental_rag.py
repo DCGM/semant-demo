@@ -97,6 +97,7 @@ class IncrementalAdaptiveRagGenerator(BaseRag):
     supports_history = True
     supports_explain = True
     uses_previous_sources = True
+    supports_web_search = True
 
     def __init__(self, global_config: Config, param_config, llm=None):
         super().__init__(global_config, param_config, llm)
