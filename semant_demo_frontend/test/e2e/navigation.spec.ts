@@ -1,17 +1,18 @@
 import { expect, test, type Page } from '@playwright/test'
 import { ensureLoggedIn, fixture, useViewport } from './support'
 
-// Navigation follows the session (#251): Collections, Settings and Sign out for signed-in
-// users, Log in and Register otherwise. The backend authorizes requests either way.
+// Navigation follows the session (#251): Collections and Sign out for signed-in users, Log in and
+// Register otherwise; Settings for everyone (#986: the AI chat strategy; the account from there when
+// signed in). The backend authorizes requests either way.
 
 const drawer = (page: Page) => page.locator('.q-drawer--left')
 const drawerItem = (page: Page, label: string) => drawer(page).locator('.drawer-item').filter({ hasText: label })
 
 async function expectSignedOutMenu (page: Page) {
-  for (const label of ['Document search', 'Chat Assistant', 'Log in', 'Register']) {
+  for (const label of ['Document search', 'Chat Assistant', 'Settings', 'Log in', 'Register']) {
     await expect(drawerItem(page, label)).toBeVisible()
   }
-  for (const label of ['Collections', 'Settings', 'Sign out']) {
+  for (const label of ['Collections', 'Sign out']) {
     await expect(drawerItem(page, label)).toHaveCount(0)
   }
 }
@@ -31,7 +32,7 @@ test('a signed-out user sees Log in and Register, also in the collapsed drawer',
 
   await drawer(page).getByRole('button', { name: 'Collapse navigation' }).click()
   await expect(drawer(page)).toHaveClass(/q-drawer--mini/)
-  await expect(drawer(page).locator('.drawer-item')).toHaveCount(6) // search, chat, corpus, about, log in, register
+  await expect(drawer(page).locator('.drawer-item')).toHaveCount(7) // search, chat, corpus, about, settings, log in, register
   await expect(drawer(page).getByText('folder', { exact: true })).toHaveCount(0) // no Collections icon
 
   await drawerItem(page, 'Log in').click()
@@ -43,6 +44,7 @@ test('logging in and signing out switch the menu without a reload', async ({ pag
   await expectSignedInMenu(page)
 
   await drawerItem(page, 'Settings').click()
+  await page.getByTestId('settings-account').click()
   await expect(page.getByText('User Information')).toBeVisible()
   await page.keyboard.press('Escape')
 

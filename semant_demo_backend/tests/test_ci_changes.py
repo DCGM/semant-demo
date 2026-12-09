@@ -49,7 +49,7 @@ def test_documentation_only_paths_select_the_docs_mode(files):
     "semant_demo_backend/README.md",  # pyproject.toml readme: installed with the package
     "data_tools/embedder/README.md",
     "semant_demo_frontend/src/generated/api/docs/Values.md",  # generated client
-    "docs/weaviate-audit-2026-10/inventory-2026-10-16b.json",
+    "docs/archive/reports-2026/weaviate-audit-2026-10/inventory-2026-10-16b.json",
     "docs/screenshot.png",
     "docs/README.MD",
     ".github/workflows/ci-cd.yml",
@@ -566,7 +566,7 @@ def test_jobs_conditioned_on_the_classification_need_it_and_tolerate_its_failure
 
 def test_link_check_reports_broken_relative_links_only(tmp_path, monkeypatch):
     (tmp_path / "docs").mkdir()
-    (tmp_path / "docs" / "A.md").write_text("a")
+    (tmp_path / "docs" / "A.md").write_text("# A\n\n## Section\n")
     (tmp_path / "x.md").write_text(
         "[ok](docs/A.md#section) [ok](/docs/A.md) [web](https://example.com/missing.md) [anchor](#top)\n"
         "[bad](docs/Missing.md) ![img](./shot.png) `[code](nope.md)`\n"
@@ -575,6 +575,120 @@ def test_link_check_reports_broken_relative_links_only(tmp_path, monkeypatch):
     monkeypatch.setattr(links, "ROOT", tmp_path)
 
     assert links.broken_links("x.md") == ["docs/Missing.md", "./shot.png", "docs/Gone.md"]
+
+
+def _linking(tmp_path, monkeypatch, target_text: str, links_text: str) -> list[str]:
+    (tmp_path / "T.md").write_text(target_text, encoding="utf-8")
+    (tmp_path / "x.md").write_text(links_text, encoding="utf-8")
+    monkeypatch.setattr(links, "ROOT", tmp_path)
+    links.anchors.cache_clear()
+    return links.broken_links("x.md")
+
+
+def test_link_check_reports_a_missing_heading_in_another_file_and_in_the_same_file(tmp_path, monkeypatch):
+    broken = _linking(tmp_path, monkeypatch, "# Title\n\n## Data\n",
+                      "## Here\n[ok](T.md#data) [ok](#here) [gone](T.md#old-name) [gone](#nowhere)\n")
+    assert broken == ["T.md#old-name", "#nowhere"]
+
+
+def test_link_check_uses_github_heading_ids(tmp_path, monkeypatch):
+    target = ("## `ai_suggestion_run` — persistent run history (#801)\n"
+              "### Search chat: results, evidence, context and citations\n"
+              "## Dokumenty a čtení\n"
+              "## The [Weaviate](https://weaviate.io) *store* and **SQL**\n"
+              "## Trailing hashes ##\n")
+    broken = _linking(tmp_path, monkeypatch, target,
+                      "[a](T.md#ai_suggestion_run--persistent-run-history-801) "
+                      "[b](T.md#search-chat-results-evidence-context-and-citations) "
+                      "[c](T.md#dokumenty-a-%C4%8Dten%C3%AD) [c2](T.md#dokumenty-a-čtení) "
+                      "[d](T.md#the-weaviate-store-and-sql) [e](T.md#trailing-hashes) "
+                      "[case](T.md#Trailing-Hashes)\n")
+    assert broken == []
+
+
+def test_link_check_numbers_repeated_headings(tmp_path, monkeypatch):
+    broken = _linking(tmp_path, monkeypatch, "## Notes\n## Notes\n## Notes\n",
+                      "[a](T.md#notes) [b](T.md#notes-1) [c](T.md#notes-2) [d](T.md#notes-3)\n")
+    assert broken == ["T.md#notes-3"]
+
+
+def test_link_check_accepts_explicit_anchors_and_reference_definitions(tmp_path, monkeypatch):
+    target = '<a id="legacy-name"></a>\n## New name\n<span name="other"></span>\n'
+    broken = _linking(tmp_path, monkeypatch, target,
+                      "[a](T.md#legacy-name) [b](T.md#other) [c][ref] [d][bad]\n\n"
+                      "[ref]: T.md#new-name\n[bad]: T.md#missing\n")
+    assert broken == ["T.md#missing"]
+
+
+def test_link_check_ignores_headings_in_code_and_unchecked_fragments(tmp_path, monkeypatch):
+    (tmp_path / "run.py").write_text("print()\n")
+    target = "---\ntitle: x\n---\n```\n## Not a heading\n```\n## Real\n"
+    broken = _linking(tmp_path, monkeypatch, target,
+                      "[a](T.md#not-a-heading) [b](T.md#real) [c](run.py#L1) [d](#top) "
+                      "[e](T.md#) `[f](T.md#code-span)`\n```\n[g](T.md#fenced)\n```\n")
+    assert broken == ["T.md#not-a-heading"]
+
+
+def test_link_check_numbers_repeated_headings_past_literal_suffixes(tmp_path, monkeypatch):
+    # GitHub: notes, notes-1 (the literal heading), then notes-2 for the second "Notes".
+    broken = _linking(tmp_path, monkeypatch, "## Notes\n## Notes-1\n## Notes\n",
+                      "[a](T.md#notes) [b](T.md#notes-1) [c](T.md#notes-2) [d](T.md#notes-3)\n")
+    assert broken == ["T.md#notes-3"]
+
+
+def test_link_check_finds_no_anchors_or_links_in_code_examples(tmp_path, monkeypatch):
+    target = ('Use `<a id="example"></a>` for an anchor.\n'
+              '   ```html\n<a id="indented"></a>\n## Indented fence\n   ```\n'
+              '````md\n```\n## Inside longer fence\n<a name="longer"></a>\n````\n'
+              '## After `code` fences\n')
+    broken = _linking(tmp_path, monkeypatch, target,
+                      "[a](T.md#example) [b](T.md#indented) [c](T.md#indented-fence) "
+                      "[d](T.md#inside-longer-fence) [e](T.md#longer) [ok](T.md#after-code-fences)\n"
+                      "  ~~~\n[x](T.md#in-example)\n~~~~\n"
+                      "````\n```\n[y](T.md#in-longer-example)\n````\n")
+    assert broken == ["T.md#example", "T.md#indented", "T.md#indented-fence",
+                      "T.md#inside-longer-fence", "T.md#longer"]
+
+
+def test_link_check_reads_angle_bracket_reference_destinations(tmp_path, monkeypatch):
+    broken = _linking(tmp_path, monkeypatch, "## Section\n",
+                      "[a][ok] [b][bad] [c](<T.md#section>)\n\n"
+                      "[ok]: <T.md#section>\n[bad]: <T.md#missing>\n[gone]: <Gone.md>\n")
+    assert broken == ["T.md#missing", "Gone.md"]
+
+
+def test_link_check_skips_unstaged_deletions_but_reports_links_to_them(tmp_path, monkeypatch, capsys):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "keep.md").write_text("[gone](removed.md#x) [ok](#keep)\n# Keep\n")
+    (tmp_path / "removed.md").write_text("# X\n")
+    subprocess.run(["git", "add", "keep.md", "removed.md"], cwd=tmp_path, check=True)
+    (tmp_path / "removed.md").unlink()
+    monkeypatch.setattr(links, "ROOT", tmp_path)
+    links.anchors.cache_clear()
+
+    assert links.main([]) == 1
+    out = capsys.readouterr().out
+    assert "keep.md: broken link removed.md#x" in out
+    assert "Checked relative links in 1 Markdown files: 1 broken." in out
+    assert links.main([str(tmp_path / "removed.md")]) == 1
+    assert "removed.md: file not found" in capsys.readouterr().out
+
+
+def test_link_check_can_check_new_and_selected_files(tmp_path, monkeypatch, capsys):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "tracked.md").write_text("[ok](#tracked)\n# Tracked\n")
+    (tmp_path / "new.md").write_text("[bad](tracked.md#missing)\n")
+    (tmp_path / "ignored.md").write_text("[bad](nowhere.md)\n")
+    (tmp_path / ".gitignore").write_text("ignored.md\n")
+    subprocess.run(["git", "add", "tracked.md"], cwd=tmp_path, check=True)
+    monkeypatch.setattr(links, "ROOT", tmp_path)
+    links.anchors.cache_clear()
+
+    assert links.main([]) == 0
+    assert links.main(["--untracked"]) == 1
+    assert "new.md: broken link tracked.md#missing" in capsys.readouterr().out
+    assert links.main([str(tmp_path / "tracked.md")]) == 0
+    assert links.main([str(tmp_path / "new.md")]) == 1
 
 # The repository's own links are checked by `make check-docs` and the docs-check CI job,
 # which runs in every mode the backend suite runs in.

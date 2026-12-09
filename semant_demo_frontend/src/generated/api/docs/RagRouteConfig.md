@@ -11,6 +11,7 @@ Name | Type
 `description` | string
 `history` | boolean
 `explain` | boolean
+`webSearch` | boolean
 
 ## Example
 
@@ -24,6 +25,7 @@ const example = {
   "description": null,
   "history": null,
   "explain": null,
+  "webSearch": null,
 } satisfies RagRouteConfig
 
 console.log(example)

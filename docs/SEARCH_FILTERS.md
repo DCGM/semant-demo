@@ -40,21 +40,62 @@ When a user submits a search request to the POST `/api/search` endpoint, they in
    - For `nominal` types, it verifies that the requested value matches one of the allowed `backend_form` or `user_form` choices defined in the configuration.
    - Raises `InvalidSearchFilterError` (an `InvalidRequestError`, answered with 400 Bad Request) if invalid data is passed, before any embedding or database call.
 
-   Valid filters become neutral `FieldCondition`s (`features/search/schemas.py`): a field name, an operation and a value. When the request has no `filters`, the legacy `min_year`, `max_year` and `language` fields are turned into conditions instead (RAG uses these).
+   Valid filters become neutral `FieldCondition`s (`features/search/schemas.py`): a field name, an operation and a value. When the request has no `filters`, the legacy `min_year`, `max_year` and `language` fields are turned into conditions instead (RAG uses these). The legacy `min_date`/`max_date` fields are accepted but not applied.
 
 2. **Weaviate Query Construction (`adapters/weaviate/search.py`)**:
-   The search adapter translates the conditions into Weaviate `Filter` objects. Fields of the `Document` collection (`DOCUMENT_FIELDS`, e.g. `genre`, `dateIssued`) are filtered through the reference (`Filter.by_ref(link_on="document")`), chunk fields directly. It combines them (AND) with the collection scope and the tag filter.
+   The search adapter translates the conditions into Weaviate `Filter` objects. Fields of the `Document` collection (`DOCUMENT_FIELDS`, e.g. `genre`, `dateIssued`) are filtered through the reference (`Filter.by_ref(link_on="document")`), chunk fields directly. It combines them (AND) with the collection scope. There is no tag filter ([ADR 0013](adr/0013-no-chunk-tag-references.md)).
 
    **Years are filtered on the chunk** (#153): `yearIssued` conditions, from the `year_range` filter and the legacy `min_year`/`max_year` fields (RAG), use the chunk's own `Chunks.yearIssued`, a copy of its document's `yearIssued`. Combining a lower and an upper bound through the `document` reference gave wrong, often empty, results in Weaviate 1.34. Both bounds are inclusive; chunks without a year (their document has none) never match a year condition. The copy is written and checked by `python -m semant_demo.maintenance.chunk_year` ([DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#document-year-on-chunks-chunk_year-153)); a store whose `Chunks` lacks `yearIssued` answers year-filtered searches with an error, so run it before deploying this code against a store, and again after ingesting chunks or changing document years.
 
 3. **Database Execution (`ChunkSearchRepository.search`)**:
    The adapter runs the `.bm25()`, `.near_vector()` or `.hybrid()` query with the combined filter, so restrictions apply during retrieval, not to the top-k hits afterwards. The query vector for vector/hybrid search is computed beforehand by the service through the injected embedding client.
 
-### The shared search criteria filters (#526)
+## 5. Matching the shared criteria
 
-A search request may instead send `document_filters` (`DocumentFilters`) and `chunk_filters` (`ChunkFilters`), the filters shared with document browsing and Analytics ([ARCHITECTURE.md](ARCHITECTURE.md#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy)); a request with both kinds is refused (400). This configuration still defines what chunk filters may select (`chunk_vocabulary`): the values of the nominal filter on `language` are the chunk languages, and the nominal filters on a `TASK_CLASSES` property the classifications, named by `target_property`. Values are given as `backend_form`, in any case. Unlike the older nominal `filters`, these values do not match by word: with the stored `word` tokenization, the older `complexity` filter for `easy` also returns `very_easy` chunks, while `chunk_filters` excludes them. This is not fully exact on the current schema: a chunk holding both `easy` and `very_easy` is not found by `easy` (accepted for now; correction tracked in [#533](https://github.com/DCGM/semant-demo/issues/533)).
+Search, document browsing, Analytics and the MCP tools also accept the shared search criteria,
+`DocumentFilters` and `ChunkFilters` (`features/documents/criteria.py`; what they mean for each
+results mode: [EXPLORATION](EXPLORATION.md#shared-criteria-and-matching)). A search request
+sends either these (`document_filters`, `chunk_filters`) or the configured `filters` above;
+both kinds at once are refused (400). The criteria become neutral predicates that
+`adapters/weaviate/criteria.py` renders for the queried collection, checked against its
+declared schema: a property the store lacks or holds as another type is `UnavailableFilter`
+(422), never zero matches. Malformed values (a reversed year range, too many values) are rejected with 422 before the
+store is queried.
 
-## 5. Classifications on Search Hits
+- **Chunk filter values** come from this configuration (`chunk_vocabulary`): the values of the
+  nominal filter on `language` are the chunk languages, and the nominal filters on a
+  `TASK_CLASSES` property are the classifications, named by `target_property`. Values are
+  `backend_form` in any case and get the configured spelling; an unknown classification or
+  value is 400.
+- **Chunk values on passages.** The stored classifications are `text[]` with `word`
+  tokenization, where `easy` also matches `very_easy`. A value is therefore matched while
+  excluding the configured values that contain all its words (the older nominal `filters` do
+  not exclude them). This is not fully exact: a chunk holding both `easy` and `very_easy` is
+  not found by `easy`. Accepted for now; the correction, `field`-tokenized chunk properties,
+  needs a chunk-schema migration ([#533](https://github.com/DCGM/semant-demo/issues/533)).
+- **Chunk values on documents** match the documents' chunk-value summaries
+  (`Documents.chunk_<dimension>`, `field`-tokenized, whole values, exact), per dimension.
+  Browse takes them as `chunk_languages` and repeated
+  `chunk_classifications=<classification>:<value>` (e.g. `complexity:easy`).
+- **Years** (`year_min`/`year_max`): whole years, inclusive,
+  `1 ≤ min ≤ max ≤` the current year. A document without a year never matches. Passages are
+  filtered on the chunk's copy `Chunks.yearIssued` (see section 4), documents on
+  `Documents.yearIssued`. The bound is sent as an integer for an `int` property and as a float
+  for an older store's `number`, where a fractional year matches the range but is counted as
+  unknown.
+- **Title** (`title_contains`): up to 10 alternatives, any of which may match. Each is split
+  into words at anything but letters and digits, as `word` tokenization does. One-letter words
+  are ignored, at most 5 words and 100 characters are allowed, and `*` and `?` are rejected.
+  Every word of an alternative must occur inside some title word (`like("*word*")`), in any
+  order, ignoring case but not diacritics (`skola` does not match "Škola"). This relies on
+  `word` tokenization of `Documents.title`.
+- **Library and document language** (at most 50 values each) are compared with `equal`, which
+  follows the property's tokenization: `library` (`field`) matches exactly apart from
+  surrounding whitespace; `language` (`word`) matches by word, ignoring case, so `ces` also
+  matches `CES`. Counts still list both stored spellings. An exact language filter needs
+  `field` tokenization (#128).
+
+## 6. Classifications on Search Hits
 Each search hit (`SearchResultChunk`) has an optional `metadata` field with the chunk's stored classifications: property name -> list of values, e.g. `{"communicative_mode": ["narration"], "style": ["formal", "literary"]}`.
 
 - Only the classification properties named by `TASK_CLASSES` (`features/search/filters.py`) are included, in that order; other chunk or document properties are never copied. `ChunkSearchRepository.search` builds it with `classifications()` (`adapters/weaviate/search.py`).

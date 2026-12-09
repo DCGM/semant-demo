@@ -3,6 +3,10 @@
 > **Vision for discussion — not a description of currently available features.**
 >
 > This document describes a proposed semANT workspace from a researcher's point of view. It is intended to invite early feedback from historians, literary scholars, digital humanists, librarians, students, and other prospective users. The ideas below describe the longer-term direction; they are not a promise that every capability will be available in the first release.
+>
+> Some foundations of the workspace are now implemented; see [CONCEPTS.md](CONCEPTS.md)
+> for the current application and [VISION.md](VISION.md) for the project-wide direction.
+> The research scenarios below remain a proposal, not the current feature contract.
 
 ## The idea in a minute
 

@@ -94,6 +94,10 @@ All URIs are relative to *http://localhost*
 | [**suggestSpansThoroughApiAiSuggestSpansThoroughPost**](DefaultApi.md#suggestspansthoroughapiaisuggestspansthoroughpost) | **POST** /api/ai/suggest_spans/thorough | Suggest Spans Thorough |
 | [**textUploadAvailabilityApiTextDocumentsAvailabilityGet**](DefaultApi.md#textuploadavailabilityapitextdocumentsavailabilityget) | **GET** /api/text_documents/availability | Text Upload Availability |
 | [**translateApiTranslationPost**](DefaultApi.md#translateapitranslationpost) | **POST** /api/translation | Translate |
+| [**ttsCapabilitiesApiTtsCapabilitiesGet**](DefaultApi.md#ttscapabilitiesapittscapabilitiesget) | **GET** /api/tts/capabilities | Tts Capabilities |
+| [**ttsLengthApiTtsLengthPost**](DefaultApi.md#ttslengthapittslengthpost) | **POST** /api/tts/length | Tts Length |
+| [**ttsSegmentApiTtsSegmentPost**](DefaultApi.md#ttssegmentapittssegmentpost) | **POST** /api/tts/segment | Tts Segment |
+| [**ttsTextApiTtsTextPost**](DefaultApi.md#ttstextapittstextpost) | **POST** /api/tts/text | Tts Text |
 | [**unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete**](DefaultApi.md#unsharecollectionapiusercollectionscollectionidshareuseriddelete) | **DELETE** /api/user_collections/{collection_id}/share/{user_id} | Unshare Collection |
 | [**updateAttributeApiUserCollectionsCollectionIdAttributesAttributeIdPatch**](DefaultApi.md#updateattributeapiusercollectionscollectionidattributesattributeidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id} | Update Attribute |
 | [**updateAttributeValueApiUserCollectionsCollectionIdAttributesAttributeIdValuesValueIdPatch**](DefaultApi.md#updateattributevalueapiusercollectionscollectionidattributesattributeidvaluesvalueidpatch) | **PATCH** /api/user_collections/{collection_id}/attributes/{attribute_id}/values/{value_id} | Update Attribute Value |
@@ -669,7 +673,7 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
-| **400** | An unknown search vector. |  -  |
+| **400** | An unknown search vector or answering configuration (strategy). |  -  |
 | **404** | The collection is not readable. |  -  |
 | **422** | Validation Error |  -  |
 
@@ -750,6 +754,7 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **400** | Offsets outside the selection\&#39;s passage, a document too long to index, or an unknown answering configuration (strategy). |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -824,7 +829,7 @@ example().catch(console.error);
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
 | **401** | The search is in a user collection and the caller is not signed in. |  -  |
-| **400** | More results than a search returns, or an unknown search vector. |  -  |
+| **400** | More results than a search returns, an unknown search vector, or an unknown answering configuration (strategy). |  -  |
 | **404** | None of the search results can be read any more, or the collection is not readable. |  -  |
 | **422** | A filter of the criteria is not available in this corpus database. |  -  |
 | **413** | The question and the first search result do not fit the input limit. |  -  |
@@ -4715,7 +4720,7 @@ example().catch(console.error);
 
 Rag Chat
 
-Streams the answer of the Chat assistant\&#39;s configuration &#x60;&#x60;rag_id&#x60;&#x60; to &#x60;&#x60;question&#x60;&#x60; (#932) as NDJSON chat events (&#x60;&#x60;features/chat/schemas.ChatEvent&#x60;&#x60;), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the &#x60;&#x60;rag&#x60;&#x60; feature before the stream (429).
+Streams the answer of the Chat assistant\&#39;s configuration &#x60;&#x60;rag_id&#x60;&#x60; to &#x60;&#x60;question&#x60;&#x60; (#932) as NDJSON chat events (&#x60;&#x60;features/chat/schemas.ChatEvent&#x60;&#x60;), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). &#x60;&#x60;rag_id&#x60;&#x60; &#x60;&#x60;standard&#x60;&#x60; (#991): the side chats\&#39; own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of &#x60;&#x60;context_chat&#x60;&#x60;, as in the side chats. A configuration is admitted as one AI operation of the &#x60;&#x60;rag&#x60;&#x60; feature. Either before the stream (429).
 
 ### Example
 
@@ -6841,6 +6846,282 @@ example().catch(console.error);
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## ttsCapabilitiesApiTtsCapabilitiesGet
+
+> SpeechCapabilities ttsCapabilitiesApiTtsCapabilitiesGet()
+
+Tts Capabilities
+
+The speech models, languages and voices the server allows, and whether it can synthesize.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TtsCapabilitiesApiTtsCapabilitiesGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new DefaultApi();
+
+  try {
+    const data = await api.ttsCapabilitiesApiTtsCapabilitiesGet();
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+This endpoint does not need any parameter.
+
+### Return type
+
+[**SpeechCapabilities**](SpeechCapabilities.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## ttsLengthApiTtsLengthPost
+
+> SpeechLengthResponse ttsLengthApiTtsLengthPost(speechLengthRequest)
+
+Tts Length
+
+How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\&#39;s access (404 when it is not readable); nothing is synthesized or charged.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TtsLengthApiTtsLengthPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // SpeechLengthRequest
+    speechLengthRequest: ...,
+  } satisfies TtsLengthApiTtsLengthPostRequest;
+
+  try {
+    const data = await api.ttsLengthApiTtsLengthPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **speechLengthRequest** | [SpeechLengthRequest](SpeechLengthRequest.md) |  | |
+
+### Return type
+
+[**SpeechLengthResponse**](SpeechLengthResponse.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## ttsSegmentApiTtsSegmentPost
+
+> SpeechSegmentResponse ttsSegmentApiTtsSegmentPost(speechSegmentRequest)
+
+Tts Segment
+
+The next segment of a source read aloud (#350); signed in or not. A &#x60;&#x60;document&#x60;&#x60; source is read under the caller\&#39;s access to the document (and collection), checked for every segment: 404 when it is not readable (any more). A &#x60;&#x60;text&#x60;&#x60; source is spoken as given and reads no document. An unsupported model, language or voice is 422. One AI operation against the caller\&#39;s daily allowance (429 when refused); a failed synthesis 502, an unconfigured server 503.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TtsSegmentApiTtsSegmentPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // SpeechSegmentRequest
+    speechSegmentRequest: ...,
+  } satisfies TtsSegmentApiTtsSegmentPostRequest;
+
+  try {
+    const data = await api.ttsSegmentApiTtsSegmentPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **speechSegmentRequest** | [SpeechSegmentRequest](SpeechSegmentRequest.md) |  | |
+
+### Return type
+
+[**SpeechSegmentResponse**](SpeechSegmentResponse.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## ttsTextApiTtsTextPost
+
+> SpeechTextResponse ttsTextApiTtsTextPost(speechTextRequest)
+
+Tts Text
+
+The next segment of a source as text, for the browser\&#39;s own speech (#350): the same segments and document access as &#x60;&#x60;/api/tts/segment&#x60;&#x60; (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { TtsTextApiTtsTextPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // SpeechTextRequest
+    speechTextRequest: ...,
+  } satisfies TtsTextApiTtsTextPostRequest;
+
+  try {
+    const data = await api.ttsTextApiTtsTextPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **speechTextRequest** | [SpeechTextRequest](SpeechTextRequest.md) |  | |
+
+### Return type
+
+[**SpeechTextResponse**](SpeechTextResponse.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)

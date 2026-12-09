@@ -8,7 +8,7 @@ query applies it before anything is counted (``CorpusAnalyticsRepository``), so 
 or unknown document is ever reflected in these numbers.
 
 Counts are read from the store with native aggregates (no objects are downloaded). They
-take about 2 s for 300,000 documents (docs/ARCHITECTURE.md), so the application keeps the
+take about 2 s for 300,000 documents (docs/EXPLORATION.md), so the application keeps the
 last unfiltered counts for ``CORPUS_OVERVIEW_MAX_AGE`` seconds (``OverviewCache``): within
 that time they are served again with ``data_source="cached_aggregation"`` and their original
 ``computed_at``, and concurrent requests wait for one computation instead of starting their

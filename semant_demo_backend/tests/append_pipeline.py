@@ -147,13 +147,16 @@ def make_stages(seeded_store, names, corpus, store_endpoint, tmp_path: Path, mir
             return result, chunk_document_public.documents_exit_code(result)
 
         @staticmethod
-        async def titles_run():
+        async def titles_run(document_list: Path):
+            """``chunk_titles --documents-from`` the import's list, as the runbook gives it (#956)."""
+            selection = chunk_titles.Selection(True, tuple(metadata_sync.read_document_ids(document_list)))
             usage = UsageTotals()
             llm = LlmGateway(ModelCatalog.load(models_config),
                              ProviderSettings(ollama_base_url="http://fake/ollama", max_retries=0), usage,
                              http_transport=titles_provider)
             return await chunk_titles.run(seeded_store, names, llm, endpoint="test", write=True,
-                                          models_config=models_config, usage=usage, progress=quiet)
+                                          models_config=models_config, selection=selection, usage=usage,
+                                          progress=quiet)
 
         @staticmethod
         async def embed():
