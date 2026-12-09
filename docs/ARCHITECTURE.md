@@ -13,8 +13,9 @@ records are [archived](archive/refactor-2026/README.md), including the original
 
 ## System Overview
 
-One FastAPI backend and one Vue/Quasar frontend. The backend owns all application state in two
-stores and calls separately deployed services and external AI APIs:
+One FastAPI backend and one Vue/Quasar frontend. The backend owns application-request access
+to the durable stores and calls separately deployed services and external AI APIs; offline
+maintenance commands also write the corpus, and the browser keeps its own state:
 
 ```mermaid
 flowchart TB
@@ -64,7 +65,7 @@ Kramerius metadata mirror (external PostgreSQL) is read only by maintenance comm
 | Component | Responsible for | Not responsible for |
 |---|---|---|
 | Frontend SPA (`semant_demo_frontend/`) | pages per feature, view state partitioned by user, collection, document and search; rejecting late answers; the session and its end; conversations, recent searches and preferences kept in the browser | authorization (it mirrors owner-only controls for convenience; the backend decides) |
-| Backend API (`semant_demo_backend/semant_demo/`) | authentication, resource-level authorization in the feature services, every read and write of the stores, scoped retrieval, request-scoped AI operations with their daily allowance, write outcomes | long-running jobs, durable job queues, corpus ingestion |
+| Backend API (`semant_demo_backend/semant_demo/`) | authentication, resource-level authorization in the feature services, the stores' reads and writes made by application requests, scoped retrieval, request-scoped AI operations with their daily allowance, write outcomes | long-running jobs, durable job queues, corpus ingestion |
 | Maintenance commands (`semant_demo/maintenance/`), `data_tools/` | offline, reviewed corpus work: ingestion, metadata sync, embeddings, classification, page assets and anchors, data repairs | anything triggered by application requests |
 | Weaviate | corpus documents and chunks with their vectors, user collections, tags and annotations (one tenant per collection) | users, allowances, attributes, run history |
 | SQL database | accounts and application records listed below | corpus text or vectors |
@@ -126,7 +127,8 @@ backend `users/`, and request dependency providers in `routes/dependencies.py`. 
 2. A route authenticates (`current_active_user`, or `current_active_optional_user` for public
    reads) and calls one service function; it does not authorize.
 3. The service authorizes against the resource: collection rights through
-   `features/user_collections/access.py` (owner, shared user, admin), corpus documents by
+   `features/user_collections/access.py` (owner or shared user; there is no administrator
+   bypass), corpus documents by
    `Documents.public` or through a collection the caller can read
    ([ADR 0007](adr/0007-access-and-collaboration.md)). Without a collection, every reader,
    signed in or not, sees public documents only; an unreadable collection is 404, not an empty
@@ -135,8 +137,9 @@ backend `users/`, and request dependency providers in `routes/dependencies.py`. 
    to fixed HTTP answers in `main.py` (`core/errors.py`): 404, 400, and 500 for an incomplete
    write.
 5. Ids that come back from a client (a ranking's next page, cited chunks, a selection) are
-   untrusted: access and the original restrictions are checked again when they are read, and
-   ids that no longer pass are left out, never replaced.
+   untrusted: when they are read, access and the criteria sent with them are checked again,
+   and ids that do not pass are left out, never replaced. This does not prove that an id was
+   in the original ranking or matches its text query.
 
 Details: [Authentication](#authentication-users), [Application resources](#application-resources-bootstrappy-routesdependenciespy).
 
@@ -144,21 +147,30 @@ Details: [Authentication](#authentication-users), [Application resources](#appli
 
 Search, document browsing and Analytics share one definition of what is filtered,
 `SearchCriteria` ([Search criteria](#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy)).
-A search ranks once, within a configured limit, and later pages read the ranked ids; the
-ranking is the population that charts of the same search count
+A search with a text query ranks once, within a configured limit, and later pages read the
+ranked ids; that ranking is the population its charts count. Without a text query, documents
+are browsed and counted as the whole matching population
 ([Search Pipeline](#search-pipeline), [EXPLORATION.md](EXPLORATION.md)). Queries are embedded
 with a configured search vector. Chats and RAG retrieve only through the scoped retrievers of
 `features/search/scoped.py`, bound to a checked scope (a document in a collection, a
 collection, a search's results or the public corpus): a pipeline may narrow a search but never
-widen it ([CHAT.md](CHAT.md#scopes)).
+widen it. Bounded neighbouring context of a result, read under the same access, is the one
+explicit exception to a results scope ([ADR 0006](adr/0006-context-and-text.md),
+[CHAT.md](CHAT.md#scopes)).
 
 ### AI generation and write outcomes
 
-- **AI work is one request.** A route checks access, reads its scope, then admits the operation
-  against the caller's daily allowance (429 before any provider call); the LLM gateway bounds its
-  calls and input, and the answer is streamed and settled however the stream ends, including a
-  client that leaves ([LLM gateway](#llm-gateway-adaptersllm),
-  [Daily LLM allowances](#daily-llm-allowances-featuresquota-adapterssqlquotapy)). Chats,
+- **AI work is request-scoped and bounded.** It runs within the request that asked for it,
+  after the access check, with bounded work (calls, input, units). Metered work is admitted
+  against the caller's daily allowance before the metered operation starts, so a refused
+  operation makes no metered provider call; work admitted in units, such as an AI suggestion
+  run, can be refused at a later unit and keeps what it already produced. Each admitted
+  operation is settled however it ends, including a client that leaves. How each feature
+  admits, streams and settles is in its own contract
+  ([LLM gateway](#llm-gateway-adaptersllm),
+  [Daily LLM allowances](#daily-llm-allowances-featuresquota-adapterssqlquotapy),
+  [AI Assistance](#ai-assistance-featuresannotationssuggestionspy-suggestion_routespy-span_chatpy-span_chat_routespy-adapterstopicer-adaptersllm),
+  [Read aloud](#read-aloud-featurestts-adaptersttsopenrouterpy-adapterssqltts_eventspy)). Chats,
   summaries and document read-aloud read their source text on the server in the caller's
   scope; only `/api/question`, translation and read-aloud of a shown text take text from the
   client, and they claim no document scope. Retrieved text and model output are data, never
@@ -181,9 +193,10 @@ maintainer and update the applicable decisions and documentation.
   explicit request dependencies and application-lifespan resources; storage and external
   provider calls belong in `adapters/`. Add layers or interfaces only for a demonstrated problem
   ([ADR 0001](adr/0001-simple-feature-monolith.md)).
-- **Dependencies are one-way.** Features use the user collections access functions and
-  Search's authorized retrieval; nothing imports RAG, and no service reaches a raw Weaviate or
-  provider client ([module map](#module-map)).
+- **Clear service boundaries.** Features reuse other features' services rather than their
+  storage: access goes through the user collections access functions and retrieval through
+  Search's scoped retrievers. Avoid import cycles, and keep SDK objects inside `adapters/`, so
+  no service reaches a raw Weaviate or provider client ([module map](#module-map)).
 - **Services authorize.** Services enforce collection- and resource-level rights; routes do not
   ([ADR 0007](adr/0007-access-and-collaboration.md) defines what shared users may change).
 - **Annotations are spans.** Annotations are stored in Weaviate as spans only, in one tenant per
@@ -373,8 +386,10 @@ flowchart LR
     Adapters --> Stores[("Weaviate, SQLite")]
 ```
 
-Dependencies are one-way: Documents, Search and Annotations use the user collections access
-functions; RAG uses Search's authorized retrieval; nothing imports RAG. Summarization reads
+Documents, Search and Annotations use the user collections access functions; RAG and the
+contextual chats retrieve through Search's scoped retrievers. Chat and RAG share one chat
+infrastructure: RAG streams the chats' events and uses their schemas, and the chat routes call
+the RAG service and registry when a question names a Chat assistant strategy (#986). Summarization reads
 Search's schemas; Search calls the summarizer only through its `Summarizer` protocol, which
 the search route receives from `get_summarizer`. The document summary (#249) calls
 Documents' `read_chunks_in_collection` for access and chunk data instead of a new Weaviate
@@ -483,9 +498,11 @@ Routes authenticate; services authorize ([ADR 0007](adr/0007-access-and-collabor
 | `current_active_user` | Mandatory — returns `401` if no valid token | Collection, tag, span, AI suggestion, span chat, collection-scoped document reads, user search |
 | `current_active_optional_user` | Optional — `None` when unauthenticated | Public corpus reads and search, RAG, summaries (these services refuse collection- or tag-scoped requests from anonymous users) |
 
-Resource rights (owner, shared user, admin) are checked by the feature services through
+Resource rights (owner, shared user) are checked by the feature services through
 `features/user_collections/access.py`: shared users may read and annotate (spans, tag definitions)
-but not change membership, metadata or sharing. Public corpus reads (`GET /api/document/{id}`,
+but not change membership, metadata or sharing. There is no administrator bypass; the one
+admin-only action is changing a collection's owner
+(`PATCH /api/user_collections/{collection_id}/owner`, `require_admin`, `is_superuser`). Public corpus reads (`GET /api/document/{id}`,
 `/api/documents/browse` without a collection, `/api/documents/{id}/chunks/count`,
 `/api/documents/{id}/chunks/{chunk_id}/window` and `/adjacent` (a bounded passage around a
 chunk and its extension), search
