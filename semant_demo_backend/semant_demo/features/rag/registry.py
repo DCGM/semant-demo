@@ -105,7 +105,8 @@ def rag_load_single_config(global_config, filepath: str, llm: LlmGateway | None 
         
         #create frontend config
         frontend_config = RagRouteConfig(id=id, name=name, description=desc, history=RagClass.supports_history,
-                                         explain=RagClass.supports_explain)
+                                         explain=RagClass.supports_explain,
+                                         web_search=bool(params.get("web_search_enabled", False)))
 
         return id, frontend_config, instance
         

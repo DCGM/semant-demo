@@ -192,6 +192,21 @@ How a chat chooses the passages it answers from.
   answered from (each with the `passage` the server read, for the page's source list; web results
   with their address) and `end` with the configuration as `strategy`. See ARCHITECTURE.md,
   *RAG System*.
+- **A chosen configuration in a side-panel chat** (#986). A Search, document or collection chat
+  question may name a configuration (`strategy`, an id of `/api/rag/configurations`); its pipeline
+  then answers instead of the chat's own strategy, within the same checked scope. The route checks
+  the scope first (an outsider gets 401/404 whatever it names), then refuses an unknown
+  configuration (400). The pipeline gets a `ScopedChunkRetriever` (`features/search/scoped.py`): it
+  searches and reads by id only under the scope's authorized query (the search's results, the
+  collection's chunks, the document's chunks in the collection), with display text; a narrowing
+  (years, language) only adds conditions, and HyDE embeds the query as a document. It does not
+  search the web (`RagRequest.web_search_allowed`; `/api/rag/configurations` says which
+  configurations could, `web_search`), and only the cited passages are sent, as the chats' own
+  strategies send them. The previous answer's sources are read again through the same retriever,
+  so only those still in the scope. One operation of the `rag` feature (its tiers and call
+  limit). Summaries, and a document question with a selection or open annotation (`focus`), keep
+  the chat's own strategy (the `end` event's `strategy` is then null); the collection's facts are
+  given only by its own strategy.
 
 ## Events and citations
 
@@ -290,8 +305,9 @@ direction agreed so far (2026-12-03):
    (#932, done). Decided 2026-12-07: the Chat assistant keeps the public corpus (checked, through
    `PublicCorpusRetriever`); the pipelines on the scoped retriever with a common answer
    (`[docN]`, configuration id, capabilities) and `RagStrategy`, then the page on the streamed
-   events with sources read by id (#554), replacing `POST /api/rag`. The sidebar chats offer no
-   strategy choice yet (planned later).
+   events with sources read by id (#554), replacing `POST /api/rag`.
+4. The side-panel chats answer with a configuration the user chose (#986): the backend above; the
+   setting in the app follows in a second PR.
 
 Related: the annotation workspace chat (#679; to be joined with the collection chat, a later PR of
 #247), authenticated MCP

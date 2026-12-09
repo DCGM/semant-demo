@@ -650,6 +650,10 @@ runs); the service resolves it and hands the pipeline a retriever bound to it
 logic and cannot widen the scope: they may only narrow a search by year, date or language.
 Pipeline instances are shared, so they use the retriever passed with each request and never
 keep it (the adaptive pipeline passes it to its graph nodes in the run's `configurable`).
+A side-panel chat question that names a configuration (`strategy`, #986) runs the same pipeline
+through `service.scoped_chat` with a `search.scoped.ScopedChunkRetriever` bound to the chat's
+checked scope instead, without web search and sending only the cited passages
+([CHAT.md](CHAT.md#strategies)).
 The chat page sends no selection yet (the default vector):
 
 ```mermaid

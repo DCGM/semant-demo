@@ -13,6 +13,11 @@ operation, while streaming (a long document, #843; more Search chat results, #93
 #247), and an input
 that cannot fit arrives as an ``error`` event. The operation is settled when the stream ends, also
 when the client disconnects during it or before it starts (#563).
+
+A question with a ``strategy`` (#986) is answered by that Chat assistant configuration within the same
+checked scope (``ScopedChunkRetriever``), as one operation of the ``rag`` feature; the scope is checked
+first, so an outsider gets 401/404 whatever the strategy, and an unknown one is then 400. A summary,
+and a document question with a focus, use the chat's own strategy.
 """
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
@@ -33,18 +38,21 @@ from semant_demo.features.chat.document_evidence import DocumentChatSettings
 from semant_demo.features.chat.results_evidence import SearchChatSettings
 from semant_demo.features.annotations import service as annotations_service
 from semant_demo.features.annotations.service import AnnotationStore
-from semant_demo.features.chat.schemas import ChatEvent, CollectionChatRequest, DocumentChatRequest, \
-    SearchChatRequest
+from semant_demo.features.chat.schemas import ChatEvent, CollectionChatRequest, ContextChatRequest, \
+    DocumentChatRequest, SearchChatRequest
 from semant_demo.features.chat.strategy import ChatStrategy
 from semant_demo.features.quota.principal import get_allowance_budget
+from semant_demo.features.rag import service as rag_service
+from semant_demo.features.rag.registry import RagRegistry
 from semant_demo.features.quota.schemas import QUOTA_EXHAUSTED_RESPONSES
 from semant_demo.features.quota.service import AllowanceBudget
 from semant_demo.features.search.schemas import SearchFiltersResponse
+from semant_demo.features.search.scoped import ScopedChunkRetriever
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.summarization.document import TemplatedDocumentSummarizer
 from semant_demo.features.summarization.templated import TemplatedSearchResultsSummarizer
 from semant_demo.routes.dependencies import get_annotation_store, get_config, get_document_summarizer_loader, \
-    get_documents, get_llm, get_search_backends, get_search_filters, get_summarizer_loader, get_tags, \
+    get_documents, get_llm, get_rag_registry, get_search_backends, get_search_filters, get_summarizer_loader, get_tags, \
     get_user_collections
 from semant_demo.routes.streaming import OperationStreamingResponse
 from semant_demo.users.auth import current_active_optional_user, current_active_user
@@ -73,6 +81,15 @@ def collection_chat_settings(config: Config) -> CollectionChatSettings:
 NDJSON_MEDIA_TYPE = "application/x-ndjson"
 
 
+def _chosen(registry: RagRegistry, strategy: str, retriever: ScopedChunkRetriever,
+            body: ContextChatRequest, config: Config) -> ChatStrategy:
+    """The question ``body`` answered by the configuration ``strategy`` the user chose (#986), within the
+    scope ``retriever`` is bound to; an unknown configuration is ``InvalidRequestError`` (400)."""
+    assert body.question is not None
+    return rag_service.scoped_chat(registry, strategy, retriever, body.question, body.history,
+                                   config.RAG_HISTORY_LIMIT)
+
+
 async def ndjson(events: AsyncGenerator[ChatEvent, None]) -> AsyncGenerator[bytes, None]:
     async with aclosing(events):
         async for event in events:
@@ -93,6 +110,7 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
                               llm: LlmGateway = Depends(get_llm),
                               load_summarizer: Callable[[], TemplatedDocumentSummarizer] = Depends(
                                   get_document_summarizer_loader),
+                              rag_registry: RagRegistry = Depends(get_rag_registry),
                               current_user: User = Depends(current_active_user),
                               budget: AllowanceBudget = Depends(get_allowance_budget)):
     """
@@ -112,6 +130,10 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
     if body.summarize is not None:
         chat = await service.prepare_document_summary(documents, collections, current_user, collection_id,
                                                       document_id, body, load_summarizer)
+    elif body.strategy is not None and body.focus is None:
+        retriever = await service.document_chunk_retriever(documents, collections, backends, current_user,
+                                                           collection_id, document_id)
+        chat = _chosen(rag_registry, body.strategy, retriever, body, config)
     else:
         chat = await service.prepare_document_chat(documents, collections, backends, llm, current_user,
                                                    collection_id, document_id, body, document_chat_settings(config),
@@ -140,6 +162,7 @@ async def chat_about_search_results(body: SearchChatRequest,
                                     llm: LlmGateway = Depends(get_llm),
                                     load_summarizer: Callable[[], TemplatedSearchResultsSummarizer] = Depends(
                                         get_summarizer_loader),
+                                    rag_registry: RagRegistry = Depends(get_rag_registry),
                                     current_user: User | None = Depends(current_active_optional_user),
                                     budget: AllowanceBudget = Depends(get_allowance_budget)):
     """
@@ -157,6 +180,10 @@ async def chat_about_search_results(body: SearchChatRequest,
         if body.summarize is not None:
             chat = await service.prepare_search_summary(backends, current_user, body, available_filters,
                                                         load_summarizer)
+        elif body.strategy is not None:
+            retriever = await service.search_chunk_retriever(backends, current_user, body, available_filters,
+                                                             config.SEARCH_PASSAGES_LIMIT)
+            chat = _chosen(rag_registry, body.strategy, retriever, body, config)
         else:
             chat = await service.prepare_search_chat(backends, llm, current_user, body, available_filters,
                                                      documents=documents, settings=search_chat_settings(config),
@@ -184,6 +211,7 @@ async def chat_about_collection(collection_id: str, body: CollectionChatRequest,
                                 backends: SearchBackends = Depends(get_search_backends),
                                 config: Config = Depends(get_config),
                                 llm: LlmGateway = Depends(get_llm),
+                                rag_registry: RagRegistry = Depends(get_rag_registry),
                                 current_user: User = Depends(current_active_user),
                                 budget: AllowanceBudget = Depends(get_allowance_budget)):
     """
@@ -193,8 +221,13 @@ async def chat_about_collection(collection_id: str, body: CollectionChatRequest,
     documents with their metadata. The collection's members are not given to the model. The client
     sends the earlier turns and never source text; there is no summary of a collection.
     """
-    chat = await service.prepare_collection_chat(documents, collections, tags, backends, llm, current_user,
-                                                 collection_id, body, collection_chat_settings(config))
+    chat: ChatStrategy
+    if body.strategy is not None:
+        retriever = await service.collection_chunk_retriever(backends, current_user, collection_id, body)
+        chat = _chosen(rag_registry, body.strategy, retriever, body, config)
+    else:
+        chat = await service.prepare_collection_chat(documents, collections, tags, backends, llm, current_user,
+                                                     collection_id, body, collection_chat_settings(config))
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
     return OperationStreamingResponse(ndjson(chat.events(llm, operation)), operation, NDJSON_MEDIA_TYPE)

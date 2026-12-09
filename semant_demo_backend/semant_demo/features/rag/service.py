@@ -36,7 +36,7 @@ from semant_demo.features.rag.schemas import (
     RagRequest, RagRouteConfig, RagSearch,
 )
 from semant_demo.features.search.schemas import SearchResultChunk
-from semant_demo.features.search.scoped import PublicCorpusRetriever
+from semant_demo.features.search.scoped import ChunkRetriever, PublicCorpusRetriever
 from semant_demo.features.search.service import SearchBackends
 
 logger = logging.getLogger(__name__)
@@ -85,25 +85,46 @@ async def prepare_chat(registry: RagRegistry, backends: SearchBackends, body: Ra
     """
     pipeline = _pipeline(registry, body.rag_id)
     retriever = PublicCorpusRetriever.of(backends, body.vector)
-    turns = body.history[-max(1, history_limit):] if pipeline.supports_history else []
+    return _strategy(body.rag_id, pipeline, retriever, body.question, body.history, history_limit,
+                     {"rag.vector": retriever.vector})
+
+
+def scoped_chat(registry: RagRegistry, rag_id: str, retriever: ChunkRetriever, question: str,
+                history: Sequence[ChatTurn], history_limit: int = 20) -> RagStrategy:
+    """The answer of the configuration ``rag_id`` to ``question`` in a side-panel chat (#986), reading
+    only through ``retriever``, bound to the chat's checked scope (``ScopedChunkRetriever``). As
+    :func:`prepare_chat` (history, the previous answer's sources read again through ``retriever``, so
+    only those still in the scope), but the pipeline does not search the web and only the cited
+    passages are sent. An unknown configuration is ``InvalidRequestError`` (400): the caller checks
+    the scope first, so an outsider learns nothing from it."""
+    pipeline = _pipeline(registry, rag_id, " for a chat")
+    return _strategy(rag_id, pipeline, retriever, question, history, history_limit, {"rag.scope": "chat"},
+                     scoped=True)
+
+
+def _strategy(rag_id: str, pipeline: BaseRag, retriever: ChunkRetriever, question: str,
+              history: Sequence[ChatTurn], history_limit: int, log: dict[str, object], *,
+              scoped: bool = False) -> RagStrategy:
+    turns = list(history)[-max(1, history_limit):] if pipeline.supports_history else []
     cited = next((turn for turn in reversed(turns) if turn.role == "assistant" and turn.chunk_ids), None)
     if not pipeline.uses_previous_sources:
         cited = None
 
     async def prepare() -> RagRequest:
         previous = await _read_sources(retriever, cited.chunk_ids) if cited is not None else []
-        logger.info("RAG request", extra={"rag.id": body.rag_id, "rag.vector": retriever.vector,
-                                          "rag.history_messages": len(turns), "rag.previous_sources": len(previous)})
-        return RagRequest(question=body.question, history=_messages(turns, cited, _numbering(previous)),
-                          rag_search=RagSearch(search_query=body.question), previous_documents=previous)
+        logger.info("RAG request", extra={"rag.id": rag_id, **log, "rag.history_messages": len(turns),
+                                          "rag.previous_sources": len(previous)})
+        return RagRequest(question=question, history=_messages(turns, cited, _numbering(previous)),
+                          rag_search=RagSearch(search_query=question), previous_documents=previous,
+                          web_search_allowed=not scoped)
 
-    return RagStrategy(body.rag_id, pipeline, prepare, retriever)
+    return RagStrategy(rag_id, pipeline, prepare, retriever, cited_only=scoped)
 
 
 SOURCES_UNAVAILABLE = "The answer's sources could not be read right now. Please try again later."
 
 
-async def _read_sources(retriever: PublicCorpusRetriever, chunk_ids: Sequence[UUID]) -> list[SearchResultChunk]:
+async def _read_sources(retriever: ChunkRetriever, chunk_ids: Sequence[UUID]) -> list[SearchResultChunk]:
     """The chunks ``chunk_ids`` read again; a store failure is ``ServiceUnavailableError`` (a
     content-free log line), which a chat shows as its error and Explain answers with 503."""
     try:
