@@ -1,6 +1,6 @@
 # Refactor plan
 
-> **Archived snapshot (2026-10-08).** The #197 delivery plan; refactor milestones R0–R6 are complete. Historical issue states and claims about branch protection are preserved as written; consult [active TODOs](../../TODO.md) and [contribution guidance](../../../CONTRIBUTING.md) for current instructions.
+> **Archived snapshot (2026-10-08).** The #197 delivery plan; refactor milestones R0–R6 are complete. Historical issue states and claims about branch protection are preserved as written; consult [open issues](https://github.com/DCGM/semant-demo/issues) and [contribution guidance](../../../CONTRIBUTING.md) for current instructions.
 
 Status: R0–R6 implemented through #198–#210 on `197-refactor---base`; per-step outcomes,
 remaining exceptions and the exit verification are in REFACTOR_STATUS.md. The refactor is

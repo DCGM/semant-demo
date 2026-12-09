@@ -6,6 +6,8 @@ built with the request and a retriever bound to the request's checked scope
 (``features/search/scoped.ChunkRetriever``; today ``PublicCorpusRetriever``), it emits the common
 chat events. The pipelines do not stream: the whole answer is one ``delta``, followed by all the
 passages it was answered from (web results included; cited or not) and the ``end`` event with the configuration's id as ``strategy``.
+In a side-panel chat (#986, ``cited_only``) only the passages the answer cites are sent, as the
+other side-panel strategies send them.
 """
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
@@ -18,7 +20,7 @@ from semant_demo.adapters.llm.usage import LlmInputTooLarge, LlmOperationLimitEx
 from semant_demo.core.errors import ServiceUnavailableError
 from semant_demo.features.chat.schemas import ChatDeltaEvent, ChatEndEvent, ChatErrorEvent, ChatEvent, ChatSource, \
     ChatSourcesEvent
-from semant_demo.features.chat.service import FAILED_MESSAGE
+from semant_demo.features.chat.service import FAILED_MESSAGE, cited_sources
 from semant_demo.features.chat.strategy import StreamingLlm
 from semant_demo.features.rag.citations import normalize_citations
 from semant_demo.features.rag.registry import BaseRag
@@ -57,11 +59,16 @@ class RagStrategy:
     """A ``ChatStrategy``: ``pipeline`` (the configuration ``rag_id``) answers the request
     ``prepare`` builds, reading only through ``retriever``. ``prepare`` (e.g. reading the previous
     answer's sources) and the model calls run inside the operation the caller admitted under the
-    ``rag`` feature, so a refused operation reads nothing."""
+    ``rag`` feature, so a refused operation reads nothing. ``cited_only``: send only the cited
+    passages (a side-panel chat, #986), not all the pipeline read; ``scope_total``: that chat's
+    scope size, given with ``retrieval: search`` in the ``end`` event."""
     rag_id: str
     pipeline: BaseRag
     prepare: Callable[[], Awaitable[RagRequest]]
     retriever: ChunkRetriever
+    cited_only: bool = False
+    scope_total: int | None = None
+    """In a side-panel chat (#986): how many passages the chat's scope holds, for the ``end`` event."""
 
     @property
     def feature(self) -> str:
@@ -96,6 +103,12 @@ class RagStrategy:
         assert response is not None
         if response.rag_answer:
             yield ChatDeltaEvent(text=response.rag_answer)
-        yield ChatSourcesEvent(sources=rag_sources(response.sources))
-        yield ChatEndEvent(coverage="retrieved", used_chunks=len(response.sources),
-                           total_chunks=len(response.sources), strategy=self.rag_id)
+        yield ChatSourcesEvent(sources=cited_sources(response.rag_answer, response.sources) if self.cited_only
+                               else rag_sources(response.sources))
+        used = len(response.sources)
+        if self.scope_total is None:
+            yield ChatEndEvent(coverage="retrieved", used_chunks=used, total_chunks=used, strategy=self.rag_id)
+        else:
+            # A side-panel chat's rules for the event: passages found by search, of the scope's.
+            yield ChatEndEvent(coverage="retrieved", used_chunks=used, total_chunks=max(used, self.scope_total),
+                               retrieval="search", strategy=self.rag_id)

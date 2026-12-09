@@ -3,7 +3,7 @@
 The application uses two databases:
 
 1. **Weaviate** — primary vector + document store (collections, references, HNSW index)
-2. **SQLite** (any SQLAlchemy async URL) — user accounts, RAG answer feedback and the daily LLM allowance ledger
+2. **SQLite** (any SQLAlchemy async URL) — user accounts, RAG answer feedback, the daily LLM allowance ledger, AI suggestion run history, collection attribute definitions and change records, saved annotation filters and annotation tenant activity ([below](#sqlite-schema))
 
 ---
 
@@ -213,7 +213,7 @@ whose row has MODS metadata (`--prefer-library-with-metadata`) or `--library-pri
 
 The core searchable collection. Each chunk is a contiguous text block (typically paragraph-level, may span pages) with:
 
-- **Named vectors** — pre-computed embeddings; the deployed store holds only `Qwen3_Embedding_0_6B` (Qwen/Qwen3-Embedding-0.6B, 1,024 dimensions, #385). The former `default` vector (`BAAI/bge-multilingual-gemma2`) was dropped ([audit](WEAVIATE_AUDIT_2026-10-17.md))
+- **Named vectors** — pre-computed embeddings; the deployed store holds only `Qwen3_Embedding_0_6B` (Qwen/Qwen3-Embedding-0.6B, 1,024 dimensions, #385). The former `default` vector (`BAAI/bge-multilingual-gemma2`) was dropped ([audit](archive/reports-2026/WEAVIATE_AUDIT_2026-10-17.md))
 - `text` — the full chunk text (also used for BM25)
 - `title` (`text`) — a short generated title of the chunk, shown on search hits and searched by
   BM25 with the other text properties. Chunk ingestion writes none: `python -m
@@ -222,7 +222,7 @@ The core searchable collection. Each chunk is a contiguous text block (typically
 - `from_page` / `to_page` — page range in the source document
 - `start_page_id` — UUID of the first page
 - `ner_*` — named entity arrays extracted by NER (Persons, Temporal, Address, Geographical, Institution, Media, Cultural artifacts)
-- classifications (`text[]`, e.g. `communicative_mode`, `style`, `subject_domain`) — written by `data_tools/meta_data_enrichment`; the properties named in `features/search/filters.py::TASK_CLASSES` are search filters and are returned as a hit's `metadata` ([SEARCH_FILTERS](SEARCH_FILTERS.md#5-classifications-on-search-hits))
+- classifications (`text[]`, e.g. `communicative_mode`, `style`, `subject_domain`) — written by `data_tools/meta_data_enrichment`; the properties named in `features/search/filters.py::TASK_CLASSES` are search filters and are returned as a hit's `metadata` ([SEARCH_FILTERS](SEARCH_FILTERS.md#6-classifications-on-search-hits))
 - `classification_provenance` (`text`, `field` tokenization, filterable) — the classification
   status (#590): `UNPROCESSED` on every chunk `chunk_ingest` inserts, the classifier's
   configured model/version identifier (`provenance` of `data_tools/meta_data_enrichment`) once
@@ -438,7 +438,10 @@ The application never creates the collection; the migration does
 > then the Tag. Deleting a collection removes its chunk/document links, its tags, then its tenant (all its
 > spans at once), then the collection; the tenant counts as removed only when a lookup no
 > longer finds it. Done by the backend (`adapters/weaviate/writes.py`), not atomic: a failed
-> step keeps the completed deletions and is reported, and deleting again continues.
+> step keeps the completed deletions and is reported, and deleting again continues while the
+> collection still exists. The collection's SQL rows (attribute definitions, saved filters) are
+> deleted after it; the full order and what a failure leaves are in
+> [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#deletion-and-partial-failures).
 
 ### Legacy collection: `Span`
 
@@ -456,8 +459,14 @@ The SQL database (`SQL_DB_URL`, SQLite file `tasks.db` by default — the name i
 holds the application tables, declared on `adapters/sql/base.Base` and created at startup by
 `adapters/sql/tables.create_tables` when missing: `user` (below), `rag_user_feedback` (likes /
 dislikes of RAG answers, `adapters/sql/feedback.py`), the LLM quota ledger (below,
-`adapters/sql/quota.py`), `annotation_tenant_activity` (below) and the collection attributes
-(`annotation_attribute`, `annotation_attribute_value`, `annotation_attribute_change`, below).
+`adapters/sql/quota.py`), `ai_suggestion_run` (below), `annotation_tenant_activity` (below), the
+collection attributes (`annotation_attribute`, `annotation_attribute_value`,
+`annotation_attribute_change`, below), `tts_segment_event` (speech telemetry, #350,
+`adapters/sql/tts_events.py`; [AI_SERVICES](AI_SERVICES.md#speech-read-aloud)) and `saved_selection` (saved live filters and fixed selections of the annotation
+workspace, #824, #825, `adapters/sql/saved_selections.py`; [COLLECTIONS_AND_ANNOTATIONS.md](COLLECTIONS_AND_ANNOTATIONS.md#saved-live-filters-824)).
+The registry is `adapters/sql/tables.py`. The Kramerius metadata mirror (`meta_records`,
+`adapters/sql/kramerius_metadata.py`) is a separate, external, read-only PostgreSQL database,
+not one of these tables.
 Startup never drops or alters existing tables or rows.
 
 Databases created before the refactor may also contain a `tasks` table from the removed
@@ -484,7 +493,7 @@ Users authenticate with a JWT Bearer token (via FastAPI Users). Login accepts **
 
 ### LLM quota ledger — daily AI allowances (#371)
 
-Behavior: [ARCHITECTURE.md](ARCHITECTURE.md#daily-llm-allowances-featuresquota-adapterssqlquotapy).
+Behavior: [AI_SERVICES.md](AI_SERVICES.md#daily-allowance).
 Amounts are integer micro-USD (1 USD = 1,000,000), USD-equivalent estimates. A principal is
 `guest` (id: SHA-256 hex of the guest cookie) or `account` (id: user UUID). Days are UTC
 `YYYY-MM-DD`. No row holds prompts, answers or secrets; rows are kept indefinitely for now.
@@ -645,22 +654,11 @@ afterwards; a failure of that second step is reported and leaves unreachable row
 
 ## Data Ingestion
 
-New chunks are added by the append-only import
-`python -m semant_demo.maintenance.chunk_ingest` (#313) into the existing collections:
-
-- **What it writes.** It inserts absent chunks: text, `order`, the `document` reference, the source
-  fields `start_page_id`, `language`, `from_page`, `to_page`, `end_paragraph`, and the positions
-  `startChar`, `startWord`, `wordOpenAtStart` computed from the stored tail. Before a new document's
-  first chunk it inserts an empty `Documents` object. Where `Chunks` declares `documentPublic`, new
-  chunks get `false` (not public until derived from their document, #793).
-- **What it never does.** It never changes the schema or an existing object, and writes no document
-  metadata, `yearIssued`, vectors or annotations.
-- **Afterwards.** `metadata_sync` fills the documents, `chunk_year` the chunk years,
-  `chunk_document_public --document-ids` the chunk visibility (after `metadata_sync`),
-  `chunk_titles` (after `metadata_sync`) the chunk titles and `data_tools/embedder` the
-  `Qwen3_Embedding_0_6B` vectors.
-
-The input format, the plan per document and the procedure are in
-[DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#chunk-import-chunk_ingest-313). The former
-`weaviate_utils/db_insert_jsonl.py`, which created the schema, could drop collections and
-took precomputed vectors, was removed.
+Corpus chunks are added only by the append-only import `chunk_ingest` (#313) (private text
+uploads create their own documents and chunks, [TEXT_UPLOAD](TEXT_UPLOAD.md)), which inserts absent
+`Chunks` and empty `Documents` objects into the existing collections and never changes the
+schema or an existing object. Its behaviour is in
+[DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#chunk-import-chunk_ingest-313), and the follow-up
+commands that fill the documents' metadata and the chunks' derived properties, in their order,
+in the [ingestion runbook](INGESTION_RUNBOOK.md). The former `weaviate_utils/db_insert_jsonl.py`,
+which created the schema, could drop collections and took precomputed vectors, was removed.

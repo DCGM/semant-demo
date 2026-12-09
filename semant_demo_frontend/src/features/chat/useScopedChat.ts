@@ -2,7 +2,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { aiErrorMessage, createContextGuard, isAbortError, postNdjson, reportAiOperation } from 'src/shared/api'
 import { tokenizeCitations, type TextToken } from 'src/shared/citationTokens'
 import {
-  DocumentChatRequestToJSON, SearchChatRequestToJSON, type ChatTurn, type DocumentChatRequestFocus, type SearchCriteria,
+  CollectionChatRequestToJSON, DocumentChatRequestToJSON, SearchChatRequestToJSON, type ChatTurn, type DocumentChatRequestFocus, type SearchCriteria,
   type SummaryLength
 } from 'src/generated/api'
 import { summaryPrompt } from 'src/shared/summaryLength'
@@ -10,8 +10,8 @@ import { forgetConversation, loadConversation, saveConversation } from './chatSt
 
 /**
  * Contextual chat in the right sidebar (ADR 0012). One composable for every scope; the
- * page owns the scope and passes it in: a document of a collection (#248) or search
- * results (#245).
+ * page owns the scope and passes it in: a document of a collection (#248), search
+ * results (#245) or a whole collection (#247).
  *
  * The conversation lives in memory, and with `storageKey` also in this browser
  * (`chatStorage.ts`; document chat, ADR 0012 decision 1): each finished answer saves it, and
@@ -53,7 +53,16 @@ export interface SearchChatScope {
   vector: string | null
 }
 
-export type ChatScope = DocumentChatScope | SearchChatScope
+/**
+ * A whole user collection (#247): its passages, searched for each question, and its facts
+ * (statistics, tags, documents' metadata) when the server's plan asks for them. No summaries.
+ */
+export interface CollectionChatScope {
+  kind: 'collection'
+  collectionId: string
+}
+
+export type ChatScope = DocumentChatScope | SearchChatScope | CollectionChatScope
 
 export interface ChatSource {
   /** The answer's `[docN]` number. */
@@ -70,6 +79,8 @@ export interface ChatSource {
 
 export type ChatRetrieval = 'search' | 'beginning' | 'middle' | 'end' | 'top'
 export type ChatFocusKind = 'selection' | 'annotation'
+/** Collection facts an answer was given (#247): `ChatFact` of `features/chat/schemas.py`. */
+export type ChatFact = 'stats' | 'tags' | 'documents'
 
 /**
  * What a document chat question is about besides the document (#843): the reader's text
@@ -87,6 +98,10 @@ export interface ChatFocus {
  * `usedChunks` passages the chat chose for the question (`retrieved`): by a search, at a position
  * of the document (#843) or the search's best-ranked results (`top`, #931) (`retrieval`). `focus`: the answer was given the user's
  * selection or annotation; retrieved without `retrieval`, it read only that and its surroundings.
+ * `facts` (collection chat, #247): the collection facts it was given besides the passages; a
+ * collection answer without `retrieval` searched no passages. `strategy` (#986): the Chat Assistant
+ * configuration the user chose that answered; `standardInstead`: one was chosen, but the chat's own
+ * strategy answered (a question about a selection or annotation).
  */
 export interface ChatCoverage {
   coverage: 'all' | 'part' | 'retrieved'
@@ -94,6 +109,9 @@ export interface ChatCoverage {
   totalChunks: number
   retrieval?: ChatRetrieval | null
   focus?: ChatFocusKind | null
+  facts?: ChatFact[]
+  strategy?: string
+  standardInstead?: boolean
 }
 
 export type ChatMessageStatus = 'streaming' | 'done' | 'stopped' | 'interrupted' | 'error'
@@ -142,6 +160,8 @@ type ChatEvent =
     total_chunks: number
     retrieval?: ChatRetrieval | null
     focus?: ChatFocusKind | null
+    facts?: ChatFact[]
+    strategy?: string | null
   }
   | { event: 'error', code: string, message: string }
 
@@ -156,10 +176,17 @@ const FAILED = 'The assistant could not answer.'
 const INTERRUPTED = 'The answer was interrupted.'
 
 /** What a request asks: a question with the earlier turns, or a summary of the scope (no history). */
-type ChatAsk = { question: string, history: ChatTurn[] } | { summarize: SummaryLength }
+type ChatAsk = { question: string, history: ChatTurn[], strategy?: string } | { summarize: SummaryLength }
 
 /** The route and body of a request about `scope` (generated request models, so a schema change breaks the type check here). */
 function chatRequest (scope: ChatScope, ask: ChatAsk, focus: ChatFocus | null): { path: string, body: unknown } {
+  if (scope.kind === 'collection') {
+    if ('summarize' in ask) throw new Error('A collection chat has no summaries.') // refused by summarize()
+    return {
+      path: `/user_collections/${encodeURIComponent(scope.collectionId)}/chat`,
+      body: CollectionChatRequestToJSON(ask)
+    }
+  }
   if (scope.kind === 'search') {
     return {
       path: '/search/chat',
@@ -184,6 +211,7 @@ export function scopeKey (scope: ChatScope | null): string {
   if (scope.kind === 'search') {
     return `search:${scope.userCollectionId ?? ''}:${scope.vector ?? ''}:${JSON.stringify(scope.criteria)}:${scope.chunkIds.join(',')}`
   }
+  if (scope.kind === 'collection') return `collection:${scope.collectionId}`
   return `document:${scope.collectionId}:${scope.documentId}`
 }
 
@@ -234,6 +262,11 @@ export interface ScopedChatOptions<S extends ChatScope = ChatScope> {
    * keep it in memory only (also when nobody is signed in).
    */
   storageKey?: (scope: S) => string | null
+  /**
+   * The strategy that answers a question (#986, `chatStrategyStore.requestStrategy`): a Chat
+   * Assistant configuration's id, or undefined for the chat's own. Read when a question is sent.
+   */
+  strategy?: () => string | undefined
 }
 
 export function useScopedChat<S extends ChatScope> (scope: () => S | null, options: ScopedChatOptions<S> = {}) {
@@ -400,7 +433,10 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
             usedChunks: event.used_chunks,
             totalChunks: event.total_chunks,
             ...(event.retrieval ? { retrieval: event.retrieval } : {}),
-            ...(event.focus ? { focus: event.focus } : {})
+            ...(event.focus ? { focus: event.focus } : {}),
+            ...(event.facts?.length ? { facts: event.facts } : {}),
+            ...(event.strategy ? { strategy: event.strategy } : {}),
+            ...('strategy' in ask && ask.strategy && !event.strategy ? { standardInstead: true } : {})
           }
           reply.status = 'done'
         } else if (event.event === 'error') {
@@ -415,7 +451,10 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
   /** Asks `text`; `focus` (document chat) is the reader's selection the question is about. */
   async function ask (text: string, focus: ChatFocus | null = null): Promise<void> {
     const shown = scope()?.kind === 'document' ? focus : null
-    await runTurn(text, turn => stream({ question: turn.prompt, history: turn.history }, shown, turn), shown)
+    const strategy = options.strategy?.()
+    await runTurn(text, turn => stream({
+      question: turn.prompt, history: turn.history, ...(strategy ? { strategy } : {})
+    }, shown, turn), shown)
   }
 
   /**
@@ -425,6 +464,8 @@ export function useScopedChat<S extends ChatScope> (scope: () => S | null, optio
    * turn's chunk ids.
    */
   async function summarize (length: SummaryLength): Promise<void> {
+    // A collection is not summarized (#247): refused before the conversation is touched.
+    if (scope()?.kind === 'collection') return
     await runTurn(summaryPrompt(length), turn => stream({ summarize: length }, null, turn))
   }
 

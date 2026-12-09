@@ -41,6 +41,19 @@ export interface Criteria {
 
 /** Limits of `features/documents/criteria.py`, checked here only to refuse malformed URLs. */
 export const MAX_TEXT_QUERY_LENGTH = 1000
+
+/** The characters Python's `str.strip()` removes: not `trim()`'s (which also removes U+FEFF, and keeps U+001C–U+001F and U+0085). */
+const PYTHON_SPACE = '[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]'
+const PYTHON_STRIP = new RegExp(`^${PYTHON_SPACE}+|${PYTHON_SPACE}+$`, 'g')
+
+/**
+ * Whether the server refuses `text` as too long: it measures the query composed (NFC) and
+ * stripped (#925), in code points (Python's `len`), not UTF-16 units.
+ */
+export function textQueryTooLong (text: string): boolean {
+  return Array.from(text.normalize('NFC').replace(PYTHON_STRIP, '')).length > MAX_TEXT_QUERY_LENGTH
+}
+
 const MAX_VALUE_LENGTH = 100
 const MAX_VALUES = 50
 const MAX_TITLES = 10
@@ -212,7 +225,7 @@ export function parseLocationQuery (query: LocationQuery, now: Date = new Date()
   }
 
   const text = single('q', 'Text query')
-  if (text !== null && text.length > MAX_TEXT_QUERY_LENGTH) invalid.push('Text query (too long)')
+  if (text !== null && textQueryTooLong(text)) invalid.push('Text query (too long)')
   else criteria.textQuery = text
 
   const yearMin = year('year_min', 'Publication year from')

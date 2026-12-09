@@ -23,7 +23,7 @@ from semant_demo.bootstrap import load_search_vectors
 from semant_demo.config import Config
 from semant_demo.maintenance import chunk_summary_schema, metadata_sync
 from tests.append_pipeline import FREUDENTHAL, INPUT, KARLIN, PROVENANCE, PROVENANCE_ID, UNPROCESSED, snapshot
-from tests.fake_providers import create_fake_provider_app, fake_title
+from tests.fake_providers import create_fake_provider_app
 from tests.fakes import SECOND_VECTOR
 
 pytestmark = pytest.mark.integration
@@ -67,7 +67,7 @@ async def test_appended_data_runs_through_every_stage_and_a_replay_writes_nothin
     assert code == 0
     visible, code = await stages.visibility(document_list)
     assert code == 0 and visible["counts"]["written"] == len(of[chronicle])   # the appended chunks
-    titled = await stages.titles_run()
+    titled = await stages.titles_run(document_list)
     assert titled["counts"]["deferred_restricted_document"] == len(hidden)
     embedded = await stages.embed()
     assert embedded.embedded == len(lines)
@@ -90,11 +90,11 @@ async def test_appended_data_runs_through_every_stage_and_a_replay_writes_nothin
     assert (after[KARLIN][0]["library"], after[KARLIN][0]["public"]) == ("mzk", True)
     assert not {c["text"] for c in of[FREUDENTHAL]} & set(stages.classifier.asked)
 
-    # The existing corpus: unchanged but for what the stages define.
+    # The existing corpus: unchanged but for what the stages define. Its untitled chunks (e.g.
+    # letters_2) stay untitled: titles are scoped to the import's document list (#956).
+    assert existing[corpus.chunks["letters_2"]["id"]][0]["title"] is None
     for object_id, (properties, references, vectors) in existing.items():
         expected = dict(properties)
-        if object_id == corpus.chunks["letters_2"]["id"]:
-            expected["title"] = fake_title(corpus.chunks["letters_2"]["text"])   # every untitled chunk
         if object_id in corpus_document_ids(corpus):
             expected = {k: v for k, v in expected.items() if not k.startswith("chunk_")}
             stored = {k: v for k, v in after[object_id][0].items() if not k.startswith("chunk_")}
@@ -115,7 +115,7 @@ async def test_appended_data_runs_through_every_stage_and_a_replay_writes_nothin
     assert (applied["applied"], code) == (0, 1)   # exit 1: nothing eligible (documented)
     await stages.year(document_list)
     await stages.visibility(document_list)
-    await stages.titles_run()
+    await stages.titles_run(document_list)
     assert (await stages.embed()).selected == 0
     assert (await stages.classify()).selected == 0
     await stages.summaries(document_list)

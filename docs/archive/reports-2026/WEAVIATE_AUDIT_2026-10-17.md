@@ -1,10 +1,12 @@
 # Production Weaviate audit after the Qwen migration, 2026-10-17 (#394)
 
+> **Archived dated report (2026-10-17, #394).** Measurements of production after the Qwen migration; not the current state of any store. The tool is [DB_BENCHMARK](../../DB_BENCHMARK.md) and the current schema [DATABASE](../../DATABASE.md).
+
 A read-only reassessment of the production Weaviate after the Qwen3 embedding migration
 ([#385](https://github.com/DCGM/semant-demo/issues/385)), the upgrade to 1.40.1 (#312, PR #389),
 the container-derived Go memory limit (PR #390) and the Topicer switch (PR #391). It repeats the
 [2026-10-16 pre-migration audit](WEAVIATE_AUDIT_2026-10.md) (which stays unchanged) with the
-[benchmark tool](DB_BENCHMARK.md), and revisits [#149](https://github.com/DCGM/semant-demo/issues/149)
+[benchmark tool](../../DB_BENCHMARK.md), and revisits [#149](https://github.com/DCGM/semant-demo/issues/149)
 and [#376](https://github.com/DCGM/semant-demo/issues/376). Measured on 2026-10-17 between 12:19
 and 12:48 UTC, about 7 hours after the backfill finished, with light user traffic (host load
 average 1.1–1.4). Nothing was written to the store, no index or setting was changed and no service
@@ -131,7 +133,7 @@ Production-safe profiles from `semant_demo/configs/db_benchmark/` (1/5/10 concur
 most 20 request starts per second, 40 requests or 20 s per scenario and level, 30 s timeout),
 seed 374, **`--target-vector Qwen3_Embedding_0_6B`** in every run, git `8e22680`. Query vectors
 are stored chunk vectors, so no query embedding or LLM time is included. Runs (results in
-[weaviate-audit-2026-10-17/](weaviate-audit-2026-10-17/)):
+[weaviate-audit-2026-10-17/](weaviate-audit-2026-10-17)):
 
 - **a**: `baseline`, 12:37–12:40 UTC ([baseline-2026-10-17a.md](weaviate-audit-2026-10-17/baseline-2026-10-17a.md)).
   Level 1 is the first timed execution of these inputs (as in run B). Made with a throwaway id
@@ -221,7 +223,7 @@ memory. The earlier options for the next collection rebuild (dropping the filter
 
 ## Saved results
 
-In the repository, [weaviate-audit-2026-10-17/](weaviate-audit-2026-10-17/) holds the inventory
+In the repository, [weaviate-audit-2026-10-17/](weaviate-audit-2026-10-17) holds the inventory
 (`inventory-2026-10-17.md|json`, 12:21 UTC, 500-chunk coverage sample, seed 394), the Markdown
 reports and compact `*.summary.json` of runs a, b and f, and the comparisons with runs B and F.
 
@@ -266,6 +268,6 @@ python -m semant_demo.maintenance.db_benchmark compare baseline-2026-10-16b.json
   query embedding, filtered and BM25-only Search, RAG retrieval and citations, Topicer, document,
   annotation and collection workflows) were not run in this audit (not authorized). The Topicer
   configuration was verified end to end with the Qwen embedder and vector when it was switched
-  (PR #391, [deploy/README.md](../deploy/README.md#topicer)).
+  (PR #391, [deploy/README.md](../../../deploy/README.md#topicer)).
 - An exact count of chunks with a valid vector (see recommendation 3).
 - Cold-cache behaviour and a full compressed-cache prefill at startup.

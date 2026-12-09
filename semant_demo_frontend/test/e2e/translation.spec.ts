@@ -53,12 +53,12 @@ test('the reader keeps the session\'s translations, shows each one\'s source and
   // Another document has none of these; back on this one, they are still there.
   await page.locator('.doc-header').getByRole('link', { name: 'Back to collection documents' }).click()
   await page.getByText(fixture.document('letters').properties.title, { exact: true }).click()
-  await sidebarPanelButton(page, 'Translate').click()
+  await sidebarPanelButton(page, 'Language tools').click()
   await expect(panel.getByTestId('translation-empty')).toBeVisible()
   // Back through the collection's documents to this one, in the same tab.
   await page.goBack()
   await page.goBack()
-  await sidebarPanelButton(page, 'Translate').click()
+  await sidebarPanelButton(page, 'Language tools').click()
   await expect(entries).toHaveCount(3)
 })
 

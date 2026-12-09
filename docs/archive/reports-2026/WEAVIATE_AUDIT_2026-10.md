@@ -1,5 +1,7 @@
 # Production Weaviate audit, 2026-10-16 (#374)
 
+> **Archived dated report (2026-10-16, #374).** Measurements of production before the Qwen migration; not the current state of any store. Its follow-up is [WEAVIATE_AUDIT_2026-10-17](WEAVIATE_AUDIT_2026-10-17.md); the tool is [DB_BENCHMARK](../../DB_BENCHMARK.md) and the current schema [DATABASE](../../DATABASE.md).
+
 A measured, read-only baseline of the production Weaviate: what it holds, what it costs in disk
 and memory, how the application's read paths perform at 1–10 concurrent requests, which of the
 problems in [#149](https://github.com/DCGM/semant-demo/issues/149) remain, and what one or two
@@ -9,7 +11,7 @@ traffic, and again between 12:41 and 13:10 UTC after review corrections to the t
 changed and no service was restarted. Statements are marked as measurements, estimates or
 explanations where the difference matters.
 
-The tool is described in [DB_BENCHMARK.md](DB_BENCHMARK.md).
+The tool is described in [DB_BENCHMARK.md](../../DB_BENCHMARK.md).
 
 ## Conclusions
 
@@ -314,7 +316,7 @@ settings differ from the running container; the experimental `TmpChunks` and
 
 ## Saved results
 
-In the repository, [weaviate-audit-2026-10/](weaviate-audit-2026-10/) holds the Markdown
+In the repository, [weaviate-audit-2026-10/](weaviate-audit-2026-10) holds the Markdown
 reports and compact `*.summary.json` files (all metrics, no per-query hashes) of runs A, B and F,
 and the inventory (`inventory-2026-10-16b.md|json`, 12:42 UTC). The inventory was collected
 again after the review because the first one recorded the ZFS ARC as 4 B (a parser bug) and

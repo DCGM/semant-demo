@@ -5,7 +5,9 @@ This document describes the standard local development environment for SemANT: a
 providers. It needs no database snapshot, server access, GPU or AI credentials.
 
 For deployment and server configuration, see [DEPLOYMENT.md](DEPLOYMENT.md).
-If you are new to the project, start with [START_HERE.md](START_HERE.md).
+New to the project? The [README](../README.md#documentation) routes by task, and
+[ARCHITECTURE.md](ARCHITECTURE.md#following-one-feature-through-the-code-search) follows one
+feature through the code.
 
 Shared server test databases and production databases are never development targets. A
 realistic database snapshot is an optional, explicitly authorized advanced workflow
@@ -13,8 +15,24 @@ realistic database snapshot is an optional, explicitly authorized advanced workf
 
 ## 1. Quick start: the seeded local application
 
-Prerequisites (Linux; tested on Ubuntu 22.04 with Docker 27): **Python 3.12, Node.js 22, npm, Make,
-Docker** (your user can run `docker`) and `curl`. From the repository root:
+Prerequisites (Linux; tested on Ubuntu 22.04 with Docker 27), installed **before** `make setup`:
+
+- **Python 3.12, Node.js 22, npm, Make and `curl`.**
+- **ICU headers and `pkg-config`**: `make setup` builds PyICU (Czech sort keys, #666) from source
+  and fails without them. Debian/Ubuntu: `sudo apt-get install libicu-dev pkg-config`; macOS and
+  details: [backend guide](../semant_demo_backend/README.md#installation-and-checks).
+- **Docker** (your user can run `docker`) for the local application, integration and browser
+  tests; fast tests need none ([which checks need Docker](#which-checks-need-docker)).
+  `make docker-check` diagnoses it.
+- **Java 11+** only for API client generation and drift (`make api-check`, part of `make check`;
+  [frontend guide](../semant_demo_frontend/README.md#api-client-generation)).
+- **Network** for the first `make setup` (pip, npm), the first generator run (its jar), the
+  first Weaviate image pull and the first Playwright Chromium headless shell download (browser
+  tests). The usual checks and the local application work offline once their required
+  dependencies and artifacts are available; dependency updates and lock regeneration may
+  require network access.
+
+From the repository root:
 
 ```bash
 make setup          # once, and after dependency changes: .venv and node_modules
@@ -22,6 +40,15 @@ make dev-up         # start the development Weaviate; seed it and SQLite on firs
 make dev-backend    # terminal 1: fake AI providers + backend with --reload on :8000
 make dev-frontend   # terminal 2: Quasar dev server with hot module replacement on :9000
 ```
+
+**Already set up?** After a pull, a branch switch or in another worktree, `make deps-check`
+says whether `.venv` and `node_modules` still match their locks and prints the repair
+(usually `make setup`); application checks, test targets and development launchers check
+their relevant dependencies before running (the standalone documentation check needs neither).
+Several checkouts can share one `.venv` ([parallel checkouts](#2-lifecycle-reset-and-safety)).
+**Next:** which tests to run is in the [testing contract](../CONTRIBUTING.md#4-testing-contract)
+and [section 4](#4-testing-versus-development-data); what the fixture corpus contains, and its
+deliberate Unicode cases, in the [corpus quick reference](../semant_demo_backend/tests/fixtures/CORPUS.md).
 
 Open <http://localhost:9000> (use `localhost`, not `127.0.0.1`: the backend allows only
 the origin `http://localhost:9000`) and log in with one of the seeded accounts:
@@ -126,7 +153,7 @@ Where the data lives:
 | Store | Location |
 |---|---|
 | Weaviate 1.40.1 | Docker container `semant-weaviate-local` on the Docker volume `semant-local-weaviate`; REST `127.0.0.1:8180`, gRPC `127.0.0.1:50151` |
-| SQLite (accounts, RAG feedback, quota ledger) | `.dev-data/semant.db` (ignored by git), also generated configuration in `.dev-data/config/` and `feedback.log.jsonl` |
+| SQLite (accounts, feedback, quota ledger and the other [SQL tables](DATABASE.md#sqlite-schema)) | `.dev-data/semant.db` (ignored by git), also generated configuration in `.dev-data/config/` and `feedback.log.jsonl` |
 
 The backend gets explicit settings (`python -m tests.local_dev environ` prints them), not
 the relative `tasks.db` default. The container is removed by `make dev-down`, so while it
@@ -199,6 +226,7 @@ three ports apart. The development instance above stays one per machine.
 | `docker-preflight: the Docker daemon is not available` | The CLI works but the daemon is stopped, unreachable (`DOCKER_HOST`, `docker context`) or your user may not use its socket. Start Docker Desktop or `sudo systemctl start docker`, or join the `docker` group. |
 | `docker-preflight: the Docker daemon did not answer within 10 s` | The daemon is starting or hung (seen with Docker Desktop). Wait or restart it; `SEMANT_DOCKER_TIMEOUT=<seconds>` allows a slow one. Every probe and the read-only queries of the local-dev commands (`make dev-status` too) are bounded. |
 | `docker-preflight: could not pull cr.weaviate.io/...:1.40.1` | Docker works; the registry is blocked or down. See [Docker and the Weaviate image](#docker-and-the-weaviate-image). |
+| `make setup` fails building `pyicu` (a message about `pkg-config` or `icu-i18n`) | The ICU headers or `pkg-config` are missing: install them ([prerequisites](#1-quick-start-the-seeded-local-application)) and run `make setup` again. There is no tested procedure without root; an `icu` stub that lets other tests import is not a PyICU install, so report the collation tests and `make deps-check` as not run. |
 | `... does not match semant_demo_backend/requirements-dev.lock` or `Frontend dependencies ... do not match package-lock.json` | `.venv` / `node_modules` predate a lock change (pull or branch switch). Run the printed repair command (`make setup`, or `npm ci` in `semant_demo_frontend`). `make deps-check` repeats the check without running anything else. |
 
 `make dev-status` shows the state of both stores; `scripts/local-dev.sh logs` the
@@ -368,7 +396,7 @@ enabled mode that fits every changed path is used; there are three reduced modes
 
 - `docs`: a PR that changes nothing but root-level Markdown, Markdown under `docs/`,
   `deploy/README.md` and the `.github` PR/issue templates runs `Documentation checks`
-  (`make check-docs`: relative Markdown links resolve) and skips the application suites
+  (`make check-docs`: relative Markdown links and their `#heading` fragments resolve; `make check-docs ARGS=--untracked` also checks Markdown files not yet added to git) and skips the application suites
   and the PR preview. Package READMEs, generated client docs and other files are not
   documentation for this purpose.
 - `frontend`: a PR that changes only `semant_demo_frontend/src/`, `test/`, `public/`,
@@ -828,7 +856,9 @@ Required automated tests should use deterministic fake providers wherever practi
 ## 7. Destructive database utilities and data maintenance
 
 Some utilities under `weaviate_utils/` drop collections or delete data (for example
-`delete_*.py` and schema reset/build scripts). Before using such a command:
+`delete_*.py` and schema reset/build scripts) as soon as they run, without arguments or
+confirmation, on a hard-coded `localhost` port, and an SSH tunnel to a server store also looks
+like `localhost` ([#444](https://github.com/DCGM/semant-demo/issues/444)). Before using such a command:
 
 1. verify that the intended local Weaviate is running;
 2. verify the configured endpoint is `localhost` and the intended port (8080 snapshot, 8180 seeded environment);

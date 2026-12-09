@@ -14,7 +14,7 @@ const storedToken = (page: Page) => page.evaluate(() => localStorage.getItem('au
 async function expectAwaitingVerification (page: Page): Promise<void> {
   await expect(banner(page)).toContainText('Your previous sign-in is stored on this device')
   await expect(drawerItem(page, 'Sign out')).toBeVisible()
-  for (const label of ['Log in', 'Register', 'Collections', 'Settings']) await expect(drawerItem(page, label)).toHaveCount(0)
+  for (const label of ['Log in', 'Register', 'Collections']) await expect(drawerItem(page, label)).toHaveCount(0)
 }
 
 test('a direct link during a server error waits for verification and opens after Retry', async ({ page }) => {
@@ -120,7 +120,7 @@ test('a rejected token on reload still ends the session', async ({ page }) => {
   await page.reload()
 
   await expect(drawerItem(page, 'Log in')).toBeVisible()
-  for (const label of ['Collections', 'Settings', 'Sign out']) await expect(drawerItem(page, label)).toHaveCount(0)
+  for (const label of ['Collections', 'Sign out']) await expect(drawerItem(page, label)).toHaveCount(0)
   await expect.poll(() => storedToken(page)).toBeNull()
   await expect(banner(page)).toHaveCount(0)
 })

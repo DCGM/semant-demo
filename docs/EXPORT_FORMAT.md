@@ -7,7 +7,11 @@ every annotation of each collection with the text it refers to, for annotator ag
 backup, data analysis and datasets. It is one ZIP of JSON files. The current
 `format_version` is **1**.
 
-The KWIC export of filtered annotation rows with context (#335) is a different, later feature.
+This is not the annotation workspace's export of the *filtered* annotations of one collection
+(#719, #826): `POST /api/user_collections/{id}/annotations/export` returns CSV or one JSON
+document, one row per annotation with its context, for the current filters
+([below](#annotation-workspace-export-csv-or-json)). Use the collection ZIP for whole
+collections with their passages; use the workspace export for a filtered selection.
 
 ## Files
 
@@ -119,6 +123,18 @@ earlier download, which the browser then shows as failed. If the link fails (it 
 access was removed in between), no download starts and the app cannot tell; start the export
 again.
 
+## How the ZIP is produced
+
+`POST /api/exports/collections` checks read access to each collection and returns a one-time
+download path valid for 60 s; the path itself is the credential, so the browser's download
+manager can save the file without a sign-in header. The download checks access again. Tickets
+and running exports are kept in the backend process (it runs as one process): a user has one
+ticket and one running export, and a new request replaces the unused ticket and ends the running
+export, so a paused or stalled download never locks the user out. The ZIP is written to a
+non-seekable stream (ZIP64, deflate in a worker thread) as it grows, so memory stays flat; the
+annotations are read through the tenant's cursor while the collection's tenant is kept in use,
+and the response is closed and released however it ends, including a client that went away.
+
 ## Consistency
 
 The export is not a snapshot. It reads the collection while others may edit it, so an
@@ -129,6 +145,54 @@ dataset, export when nobody is annotating.
 The collection's chunks are found through its documents (a document is linked to the
 collection when one of its chunks is added). A chunk linked to the collection whose document
 link failed to be written is not listed as a member; it appears only if an annotation needs it,
-with `in_collection: false`. A collection with more than 10,000 documents, or a document with
-more than 10,000 chunks in the collection, ends the download unfinished (an invalid ZIP)
-instead of being cut short.
+with `in_collection: false`. A document may have any number of chunks in the collection
+(#939). A collection with more than 10,000 documents ends the download unfinished (an invalid
+ZIP) instead of being cut short.
+
+## Annotation workspace export (CSV or JSON)
+
+`POST /api/user_collections/{id}/annotations/export` (#719, #826; collection read access) writes
+the annotations of one collection, one record per annotation, cross-chunk ones included, as CSV
+or as one JSON document. The workspace's *Export* panel offers it; the file being written lives
+in the page, so leaving the kept-alive page does not cancel it.
+
+**Scopes.** `selection` exports the given ids (at most 5,000, any status, whatever the filters;
+ids that are no annotation of the collection are counted as missing). `filters` exports every
+match of the workspace's annotation query: lexical only, or, with a ranking, exactly its top `k`
+and as JSON only, because a CSV has no manifest to say the file is a top list. `collection`
+exports the chosen statuses with no other filter. Proposals are exported when their status is in
+the scope, never by a separate option (#826).
+
+**Resolution, then reading.** Before the first byte, the ids are resolved with the same query as
+the workspace, by id queries without offsets so concurrent edits cannot make them skip or repeat
+annotations (in batches of whole documents past 10,000 matches). What cannot be resolved
+completely (more than 10,000 annotated documents, more than 10,000 matches in one document, or,
+beyond 10,000 matches, annotations without a recorded document) is refused with 400, never
+truncated. The file holds exactly the resolved annotations; one created later is
+not in it. Records are then read by id in pages, with their values at that moment, so the file
+is not a snapshot. In CSV, an annotation deleted meanwhile or a failed read aborts the response,
+so the browser saves nothing. In JSON, annotations deleted meanwhile are skipped and listed;
+a failed read aborts.
+
+**JSON.** `{"manifest": …, "annotations": […], "completion": …}`, with exact values and `null`
+for missing metadata. The manifest says what the file is (`result_kind`: selection, complete
+filter matches, all of some statuses or top `k`; `snapshot` semantics), repeats the effective
+query with every default spelled out, and includes the tag and attribute definitions, so ids are
+interpretable without display names, and, for a ranked export, the embedding configuration
+(never its endpoint or key). Records hold only **accepted** attribute values (none for proposals
+or rejected annotations, nor for an attribute that no longer applies to the tag); with `audit`
+the values kept anyway are listed apart with the reason. `completion` is written last
+(`complete`, expected and written counts, per-status counts, `missing_ids`); a file without it
+was cut off and is not valid JSON, and the frontend rejects it.
+
+**CSV.** UTF-8 with a byte order mark and CRLF records, comma or semicolon separated (semicolon
+suits spreadsheets with a decimal comma). The status is `confirmed`, `proposal` or `rejected`.
+Text, contexts and positions are given only when the stored text is current (`text_status`
+`ready`), never computed at export; positions are half-open UTF-16 offsets in the whole
+document's text. Each attribute of the collection is a column with the labels of the accepted
+values (several joined by ` | `); values of an attribute that no longer applies to the tag go
+to `inapplicable_attribute_values`. Optional groups add the anchor chunk's language and
+classifications, the document's metadata (`document_language` is the document's, not the
+chunk's) and provenance. Text cells starting with `=`, `+`, `-`, `@`, tab or carriage return
+are prefixed with `'` against formula injection, headers included; stored text is unchanged.
+
