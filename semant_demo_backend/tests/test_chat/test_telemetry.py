@@ -1,14 +1,22 @@
 """One log line per chat answer (#846, ``features/chat/telemetry``)."""
 import logging
+from time import perf_counter
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from httpx import ASGITransport
 
+from semant_demo.adapters.llm.gateway import LlmGateway, ProviderSettings
+from semant_demo.adapters.llm.models import ModelCatalog
 from semant_demo.adapters.llm.usage import LlmOperation
 from semant_demo.features.chat.schemas import ChatDeltaEvent, ChatEndEvent, ChatErrorEvent, ChatSource, \
     ChatSourcesEvent
+from semant_demo.features.chat.service import FEATURE, PreparedChat
 from semant_demo.features.chat.telemetry import logged_events
+from tests.app_support import write_offline_llm_catalog
+from tests.corpus import load_corpus
+from tests.fake_providers import create_fake_provider_app
 
 
 def source(citation: int) -> ChatSource:
@@ -43,18 +51,18 @@ async def test_an_answer_is_logged_with_its_strategy_counts_and_cost_but_no_text
     caplog.set_level(logging.INFO)
 
     events = await drain(logged_events(answered(), chat="document", strategy="standard",
-                                       operation=ended_operation()))
+                                       operation=ended_operation(), started=perf_counter()))
 
     assert len(events) == 4
     line = finished_line(caplog).__dict__
     assert {key: line[key] for key in ("chat.kind", "chat.strategy", "chat.outcome", "chat.cited_passages",
                                        "chat.coverage", "chat.used_chunks", "chat.total_chunks", "chat.retrieval",
-                                       "llm.operation.calls", "llm.input_tokens", "llm.output_tokens",
-                                       "llm.operation.cost_usd")} == {
+                                       "chat.calls", "chat.finished_calls", "chat.input_tokens",
+                                       "chat.output_tokens", "chat.cost_usd")} == {
         "chat.kind": "document", "chat.strategy": "standard", "chat.outcome": "answered",
         "chat.cited_passages": 2, "chat.coverage": "retrieved", "chat.used_chunks": 12, "chat.total_chunks": 340,
-        "chat.retrieval": "search", "llm.operation.calls": 2, "llm.input_tokens": 4900, "llm.output_tokens": 240,
-        "llm.operation.cost_usd": 0.0031}
+        "chat.retrieval": "search", "chat.calls": 2, "chat.finished_calls": 2, "chat.input_tokens": 4900,
+        "chat.output_tokens": 240, "chat.cost_usd": 0.0031}
     assert line["chat.first_text_ms"] <= line["chat.duration_ms"]
     assert "Hejtman" not in caplog.text
 
@@ -67,7 +75,8 @@ async def test_a_citation_without_a_listed_source_is_not_counted(caplog):
         yield ChatSourcesEvent(sources=[source(1)])
         yield ChatEndEvent(coverage="all", used_chunks=3, total_chunks=3)
 
-    await drain(logged_events(events(), chat="search", strategy="standard", operation=ended_operation()))
+    await drain(logged_events(events(), chat="search", strategy="standard", operation=ended_operation(),
+                              started=perf_counter()))
 
     assert finished_line(caplog).__dict__["chat.cited_passages"] == 1
 
@@ -79,11 +88,11 @@ async def test_an_error_event_is_the_outcome(caplog):
         yield ChatErrorEvent(code="refused", message="No calls left.")
 
     await drain(logged_events(events(), chat="collection", strategy="xmarti96_agentic_rag",
-                              operation=SimpleNamespace(ended=None)))
+                              operation=SimpleNamespace(ended=None), started=perf_counter()))
 
     line = finished_line(caplog).__dict__
     assert (line["chat.outcome"], line["chat.strategy"]) == ("refused", "xmarti96_agentic_rag")
-    assert "chat.first_text_ms" not in line and "chat.coverage" not in line and "llm.operation.calls" not in line
+    assert "chat.first_text_ms" not in line and "chat.coverage" not in line and "chat.calls" not in line
 
 
 async def test_a_stream_closed_before_its_end_is_logged_as_left_and_closes_the_answer(caplog):
@@ -98,7 +107,7 @@ async def test_a_stream_closed_before_its_end_is_logged_as_left_and_closes_the_a
             closed.append(True)
 
     stream = logged_events(events(), chat="assistant", strategy="xandry12_RagGenerator_gemma_default",
-                           operation=ended_operation())
+                           operation=ended_operation(), started=perf_counter())
     await anext(stream)
     await stream.aclose()
 
@@ -107,7 +116,7 @@ async def test_a_stream_closed_before_its_end_is_logged_as_left_and_closes_the_a
     assert line["chat.outcome"] == "left" and "chat.first_text_ms" in line
 
 
-async def test_a_failing_stream_is_logged_as_failed_and_raises(caplog):
+async def test_a_stream_that_raises_is_logged_as_crashed(caplog):
     caplog.set_level(logging.INFO)
 
     async def events():
@@ -115,6 +124,35 @@ async def test_a_failing_stream_is_logged_as_failed_and_raises(caplog):
         raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError):
-        await drain(logged_events(events(), chat="search", strategy="summary", operation=ended_operation()))
+        await drain(logged_events(events(), chat="search", strategy="summary", operation=ended_operation(),
+                                  started=perf_counter()))
 
-    assert finished_line(caplog).__dict__["chat.outcome"] == "failed"
+    assert finished_line(caplog).__dict__["chat.outcome"] == "crashed"
+
+
+async def test_time_before_the_stream_counts(caplog):
+    caplog.set_level(logging.INFO)
+
+    await drain(logged_events(answered(), chat="search", strategy="summary", operation=ended_operation(),
+                              started=perf_counter() - 2.0))
+
+    line = finished_line(caplog).__dict__
+    assert line["chat.first_text_ms"] >= 2000 and line["chat.duration_ms"] >= 2000
+
+
+async def test_a_real_answer_logs_its_operation_once_the_stream_has_left_it(caplog, tmp_path):
+    # The answer's own operation scope, ended inside its event stream before the line is written.
+    caplog.set_level(logging.INFO)
+    llm = LlmGateway(ModelCatalog.load(write_offline_llm_catalog(tmp_path / "llm_models.yaml")),
+                     ProviderSettings(openai_api_key="test-key", openai_base_url="http://fake/openai/v1"),
+                     http_transport=ASGITransport(app=create_fake_provider_app(load_corpus())))
+    chat = PreparedChat(messages=[{"role": "system", "content": "Answer briefly."},
+                                  {"role": "user", "content": "Kdo byl hejtman?"}], chunks=[], total_chunks=0)
+    operation = llm.operation(FEATURE)
+
+    await drain(logged_events(chat.events(llm, operation), chat="search", strategy="standard",
+                              operation=operation, started=perf_counter()))
+
+    line = finished_line(caplog).__dict__
+    assert (line["chat.outcome"], line["chat.calls"], line["chat.finished_calls"]) == ("answered", 1, 1)
+    assert line["chat.input_tokens"] > 0 and line["chat.output_tokens"] > 0

@@ -29,10 +29,11 @@ SUMMARY = "summary"
 
 
 async def logged_events(events: AsyncGenerator[ChatEvent, None], *, chat: ChatKind, strategy: str,
-                        operation: OperationScope) -> AsyncGenerator[ChatEvent, None]:
+                        operation: OperationScope, started: float) -> AsyncGenerator[ChatEvent, None]:
     """``events`` unchanged; when they end, are closed (the client left) or fail, one "Chat answer
-    finished" line is logged with the ended ``operation``'s calls, tokens and cost."""
-    started = perf_counter()
+    finished" line is logged with the ended ``operation``'s calls, tokens and cost. ``started``: the
+    ``perf_counter()`` when the route began, so passages a strategy reads before the stream count in
+    the times as those read in it do."""
     first_delta: float | None = None
     answer: list[str] = []
     citations: set[int] = set()
@@ -53,7 +54,8 @@ async def logged_events(events: AsyncGenerator[ChatEvent, None], *, chat: ChatKi
                     outcome = event.code
                 yield event
     except Exception:
-        outcome = "failed"
+        # Not an error event: the client's stream breaks off without one.
+        outcome = "crashed"
         raise
     finally:
         _log(chat, strategy, outcome, perf_counter() - started, first_delta, "".join(answer), citations, end,
@@ -76,11 +78,13 @@ def _log(chat: ChatKind, strategy: str, outcome: str, duration: float, first_del
                 extra["chat.retrieval"] = end.retrieval
         ended = operation.ended
         if ended is not None:
-            extra.update({"llm.operation.calls": ended.started_calls,
-                          "llm.input_tokens": sum(c.input_tokens or 0 for c in ended.calls),
-                          "llm.output_tokens": sum(c.output_tokens or 0 for c in ended.calls),
-                          "llm.operation.cost_usd": round(ended.cost_usd, 8),
-                          "llm.operation.unknown_cost_calls": ended.unknown_cost_calls})
+            # Own names: summing the LLM call or operation records' fields must not count a chat twice.
+            # Tokens and cost are of the finished calls (an estimate where the provider reported none).
+            extra.update({"chat.calls": ended.started_calls, "chat.finished_calls": ended.finished_calls,
+                          "chat.input_tokens": sum(c.input_tokens or 0 for c in ended.calls),
+                          "chat.output_tokens": sum(c.output_tokens or 0 for c in ended.calls),
+                          "chat.cost_usd": round(ended.cost_usd, 8),
+                          "chat.unknown_cost_calls": ended.unknown_cost_calls})
         request_id = current_request_id.get()
         if request_id is not None:
             extra["request.id"] = request_id
