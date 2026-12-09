@@ -76,6 +76,32 @@ def test_documentation_only_change_runs_everything_until_the_mode_is_enabled():
     assert "observe-only" in decision.reason
 
 
+# --- the user manual (#875) -------------------------------------------------------------------
+
+@pytest.mark.parametrize("files", [
+    ["docs/user/search.md"],
+    ["docs/user/README.md", "docs/DEVELOPMENT.md"],
+    ["docs/user/getting-started.md", FE + "src/features/help/HelpPage.vue"],
+])
+def test_manual_changes_select_the_frontend_mode_never_docs(files):
+    decision = ci.classify_paths(files, ALL_ON)
+
+    assert (decision.mode, decision.classification) == (ci.FRONTEND, ci.FRONTEND)
+
+
+def test_a_manual_change_runs_everything_when_only_the_docs_mode_is_enabled():
+    decision = ci.classify_paths(["docs/user/search.md"], DOCS_ON)
+
+    assert decision.mode == ci.FULL
+    assert decision.classification == ci.FRONTEND
+
+
+def test_manual_and_deployment_changes_together_select_full_validation():
+    decision = ci.classify_paths(["deploy/Dockerfile", "docs/user/search.md"], ALL_ON)
+
+    assert decision.mode == ci.FULL
+
+
 # --- the frontend mode ----------------------------------------------------------------------
 
 FRONTEND_PATHS = [
