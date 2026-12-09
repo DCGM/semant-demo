@@ -19,7 +19,7 @@ Distinguish two categories in every review:
 findings or none. Can fix findings must never block approval or merging. Assess the
 change against its issue, existing contracts and the relevant
 [testing contract](../CONTRIBUTING.md#4-testing-contract).
-Further relevant aspects to review include for example: 
+Further relevant aspects to review may include for example: 
 - alignment with application use cases
 - code and logical complexity considering the "value of the functionality"
 - computational and memory efficiency 
