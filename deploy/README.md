@@ -660,7 +660,7 @@ activates and holds objects, but not that its count equals production's.
 `127.0.0.1:18090,localhost:18090`, never `:8080`) and repeated in `--confirm-endpoint`. A deny list
 would let another name or address of production through. Record the date, backup ids, duration and the
 diff on #469. The vector index needs memory (8-bit RQ of the 1024-dimensional chunk vectors:
-about 8 GiB, [audit](../docs/WEAVIATE_AUDIT_2026-10.md)); the host has 188 GiB, of which
+about 8 GiB, [audit](../docs/archive/reports-2026/WEAVIATE_AUDIT_2026-10.md)); the host has 188 GiB, of which
 production Weaviate may use 98 GiB. The default rehearsal port is 18090 because ClearML and
 another service hold 8090 and 8091 on `semant`.
 

@@ -9,7 +9,7 @@ suggestions and span discussion in the annotation contract
 What each call records and the metrics are in [OBSERVABILITY.md](OBSERVABILITY.md#llm-calls), the
 ledger tables in [DATABASE.md](DATABASE.md#llm-quota-ledger--daily-ai-allowances-371), the
 current tiers, limits and reserves in `configs/llm_models.yaml`, and the dated model review in
-[LLM_MODEL_SELECTION_2026-10.md](LLM_MODEL_SELECTION_2026-10.md). The decision behind
+[LLM_MODEL_SELECTION_2026-10.md](archive/reports-2026/LLM_MODEL_SELECTION_2026-10.md). The decision behind
 request-scoped AI is [ADR 0003](adr/0003-request-scoped-ai.md).
 
 Code: `adapters/llm/` (gateway, tiers, usage), `features/quota/` (allowance), `adapters/topicer/`,
