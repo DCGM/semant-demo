@@ -17,6 +17,11 @@
         AI-generated summaries, answers to questions and suggestions for tagging text.
       </p>
 
+      <p>
+        New to semANT? <router-link :to="{ name: 'help' }">Help</router-link> explains how to
+        search, read and organise the texts step by step; it works without signing in.
+      </p>
+
       <h2 class="text-h6 q-mb-sm">What you can do</h2>
       <ul class="about-features">
         <li>

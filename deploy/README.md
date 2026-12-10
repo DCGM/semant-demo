@@ -80,7 +80,14 @@ deployment-only values:
 
 CI/CD builds and starts the app instances (below). For manual operation on the server, run
 `update.sh` **from the `deploy/` directory**; it accepts only these named commands and prints
-them when called without one:
+them when called without one.
+
+On the production server the directories differ. The production app is CI-managed from
+`/opt/runner-workdir/semant-demo/` ([layout](#runner-installation-layout)), which holds its
+`.env`; the operator copy of `update.sh` in `/opt/semant-demo/` runs the shared services (databases,
+embedder, Topicer) and has its `app-*` commands disabled. Do not run `app-up` from a repository
+checkout's `deploy/` on the server: without that `.env` it resolves the production project with
+blank paths. The [restore procedures](#restoring-production-from-a-backup) give the exact commands.
 
 | Command | Runs |
 |---|---|
@@ -471,17 +478,57 @@ sqlite3 -readonly "$T/tasks.db" "SELECT count(*) FROM llm_quota_day;"   # once a
 rm -r "$T"
 ```
 
-Restore into production: stop the app, roll back any hot journal of the current file (a
-journal left beside the restored file would be applied to it), keep the current file as
-evidence, copy a backup over the production file, then start the app:
+Restore into production with explicit authorization, one stage at a time; stop on any command
+failure. Keep one shell for the whole procedure; the commands name their directories, so
+they do not depend on the current one. The production app is CI-managed from `APP_DIR`, not
+from a repository checkout (see [Commands](#commands)); it is stopped and started by hand
+there, without removing or rebuilding its container, and no deploy may run meanwhile. First
+select the exact backup from the required time and check it; replace `<timestamp>` with that
+file's timestamp. The scheduled job's `--check` validates the newest backup, not an arbitrary
+selected one.
 
 ```bash
-cd deploy && ./update.sh app-down
+APP_DIR=/opt/runner-workdir/semant-demo   # CI-managed production app and its .env
+SQLITE_BACKUP="/mnt/zfs1/semant_demo_app_data/sqlite_backups/tasks_<timestamp>.db"
+sudo sqlite3 -readonly "$SQLITE_BACKUP" "PRAGMA integrity_check;"
+```
+
+Require exit 0 and exactly `ok` before continuing. Stop the app, roll back any hot journal of
+the current file (a journal left beside the restored file would be applied to it), and keep
+the current file as evidence:
+
+```bash
+(cd "$APP_DIR" && docker compose -p semant-demo -f docker-compose.app.yaml stop app)
 sudo ls -la /mnt/ssd2/semant_demo_app_data/   # with tasks.db-journal: roll it back first (next line), never delete it
 sudo sqlite3 /mnt/ssd2/semant_demo_app_data/tasks.db "PRAGMA integrity_check;"   # a read-write open rolls back a hot journal
-sudo cp -a /mnt/ssd2/semant_demo_app_data/tasks.db /mnt/ssd2/semant_demo_app_data/tasks.db.before-restore
-sudo cp /mnt/zfs1/semant_demo_app_data/sqlite_backups/tasks_<timestamp>.db /mnt/ssd2/semant_demo_app_data/tasks.db
-./update.sh app-up
+```
+
+Require exit 0 and exactly `ok` here too. If recovery fails or the current file is corrupt,
+stop and preserve the database and any journal together for operator-led recovery; do not
+replace a file whose journal recovery is unresolved. After this check succeeds, preserve the
+current file at a new path; require the nonexistence check below to exit 0. If that path is
+already used, choose another unused one and check again. Record it with the incident:
+
+```bash
+SQLITE_BEFORE_RESTORE="/mnt/ssd2/semant_demo_app_data/tasks.db.before-restore-$(date -u +%Y-%m-%dT%H%M%SZ)"
+sudo test ! -e "$SQLITE_BEFORE_RESTORE"
+```
+
+Only after that check succeeds, preserve the current file, copy the checked backup, and
+verify the restored file too:
+
+```bash
+sudo cp -a /mnt/ssd2/semant_demo_app_data/tasks.db "$SQLITE_BEFORE_RESTORE" && \
+sudo cp "$SQLITE_BACKUP" /mnt/ssd2/semant_demo_app_data/tasks.db && \
+sudo sqlite3 -readonly /mnt/ssd2/semant_demo_app_data/tasks.db "PRAGMA integrity_check;"
+```
+
+Only after that check exits 0 and prints exactly `ok`, and any required
+[schema step](#sqlite-schema-steps-522) is complete, start the app. A combined recovery also
+needs the [Weaviate verification](#restoring-production-from-a-backup) before this step:
+
+```bash
+(cd "$APP_DIR" && docker compose -p semant-demo -f docker-compose.app.yaml start app)
 ```
 
 Tested on 2026-10-17. A backup of production was restored into a temporary path, and the restored
@@ -631,14 +678,34 @@ command creates the application's collections (#128), and `chunk_ingest` refuses
 collection. This procedure has not been run against production; only its restore step was
 rehearsed into a disposable instance
 ([#469 rehearsal](https://github.com/DCGM/semant-demo/issues/469#issuecomment-7024312899)). Run
-it with explicit authorization, one stage at a time, and **stop at any check that fails**.
+it with explicit authorization, one stage at a time. Keep the same shell and **stop at any check
+that fails**. The production Weaviate runs from the operator directory `DB_DIR` and the app
+from the CI-managed `APP_DIR` ([Commands](#commands)); the commands below name them, so the
+current directory does not matter.
 
-**1. Choose and check the backup.** Name the exact backup id. Check that its whole chain is
-readable and the mount is there
-(`sudo BACKUP_MOUNT=/mnt/zfs1 /usr/local/sbin/semant-weaviate-backup check …`, as in
-[Weaviate backup](#weaviate-backup-469)), that a rehearsal of this chain was restored with
-matching counts (keep its `counts` output), and pick the SQLite backup from a matching time
-([SQLite backup](#sqlite-backup-399)).
+**1. Choose and check the backup.** Set `RESTORE_ID` to the exact backup id (replace the
+placeholder), and verify the backup mount:
+
+```bash
+APP_DIR=/opt/runner-workdir/semant-demo   # CI-managed production app and its .env
+DB_DIR=/opt/semant-demo                   # operator-managed production Weaviate
+RESTORE_ID='replace-with-exact-backup-id'
+mountpoint /mnt/zfs1                     # must succeed; stop if it is not mounted
+sudo /usr/local/sbin/semant-weaviate-backup plan /mnt/zfs1/weaviate_semant/backups
+```
+
+In this read-only inventory, find the exact value of `RESTORE_ID`: it must be `SUCCESS` and
+have `chain=<full backup id>`, never `chain=BROKEN`. Stop if it is absent or fails those checks.
+The script follows that id's base links and requires every member's
+metadata to be readable and `SUCCESS`. The scheduled job's `check` checks the newest `auto-`
+backup and its chain, so it does not validate an older or manual backup selected for recovery.
+Require a restore rehearsal of the exact selected id with matching counts, and keep its
+`counts` output; the metadata inventory alone does not verify the backup's data files. Select
+and check the exact SQLite backup from a matching time too
+([SQLite restore steps](#sqlite-backup-399)). Verify this Weaviate/SQLite pair together in the
+rehearsal or incident plan: matching timestamps alone do not prove consistency of the
+accounts, attribute definitions and run-history links across stores. If no compatible pair
+has been established, stop; this procedure does not provide a reconciliation policy.
 
 **2. Stop every writer.** Pause what could write or deploy meanwhile: do not push a release
 tag (it deploys production, `.github/workflows/ci-cd.yml`); comment out the two backup cron jobs
@@ -647,49 +714,89 @@ could otherwise act on the chain; let no maintenance command or embedder or clas
 Then stop the production app and database and check that they are stopped:
 
 ```bash
-cd deploy
-./update.sh app-down
-./update.sh database-down
-docker ps --format '{{.Names}}' | grep -E '^semant-demo-(app|weaviate)' && echo 'still running: stop'
+(cd "$APP_DIR" && docker compose -p semant-demo -f docker-compose.app.yaml stop app)
+(cd "$DB_DIR" && ./update.sh database-down)
+timeout 10s docker ps --format '{{.Names}}'
 ```
+
+Require the listing to exit 0, with no name beginning `semant-demo-app` or
+`semant-demo-weaviate`. If it fails, times out or shows either service, stop and resolve that
+before proceeding; a failed listing does not prove that the containers stopped.
 
 **3. Keep the old store.** Move the data directory aside instead of deleting it (a rename on the
 same filesystem costs no space); the restore needs free space for a whole store (about
-170–260 GiB in the rehearsal). Delete the moved copy only after the recovery is accepted.
+170–260 GiB in the rehearsal). Choose a new preservation path for every attempt:
 
 ```bash
 df -h /mnt/ssd2
-sudo mv /mnt/ssd2/weaviate_semant /mnt/ssd2/weaviate_semant.before-restore-$(date +%F)
+WEAVIATE_BEFORE_RESTORE="/mnt/ssd2/weaviate_semant.before-restore-$(date -u +%Y-%m-%dT%H%M%SZ)"
+sudo test ! -e "$WEAVIATE_BEFORE_RESTORE"
+```
+
+Check the free space and require the nonexistence check to exit 0. If the destination already
+exists, choose another unused path and check again; do not move the store into an existing
+preserved directory. Only then move it and create the empty restore directory:
+
+```bash
+sudo mv -T /mnt/ssd2/weaviate_semant "$WEAVIATE_BEFORE_RESTORE" && \
 sudo mkdir /mnt/ssd2/weaviate_semant
 ```
 
-**4. Restore.** Start Weaviate, wait until it is ready, start the restore and wait until its
-status is `SUCCESS`:
+Record the preserved path, and delete it only after the recovery is accepted.
+
+**4. Restore.** Start Weaviate and make one bounded readiness check:
 
 ```bash
-./update.sh database-up
-until curl -sf http://127.0.0.1:8080/v1/.well-known/ready; do sleep 5; done
-curl -X POST http://127.0.0.1:8080/v1/backups/filesystem/<id>/restore -H 'Content-Type: application/json' -d '{}'
-curl -s http://127.0.0.1:8080/v1/backups/filesystem/<id>/restore   # repeat until "status": "SUCCESS"
+(cd "$DB_DIR" && ./update.sh database-up)
+curl -fsS --connect-timeout 5 --max-time 10 "http://127.0.0.1:8080/v1/.well-known/ready"
 ```
+
+If the check fails or times out, stop and inspect the Weaviate log before repeating it. Only
+after it succeeds, send the restore request once, using the `RESTORE_ID` verified in step 1:
+
+```bash
+curl -fsS --connect-timeout 5 --max-time 30 -X POST \
+  "http://127.0.0.1:8080/v1/backups/filesystem/${RESTORE_ID}/restore" \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+An HTTP error or timeout is not permission to repeat the POST: a timed-out request may have
+started the restore. Inspect its status and the Weaviate log before deciding what to do.
+Use this bounded read-only status check:
+
+```bash
+curl -fsS --connect-timeout 5 --max-time 10 \
+  "http://127.0.0.1:8080/v1/backups/filesystem/${RESTORE_ID}/restore"
+```
+
+For an in-progress status, inspect progress and repeat only this GET when appropriate. If the
+status check fails or times out, stop and inspect the log; do not infer completion. Proceed
+to step 5 only when the response reports `"status": "SUCCESS"`, not just because curl exited 0.
 
 A status of `FAILED`, or a restore interrupted by a restart, leaves the store in an unknown,
 possibly partial state. Do not start the app and do not retry at once: check that no restore is
 still running, read the Weaviate log, and before another attempt stop Weaviate and move or
 clear the partial data directory again.
 
-**5. Verify Weaviate.** Compare `./weaviate_backup.py counts` with the rehearsal's output for
+**5. Verify Weaviate.** Compare `/usr/local/sbin/semant-weaviate-backup counts` (the installed
+`weaviate_backup.py`) with the rehearsal's output for
 the same backup (collections, tenants and their statuses, aliases; inactive tenants are listed
 by status unless counted as in the rehearsal), check the schema and the named vectors
-(`GET /v1/schema`), and run a vector query with a chunk's own vector, which must return that
-chunk first.
+(`GET /v1/schema`). For a recorded sample of at most 100 chunks, query with each chunk's stored
+vector and the intended named vector: look for its id in the top 10, retrying misses in the top
+100, as in [import status](../docs/DATA_MAINTENANCE.md#import-status-import_status-884). First
+place is not guaranteed: graph search is approximate, and identical vectors can crowd a chunk
+out of the results. A query filtered to its id checks that its vector is stored and readable,
+not that it is in the graph. Compare the same sample with the rehearsal and investigate
+misses before proceeding; a self-retrieval miss alone does not prove a broken restore.
 
 **6. Restore SQLite** with the [SQLite restore steps](#sqlite-backup-399) (hot journal, the
-current file kept, `integrity_check`), **without their final `./update.sh app-up`**. If the
-restored database predates a schema step the current release needs, run it now
+current file kept, `integrity_check` on the selected backup and the restored file), **without
+their final app start**. If the restored database predates a schema step the current
+release needs, run it now
 ([SQLite schema steps](#sqlite-schema-steps-522)).
 
-**7. Start and record.** Start the app, check search, a collection with its annotations and a
+**7. Start and record.** Start the app with the SQLite steps' final command, check search, a collection with its annotations and a
 document view, then re-enable the cron jobs and deployments. Record the backup ids, times,
 counts and outcome on the incident's issue (and #469).
 

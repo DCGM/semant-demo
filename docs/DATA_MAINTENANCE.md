@@ -1269,7 +1269,9 @@ Never run a writing step against the only copy of `local_data/weaviate_semant_te
    `export WEAVIATE_HOST=localhost WEAVIATE_REST_PORT=18080 WEAVIATE_GRPC_PORT=15051`.
 4. Run the read-only step and review its report (counts, unresolved or `unknown_or_error`
    entries, samples of the planned changes).
-5. Run the writing step with `--confirm-endpoint localhost:18080`, then run it again (it
-   should find nothing left to do) and read the data back through the application.
+5. Run the writing step with `--confirm-endpoint localhost:18080`, then its documented
+   read-only verification with a fresh report or checkpoint where required, and read the data
+   back through the application. A finished checkpointed write may refuse the same checkpoint;
+   follow that command's completion and resumption rules.
 6. `docker stop semant-weaviate-maintenance-copy`, delete `$COPY`, and confirm the
    development snapshot was not modified.

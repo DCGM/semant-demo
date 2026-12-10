@@ -40,6 +40,15 @@ misreads TypeScript type names. `vue-tsc` checks TypeScript/Vue; components must
 `<script lang="ts">` (lint-enforced). `test/unit/devTooling.spec.ts` covers both defaults.
 Unit/component tests use Vitest and Vue Test Utils under `test/unit`.
 
+For asynchronous component work with real timers, the existing
+[`until` helper](test/unit/until.ts) waits for an observable outcome; follow it with an
+assertion, as in [the text-upload tests](test/unit/textUpload.spec.ts). When behavior depends
+on leaving a page, exercise that page's leave/unmount path: the
+[reader cleanup unit test](test/unit/documentViewAiCleanup.spec.ts) and
+[read-aloud browser test](test/e2e/readAloud.spec.ts) show why calling a store's cleanup method
+alone does not verify its lifecycle wiring. Choose the layer that proves the change, following
+[the testing contract](../CONTRIBUTING.md#4-testing-contract).
+
 For targeted iteration use `npx vitest run test/unit/routes.spec.ts`. For browser tests,
 use the [fast loop](../docs/DEVELOPMENT.md#fast-browser-test-loop) from the repository root,
 e.g. `make e2e-dev-test ARGS="test/e2e/<spec>.spec.ts"`. Run the fresh `make test-e2e` as
