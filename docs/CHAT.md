@@ -80,7 +80,7 @@ Rules every chat follows:
 | Summaries | the summarizers' prompts as a chat answer | `results_summary_input`, `summary_input` in `features/summarization/` |
 | Routes | the two chat routes | `features/chat/routes.py` |
 | Models and limits | tiers per feature, input and output limits, call caps, allowance reserves | `configs/llm_models.yaml`, `adapters/llm/gateway.py` |
-| Frontend | the conversation, stream handling, scope changes, browser storage | `features/chat/useScopedChat.ts`, `ScopedChatPanel.vue`, `chatStorage.ts`, `chatCoverage.ts`; `features/documents/readerFocus.ts` |
+| Frontend | the conversation, stream handling, scope changes, browser storage | `features/chat/useScopedChat.ts`, `ScopedChatPanel.vue`, `chatStorage.ts`, `chatCoverage.ts`; `features/documents/readerFocus.ts`, `features/documents/viewer/DocumentChatPanel.vue` (the document chat panel of both document views) |
 
 ## Scopes
 
