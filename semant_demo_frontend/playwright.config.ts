@@ -14,11 +14,27 @@ const python = process.env.PYTHON || '../.venv/bin/python'
 const externalServer = process.env.E2E_EXTERNAL_SERVER === '1'
 // scripts/e2e-dev.sh capture: screenshots and traces at the three layouts reviewed for UI work.
 const capture = process.env.E2E_CAPTURE === '1'
-// They run the selected browser specs plus the view captures in test/capture (not test/unit).
+// They run the selected browser specs plus the view captures in test/capture (not test/unit
+// or the manual's screenshots in test/manual).
+// The user manual's screenshots (#877, test/manual): one fixed, reproducible view. Below the
+// drawer breakpoint the page takes the whole width, about that of a Help article's column.
+const manual = process.env.E2E_MANUAL === '1'
+const manualProject = {
+  name: 'manual',
+  testDir: './test/manual',
+  use: {
+    ...devices['Desktop Chrome'],
+    viewport: { width: 1000, height: 800 },
+    deviceScaleFactor: 1,
+    locale: 'en-US',
+    timezoneId: 'Europe/Prague',
+    colorScheme: 'light'
+  } as const
+}
 const captureProject = (name: ViewportName) => ({
   name,
   testDir: './test',
-  testIgnore: 'unit/**',
+  testIgnore: ['unit/**', 'manual/**'],
   use: { ...devices['Desktop Chrome'], viewport: viewports[name], screenshot: 'on', trace: 'on' } as const
 })
 
@@ -34,11 +50,13 @@ export default defineConfig({
     baseURL,
     trace: 'retain-on-failure'
   },
-  projects: capture
-    ? [captureProject('wide'), captureProject('narrow'), captureProject('phone')]
-    : [
-        { name: 'chromium', use: { ...devices['Desktop Chrome'] } }
-      ],
+  projects: manual
+    ? [manualProject]
+    : capture
+      ? [captureProject('wide'), captureProject('narrow'), captureProject('phone')]
+      : [
+          { name: 'chromium', use: { ...devices['Desktop Chrome'] } }
+        ],
   webServer: externalServer ? undefined : {
     command: [
       'npx quasar build',

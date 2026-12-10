@@ -42,11 +42,13 @@ class FakeCollections:
 
 class FakeDocuments:
     """``read``, ``read_scope_orders`` and ``read_chunks_at_orders`` for the document chat route
-    (#843, #651), which reads by scope; ``read_chunks`` for the document view."""
+    (#843, #651), which reads by scope; ``read_chunks`` for the document view. With ``public``,
+    DOCUMENT is public and its scope without a collection holds all its chunks (#1022)."""
 
-    def __init__(self, chunks: list[DocumentViewChunk], title: str = "Kronika obce Lhota"):
+    def __init__(self, chunks: list[DocumentViewChunk], title: str = "Kronika obce Lhota", public: bool = False):
         self._chunks = chunks
         self._title = title
+        self._public = public
         self.reads: list[tuple] = []
 
     async def read_chunks(self, document_id, collection_id):
@@ -56,8 +58,13 @@ class FakeDocuments:
         return DocumentDetail(document=Document(id=document_id, title=self._title), chunks=self._chunks)
 
     def _in_scope(self, document_id, collection_id):
+        if collection_id is None:
+            return [c for c in self._chunks if document_id == DOCUMENT and self._public]
         return [c for c in self._chunks if document_id == DOCUMENT and collection_id == COLLECTION
                 and c.in_user_collection]
+
+    async def is_public(self, document_id):
+        return document_id == DOCUMENT and self._public
 
     async def read(self, document_id):
         return Document(id=document_id, title=self._title) if document_id == DOCUMENT else None

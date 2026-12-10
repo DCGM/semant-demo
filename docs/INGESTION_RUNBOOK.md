@@ -60,8 +60,11 @@ CHECKPOINT="$RUN_DIR/ingest.json"
 cd "$REPO_ROOT/semant_demo_backend"
 ```
 
-Exit codes: 0 done, 1 something is left or was reported (read the summary), 2 refused (nothing
-written).
+Exit codes: 0 done, 1 something is left or was reported (read the summary). Read the command's
+reason for exit 2: a refusal before the run writes nothing, but `chunk_ingest` can also exit 2
+with `InputChanged` after earlier pages were written and checkpointed. Keep the checkpoint
+and sidecars and follow [resumption](#after-an-interruption); the exit code alone does not
+prove that nothing was written.
 
 ## 1. Preflight (read-only)
 
@@ -126,12 +129,12 @@ python -m semant_demo.maintenance.chunk_ingest --check "$RUN_DIR/ingest-after.js
 ```bash
 python -m semant_demo.maintenance.metadata_sync --report "$RUN_DIR/metadata.json" --document-ids "$CHECKPOINT.documents.txt" \
     --infer-library-from-pages --prefer-library-with-metadata --library-priority nkp,mzk \
-    --inferred "$RUN_DIR/inferred.json"                                              # read-only
+    --inferred "$RUN_DIR/inferred.csv"                                               # read-only
 python -m semant_demo.maintenance.metadata_sync --apply "$RUN_DIR/metadata.json" --confirm-endpoint HOST:PORT
 ```
 
 - Before `--apply`: check the `unresolved` documents and sample the inferred libraries
-  (`inferred.json`). `--apply` refuses unresolved documents unless `--accept-incomplete` is
+  (`inferred.csv`). `--apply` refuses unresolved documents unless `--accept-incomplete` is
   given; an unresolved document stays not public.
 - Choose the library source by the evidence: `--infer-library-from-pages`, a verified
   `--library-map`, or `--infer-library-from-mirror` for documents without page evidence.
@@ -398,8 +401,16 @@ Post it on the issue of the import (not in these docs), with the reports attache
 
 ## After an interruption
 
-Every step can be run again without deleting or repairing anything first. Some take a new
-file name, as the table says; `chunk_ingest` takes the same `CHECKPOINT`.
+For an ordinary interruption with unchanged input, rerun the step without deleting or
+repairing anything first. Some take a new file name, as the table says; `chunk_ingest` takes
+the same `CHECKPOINT` and the original input.
+
+If `chunk_ingest` stopped with `InputChanged` (exit 2), earlier pages remain stored. Preserve
+the checkpoint and its sidecars. Restore the original input files at their recorded paths,
+matching `CHECKPOINT.inputs.jsonl`, before resuming the same checkpoint. If the original input
+cannot be recovered or must change, stop and review the already stored pages and a new input
+plan; that new input needs new reports and a new checkpoint. Do not edit the checkpoint or
+its recorded hashes to force a resume.
 
 | Step | Running it again |
 | --- | --- |

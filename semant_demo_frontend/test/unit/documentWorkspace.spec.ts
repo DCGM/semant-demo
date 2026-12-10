@@ -3,7 +3,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { documentLink, returnLink } from 'src/features/documents/workspace/documentLink'
 import { parseMode, shownMode, targetKey, withMode, withScanPage } from 'src/features/documents/workspace/workspaceMode'
-import { forgetKeptLocations, keepScrollOfKeptPages, keptLocation, rememberKeptLocations } from 'src/router/keptPages'
+import { SECTION_OFFSET, forgetKeptLocations, keepScrollOfKeptPages, keptLocation, rememberKeptLocations } from 'src/router/keptPages'
 
 // The paired document workspace (#545): its views, the links to the public document view and
 // back, and the scroll position of the pages kept alive while a document is shown.
@@ -80,6 +80,22 @@ describe('pages kept alive', () => {
     expect(await scroll(route('/search'), route('/documents/d1'), null)).toEqual({ left: 0, top: 640 })
     expect(await scroll(route('/about'), route('/documents/d1'), null)).toEqual({ left: 0, top: 0 })
     expect(await scroll(route('/search'), route('/documents/d1'), { left: 0, top: 12 })).toEqual({ left: 0, top: 12 })
+  })
+
+  it('arrive at a linked section under the header, unless it is missing or history has a position (#875)', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/about', component: { render: () => null } }] })
+    const scroll = keepScrollOfKeptPages(router, () => 0)
+    const section = document.createElement('h2')
+    section.id = 'filter-the-results'
+    document.body.append(section)
+    try {
+      const route = (path: string) => router.resolve(path)
+      expect(await scroll(route('/about#filter-the-results'), route('/about'), null)).toEqual({ el: '#filter-the-results', top: SECTION_OFFSET })
+      expect(await scroll(route('/about#missing'), route('/about'), null)).toEqual({ left: 0, top: 0 })
+      expect(await scroll(route('/about#filter-the-results'), route('/about'), { left: 0, top: 12 })).toEqual({ left: 0, top: 12 })
+    } finally {
+      section.remove()
+    }
   })
 
   it('are linked back to with the query they were left with, so Search returns to the same search', async () => {

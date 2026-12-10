@@ -209,7 +209,7 @@ rightSidebar.activate('search-chat')
 ## 5. Context of a tool
 
 A tool works on an explicit context its page passes in, never on a wider one it finds by
-itself: the Search chat gets the selected results or the search, never a rerun query; the
+itself: the Search chat gets the selected results or the search's results, never a rerun query; the
 document panels get the collection and document ids; the context panel gets one target. The
 scopes of the chats are in [CHAT.md](CHAT.md#scopes) and
 [ADR 0012](adr/0012-contextual-chat.md).
@@ -231,7 +231,7 @@ composables, and citations through `readerCitation.ts`).
 |------|-------------|-----------|
 | Search | `search-chat` (AI Chat, default), `search-context` (one result in its document, registered once a result is opened, removed by a new search) | [CHAT](CHAT.md#search-chat-results-evidence-context-and-citations), [DOCUMENT_READER](DOCUMENT_READER.md#document-context-panel) |
 | Collection document view (`documents/viewer/DocumentViewLayout.vue`; ids in `documentSidebar.ts`) | `document-tags`, `document-ai` (AI Tagging; proposals are shown in the text only while it is active), `document-chat`, `document-language-tools`, `document-metadata` | [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#ai-span-suggestions-and-span-discussion), [CHAT](CHAT.md#document-chat), [DOCUMENT_READER](DOCUMENT_READER.md#language-tools-in-the-reader) |
-| Public document view (`documents/workspace/PublicDocumentPage.vue`) | `document-metadata` (default), `document-language-tools` | [DOCUMENT_READER](DOCUMENT_READER.md#two-views) |
+| Public document view (`documents/workspace/PublicDocumentPage.vue`) | `document-metadata` (default), `document-chat` (#1022), `document-language-tools` | [DOCUMENT_READER](DOCUMENT_READER.md#two-views), [CHAT](CHAT.md#document-chat) |
 | Chat assistant (`rag/RagPage.vue`) | `chat-sources` (registered once the conversation has sources), `chat-source-context` | [CHAT](CHAT.md#events-and-citations), [DOCUMENT_READER](DOCUMENT_READER.md#document-context-panel) |
 | Collection pages except Annotations (`user_collections/CollectionDetailLayout.vue`) | `collection-chat` (default, once the collection has loaded), `collection-chat-context` (a cited passage, once one is opened) | [CHAT](CHAT.md#collection-chat) |
 | Collection annotations (`annotations/concordance/CollectionAnnotationsPage.vue`) | always registered: `annotation-context` (the open annotation) and `annotation-ai` (span discussion), both disabled until an annotation is open; `annotation-statistics`, `annotation-export` | [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#frontend-state), [CHAT](CHAT.md#conversations) |

@@ -66,6 +66,8 @@
                   :aria-expanded="showFilters"
                   @click="showFilters = !showFilters"
                 />
+                <!-- Contextual Help (#875): the article on searching documents. -->
+                <HelpButton topic="documentSearch" label="Help: searching documents" color="grey-7" data-testid="search-help" />
               </div>
             </div>
 
@@ -400,7 +402,7 @@
               :context-shown="contextChunkId === chunk.id"
               :query-terms="passageTerms"
               @update:selected="setSelected(chunk.id, $event)"
-              @view-context="viewContext(chunk)"
+              @view-context="openResultContext(chunk)"
             />
           </div>
 
@@ -442,13 +444,14 @@
         :disabled="!searchChatScope"
         :scope-changed="searchChat.scopeChanged.value"
         :scope-changed-text="searchChatScopeChangedText"
-        empty-text="Summarize these search results or ask a question about them. Answers cite them as S1, S2…; click one to show the result and open it in the Document panel."
+        empty-text="Summarize these search results or ask a question about them. Answers cite them as S1, S2… in the order cited, not by result number; point at one to see its result, click it to show the result and open it in the Document panel."
         input-label="Ask about these results"
         summaries
         :suggested-questions="SEARCH_CHAT_QUESTIONS"
         :coverage-text="searchCoverageText"
         @ask="(question: string) => searchChat.ask(question)"
         @stop="searchChat.stop"
+        :source-detail="chatSourceDetail"
         @cite="showChatSource"
         @new-conversation="searchChat.reset"
         @summarize="searchChat.summarize"
@@ -468,6 +471,7 @@
         :loading="chunkContext.loading"
         :extending="chunkContext.extending"
         :error="chunkContext.error"
+        :document-heading="contextResultHeading"
         :open-link="chunkContext.target ? documentLink(chunkContext.target.documentId, { chunkId: chunkContext.target.chunkId, from: 'search', collectionId: chunkContext.target.collectionId }) : null"
         return-label="Focus on result"
         @extend="chunkContext.extend"
@@ -523,6 +527,7 @@ import { whileShown } from 'src/shared/whileShown'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
 import { addRestrictedWarning, nonPublicDocuments } from 'src/features/documents/documentRights'
+import HelpButton from 'src/features/help/HelpButton.vue'
 
 // The Search page is being evolved into Explore Results (#605, docs/EXPLORATION.md): it edits
 // draft search criteria, and Enter or Search applies them. The applied criteria, the search
@@ -793,23 +798,71 @@ const SEARCH_CHAT_QUESTIONS = [
   'Which people, places and dates appear in these results?'
 ]
 
+/** A result's position in its search's ranking (1 = best), loaded or not; null when it is not ranked. */
+function resultPosition (chunkId: string): number | null {
+  const rank = passages.results.value?.rankedIds.indexOf(chunkId) ?? -1
+  return rank < 0 ? null : rank + 1
+}
+
+/** Which result a citation is (#1021): `S1` is the order of citation, not result 1. */
+function chatSourceDetail (source: ChatSource): string | null {
+  const position = resultPosition(source.chunkId)
+  return position === null ? null : `result ${position}`
+}
+
 /**
- * A citation shows its result and opens it in the Document panel; it never changes the selection (the scope).
- * A result that is not loaded (the chat searches all results, #931) only opens in the Document panel.
+ * Each request to show a result: a citation, a card's *View context*, *Focus on result*. A later
+ * one (or a new search) makes an earlier one's loading and scroll stale (#1021 review).
  */
-async function showChatSource (source: ChatSource) {
-  const index = results.value.findIndex(result => result.id === source.chunkId)
-  if (index < 0) {
-    if (!passages.results.value?.rankedIds.includes(source.chunkId)) {
-      Notify.create({ message: `Source S${source.label} is not among the search results.`, position: 'top', color: 'warning' })
-      return
-    }
-    await viewContext({ document: source.documentId, id: source.chunkId })
+let showRequest = 0
+
+/**
+ * Scrolls to a ranked result, loading it first with the results before it when it is not loaded
+ * yet (#1021). A notice says that it is loading and why it failed, as Load more's own spinner
+ * and error are below the list, out of view. Stops, scrolling nowhere, once `request` is stale.
+ */
+async function scrollToRankedResult (chunkId: string, request: number): Promise<void> {
+  const current = passages.results.value
+  const position = resultPosition(chunkId)
+  if (!current || position === null) return
+  const isCurrent = () => request === showRequest && passages.results.value?.id === current.id
+  const dismiss = current.readCount < position
+    ? Notify.create({ message: `Loading the results up to result ${position}…`, position: 'top', spinner: true, timeout: 0, group: false })
+    : null
+  let loaded: boolean
+  try {
+    loaded = await passages.loadUpTo(chunkId, isCurrent)
+  } finally {
+    dismiss?.()
+  }
+  if (!isCurrent()) return
+  if (!loaded) {
+    const reason = passages.loadMoreError.value
+    if (reason) Notify.create({ message: `Result ${position} could not be loaded: ${reason}`, position: 'top', color: 'negative' })
     return
   }
-  const opening = viewContext(results.value[index])
-  // On narrow screens the sidebar covers the results; the Document panel shows the result there.
-  if ($q.screen.gt.sm) await jumpToResult(index + 1)
+  const index = results.value.findIndex(result => result.id === chunkId)
+  if (index < 0) {
+    Notify.create({ message: `Result ${position} is no longer among the results: it changed since the search.`, position: 'top', color: 'warning' })
+    return
+  }
+  await jumpToResult(index + 1)
+}
+
+/**
+ * A citation shows its result and opens it in the Document panel; it never changes the selection (the scope).
+ * A result not loaded yet (the chat reads all results, #931) is loaded first, with the results
+ * before it (#1021). On narrow screens the sidebar covers the results: the Document panel alone
+ * shows it, and nothing is loaded.
+ */
+async function showChatSource (source: ChatSource) {
+  const request = ++showRequest
+  if (!passages.results.value?.rankedIds.includes(source.chunkId)) {
+    Notify.create({ message: `Source S${source.label} is not among the search results.`, position: 'top', color: 'warning' })
+    return
+  }
+  const opening = viewContext({ document: source.documentId, id: source.chunkId })
+  if ($q.screen.gt.sm) await scrollToRankedResult(source.chunkId, request)
   await opening
 }
 
@@ -848,6 +901,16 @@ const chunkContext = reactive(useChunkContext())
 // The shown result's chunk, not its number: a cited result may not be loaded (#931), and its
 // card is looked up when needed, so "Focus on result" finds it even after more results load.
 const contextChunkId = ref<string | null>(null)
+const contextResultHeading = computed(() => {
+  const position = contextChunkId.value === null ? null : resultPosition(contextChunkId.value)
+  return position === null ? null : `Result ${position}`
+})
+
+/** A card's *View context*: a new request to show a result, so an earlier citation scrolls nowhere. */
+async function openResultContext (chunk: { document: string, id: string }) {
+  showRequest++
+  await viewContext(chunk)
+}
 
 async function viewContext (chunk: { document: string, id: string }) {
   contextChunkId.value = chunk.id
@@ -859,16 +922,14 @@ async function viewContext (chunk: { document: string, id: string }) {
   await opening
 }
 
+/** *Focus on result*: scrolls to the shown result, loading the results up to it if needed (#1021 review). */
 async function returnToContextResult () {
-  if (contextChunkId.value === null) return
-  const index = results.value.findIndex(result => result.id === contextChunkId.value)
-  if (index < 0) {
-    Notify.create({ message: 'This result is not loaded yet: load more results to see it in the list.', position: 'top', color: 'warning' })
-    return
-  }
+  const chunkId = contextChunkId.value
+  if (chunkId === null) return
+  const request = ++showRequest
   // On narrow screens the sidebar covers the results.
   if ($q.screen.lt.md) rightSidebar.open = false
-  await jumpToResult(index + 1)
+  await scrollToRankedResult(chunkId, request)
 }
 
 // The shown result belongs to one search: another search (or none) closes it and its

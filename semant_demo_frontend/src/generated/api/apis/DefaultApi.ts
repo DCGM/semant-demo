@@ -19,6 +19,8 @@ import type {
   AiSuggestionRunInfo,
   AnnotatedDocument,
   AnnotationCounts,
+  AnnotationCrosstab,
+  AnnotationCrosstabRequest,
   AnnotationExportRequest,
   AnnotationFacets,
   AnnotationFacetsRequest,
@@ -139,6 +141,10 @@ import {
     AnnotatedDocumentToJSON,
     AnnotationCountsFromJSON,
     AnnotationCountsToJSON,
+    AnnotationCrosstabFromJSON,
+    AnnotationCrosstabToJSON,
+    AnnotationCrosstabRequestFromJSON,
+    AnnotationCrosstabRequestToJSON,
     AnnotationExportRequestFromJSON,
     AnnotationExportRequestToJSON,
     AnnotationFacetsFromJSON,
@@ -416,6 +422,11 @@ export interface ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumen
     documentChatRequest: DocumentChatRequest;
 }
 
+export interface ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest {
+    documentId: string;
+    documentChatRequest: DocumentChatRequest;
+}
+
 export interface ChatAboutSearchResultsApiSearchChatPostRequest {
     searchChatRequest: SearchChatRequest;
 }
@@ -463,6 +474,11 @@ export interface CreateTagSpanApiTagSpansPostRequest {
 
 export interface CreateUserCollectionApiUserCollectionsPostRequest {
     postCollection: PostCollection;
+}
+
+export interface CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest {
+    collectionId: string;
+    annotationCrosstabRequest: AnnotationCrosstabRequest;
 }
 
 export interface DeleteAttributeApiUserCollectionsCollectionIdAttributesAttributeIdDeleteRequest {
@@ -1113,6 +1129,32 @@ export interface DefaultApiInterface {
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
+     * Creates request options for chatAboutPublicDocumentApiDocumentsDocumentIdChatPost without sending the request
+     * @param {string} documentId 
+     * @param {DocumentChatRequest} documentChatRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * @summary Chat About Public Document
+     * @param {string} documentId 
+     * @param {DocumentChatRequest} documentChatRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
+
+    /**
      * Creates request options for chatAboutSearchResultsApiSearchChatPost without sending the request
      * @param {SearchChatRequest} searchChatRequest 
      * @throws {RequiredError}
@@ -1407,6 +1449,32 @@ export interface DefaultApiInterface {
      * Create User Collection
      */
     createUserCollectionApiUserCollectionsPost(requestParameters: CreateUserCollectionApiUserCollectionsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Collection>;
+
+    /**
+     * Creates request options for crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost without sending the request
+     * @param {string} collectionId 
+     * @param {AnnotationCrosstabRequest} annotationCrosstabRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequestOpts(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The annotations of a lexical annotation query counted by a value of ``rows`` and of ``columns`` at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most ``MAX_CROSSTAB_VALUES`` values per axis are shown, the others reported as ``truncated``. With an attribute among the dimensions the population is the query\'s confirmed annotations of tags it applies to.
+     * @summary Crosstab Collection Annotations
+     * @param {string} collectionId 
+     * @param {AnnotationCrosstabRequest} annotationCrosstabRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRaw(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationCrosstab>>;
+
+    /**
+     * The annotations of a lexical annotation query counted by a value of ``rows`` and of ``columns`` at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most ``MAX_CROSSTAB_VALUES`` values per axis are shown, the others reported as ``truncated``. With an attribute among the dimensions the population is the query\'s confirmed annotations of tags it applies to.
+     * Crosstab Collection Annotations
+     */
+    crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationCrosstab>;
 
     /**
      * Creates request options for deleteAttributeApiUserCollectionsCollectionIdAttributesAttributeIdDelete without sending the request
@@ -4122,6 +4190,67 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for chatAboutPublicDocumentApiDocumentsDocumentIdChatPost without sending the request
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['documentId'] == null) {
+            throw new runtime.RequiredError(
+                'documentId',
+                'Required parameter "documentId" was null or undefined when calling chatAboutPublicDocumentApiDocumentsDocumentIdChatPost().'
+            );
+        }
+
+        if (requestParameters['documentChatRequest'] == null) {
+            throw new runtime.RequiredError(
+                'documentChatRequest',
+                'Required parameter "documentChatRequest" was null or undefined when calling chatAboutPublicDocumentApiDocumentsDocumentIdChatPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/documents/{document_id}/chat`;
+        urlPath = urlPath.replace(`{${"document_id"}}`, encodeURIComponent(String(requestParameters['documentId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: DocumentChatRequestToJSON(requestParameters['documentChatRequest']),
+        };
+    }
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters, initOverrides);
+    }
+
+    /**
      * Creates request options for chatAboutSearchResultsApiSearchChatPost without sending the request
      */
     async chatAboutSearchResultsApiSearchChatPostRequestOpts(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest): Promise<runtime.RequestOpts> {
@@ -4785,6 +4914,68 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async createUserCollectionApiUserCollectionsPost(requestParameters: CreateUserCollectionApiUserCollectionsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Collection> {
         const response = await this.createUserCollectionApiUserCollectionsPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost without sending the request
+     */
+    async crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequestOpts(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['collectionId'] == null) {
+            throw new runtime.RequiredError(
+                'collectionId',
+                'Required parameter "collectionId" was null or undefined when calling crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost().'
+            );
+        }
+
+        if (requestParameters['annotationCrosstabRequest'] == null) {
+            throw new runtime.RequiredError(
+                'annotationCrosstabRequest',
+                'Required parameter "annotationCrosstabRequest" was null or undefined when calling crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/user_collections/{collection_id}/annotations/crosstab`;
+        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: AnnotationCrosstabRequestToJSON(requestParameters['annotationCrosstabRequest']),
+        };
+    }
+
+    /**
+     * The annotations of a lexical annotation query counted by a value of ``rows`` and of ``columns`` at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most ``MAX_CROSSTAB_VALUES`` values per axis are shown, the others reported as ``truncated``. With an attribute among the dimensions the population is the query\'s confirmed annotations of tags it applies to.
+     * Crosstab Collection Annotations
+     */
+    async crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRaw(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationCrosstab>> {
+        const requestOptions = await this.crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => AnnotationCrosstabFromJSON(jsonValue));
+    }
+
+    /**
+     * The annotations of a lexical annotation query counted by a value of ``rows`` and of ``columns`` at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most ``MAX_CROSSTAB_VALUES`` values per axis are shown, the others reported as ``truncated``. With an attribute among the dimensions the population is the query\'s confirmed annotations of tags it applies to.
+     * Crosstab Collection Annotations
+     */
+    async crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationCrosstab> {
+        const response = await this.crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

@@ -109,6 +109,12 @@
           >
             <q-tooltip>Search, filter and chart the documents of this collection in Explore</q-tooltip>
           </q-btn>
+          <HelpButton
+            :topic="collectionHelpTopic"
+            :label="collectionHelpTopic === 'annotations' ? 'Help with annotations' : 'Help with collections'"
+            :tooltip="collectionHelpTopic === 'annotations' ? 'Annotate and compare evidence' : 'Build and share a collection'"
+            data-testid="collection-help"
+          />
         </div>
       </div>
 
@@ -243,8 +249,15 @@ import { collectionChatKey } from 'src/features/chat/chatStorage'
 import { collectionCoverageText } from 'src/features/chat/chatCoverage'
 import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
+import HelpButton from 'src/features/help/HelpButton.vue'
+import type { HelpTopic } from 'src/features/help/helpLinks'
 
 const $route = useRoute()
+const collectionHelpTopic = computed<HelpTopic>(() =>
+  ['collectionAnnotations', 'collectionTags', 'collectionAttributes'].includes(String($route.name))
+    ? 'annotations'
+    : 'collections'
+)
 const collectionsStore = useUserCollectionsStore()
 const { activeCollection, loadedCollectionId, loading: collectionLoading } = storeToRefs(collectionsStore)
 const { fetchCollection, updateCollection } = collectionsStore

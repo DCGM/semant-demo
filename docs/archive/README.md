@@ -12,3 +12,4 @@ map for the maintained documents.
 | [TagSpans_benchmark.md](TagSpans_benchmark.md) | Span storage benchmark from before the refactor |
 | [DOCS_AUDIT_2026-10.md](DOCS_AUDIT_2026-10.md) | #412 contributor documentation and onboarding audit of `main` at `bf85cbb`: fresh-checkout walkthrough, findings and follow-ups |
 | [documentation-audit-2026-12-05/](documentation-audit-2026-12-05/README.md) | #951 documentation audit of `main` at `887ef849`: findings, proposed roadmap, 80-document inventory, 162-issue map and 50-PR friction ledger |
+| [documentation-review-2026-12-09.md](documentation-review-2026-12-09.md) | #964 integration review after restructuring: representative reading paths, original-finding dispositions, corrections and limits |

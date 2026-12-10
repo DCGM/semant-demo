@@ -26,6 +26,10 @@ Passages also have attributes, such as language or text type, that help describe
 and find their content. A newspaper's bibliographic language and the language of
 an individual passage can differ, for example in a multilingual issue.
 
+A document's metadata can also list the languages and text types found in its
+passages. These categories help filter and compare sources; AI-written summaries
+give an overview in prose to help researchers decide what to read closely.
+
 For digitised books and newspapers, the searchable text comes from optical
 character recognition (**OCR**) of page scans. The document reader brings this
 text and the available scans together. Reading the surrounding text helps explain
@@ -55,8 +59,9 @@ deliberate set of material in a collection.
 
 ## Collections: a workspace for an investigation
 
-A **collection** brings together selected passages from source documents and the
-researcher's tags, annotations and annotation attributes. It gives an investigation
+A **collection** brings together documents and the passages included from them,
+along with the researcher's tags, annotations and annotation attributes. Researchers
+can add whole documents or selected passages. The collection gives an investigation
 a place to develop: researchers gather material, define what they want to study,
 record observations and compare them.
 
@@ -150,10 +155,16 @@ in an assistant of their choice.
 
 ## Keeping and taking work further
 
-Collections retain the selected passages, tags, annotations, review decisions and
-attribute values so the investigation can continue over time. Choosing items in a
-result list is a temporary selection for an action; adding passages to a collection
-or recording annotations makes them part of the saved research material.
+Collections retain the documents and passages added to them, together with tags,
+annotations, review decisions and attribute values, so the investigation can continue
+over time. Adding documents or passages to a collection or recording annotations
+makes them part of the saved research material.
+
+Selections in result lists and unsaved filters in the annotation workspace are
+temporary. Chat conversations have a separate lifetime from the collection's saved
+evidence: some last only for the current page or session; document and collection
+chats are kept for a limited time in the current browser. See
+[conversation lifetimes](CHAT.md#conversations) for details.
 
 Exports let researchers continue analysis in other tools. A **collection export**
 contains the collection's annotations and definitions together with their source
@@ -175,7 +186,8 @@ Use them when implementing or investigating a particular feature:
 | Chat scope, evidence and available tools | [AI chats](CHAT.md) |
 | Export contents and formats | [Export format](EXPORT_FORMAT.md) |
 
-Step-by-step Help and research cookbooks are being developed under the
-[user manual roadmap](https://github.com/DCGM/semant-demo/issues/382). The
+For step-by-step guidance, use the [user manual](user/getting-started.md) and its
+research cookbooks, also available through **Help** in the application. **About**
+gives a brief feature overview. The
 [project vision](VISION.md) describes future directions, including linked entities,
 broader assistant integration and research with real users.

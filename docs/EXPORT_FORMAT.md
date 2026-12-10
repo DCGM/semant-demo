@@ -131,9 +131,11 @@ manager can save the file without a sign-in header. The download checks access a
 and running exports are kept in the backend process (it runs as one process): a user has one
 ticket and one running export, and a new request replaces the unused ticket and ends the running
 export, so a paused or stalled download never locks the user out. The ZIP is written to a
-non-seekable stream (ZIP64, deflate in a worker thread) as it grows, so memory stays flat; the
-annotations are read through the tenant's cursor while the collection's tenant is kept in use,
-and the response is closed and released however it ends, including a client that went away.
+non-seekable stream (ZIP64, deflate in a worker thread), without buffering the complete archive.
+Annotations are read through the tenant's cursor while the collection's tenant is kept in use;
+the export retains their distinct anchor ids and contributor ids, then assembles chunk text one
+document at a time. Memory therefore grows with those ids and the largest document's exported
+text. The response is closed and released however it ends, including a client that went away.
 
 ## Consistency
 
