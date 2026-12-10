@@ -12,6 +12,7 @@ All URIs are relative to *http://localhost*
 | [**bulkUpdateTagSpansApiTagSpansBulkUpdatePost**](DefaultApi.md#bulkupdatetagspansapitagspansbulkupdatepost) | **POST** /api/tag_spans/bulk_update | Bulk Update Tag Spans |
 | [**chatAboutCollectionApiUserCollectionsCollectionIdChatPost**](DefaultApi.md#chataboutcollectionapiusercollectionscollectionidchatpost) | **POST** /api/user_collections/{collection_id}/chat | Chat About Collection |
 | [**chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost**](DefaultApi.md#chataboutdocumentapiusercollectionscollectioniddocumentsdocumentidchatpost) | **POST** /api/user_collections/{collection_id}/documents/{document_id}/chat | Chat About Document |
+| [**chatAboutPublicDocumentApiDocumentsDocumentIdChatPost**](DefaultApi.md#chataboutpublicdocumentapidocumentsdocumentidchatpost) | **POST** /api/documents/{document_id}/chat | Chat About Public Document |
 | [**chatAboutSearchResultsApiSearchChatPost**](DefaultApi.md#chataboutsearchresultsapisearchchatpost) | **POST** /api/search/chat | Chat About Search Results |
 | [**collectionPassagesApiAnalyticsCollectionPassagesPost**](DefaultApi.md#collectionpassagesapianalyticscollectionpassagespost) | **POST** /api/analytics/collection/passages | Collection Passages |
 | [**corpusDistributionsApiAnalyticsCorpusDistributionsPost**](DefaultApi.md#corpusdistributionsapianalyticscorpusdistributionspost) | **POST** /api/analytics/corpus/distributions | Corpus Distributions |
@@ -24,6 +25,7 @@ All URIs are relative to *http://localhost*
 | [**createTagApiTagsPost**](DefaultApi.md#createtagapitagspost) | **POST** /api/tags | Create Tag |
 | [**createTagSpanApiTagSpansPost**](DefaultApi.md#createtagspanapitagspanspost) | **POST** /api/tag_spans | Create Tag Span |
 | [**createUserCollectionApiUserCollectionsPost**](DefaultApi.md#createusercollectionapiusercollectionspost) | **POST** /api/user_collections | Create User Collection |
+| [**crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost**](DefaultApi.md#crosstabcollectionannotationsapiusercollectionscollectionidannotationscrosstabpost) | **POST** /api/user_collections/{collection_id}/annotations/crosstab | Crosstab Collection Annotations |
 | [**deleteAttributeApiUserCollectionsCollectionIdAttributesAttributeIdDelete**](DefaultApi.md#deleteattributeapiusercollectionscollectionidattributesattributeiddelete) | **DELETE** /api/user_collections/{collection_id}/attributes/{attribute_id} | Delete Attribute |
 | [**deleteAttributeValueApiUserCollectionsCollectionIdAttributesAttributeIdValuesValueIdDelete**](DefaultApi.md#deleteattributevalueapiusercollectionscollectionidattributesattributeidvaluesvalueiddelete) | **DELETE** /api/user_collections/{collection_id}/attributes/{attribute_id}/values/{value_id} | Delete Attribute Value |
 | [**deleteAutoSpansApiAiAutoSpansDeletePost**](DefaultApi.md#deleteautospansapiaiautospansdeletepost) | **POST** /api/ai/auto_spans/delete | Delete Auto Spans |
@@ -754,6 +756,84 @@ example().catch(console.error);
 | **200** | Successful Response |  -  |
 | **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
 | **400** | Offsets outside the selection\&#39;s passage, a document too long to index, or an unknown answering configuration (strategy). |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## chatAboutPublicDocumentApiDocumentsDocumentIdChatPost
+
+> chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(documentId, documentChatRequest)
+
+Chat About Public Document
+
+Streams an answer to &#x60;&#x60;question&#x60;&#x60; about a public document (#1022), from all its chunks: the public document view\&#39;s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. &#x60;&#x60;focus&#x60;&#x60; is only a text selection: annotations belong to collections (400). &#x60;&#x60;summarize&#x60;&#x60;: the document summary of its first &#x60;&#x60;chunk_limit&#x60;&#x60; chunks.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    documentId: documentId_example,
+    // DocumentChatRequest
+    documentChatRequest: ...,
+  } satisfies ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest;
+
+  try {
+    const data = await api.chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **documentId** | `string` |  | [Defaults to `undefined`] |
+| **documentChatRequest** | [DocumentChatRequest](DocumentChatRequest.md) |  | |
+
+### Return type
+
+`void` (Empty response body)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **400** | An annotation as the focus, offsets outside the selection\&#39;s passage, a document too long to index, or an unknown answering configuration (strategy). |  -  |
+| **404** | The document is not public, or has no passages that can be read. |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -1625,6 +1705,81 @@ example().catch(console.error);
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **201** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost
+
+> AnnotationCrosstab crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost(collectionId, annotationCrosstabRequest)
+
+Crosstab Collection Annotations
+
+The annotations of a lexical annotation query counted by a value of &#x60;&#x60;rows&#x60;&#x60; and of &#x60;&#x60;columns&#x60;&#x60; at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most &#x60;&#x60;MAX_CROSSTAB_VALUES&#x60;&#x60; values per axis are shown, the others reported as &#x60;&#x60;truncated&#x60;&#x60;. With an attribute among the dimensions the population is the query\&#39;s confirmed annotations of tags it applies to.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // AnnotationCrosstabRequest
+    annotationCrosstabRequest: ...,
+  } satisfies CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest;
+
+  try {
+    const data = await api.crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **annotationCrosstabRequest** | [AnnotationCrosstabRequest](AnnotationCrosstabRequest.md) |  | |
+
+### Return type
+
+[**AnnotationCrosstab**](AnnotationCrosstab.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)

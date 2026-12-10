@@ -11,7 +11,8 @@ import { readonly, shallowRef } from 'vue'
  */
 export interface ReaderFocus {
   documentId: string
-  collectionId: string
+  /** The collection the document is read in; null in the public document view (#1022). */
+  collectionId: string | null
   chunkId: string
   start: number
   end: number
@@ -23,7 +24,8 @@ export interface ReaderFocus {
 }
 
 // Module-scope singleton like `readerCitation.ts`: the reader (a child route) owns the selection,
-// the chat panel lives in `DocumentViewLayout` with no prop/event path between them. A new value
+// the chat panel lives in `DocumentViewLayout` with no prop/event path between them. The public
+// document view publishes its text selection here too, for the same chat panel (#1022). A new value
 // for every selection change, so a chat that left one out sees the next.
 const current = shallowRef<ReaderFocus | null>(null)
 

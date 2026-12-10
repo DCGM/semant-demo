@@ -139,6 +139,37 @@ describe('useScopedChat', () => {
     expect(requests[1].body).not.toHaveProperty('focus')
   })
 
+  it('asks a public document\'s route without a collection, and the collection\'s document is another scope (#1022)', async () => {
+    const collectionId = ref<string | null>(null)
+    const scope = effectScope()
+    const chat = scope.run(() => useScopedChat(() => ({ kind: 'document' as const, collectionId: collectionId.value, documentId: 'd1' })))!
+
+    const asked = chat.ask('Who wrote it?', {
+      kind: 'selection', tag: null, request: { kind: 'selection', chunkId: 'k1', start: 0, end: 4 }
+    })
+    await flush()
+    streams[0].push({ event: 'delta', text: 'A chronicler.' })
+    streams[0].push({ event: 'sources', sources: [] })
+    streams[0].push({ event: 'end', coverage: 'all', used_chunks: 3, total_chunks: 3, focus: 'selection' })
+    streams[0].close()
+    await asked
+
+    expect(requests[0].url).toMatch(/\/api\/documents\/d1\/chat$/)
+    expect(requests[0].body).toEqual({
+      question: 'Who wrote it?', history: [], focus: { kind: 'selection', chunk_id: 'k1', start: 0, end: 4 }
+    })
+
+    collectionId.value = 'c1'
+    await nextTick()
+    expect(chat.messages.value).toEqual([])
+    const next = chat.ask('And here?')
+    await flush()
+    streams[1].close()
+    await next
+    expect(requests[1].url).toMatch(/\/user_collections\/c1\/documents\/d1\/chat$/)
+    scope.stop()
+  })
+
   it('streams an answer with its sources, coverage and conversation-wide labels', async () => {
     const { chat } = mountChat()
 

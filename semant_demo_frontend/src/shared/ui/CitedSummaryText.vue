@@ -6,6 +6,7 @@
         v-else
         href="#"
         class="citation-link"
+        :title="title?.(token as Citation)"
         @click.prevent="emit('cite', token as Citation)"
       >[{{ label(token as Citation) }}]</a>
     </template>
@@ -20,10 +21,13 @@ import type { TextToken } from 'src/shared/citationTokens'
 // rendering and its CSS). `label`/`cite` stay generic over each caller's own citation token
 // shape (search's number-only citations vs a document summary's chunk id + order).
 type LabelFn = (citation: Citation) => string | number
+type TitleFn = (citation: Citation) => string | undefined
 
 defineProps<{
   tokens: Array<TextToken | Citation>
   label: LabelFn
+  /** Hover text of a citation; none by default or when it gives undefined. */
+  title?: TitleFn
 }>()
 
 const emit = defineEmits<{

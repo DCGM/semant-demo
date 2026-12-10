@@ -183,11 +183,22 @@ describe('components', () => {
     const group = toolbar.find('[role="group"][aria-label="Status"]')
     const pressed = () => ['pos', 'auto', 'neg'].map(t => group.find(`[data-testid="concordance-status-${t}"]`).attributes('aria-pressed'))
     expect(pressed()).toEqual(['true', 'true', 'false'])
+    // The fill alone marks a chosen status: a check mark would read as "Confirmed" (#840).
+    expect(group.findAll('.q-icon')).toHaveLength(0)
     await group.find('[data-testid="concordance-status-neg"]').trigger('click')
     expect(toolbar.emitted('change')!.at(-1)).toEqual([{ types: [SpanType.pos, SpanType.auto, SpanType.neg] }])
     // The last status cannot be switched off.
     await toolbar.setProps({ filters: filters({ types: [SpanType.pos] }) } as never)
-    expect(group.find('[data-testid="concordance-status-pos"]').attributes('disabled')).toBeDefined()
+    // It stays an active, focusable button rather than a dimmed `disabled` one (#840).
+    const sole = group.find('[data-testid="concordance-status-pos"]')
+    expect(sole.attributes('aria-disabled')).toBe('true')
+    expect(sole.attributes('aria-pressed')).toBe('true')
+    expect(sole.attributes('disabled')).toBeUndefined()
+    const emitted = toolbar.emitted('change')!.length
+    await sole.trigger('click')
+    expect(toolbar.emitted('change')!).toHaveLength(emitted)
+    expect(group.find('[data-testid="concordance-status-auto"]').attributes('aria-disabled')).toBeUndefined()
+    expect(group.findAll('.q-icon')).toHaveLength(0)
   })
 
   it('has no top-k selector and no hint under the text field', () => {

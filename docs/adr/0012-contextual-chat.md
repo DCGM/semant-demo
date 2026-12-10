@@ -152,6 +152,7 @@ the backend. Already in place:
   | `POST /api/search/chat` | `chunk_ids`: the result set the page chose | optional sign-in; allowance |
   | `POST /api/user_collections/{cid}/chat` | the collection | sign-in, collection read access; allowance |
   | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection; the document must belong to it | sign-in, collection read access; allowance |
+  | `POST /api/documents/{did}/chat` (added in #1022) | all chunks of a public document | optional sign-in; the document must be public; allowance |
 
   Sign-in and read access follow the document summary route
   (`POST /api/user_collections/{cid}/documents/{did}/summary`, replaced by this route's

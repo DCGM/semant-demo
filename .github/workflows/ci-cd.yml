@@ -479,6 +479,108 @@ jobs:
   # stale for its inputs (re-resolved with the pinned pip-tools; needs the package index).
   # Re-resolution takes minutes, so PRs run it only when a lock input changed (#367); pushes,
   # tags (which deploy) and manual runs always do, and python-locks-drift.yml runs it weekly.
+  # The user manual's screenshots (#877) for the deployments of this run: captured from the
+  # seeded synthetic instance (fake AI providers) for the exact commit deployed, the PR head for
+  # previews (not the merge commit the tests check), the pushed commit for test-main and
+  # production. Each deployment downloads the bundle into its image build context; the image
+  # build refuses a bundle that is incomplete or of another commit (deploy/Dockerfile).
+  manual-images:
+    name: Manual screenshots
+    needs: [classify]
+    if: ${{ !cancelled() && github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.classify.outputs.mode != 'docs' }}
+    runs-on: [self-hosted, semant-ci]
+    container:
+      # The browser test image (test-browser-shard).
+      image: localhost:5000/semant-ci-browser@sha256:f6f146934bf8dbb286010ceab24e30cc682a9997e418cf99bd3a68ec2f3a1d66
+      options: --user 1025:1027 --shm-size=1gb -v ${{ vars.CI_PIP_CACHE_DIR || '/var/cache/semant-ci/pip' }}:/pip-cache
+    services:
+      weaviate:
+        # Keep this service in sync with the integration job above.
+        image: cr.weaviate.io/semitechnologies/weaviate:1.40.1
+        env:
+          QUERY_DEFAULTS_LIMIT: 25
+          AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+          PERSISTENCE_DATA_PATH: /var/lib/weaviate
+          DEFAULT_VECTORIZER_MODULE: none
+          ENABLE_MODULES: backup-filesystem
+          BACKUP_FILESYSTEM_PATH: /var/lib/weaviate-backups
+          CLUSTER_HOSTNAME: node1
+          DISABLE_TELEMETRY: "true"
+    env:
+      HOME: /tmp
+      PIP_CACHE_DIR: /pip-cache
+      SEMANT_TEST_WEAVIATE_HOST: weaviate
+      SEMANT_TEST_WEAVIATE_REST_PORT: 8080
+      SEMANT_TEST_WEAVIATE_GRPC_PORT: 50051
+      SEMANT_TEST_WEAVIATE_ALLOW_NONLOCAL: "1"
+      SEMANT_TEST_STORE_TOKEN: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      # The commit the deployments of this run build (their DEPLOY_COMMIT).
+      DEPLOY_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.DEPLOY_COMMIT }}
+          persist-credentials: false
+      - name: Check the deploy commit
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          HEAD=$(git rev-parse HEAD)
+          if [ "$HEAD" != "$DEPLOY_COMMIT" ]; then
+            echo "ERROR: Checked out $HEAD, expected deploy commit $DEPLOY_COMMIT" >&2 ; exit 1
+          fi
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: semant_demo_frontend/.nvmrc
+      - name: Set up virtual environment
+        run: python -m venv /tmp/venv
+      - name: Install pinned backend dependencies
+        working-directory: semant_demo_backend
+        run: |
+          /tmp/venv/bin/pip install --require-hashes --no-compile -r requirements-dev.lock
+          /tmp/venv/bin/pip install --no-compile --no-deps -e .
+      - name: Install frontend dependencies
+        working-directory: semant_demo_frontend
+        run: npm ci
+      - name: Wait for Weaviate
+        run: |
+          for _ in $(seq 1 60); do
+            curl -fsS http://weaviate:8080/v1/.well-known/ready && exit 0
+            sleep 2
+          done
+          echo "Weaviate service did not become ready" >&2
+          exit 1
+      - name: Capture the manual's screenshots
+        working-directory: semant_demo_frontend
+        env:
+          PYTHON: /tmp/venv/bin/python
+          E2E_MANUAL: "1"
+        run: |
+          node scripts/manualImages.mjs list
+          node scripts/manualImages.mjs clean public/help/images
+          env -u DISPLAY npx playwright test
+          node scripts/manualImages.mjs manifest public/help/images "$DEPLOY_COMMIT"
+          node scripts/manualImages.mjs verify public/help/images "$DEPLOY_COMMIT"
+      - name: Upload the screenshot bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manual-images
+          path: semant_demo_frontend/public/help/images/
+          if-no-files-found: error
+          # A re-run captures again and replaces the bundle (artifacts are immutable otherwise).
+          overwrite: true
+          retention-days: 7
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-manual-images
+          path: semant_demo_frontend/test-results/**/trace.zip
+          if-no-files-found: ignore
+          retention-days: 7
+
   python-locks:
     name: Python dependency locks
     needs: [classify]
@@ -555,7 +657,7 @@ jobs:
   # success for deploy mode; other preview failures remain non-blocking.
   ci-result:
     name: CI result
-    needs: [classify, docs-check, test-backend, test-frontend, test-integration, test-browser, python-locks, api-client-drift, deploy-test-pr]
+    needs: [classify, docs-check, test-backend, test-frontend, test-integration, test-browser, python-locks, api-client-drift, manual-images, deploy-test-pr]
     if: always() && github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, semant-ci]
     container:
@@ -578,7 +680,7 @@ jobs:
 
   deploy-production:
     name: Deploy Production ${{ github.ref_name }}
-    needs: [test-backend, test-frontend, test-integration, test-browser, api-client-drift, python-locks, ci-result]
+    needs: [test-backend, test-frontend, test-integration, test-browser, api-client-drift, python-locks, manual-images, ci-result]
     # The gate needs the PR preview job, which is skipped on pushes; an implicit success()
     # would skip this deployment with it, so require the gate's own result instead.
     if: ${{ !cancelled() && needs.ci-result.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' }}
@@ -708,6 +810,19 @@ jobs:
           # Mounted at /app/feedback: the in-app feedback log (FEEDBACK_LOG_PATH).
           mkdir -p "$SQL_DB_PATH/feedback"
 
+      - name: Remove an earlier deployment's manual screenshots
+        # The next step downloads this run's bundle into the image build context
+        # (deploy/Dockerfile copies manual-images/), which accepts only this commit's (#877).
+        run: |
+          set -euo pipefail
+          DEPLOY_PATH="${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}"
+          rm -rf -- "${DEPLOY_PATH:?}/manual-images"
+      - name: Download the manual's screenshots
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manual-images
+          path: ${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}/manual-images
+
       - name: Build and start
         id: build
         working-directory: ${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}
@@ -766,7 +881,7 @@ jobs:
 
   deploy-test-main:
     name: Deploy test-main
-    needs: [test-backend, test-frontend, test-integration, test-browser, api-client-drift, python-locks, ci-result]
+    needs: [test-backend, test-frontend, test-integration, test-browser, api-client-drift, python-locks, manual-images, ci-result]
     # As for deploy-production: the gate's result, not an implicit success() over the skipped preview.
     if: ${{ !cancelled() && needs.ci-result.result == 'success' && github.event_name == 'push' && github.ref_type != 'tag' && github.ref == 'refs/heads/main' }}
     runs-on: [self-hosted, semant-server]
@@ -890,6 +1005,19 @@ jobs:
           # Mounted at /app/feedback: the in-app feedback log (FEEDBACK_LOG_PATH).
           mkdir -p "$SQL_DB_PATH/feedback"
 
+      - name: Remove an earlier deployment's manual screenshots
+        # The next step downloads this run's bundle into the image build context
+        # (deploy/Dockerfile copies manual-images/), which accepts only this commit's (#877).
+        run: |
+          set -euo pipefail
+          DEPLOY_PATH="${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-main"
+          rm -rf -- "${DEPLOY_PATH:?}/manual-images"
+      - name: Download the manual's screenshots
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manual-images
+          path: ${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-main/manual-images
+
       - name: Build and start
         run: |
           DEPLOY_PATH="${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-main"
@@ -926,9 +1054,10 @@ jobs:
     # and deploys even when they fail, for manual diagnosis (#689; supersedes only the
     # scheduling of #213). Failed checks still block merging through branch protection, not
     # the preview. Documentation-only PRs get no preview (#687); frontend-only and
-    # deployment-only PRs and a failed classification still deploy one.
-    needs: [classify]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && needs.classify.outputs.mode != 'docs' }}
+    # deployment-only PRs and a failed classification still deploy one. The preview's image
+    # packages the manual's screenshots of its commit, so it waits for their capture (#877).
+    needs: [classify, manual-images]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && needs.classify.outputs.mode != 'docs' && needs.manual-images.result == 'success' }}
     runs-on: [self-hosted, semant-server]
     timeout-minutes: 30
 
@@ -1063,11 +1192,27 @@ jobs:
           if [ ! -f "$SQL_DB_PATH/tasks.db" ]; then
             touch "$SQL_DB_PATH/tasks.db"
             echo "Created new SQLite database"
+            # Seeded from test-main's template account by "Build and start" (#901). The marker stays until a
+            # seed was attempted, so a first run cancelled or failed before that still gets the seed later.
+            touch "$SQL_DB_PATH/seed_pending"
           else
             echo "Using existing SQLite database"
           fi
           # Mounted at /app/feedback: the in-app feedback log (FEEDBACK_LOG_PATH).
           mkdir -p "$SQL_DB_PATH/feedback"
+
+      - name: Remove an earlier deployment's manual screenshots
+        # The next step downloads this run's bundle into the image build context
+        # (deploy/Dockerfile copies manual-images/), which accepts only this commit's (#877).
+        run: |
+          set -euo pipefail
+          DEPLOY_PATH="${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}"
+          rm -rf -- "${DEPLOY_PATH:?}/manual-images"
+      - name: Download the manual's screenshots
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manual-images
+          path: ${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-pr-${{ env.PR_NUMBER }}/manual-images
 
       - name: Build and start
         run: |
@@ -1080,6 +1225,39 @@ jobs:
           # mount and SQL_DB_URL as the app; a refusal changed nothing and fails the deployment.
           docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml run --rm --no-deps -T -l traefik.enable=false \
             --entrypoint python app -m semant_demo.maintenance.attribute_scope_schema
+          SQL_DB_PATH=$(grep "^SQL_DB_PATH=" .env | cut -d= -f2)
+          if [ -f "$SQL_DB_PATH/seed_pending" ]; then
+            # A new preview starts with a copy of test-main's template account and the collections it owns
+            # (#901, deploy/README.md#preview-seed-901). The export runs in test-main's image (merged code)
+            # with test-main's database, so this PR's code never reads test-main's users; it writes one
+            # seed file into this preview's directory, which the import in this PR's image reads and deletes.
+            # Only with test-main's running image: while test-main redeploys, `compose run` would build it.
+            # Anything short of a full seed is a warning; the preview starts with what was copied.
+            TEMPLATE="${{ vars.PREVIEW_TEMPLATE_USERNAME || 'preview' }}"
+            MAIN_PATH="${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-main"
+            MAIN_PROJECT="${{ vars.DEPLOY_SUBDIR }}-test-main"
+            EXPORTED="" ; IMPORTED=""
+            if [ -z "$(cd "$MAIN_PATH" 2>/dev/null && docker compose -p "$MAIN_PROJECT" -f docker-compose.app-test.yml images -q app 2>/dev/null)" ]; then
+              echo "::warning title=Preview seed::Skipped: test-main has no running app image (not deployed, or redeploying); the preview starts empty."
+              echo "**Preview seed skipped** (#901): test-main has no running app image." >> "$GITHUB_STEP_SUMMARY"
+            elif EXPORTED=$(cd "$MAIN_PATH" && docker compose -p "$MAIN_PROJECT" -f docker-compose.app-test.yml \
+                  run --rm --no-deps -T -l traefik.enable=false -v "$SQL_DB_PATH:/seed" \
+                  --entrypoint python app -m semant_demo.maintenance.preview_seed export --username "$TEMPLATE" --out /seed/preview_seed.json) \
+               && IMPORTED=$(docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml \
+                  run --rm --no-deps -T -l traefik.enable=false \
+                  --entrypoint python app -m semant_demo.maintenance.preview_seed import --file /app/sql_data/preview_seed.json); then
+              if printf '%s %s' "$EXPORTED" "$IMPORTED" | grep -q '"skipped"'; then
+                echo "::warning title=Preview seed::Skipped: export ${EXPORTED}; import ${IMPORTED}"
+                echo "**Preview seed skipped** (#901): export \`${EXPORTED}\`; import \`${IMPORTED}\`" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "Preview seed (#901): export \`${EXPORTED}\`; import \`${IMPORTED}\`" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              echo "::warning title=Preview seed::Seed incomplete; the preview has what was copied: export ${EXPORTED:-failed}; import ${IMPORTED:-not run}"
+              echo "**Preview seed incomplete** (#901): export \`${EXPORTED:-failed}\`; import \`${IMPORTED:-not run}\`" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            rm -f "$SQL_DB_PATH/preview_seed.json" "$SQL_DB_PATH/seed_pending"
+          fi
           docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml up -d
 
       - name: Health check
@@ -1143,6 +1321,17 @@ jobs:
           fi
 
           cd "$DEPLOY_PATH"
+          # The shared test Weaviate keeps what the preview wrote; delete the collections of the preview's
+          # users (seeded or registered) with their tags and annotations, while its image still exists
+          # (#901, deploy/README.md#preview-seed-901). A failure is a warning: teardown goes on.
+          if [ -n "$(docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml images -q app 2>/dev/null)" ]; then
+            if ! docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml \
+                run --rm --no-deps -T -l traefik.enable=false --entrypoint python app -m semant_demo.maintenance.preview_seed remove; then
+              echo "::warning title=Preview collections::Could not remove the preview's collections from the shared test Weaviate"
+            fi
+          else
+            echo "::warning title=Preview collections::No preview image to run the cleanup with; its collections stay in the shared test Weaviate"
+          fi
           docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml down --rmi local
           
           # Clean up SQLite database directory

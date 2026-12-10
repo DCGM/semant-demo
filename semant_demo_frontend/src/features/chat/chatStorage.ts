@@ -5,8 +5,8 @@ import type {
 
 /**
  * Document and collection chat conversations kept in this browser (ADR 0012 decision 1, maintainer
- * 2026-11-12; #247): one per document of a collection, or per collection, and signed-in user, its
- * latest. A user keeps
+ * 2026-11-12; #247, #1022): one per document of a collection, public document, or collection, and
+ * signed-in user, its latest. A user keeps
  * the `MAX_STORED_CONVERSATIONS` most recently used ones, each for `STORED_CONVERSATION_DAYS`
  * after its last answer (also another user's, removed on any save); signing out removes them
  * all. Only what the panel shows is kept
@@ -33,9 +33,10 @@ function userPrefix (userId: string): string {
   return `${PREFIX}${userId}.`
 }
 
-/** The storage key of a user's conversation about a document of a collection. */
+/** The storage key of a user's conversation about a document of a collection, or about a public
+ * document (#1022: `collectionId` null; a collection id is never `public`, so the keys stay apart). */
 export function documentChatKey (userId: string, scope: DocumentChatScope): string {
-  return `${userPrefix(userId)}${scope.collectionId}.${scope.documentId}`
+  return `${userPrefix(userId)}${scope.collectionId ?? 'public'}.${scope.documentId}`
 }
 
 /** The storage key of a user's conversation about a whole collection (#247); a collection id is

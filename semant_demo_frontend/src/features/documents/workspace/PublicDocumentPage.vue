@@ -112,7 +112,11 @@
     </Teleport>
 
     <!-- The general right sidebar; the public view is read-only and has no collection tools. The
-         document's metadata stays the default panel (the lowest order); Language tools open on request. -->
+         document's metadata stays the default panel (the lowest order); AI Chat and Language tools
+         open on request. -->
+    <!-- AI Chat (#1022): the collection reader's document chat, about the whole public document
+         (or, opened through a collection, its passages there) -->
+    <DocumentChatPanel :collection-id="collectionId" :document-id="documentId" :order="2.5" />
     <RightSidebarPanel
       :id="DOCUMENT_SIDEBAR_PANELS.languageTools"
       label="Language tools"
@@ -156,6 +160,8 @@ import { selectionRange } from '../correspondence/layoutMap'
 import { useDocumentText } from '../correspondence/useDocumentText'
 import { useTextScanSync } from '../correspondence/useTextScanSync'
 import { clearReaderCitation, requestedCitation } from '../readerCitation'
+import { forgetDismissedFocus, setReaderFocus } from '../readerFocus'
+import DocumentChatPanel from '../viewer/DocumentChatPanel.vue'
 import { DOCUMENT_SIDEBAR_PANELS } from '../viewer/documentSidebar'
 import DocumentTextPane from '../viewer/DocumentTextPane.vue'
 import WhitespaceToggle from '../viewer/WhitespaceToggle.vue'
@@ -171,8 +177,8 @@ import WorkspaceControls from './WorkspaceControls.vue'
 
 // The public document view (#545, `/documents/:documentId`): the document's canonical text
 // and its page scans in the paired workspace, with the text/scan correspondence (#544) and the
-// document's metadata in the general right sidebar. Read-only: no annotation is read and no
-// editing state exists. A public document needs no collection; a restricted or unknown one is
+// document's metadata, its AI Chat (#1022) and Language tools in the general right sidebar.
+// Read-only: no annotation is read and no editing state exists. A public document needs no collection; a restricted or unknown one is
 // read through the collection it was found in (`?collection=<id>`, #279). Deep links: `?page=<page id>` opens a page
 // and its text, `?chunk=<chunk id>&start=&end=` a passage (UTF-16 offsets in the chunk) and its
 // lines, `?view=split|text|scan` the view, `?from=search|chat` the back link. A change of these
@@ -412,6 +418,30 @@ function translateSelection () {
   rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
 }
 
+// ── AI Chat (#1022) ──
+// The collection reader's document chat (`DocumentChatPanel`): about all of a public document, for
+// anyone (the guest daily AI allowance applies); opened through a collection, about its passages
+// there, as the same conversation the collection reader keeps. The current text selection is
+// published for it (`readerFocus.ts`; there are no annotations here): a typed question is asked
+// about it, unless the user left it out (×) until the selection ends.
+watch(selectionSource, (source) => {
+  if (!source) forgetDismissedFocus()
+  setReaderFocus(source
+    ? {
+        documentId: source.documentId,
+        collectionId: source.collectionId,
+        chunkId: source.chunkId,
+        start: source.start,
+        end: source.end,
+        spanId: null,
+        tagId: null,
+        text: source.text,
+        order: source.order,
+        endOrder: source.endOrder
+      }
+    : null)
+})
+
 // ── Read aloud (#350) ──
 // The selection read aloud by anyone (the anonymous allowance applies): the server reads the
 // public document's text itself. The part being spoken is marked and, until the reader clicks,
@@ -501,7 +531,8 @@ function onTextScroll () {
 /** Keys that scroll the page cancel a focus still on its way, like the wheel (not in the scan viewer or a field). */
 function onKeydown (e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
-  if (e.key === 'Escape' && (selected.value || selectionSource.value)) {
+  // Escape typed in the chat keeps the selection its question is about (as in the collection reader, #843).
+  if (e.key === 'Escape' && (selected.value || selectionSource.value) && !target?.closest?.('.scoped-chat-panel')) {
     selected.value = null
     selectionSource.value = null
   }
@@ -689,6 +720,8 @@ onBeforeUnmount(() => {
   else tts.forgetReplay()
   sync.cancel()
   sync.clearCitationScan()
+  setReaderFocus(null)
+  forgetDismissedFocus()
 })
 </script>
 
