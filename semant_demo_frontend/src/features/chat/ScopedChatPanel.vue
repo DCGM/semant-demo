@@ -44,6 +44,7 @@
             v-if="message.text"
             :tokens="chatTokens(message)"
             :label="(token) => `S${token.source.label}`"
+            :title="citationTitle"
             @cite="(token) => emit('cite', token.source)"
           />
           <div v-if="message.status === 'streaming'" class="row items-center q-gutter-xs text-grey-7 q-mt-xs">
@@ -181,6 +182,9 @@ type NameOf = (id: string) => string
 type ShownFocus = Pick<ChatFocus, 'kind' | 'tag'> & { text: string }
 
 // The wording defaults to the document scope (#248); other scopes pass their own.
+/** What a citation's source is, besides its label. */
+type SourceDetail = (source: ChatSource) => string | null
+
 const props = withDefaults(defineProps<{
   messages: ChatMessage[]
   streaming: boolean
@@ -206,7 +210,10 @@ const props = withDefaults(defineProps<{
   strategyName?: string
   /** The name of a configuration an answer names as its `strategy`. */
   answeredBy?: NameOf
+  /** What a citation's source is, shown with its label on hover (e.g. Search's `result 57`, #1021); null: none. */
+  sourceDetail?: SourceDetail | null
 }>(), {
+  sourceDetail: null,
   strategyName: '',
   answeredBy: (id: string) => id,
   focus: null,
@@ -219,6 +226,11 @@ const props = withDefaults(defineProps<{
   inputLabel: 'Ask about this document',
   coverageText: documentCoverageText
 })
+
+const citationTitle = (token: { source: ChatSource }): string | undefined => {
+  const detail = props.sourceDetail?.(token.source)
+  return detail ? `S${token.source.label} · ${detail}` : undefined
+}
 
 const emit = defineEmits<{
   /** `typed`: written by the user, not a suggested question; only that one is about the `focus`. */
