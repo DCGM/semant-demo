@@ -14,7 +14,7 @@ are in [AI_SERVICES.md](AI_SERVICES.md).
 | Chat | Where | Route | Scope | Passages chosen by | Model feature |
 |---|---|---|---|---|---|
 | **Search chat** (#245, #931) | *AI Chat* panel on Search (Passages mode) | `POST /api/search/chat` | the selected results, or all the search's results (its ranking, not only the loaded ones) | up to 20 results: fixed, the first that fit; more: *plan once* within the results (below) | `context_chat` |
-| **Search summary** (#651) | *Summarize briefly / in detail* in the same panel | the same route, `summarize` | the first 20 of the Search chat's results | fixed: the summarizer's prompt | `search_summary` |
+| **Search summary** (#651) | *Summarize briefly / in detail* in the same panel | the same route, `summarize` | the first 20 still-readable Search chat results, in result order | fixed: the summarizer's prompt | `search_summary` |
 | **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
@@ -36,9 +36,10 @@ The Search chat, the document chat and their summaries (`features/chat/`) follow
 The span discussion follows the same rules with its own code; the Chat assistant differs (see
 [Strategies](#strategies)).
 
-1. **Check access and read the scope**, before anything is streamed. A denied request is 401 or
-   404 (ADR 0007: a collection the user cannot read is "not found") and reads nothing else. A
-   scope that no longer holds anything is 404, invalid filters 422.
+1. **Check access and prepare the scope**, before anything is streamed. A denied request is 401 or
+   404 (ADR 0007: a collection the user cannot read is "not found") and reads nothing else;
+   invalid filters are 422. When source availability is checked depends on the strategy
+   ([Search chat requests](#search-chat-requests)).
 2. **Admit one AI operation** against the caller's daily allowance (ADR 0003, `features/quota`).
    A refusal is 429, still before the stream.
 3. **Choose the passages**, inside the operation, so a planning call is counted with the answer.
@@ -105,7 +106,7 @@ Five things are kept apart in the Search chat ([ADR 0006](adr/0006-context-and-t
    under the search's criteria and collection; it never reruns the query or adds other results.
 2. **Evidence**: the results an answer is given and may cite. Up to 20 results: all of them, the
    first that fit. More: the results a planning call finds within the set, or its best-ranked
-   ones (*plan once*, below). A summary: the first 20.
+   ones (*plan once*, below). A summary: the first 20 still-readable results.
 3. **Context neighbours**: when the plan searched, each found result comes with one neighbouring
    chunk on each side from its document, shown as its `Before:` / `After:` text (user decision,
    #930). A neighbour need not be a result nor match the search's filters, but is read only from
@@ -178,7 +179,8 @@ How a chat chooses the passages it answers from.
 - **Selection first.** With a selection or open annotation, its chunks and two neighbours on each
   side are read first; the plan fills the rest of the budget.
 - **Summary.** The summarizer's configured prompt over a fixed set (Search: the chat's first 20
-  results, `coverage: part` when there are more; document: the first `chunk_limit` chunks). The conversation is not given to it.
+  still-readable results, `coverage: part` when more ids were sent; document: the first
+  `chunk_limit` chunks). The conversation is not given to it.
 - **RAG pipelines** (the Chat assistant, `features/rag/pipelines/`), configured in YAML
   (`configs/rag/`), each with its own model tier:
   - **Basic-RAG** (`RagGenerator`): rewrite the question with the history, search once, answer;
@@ -217,8 +219,10 @@ How a chat chooses the passages it answers from.
   collection's chunks, the document's chunks in the collection; only chunks with a position), with display
   text; a narrowing (years, language) only adds conditions, HyDE embeds the query as a document, a
   blank query finds nothing and a longer one is cut to the search's limit. Search results of which
-  none can be read any more are 404 before admission (looked up without their text), as for the chat's own strategy; a search that
-  is unavailable fails the answer with its own message. It does not
+  none can be read any more are 404 before admission (looked up without their text), as for the
+  chat's fixed-set path and summaries; Standard over a larger set reads its sources later
+  ([Search chat requests](#search-chat-requests)). A search that is unavailable fails the answer
+  with its own message. It does not
   search the web (`RagRequest.web_search_allowed`; `/api/rag/configurations` says which
   configurations could, `web_search`), and only the cited passages are sent, as the chats' own
   strategies send them. The previous answer's sources are read again through the same retriever,
@@ -382,13 +386,23 @@ public documents ([MCP.md](MCP.md)).
   again under the search's own restrictions, shared with the search's Load more
   (`read_search_hits`): each id is checked against access and the criteria sent with it, not
   against the original ranking or its text query; ids that do not pass are left out and never
-  replaced, nothing is ranked again, none left is 404, an unavailable filter 422.
+  replaced by results outside the supplied set. The original search is never rerun; an
+  unavailable filter is 422.
+- **Source availability.** A Standard question with up to `SEARCH_CHAT_WHOLE_MAX_RESULTS` distinct ids,
+  a summary, or a chosen configuration refuses an entirely unreadable set with 404 before
+  admission. Standard above that threshold (also for a selection) checks access, filters and
+  vector first, but does not check whether any supplied id remains readable until retrieval
+  inside the admitted operation. If no evidence is found, including when all those results have
+  become unreadable, it can answer without passages (`coverage: retrieved`, `used_chunks: 0`).
+  It never expands the result set; the operation can still use the caller's allowance.
 - Each result goes to the model with its document's title and year. With more than
   `SEARCH_CHAT_WHOLE_MAX_RESULTS` results the planning reply is not trusted: an action it may not
   take falls back to searching the question.
 - **Summaries** (`summarize` instead of a question, #651) are checked and read as a question;
-  the summarizer is loaded only after the access check. The history is not given to a summary,
-  and a failed generation is an `error` event, never the summarizer's configured fallback text.
+  the summarizer is loaded only after the access check. They read the supplied result ids in
+  order, skipping unavailable ones, until 20 still-readable results are found or the list ends.
+  The history is not given to a summary, and a failed generation is an `error` event, never the
+  summarizer's configured fallback text.
   The client keeps the summary as the answer to that message, so a follow-up sends its
   citations back like any earlier answer.
 

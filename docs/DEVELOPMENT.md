@@ -394,13 +394,14 @@ pushes to `main`, tags, manual runs, PRs with the `ci:full` label (add it and re
 workflow), any path outside a mode's allowlist and any classification error. The narrowest
 enabled mode that fits every changed path is used; there are three reduced modes:
 
-- `docs`: a PR that changes nothing but root-level Markdown, Markdown under `docs/`,
+- `docs`: a PR that changes nothing but root-level Markdown, Markdown under `docs/` (except the user manual `docs/user/`),
   `deploy/README.md` and the `.github` PR/issue templates runs `Documentation checks`
   (`make check-docs`: relative Markdown links and their `#heading` fragments resolve; `make check-docs ARGS=--untracked` also checks Markdown files not yet added to git) and skips the application suites
   and the PR preview. Package READMEs, generated client docs and other files are not
   documentation for this purpose.
 - `frontend`: a PR that changes only `semant_demo_frontend/src/`, `test/`, `public/`,
-  `index.html` or its README (plus documentation) runs `Documentation checks`, `Frontend
+  `index.html` or its README, or the user manual `docs/user/` that the frontend bundles as
+  its Help (#875; never `docs` mode) (plus documentation) runs `Documentation checks`, `Frontend
   checks` and `Browser smoke tests`, deploys the preview, and skips `Backend tests`,
   `Integration tests`, `Python dependency locks` and `Generated API client drift`.
   Dependencies (`package.json`, the lock), build/lint/test configuration, the generated

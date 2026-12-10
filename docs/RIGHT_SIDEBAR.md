@@ -210,7 +210,7 @@ rightSidebar.activate('search-chat')
 ## 5. Context of a tool
 
 A tool works on an explicit context its page passes in, never on a wider one it finds by
-itself: the Search chat gets the selected results or the search, never a rerun query; the
+itself: the Search chat gets the selected results or the search's results, never a rerun query; the
 document panels get the collection and document ids; the context panel gets one target. The
 scopes of the chats are in [CHAT.md](CHAT.md#scopes) and
 [ADR 0012](adr/0012-contextual-chat.md).
