@@ -148,6 +148,16 @@ describe('rightSidebarStore', () => {
     expect(sidebar.markedPanelId).toBe(null)
   })
 
+  it('keeps the default marked when the user collapses a sidebar that started expanded (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('chat', 0))
+    sidebar.register(panel('detail', 1))
+    sidebar.open = true // Search, RAG: open and expanded from the start
+    await nextTick()
+    sidebar.toggleMiniState() // the user collapses it with the double chevron
+    expect([sidebar.miniState, sidebar.markedPanelId]).toEqual([true, 'chat'])
+  })
+
   it('unmarks when a chosen panel gives way to an unseen default while collapsed (#898)', async () => {
     const sidebar = useRightSidebarStore()
     sidebar.register(panel('stats', 0))

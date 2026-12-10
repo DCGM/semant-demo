@@ -33,10 +33,10 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   // restoring its panel), the active panel is the default one: the lowest `order` among the
   // enabled panels, whatever order they registered in (Vue mounts panels in its own order).
   let activeIsDefault = true
-  // The rail may mark the active panel (#898): it was chosen, or (the default one) the user
-  // expanded the sidebar on it. Not when the sidebar started expanded and the page collapsed
-  // it (the annotation workspace, collection pages).
-  const chosen = ref(false)
+  // The rail may mark the active panel even while collapsed (#898): it was chosen, or (the
+  // default one) the user saw it expanded and toggled the sidebar. Not when the sidebar
+  // started expanded and the page collapsed it (the annotation workspace, collection pages).
+  const markable = ref(false)
   const open = ref(false)
   const miniState = ref(false)
   // the panel area is visible (not only the rail)
@@ -56,21 +56,22 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   const activePanel = computed(() => sortedPanels.value.find(p => p.id === activePanelId.value) ?? null)
   // The panel the rail marks as active (#898): none while the sidebar is collapsed and no
   // panel was chosen, so the rail does not look as if the default panel had been picked.
-  // The user expanding the sidebar shows the default panel, and from then on it is marked.
-  const markedPanelId = computed(() => expanded.value || chosen.value ? activePanelId.value : null)
+  // Once the user expanded or collapsed the sidebar on the default panel, it is marked.
+  const markedPanelId = computed(() => expanded.value || markable.value ? activePanelId.value : null)
 
   // a default panel the user already saw expanded stays marked
   function useDefault () {
     const id = fallbackId()
-    const seen = activeIsDefault && chosen.value && activePanelId.value === id
+    const seen = activeIsDefault && markable.value && activePanelId.value === id
     activePanelId.value = id
     activeIsDefault = true
-    chosen.value = seen
+    markable.value = seen
   }
 
-  // the user expanded the sidebar: the panel shown is from then on marked on the rail
-  function markIfExpanded () {
-    if (expanded.value && activePanelId.value !== null) chosen.value = true
+  // The user toggled the sidebar: if it was expanded before or after, they saw its panel,
+  // which is from then on marked on the rail.
+  function userToggled (wasExpanded: boolean) {
+    if ((wasExpanded || expanded.value) && activePanelId.value !== null) markable.value = true
   }
 
   /**
@@ -109,7 +110,7 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
     if (!panels.value.some(p => p.panel.id === id && !p.panel.disabled)) return
     activePanelId.value = id
     activeIsDefault = false
-    chosen.value = true
+    markable.value = true
   }
 
   // brings the panel to front and makes sure it is visible
@@ -130,13 +131,15 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
   })
 
   function toggleOpen () {
+    const wasExpanded = expanded.value
     open.value = !open.value
-    markIfExpanded()
+    userToggled(wasExpanded)
   }
 
   function toggleMiniState () {
+    const wasExpanded = expanded.value
     miniState.value = !miniState.value
-    markIfExpanded()
+    userToggled(wasExpanded)
   }
 
   return {
