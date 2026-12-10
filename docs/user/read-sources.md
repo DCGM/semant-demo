@@ -30,7 +30,7 @@ In the reader:
    the public reader when further text is available.
 3. Compare important wording with the scan, when available. Use **View in digital library**
    to open the external source when that link is offered.
-4. Choose **Back to search results** or the corresponding back link to return to your work.
+4. Choose the back link above the document, such as **Search** or **Chat**, to return to your work.
    The current tab keeps the search or conversation while you visit the reader. Reloading
    the reader can lose that earlier in-memory state, so save useful source links separately.
 

@@ -21,7 +21,7 @@ findings into a research collection, [sign in and create a collection](collectio
 3. Press **Enter** or the **Search** button. Changes to the query and filter form take effect
    only when you apply them; the page tells you when changes are waiting.
 4. Read several results. **Show full text** expands a passage on a narrow screen.
-5. Use **View in document** on a passage to read it in context, or open a document's title.
+5. Use the book button, **View in document**, on a passage to read it in context, or open a document's title.
 
 Search combines words and meaning. It can find related passages that do not contain your
 exact wording. The highlighted words show word matches; they do not explain every reason
@@ -61,7 +61,7 @@ the filter chips show what is active. Removing a chip applies that change immedi
 
 Keep these distinctions in mind:
 
-- **Publication year** describes the source's publication, not the date of an event it
+- **Year Range** filters by the source's publication year, not the date of an event it
   mentions.
 - **Language** in the search filter form describes a passage. A document's bibliographic
   language can differ, especially in multilingual material.
@@ -100,8 +100,8 @@ automatically include your private material.
 A search URL preserves the query and filters, but **not the selected collection**. Check
 the scope after reopening or sharing a link. The query itself is visible in the URL, and
 opening the link reruns the search; it does not preserve a fixed set of evidence. To reuse
-a recent search, click in the search field and choose it from the list. Recent searches
-are kept in this browser. Use a [collection](collections.md) to keep chosen material for
+a recent **Passages** search, click in the search field and choose it from the list, then
+check the filter chips. Recent searches are kept in this browser. Use a [collection](collections.md) to keep chosen material for
 further work.
 
 If you see no results, check the collection and active filters, then broaden the query

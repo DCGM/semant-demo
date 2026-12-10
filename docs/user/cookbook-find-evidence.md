@@ -36,7 +36,7 @@ the demonstration corpus.
 
 ## 2. Check the arrival in its source
 
-On the passage beginning “Roku 1848…”, choose **View in document**, then **Open document**.
+On the passage beginning “Roku 1848…”, choose the book button, **View in document**, then **Open document**.
 Confirm the source title and its publication year, **1851**, in the **Document** panel.
 Read the adjacent passage too: it mentions a celebration in Brno and Jan Novák's departure.
 
@@ -47,7 +47,7 @@ you draw about the person's journey.
 
 ## 3. Check and compare the fire passage
 
-Use **Back to search results** and open the fire passage in the same way. Read it in
+Use the **Search** back link and open the fire passage in the same way. Read it in
 context and inspect page 2 when a scan is available. In your own notes, record:
 
 | Passage | Date stated in the text | Source and what remains uncertain |
