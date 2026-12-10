@@ -199,7 +199,12 @@ async def import_seed(seed: dict, session_maker, repos) -> dict:
         session.add(User(id=user_id, email=template["email"], username=template["username"], name=template["name"],
                          institution=template["institution"], hashed_password=template["hashed_password"],
                          is_active=True, is_superuser=False, is_verified=True))
-        await session.commit()
+        try:
+            await session.commit()
+        except Exception as e:
+            # Only the type: a database error quotes the inserted values, the password hash among
+            # them, and the summary goes into the public job log.
+            return {"failures": [f"creating the user failed: {type(e).__name__}"]}
     summary = _summary(template["username"])
     for collection in seed["collections"]:
         try:
@@ -227,27 +232,56 @@ async def clone_collection(repos, session_maker, template_id: UUID, attributes: 
         owner_id=owner_id, owner_name=template.owner or owner_name)
     summary["collections"] += 1
 
+    def failed(step: str, e: Exception) -> None:
+        # Each step is recorded on its own, so the steps after it still run.
+        summary["failures"].append(f"collection {template_id}: {step}: {type(e).__name__}: {e}")
+
     tags: dict[str, str] = {}
-    for tag in await repos.tags.read_by_collection(template_id):
-        new_id = await repos.tags.insert(PostTag(**tag.model_dump(exclude={"id"})))
-        await repos.tags.link_to_collection(new_id, clone.id)
+    try:
+        template_tags = await repos.tags.read_by_collection(template_id)
+    except Exception as e:
+        failed("reading the tags", e)
+        template_tags = []
+    for tag in template_tags:
+        try:
+            new_id = await repos.tags.insert(PostTag(**tag.model_dump(exclude={"id"})))
+        except Exception as e:
+            failed(f"tag {tag.id}", e)
+            continue
+        try:
+            await repos.tags.link_to_collection(new_id, clone.id)
+        except Exception as e:
+            # An unlinked tag would stay in the shared store, out of reach of the teardown.
+            await repos.tags.delete_unlinked(new_id)
+            failed(f"tag {tag.id}", e)
+            continue
         tags[str(tag.id)] = str(new_id)
     summary["tags"] += len(tags)
 
-    documents, chunks, refused = await repos.user_collections.copy_membership(template_id, clone.id)
-    summary["documents"] += documents
-    summary["chunks"] += chunks
-    if refused:
-        summary["failures"].append(f"collection {template_id}: {refused} chunk links refused")
+    try:
+        documents, chunks, refused = await repos.user_collections.copy_membership(template_id, clone.id)
+        summary["documents"] += documents
+        summary["chunks"] += chunks
+        if refused:
+            summary["failures"].append(f"collection {template_id}: {refused} chunk links refused")
+    except Exception as e:
+        failed("documents", e)
 
-    values = await copy_attributes(session_maker, clone.id, attributes, tags, owner_id)
-    summary["attributes"] += len(attributes)
+    values: dict[str, str] = {}
+    try:
+        values = await copy_attributes(session_maker, clone.id, attributes, tags, owner_id)
+        summary["attributes"] += len(attributes)
+    except Exception as e:
+        failed("attributes", e)  # the annotations are still copied, without attribute values
 
-    copied, skipped, refused = await copy_annotations(repos.spans, template_id, clone.id, tags, values, owner_id)
-    summary["annotations"] += copied
-    summary["skipped_annotations"] += skipped
-    if refused:
-        summary["failures"].append(f"collection {template_id}: {refused} annotations refused")
+    try:
+        copied, skipped, refused = await copy_annotations(repos.spans, template_id, clone.id, tags, values, owner_id)
+        summary["annotations"] += copied
+        summary["skipped_annotations"] += skipped
+        if refused:
+            summary["failures"].append(f"collection {template_id}: {refused} annotations refused")
+    except Exception as e:
+        failed("annotations", e)
     return clone.id
 
 
@@ -388,7 +422,8 @@ async def _import_file(path: Path, config, repos) -> dict:
     from semant_demo.adapters.sql.tables import create_tables
 
     seed = json.loads(path.read_text(encoding="utf-8"))
-    engine = create_async_engine(config.SQL_DB_URL)
+    # Errors never quote statement parameters (the password hash); the summary is printed to the job log.
+    engine = create_async_engine(config.SQL_DB_URL, hide_parameters=True)
     try:
         await create_tables(engine)
         return await import_seed(seed, async_sessionmaker(engine, expire_on_commit=False), repos)
