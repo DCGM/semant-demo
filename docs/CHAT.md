@@ -15,7 +15,7 @@ are in [AI_SERVICES.md](AI_SERVICES.md).
 |---|---|---|---|---|---|
 | **Search chat** (#245, #931) | *AI Chat* panel on Search (Passages mode) | `POST /api/search/chat` | the selected results, or all the search's results (its ranking, not only the loaded ones) | up to 20 results: fixed, the first that fit; more: *plan once* within the results (below) | `context_chat` |
 | **Search summary** (#651) | *Summarize briefly / in detail* in the same panel | the same route, `summarize` | the first 20 still-readable Search chat results, in result order | fixed: the summarizer's prompt | `search_summary` |
-| **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
+| **Document chat** (#248, #843, #1022) | *AI Chat* panel in the document reader, and in the public document view | `POST /api/user_collections/{cid}/documents/{did}/chat`; in the public view `POST /api/documents/{did}/chat` (also for guests), or the collection route when the view was opened through a collection (`?collection=`) | the document's chunks in the collection; all chunks of a public document | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
 | **Chat assistant** | the *Chat Assistant* page (`/rag`) | `POST /api/rag/chat` (streamed, #932), `POST /api/rag/explain` | the public documents (also for a signed-in user); a pipeline may narrow by year and language | *Standard* (the default, #991): *plan once* over the public documents (below); or a RAG pipeline (Basic-, Adaptive- or Agentic-RAG) | `context_chat` (Standard), `rag` (pipelines) |
@@ -89,7 +89,7 @@ Rules every chat follows:
 | Search results | the ids the page chose, read again under the search's criteria and collection | `read_search_hits` (collection access, filters) | Search chat with up to 20 results, and summary |
 | A search's results, searchable (#930) | the passages one passage search returned (its ranked ids as the page sends them, up to `SEARCH_PASSAGES_LIMIT`) or a selection of them, searched and read only under the search's criteria and collection (the ids are not checked against the text query, as for Analytics of a ranked result); no keyword fallback when the query cannot be embedded; a result's neighbours in its document are read as its context though they need not be results | `results_scope`, `search_result_passages`, `read_result_contexts` (`ResultsRetriever`) | Search chat with more than 20 results (#931) |
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
-| Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
+| Public document | all chunks of a public document | `document_scope` without a collection | MCP tools, the public document view's chat and summary (#1022) |
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
 | Public corpus | public documents, narrowed by year and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant's pipelines |
 | Public documents, searchable (#991) | public documents' chunks, searched and read by id without the caller's rights (a signed-in user reads what a guest reads); a hit's neighbours from its public document | `public_scope`, `search_scope_passages`, `read_scope_contexts` (`ScopeRetriever.of_public`; the same functions and retriever as a collection's) | Chat assistant's Standard |
@@ -273,8 +273,10 @@ announced once to screen readers, and the streamed answer's Markdown is rendered
 ## Conversations
 
 - **Search chat:** in memory only; a new search or selection starts a new one.
-- **Document chat:** kept in this browser per signed-in user and document of a collection (the
-  20 most recently used, 30 days, removed on sign-out; `chatStorage.ts`).
+- **Document chat:** kept in this browser per signed-in user and document of a collection, or
+  public document (#1022: a key apart from the collection ones; the public view opened through a
+  collection shows that collection's conversation) (the 20 most recently used, 30 days, removed
+  on sign-out; `chatStorage.ts`). A guest's public document chat is kept in memory only.
 - **Collection chat:** the same, one per collection (`collectionChatKey`), and the same on every
   collection tab that shows it; the 20 most recently used count the document and collection
   conversations together.
@@ -351,6 +353,11 @@ public documents ([MCP.md](MCP.md)).
   fills the budget skips the plan. When the input limit cuts the focus's chunks, the selection
   is neither marked nor described, the model is told the passages were chosen around a
   selection, and `end.focus` is null.
+- **Public document** (#1022): `POST /api/documents/{did}/chat` takes the same request and gives
+  the same events and strategies, over all chunks of a public document, for anyone under the
+  daily AI allowance. A document that is not public is 404 before anything is read or a model
+  called, also for a member of a collection that holds it (a restricted document is read only
+  through a collection, #279). The focus is only a text selection: an annotation is 400.
 - **History.** The newest question and answer exchanges that fit
   `DOCUMENT_CHAT_HISTORY_TOKENS`; an exchange with a turn left empty by removed citations is not
   sent.
