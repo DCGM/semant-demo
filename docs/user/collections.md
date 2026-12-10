@@ -33,12 +33,12 @@ matches what you want to keep:
 
 | Your aim | What to do |
 | --- | --- |
-| Read and annotate a whole document | In **Documents & tagging**, choose **Add from Library**, find the document and use its **Add document to current collection** button. |
+| Read and annotate a whole document | In **Documents & tagging**, choose **Add from Library**, find the document and use its **Add document to current collection** button. To complete a partly included document, use **Add Documents** in Document search. |
 | Gather passages found during a search | In **Document search → Passages**, check the relevant results. In the selection bar, choose your collection under **Select Collection**, then **Add Chunks**. “Chunks” means the passages represented by those result cards. |
 | Gather every passage of documents found in a search | Select relevant passage results, choose your collection and use **Add Documents**. This includes all passages of their source documents. |
 
-After adding, return to **Documents & tagging**. A document's **Chunks in
-collection** count shows how many of its passages are included out of its total.
+After adding, return to **Documents & tagging**. A document's count under **Usage in
+collection**, such as **1 / 3**, shows how many of its passages are included out of its total.
 A document listed here may therefore be only partly included.
 
 Open its title to read and annotate it. **All chunks** reveals the rest of the
@@ -55,7 +55,7 @@ documents are different sets. See [Find sources](search.md).
 
 In **Documents & tagging**, choose **Upload text documents**. Select UTF-8
 plain-text `.txt` files; a PDF or a word-processing document must first be
-converted to plain text. The dialog reports the file and upload limits.
+converted to plain text. The dialog explains any file it cannot accept.
 
 Each file becomes a new private document. Its filename supplies the title unless
 you provide **Metadata CSV (optional)**. Use **Download the CSV template** to
@@ -70,7 +70,7 @@ users; it does not appear in public Document search.
 
 If the upload reports invalid files, correct them and choose them again. For a
 partial success, retry only files not added and supply a CSV containing only
-those files. If a result is **uncertain**, reload the collection before retrying:
+those files. If a result is **Unconfirmed**, reload the collection before retrying:
 the document may already be there. Uploading the same file again creates another
 document. If upload is unavailable on the server, the dialog explains this;
 changing the file will not resolve a server availability problem.

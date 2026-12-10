@@ -52,7 +52,7 @@ summarize the document's included passages, rather than just the highlighted tex
 Start with **Standard**. The **Strategy: … → Change** link offers other answering methods;
 on **Chat Assistant** they appear under **RAG configuration**. The selector says when a
 method answers each question independently. Changing it on that page resets the conversation.
-Some configurations can use web sources; check whether a citation leads to a corpus
+On **Chat Assistant**, some configurations can use web sources; check whether a citation leads to a corpus
 document or an external page.
 
 ## Understand how much was read
@@ -87,7 +87,7 @@ running it again: another run can create duplicates.
 
 ## Keep useful work and manage your allowance
 
-**Stop the answer** ends a chat response; any text already received is a partial answer.
+The stop button (**Stop the answer**) ends a chat response; any text already received is a partial answer.
 Changing a chat's target also ends work on the old target. Use **New conversation**, or
 **Reset chat** on the main Chat Assistant page, to begin again.
 
@@ -99,7 +99,7 @@ in **Annotations** can be revisited while that workspace remains open, but are n
 across reloads. Copy important reasoning into your research notes. Chat answers and
 summaries are not shared collection records; saved annotations and reviewed proposals are.
 
-Open **AI left** in the header to see the remaining daily allowance and its reset time.
+Open the allowance indicator (**AI left**) in the header to see the remaining daily allowance and its reset time.
 AI operations use this allowance; ordinary search and browsing do not. It measures usage,
 not a bill. A stopped or unsuccessful operation may still have used some allowance, and an
 operation can be refused when the remainder is too small for it. Continue working manually

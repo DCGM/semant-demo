@@ -37,7 +37,7 @@ under **Select Collection**, then **Add Chunks**. This saves only the passage
 represented by the checked result.
 
 Return to **Collections → Lhota study → Documents & tagging**. The document is
-listed. Its **Chunks in collection** statistic should show **1 / 3** in the
+listed. Its count under **Usage in collection** should show **1 / 3** in the
 unchanged demonstration corpus: one included passage out of three in the
 document. The document's presence alone does not mean you included all of it.
 
@@ -55,7 +55,7 @@ For this investigation, keep the full chronicle. Return to **Document search**
 and make sure a passage from this document is checked; the earlier selection
 may still be there. Select **Lhota study** and choose **Add Documents**.
 
-Reopen **Documents & tagging** and check **Chunks in collection**: it should
+Reopen **Documents & tagging** and check **Usage in collection**: it should
 now show **3 / 3** for this demonstration document. There should still be one
 document entry. Adding the whole document includes its remaining passages; it
 does not create another copy of the source.

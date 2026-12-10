@@ -31,7 +31,7 @@ assistant.
 4. Open **Search filters** if you need a particular publication period or passage
    language. Apply the changed form with **Enter** or **Search**. The filter chips
    above the results show the search that is currently applied.
-5. On a promising passage, choose **View in document**, then **Open document**.
+5. On a promising passage, choose the book button, **View in document**, then **Open document**.
    In **Documents**, open the source's title. Read the surrounding text, check
    the source's title and date, and compare the scan with the searchable text
    where a scan is available. Return to Document search to refine the query or
