@@ -619,7 +619,8 @@ const collectionId = computed(() => typeof route.params.collectionId === 'string
 // ── Statistics view (#818): the same query, counted instead of listed (`?view=statistics`, one
 // distribution in full with `&dimension=`). ──
 const router = useRouter()
-const statisticsView = computed(() => route.query.view === 'statistics')
+/** Never while a fixed selection is open: statistics would count the whole collection (#825). */
+const statisticsView = computed(() => route.query.view === 'statistics' && !store.fixed)
 const statisticsDimension = computed<CrosstabDimension | null>(() => {
   const d = route.query.dimension
   return isCrosstabDimension(d, attributesStore.attributes) ? d : null
@@ -650,8 +651,11 @@ function countsChanged () {
 }
 /** Statistics count the whole collection's filter matches, never a fixed selection (#825). */
 const FIXED_NO_STATISTICS = 'Statistics count the whole collection, not a fixed selection; close it to see them'
-// Opening a fixed selection shows its list: the statistics view would count the collection.
-watch(() => store.fixed, fixed => { if (fixed && statisticsView.value) showView('list') }, { immediate: true })
+// A fixed selection shows its list, also when Back or a link asks for the statistics view: replace
+// the address, so that Back does not lead to the statistics again (#825 review).
+watch(() => !!store.fixed && route.query.view === 'statistics', both => {
+  if (both) void router.replace({ query: {} })
+}, { immediate: true })
 // The open fixed selection was deleted meanwhile: say so once (#825 review).
 watch(() => store.fixedGone, message => {
   if (!message) return

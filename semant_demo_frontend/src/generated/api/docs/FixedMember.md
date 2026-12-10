@@ -1,7 +1,7 @@
 
 # FixedMember
 
-One annotation of a fixed selection and the versions it had when it was saved: its ``editVersion`` (#460) and ``attributeVersion`` (#331). Only these are kept, no field values.
+One annotation of a fixed selection and the versions it had when it was selected: its ``editVersion`` (#460) and ``attributeVersion`` (#331). Only these are kept, no field values.
 
 ## Properties
 

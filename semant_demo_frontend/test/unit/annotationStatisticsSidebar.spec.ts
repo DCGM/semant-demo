@@ -288,6 +288,38 @@ describe('the statistics panel of the annotations sidebar', () => {
     wrapper.unmount()
   })
 
+  it('shows the list when Back asks for the Statistics view while a fixed selection is open (#825 review)', async () => {
+    const { wrapper, router } = await mountPage('?view=statistics')
+    const store = useConcordanceStore()
+    store.fixed = 'f1'
+    await flushPromises()
+    expect(router.currentRoute.value.query.view).toBeUndefined()
+    const before = reads().length
+    await router.push('/collections/c1/annotations?view=statistics') // what Back returns to
+    await flushPromises()
+    expect(router.currentRoute.value.query.view).toBeUndefined()
+    expect(q('annotation-statistics')).toBeNull()
+    expect(reads()).toHaveLength(before)
+    wrapper.unmount()
+  })
+
+  it('reads what became of a fixed selection again after a review (#825 review)', async () => {
+    const store = useConcordanceStore()
+    const { wrapper } = await mountPage()
+    store.fixed = 'f1'
+    useAnnotationSelectionStore().add([['a1', 1]])
+    await flushPromises()
+    const before = requests.filter(r => r.path.endsWith('/f1/members')).length
+    document.body.querySelector<HTMLElement>('[data-testid="review-reject"]')?.click()
+    await flushPromises()
+    const ok = Array.from(document.body.querySelectorAll('.q-dialog button')).find(b => b.textContent?.includes('Reject'))
+    ;(ok as HTMLButtonElement | undefined)?.click()
+    await flushPromises()
+    expect(requests.some(r => r.path.endsWith('/annotations/review'))).toBe(true)
+    expect(requests.filter(r => r.path.endsWith('/f1/members')).length).toBe(before + 1)
+    wrapper.unmount()
+  })
+
   it('says a failed read is an error with Retry, never zeros', async () => {
     failStatistics = true
     const { wrapper, sidebar } = await mountPage()

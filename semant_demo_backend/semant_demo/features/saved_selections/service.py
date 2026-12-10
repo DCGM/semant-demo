@@ -15,7 +15,7 @@ query naming deleted ones matches as the annotation query does (no annotation of
 and the workspace warns about such references.
 
 A fixed selection keeps annotation identities instead: the ids and the versions they had when
-saved, no field values. Opening it (``fixed_annotations``) lists exactly those of them that still
+selected (a change between selecting and saving shows as changed), no field values. Opening it (``fixed_annotations``) lists exactly those of them that still
 exist, as they are now, whatever any filter matches; ``fixed_members`` tells which were changed
 since (another ``editVersion`` or ``attributeVersion``) or deleted. Its members are never replaced:
 a different set is saved as another fixed selection.

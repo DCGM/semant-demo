@@ -46,7 +46,7 @@ class LiveQuery(BaseModel):
 
 
 class FixedMember(BaseModel):
-    """One annotation of a fixed selection and the versions it had when it was saved: its
+    """One annotation of a fixed selection and the versions it had when it was selected: its
     ``editVersion`` (#460) and ``attributeVersion`` (#331). Only these are kept, no field values."""
     model_config = ConfigDict(extra="forbid")
 
