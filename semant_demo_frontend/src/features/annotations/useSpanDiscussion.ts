@@ -120,13 +120,12 @@ export { copyMessage }
  * A conversation sent to `endpoint`: the open annotation's (the default) or, with another
  * endpoint and context, one about an annotation set (#978).
  */
-export function useSpanDiscussion (): Discussion<SpanChatStartArgs>
-export function useSpanDiscussion<Context> (endpoint: DiscussionEndpoint<Context>): Discussion<Context>
-export function useSpanDiscussion (endpoint: DiscussionEndpoint<unknown> = SPAN_ENDPOINT): Discussion {
-  return createDiscussion(endpoint)
+export function useSpanDiscussion (): Discussion<SpanChatStartArgs> {
+  return useDiscussion(SPAN_ENDPOINT)
 }
 
-function createDiscussion<Context> (endpoint: DiscussionEndpoint<Context>): Discussion<Context> {
+/** A conversation whose turns go to `endpoint` (an annotation set's, #978). */
+export function useDiscussion<Context> (endpoint: DiscussionEndpoint<Context>): Discussion<Context> {
   const messages = ref<SpanChatMessage[]>([])
   const isStreaming = ref(false)
   const error = ref<string | null>(null)

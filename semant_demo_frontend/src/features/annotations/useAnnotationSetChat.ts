@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { DiscussAnnotationsRequestToJSON, type AnnotationResultSet } from 'src/generated/api'
 import { createContextGuard } from 'src/shared/api'
-import useSpanDiscussion, { type Discussion, type DiscussionEndpoint } from './useSpanDiscussion'
+import { useDiscussion, type Discussion, type DiscussionEndpoint } from './useSpanDiscussion'
 
 /** Which annotations a set conversation of the workspace's *AI Chat* is about (#978). */
 export type SetScope = 'selection' | 'filters'
@@ -47,8 +47,8 @@ const newSeed = () => Math.floor(Math.random() * 2 ** 31)
  */
 export function useAnnotationSetChat (resolve: (scope: SetScope) => Promise<AnnotationSet>) {
   const discussions: Record<SetScope, Discussion> = {
-    selection: useSpanDiscussion(SET_ENDPOINT),
-    filters: useSpanDiscussion(SET_ENDPOINT)
+    selection: useDiscussion(SET_ENDPOINT),
+    filters: useDiscussion(SET_ENDPOINT)
   }
   /** Per scope: a newer resolution, Stop, a restart or `clear()` drops a pending one. */
   const pending: Record<SetScope, ReturnType<typeof createContextGuard>> = {
