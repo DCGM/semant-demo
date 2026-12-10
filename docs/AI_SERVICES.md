@@ -152,7 +152,7 @@ A new LLM feature must run its calls in an operation with the request's budget.
 
 | Feature | Admitted | On refusal |
 |---|---|---|
-| Contextual chats and their summaries | after the access check and the scope read, before the stream | 429; a denied request reserves nothing |
+| Contextual chats and their summaries | after access and scope preparation, before the stream; when sources are read depends on the strategy ([Search chat](CHAT.md#search-chat-requests)) | 429; a denied request reserves nothing |
 | Chat assistant (`/api/rag/chat`, `/api/rag/explain`) | before the stream or pipeline | 429 |
 | `/api/question`, `/api/translation` | before the model call, signed in or not | 429 |
 | Span chat (`/api/ai/discuss_span`) | after the access check, before the stream | 429 |
