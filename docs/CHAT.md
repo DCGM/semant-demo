@@ -111,10 +111,19 @@ Five things are kept apart in the Search chat ([ADR 0006](adr/0006-context-and-t
    the document's scope for the search (the collection's chunks of the document, or a public
    document's). It is not numbered, so a fact from it cites its result; it never joins the
    result set or the selection. Up to 20 results and the `top` action read no neighbours.
-4. **Citation target**: always a result of the set (`S1`, `S2`… in the panel).
+4. **Citation target**: always a result of the set (`S1`, `S2`… in the panel, in the order of
+   first citation, not result numbers). A citation's hover text and the Document panel's heading
+   name the result's position in the ranking (`S1 · result 57`, *Result 57*; #1021), known also
+   for a result not loaded.
 5. **UI selection and focus**: clicking a citation scrolls to and highlights its result (on wide
-   screens) and opens it in the Document panel; a result not loaded only opens there. It never
-   checks or unchecks a result: only the user changes the selection, and that is a scope change.
+   screens) and opens it in the Document panel. A result not loaded yet is loaded first, with
+   the results before it, in Load more's pages (#1021), with a notice while it loads. A failed
+   load says why in a notice and leaves the Document panel open. A later request to show a result
+   (another citation, a card's *View context*, *Focus on result*) or a new search stops the
+   loading before its next page and scrolls to nothing stale. Below the `md` breakpoint the
+   sidebar covers the results, so only the Document panel shows the result and nothing is loaded.
+   *Focus on result* in the Document panel loads the results up to the shown one in the same way. A citation never checks or unchecks a
+   result: only the user changes the selection, and that is a scope change.
 
 Example: a search filtered to Hungarian returns 50 ranked results, with none selected.
 With the default threshold of 20, a question may trigger the `search` action within those

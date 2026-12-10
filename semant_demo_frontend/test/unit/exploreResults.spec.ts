@@ -403,6 +403,74 @@ describe('usePassageSearch', () => {
     expect([search.loading.value, search.loadingMore.value]).toEqual([false, false])
   })
 
+  it('loads up to a ranked id a Load more page at a time, sharing a running Load more (#1021)', async () => {
+    serve()
+    const search = usePassageSearch()
+    const first = search.search(query('Lhota'))
+    await flush()
+    requests[0].answer(ranking(ids(250), 20))
+    await first
+
+    const clicked = search.loadMore() // the user's Load more runs when the citation is clicked
+    const upTo = search.loadUpTo('c150')
+    await flush()
+    expect(requests).toHaveLength(2) // the same page is not read twice
+    expect(requests[1].body).toMatchObject({ ids: ids(100, 20) })
+    requests[1].answer(read(ids(100, 20)))
+    await clicked
+    await flush()
+    expect(requests[2].body).toMatchObject({ ids: ids(100, 120) })
+    requests[2].answer(read(ids(100, 120)))
+    expect(await upTo).toBe(true)
+    expect(search.results.value?.readCount).toBe(220) // not the rest of the ranking
+
+    expect(await search.loadUpTo('c5')).toBe(true) // loaded already: nothing read
+    expect(await search.loadUpTo('unranked')).toBe(false)
+    expect(requests).toHaveLength(3)
+  })
+
+  it('stops loading up to an id when a load fails or another search replaces it', async () => {
+    muteConsole('error')
+    serve()
+    const search = usePassageSearch()
+    const first = search.search(query('one'))
+    await flush()
+    requests[0].answer(ranking(ids(300), 20))
+    await first
+
+    const failing = search.loadUpTo('c250')
+    await flush()
+    requests[1].answer({ detail: 'Collection not found' }, 404)
+    expect(await failing).toBe(false)
+    expect(requests).toHaveLength(2)
+    expect(search.loadMoreError.value).toBe('Collection not found')
+
+    const replaced = search.loadUpTo('c250')
+    await flush()
+    const second = search.search(query('two'))
+    requests[2].answer(read(ids(100, 20)))
+    expect(await replaced).toBe(false)
+    await flush()
+    expect(requests.map(r => r.path.endsWith('/read'))).toEqual([false, true, true, false]) // nothing more read for the old search
+    requests[3].answer(ranking(['new']))
+    await second
+
+    // No longer wanted (a later citation): the page being read ends, no next one is read.
+    let wanted = true
+    const third = search.search(query('three'))
+    await flush()
+    requests[4].answer(ranking(ids(300), 20))
+    await third
+    const stopped = search.loadUpTo('c250', () => wanted)
+    await flush()
+    wanted = false
+    requests[5].answer(read(ids(100, 20)))
+    expect(await stopped).toBe(false)
+    await flush()
+    expect(requests).toHaveLength(6)
+    expect(search.results.value?.readCount).toBe(120)
+  })
+
   it('reports a refused search with the server reason and keeps loaded passages when Load more fails', async () => {
     const logged = muteConsole('error')
     serve()

@@ -68,7 +68,7 @@ test('selecting results is a new scope: the old conversation stays with a notice
   await expect(notice(page)).toHaveCount(0)
 })
 
-test('the chat is about all the search\'s results, also those not loaded; citing one opens it in the Document panel', async ({ page }) => {
+test('the chat is about all the search\'s results, also those not loaded; citing one loads the results up to it and shows it', async ({ page }) => {
   // A first page of three of the fixture's ranked passages (#931): the chat still asks about all of them.
   let rankedIds: string[] = []
   await page.route('**/api/search/passages', async (route) => {
@@ -87,12 +87,15 @@ test('the chat is about all the search\'s results, also those not loaded; citing
   expect((await request).postDataJSON().chunk_ids).toEqual(rankedIds)
   await expect(answers(page)).toHaveText(`Fake summary of ${rankedIds.length} passage(s); last [S1].`)
 
-  // The last result is cited; it is not loaded, so it opens only in the Document panel.
-  await answers(page).getByRole('link', { name: '[S1]' }).click()
+  // The last result is cited: S1 is not result 1, the hover text names its result (#1021).
+  const last = rankedIds.length
+  const citation = answers(page).getByRole('link', { name: '[S1]' })
+  await expect(citation).toHaveAttribute('title', `S1 · result ${last}`)
+  // It is not loaded: the click loads the results up to it, scrolls to it and opens it.
+  await citation.click()
+  await expect(page.locator('.search-result')).toHaveCount(last)
+  await expect(page.locator(`#result-${last}`)).toHaveClass(/citation-target-highlight/)
+  await expect(page.locator(`#result-${last}`)).toBeInViewport()
   await expect(page.getByTestId('right-sidebar-title')).toHaveText('Document')
-  await expect(page.getByTestId('chunk-context')).toBeVisible()
-  await expect(page.locator('.search-result')).toHaveCount(3)
-  // Its card is not loaded: Focus on result says so instead of jumping to another card.
-  await page.getByTestId('chunk-context').getByRole('button', { name: 'Focus on result' }).click()
-  await expect(page.locator('.q-notification').filter({ hasText: 'This result is not loaded yet' })).toBeVisible()
+  await expect(page.getByTestId('chunk-context-heading')).toHaveText(`Result ${last}`)
 })
