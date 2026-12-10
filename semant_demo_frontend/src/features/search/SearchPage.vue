@@ -444,13 +444,14 @@
         :disabled="!searchChatScope"
         :scope-changed="searchChat.scopeChanged.value"
         :scope-changed-text="searchChatScopeChangedText"
-        empty-text="Summarize these search results or ask a question about them. Answers cite them as S1, S2…; click one to show the result and open it in the Document panel."
+        empty-text="Summarize these search results or ask a question about them. Answers cite them as S1, S2… in the order cited, not by result number; point at one to see its result, click it to show the result and open it in the Document panel."
         input-label="Ask about these results"
         summaries
         :suggested-questions="SEARCH_CHAT_QUESTIONS"
         :coverage-text="searchCoverageText"
         @ask="(question: string) => searchChat.ask(question)"
         @stop="searchChat.stop"
+        :source-detail="chatSourceDetail"
         @cite="showChatSource"
         @new-conversation="searchChat.reset"
         @summarize="searchChat.summarize"
@@ -470,6 +471,7 @@
         :loading="chunkContext.loading"
         :extending="chunkContext.extending"
         :error="chunkContext.error"
+        :document-heading="contextResultHeading"
         :open-link="chunkContext.target ? documentLink(chunkContext.target.documentId, { chunkId: chunkContext.target.chunkId, from: 'search', collectionId: chunkContext.target.collectionId }) : null"
         return-label="Focus on result"
         @extend="chunkContext.extend"
@@ -796,23 +798,41 @@ const SEARCH_CHAT_QUESTIONS = [
   'Which people, places and dates appear in these results?'
 ]
 
+/** A result's position in its search's ranking (1 = best), loaded or not; null when it is not ranked. */
+function resultPosition (chunkId: string): number | null {
+  const rank = passages.results.value?.rankedIds.indexOf(chunkId) ?? -1
+  return rank < 0 ? null : rank + 1
+}
+
+/** Which result a citation is (#1021): `S1` is the order of citation, not result 1. */
+function chatSourceDetail (source: ChatSource): string | null {
+  const position = resultPosition(source.chunkId)
+  return position === null ? null : `result ${position}`
+}
+
+/** Each citation click; a later one (or a new search) makes an earlier one's scroll stale. */
+let chatSourceRequest = 0
+
 /**
  * A citation shows its result and opens it in the Document panel; it never changes the selection (the scope).
- * A result that is not loaded (the chat searches all results, #931) only opens in the Document panel.
+ * A result not loaded yet (the chat reads all results, #931) is loaded first, with the results
+ * before it, then shown (#1021). On narrow screens the sidebar covers the results: the Document
+ * panel alone shows it, and nothing is loaded.
  */
 async function showChatSource (source: ChatSource) {
-  const index = results.value.findIndex(result => result.id === source.chunkId)
-  if (index < 0) {
-    if (!passages.results.value?.rankedIds.includes(source.chunkId)) {
-      Notify.create({ message: `Source S${source.label} is not among the search results.`, position: 'top', color: 'warning' })
-      return
-    }
-    await viewContext({ document: source.documentId, id: source.chunkId })
+  const request = ++chatSourceRequest
+  const current = passages.results.value
+  if (!current?.rankedIds.includes(source.chunkId)) {
+    Notify.create({ message: `Source S${source.label} is not among the search results.`, position: 'top', color: 'warning' })
     return
   }
-  const opening = viewContext(results.value[index])
-  // On narrow screens the sidebar covers the results; the Document panel shows the result there.
-  if ($q.screen.gt.sm) await jumpToResult(index + 1)
+  const opening = viewContext({ document: source.documentId, id: source.chunkId })
+  if ($q.screen.gt.sm && await passages.loadUpTo(source.chunkId) &&
+    request === chatSourceRequest && passages.results.value?.id === current.id) {
+    // The passage may be gone since the search: then only the Document panel shows it.
+    const index = results.value.findIndex(result => result.id === source.chunkId)
+    if (index >= 0) await jumpToResult(index + 1)
+  }
   await opening
 }
 
@@ -851,6 +871,10 @@ const chunkContext = reactive(useChunkContext())
 // The shown result's chunk, not its number: a cited result may not be loaded (#931), and its
 // card is looked up when needed, so "Focus on result" finds it even after more results load.
 const contextChunkId = ref<string | null>(null)
+const contextResultHeading = computed(() => {
+  const position = contextChunkId.value === null ? null : resultPosition(contextChunkId.value)
+  return position === null ? null : `Result ${position}`
+})
 
 async function viewContext (chunk: { document: string, id: string }) {
   contextChunkId.value = chunk.id
