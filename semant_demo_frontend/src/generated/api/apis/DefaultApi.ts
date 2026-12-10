@@ -416,6 +416,11 @@ export interface ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumen
     documentChatRequest: DocumentChatRequest;
 }
 
+export interface ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest {
+    documentId: string;
+    documentChatRequest: DocumentChatRequest;
+}
+
 export interface ChatAboutSearchResultsApiSearchChatPostRequest {
     searchChatRequest: SearchChatRequest;
 }
@@ -1111,6 +1116,32 @@ export interface DefaultApiInterface {
      * Chat About Document
      */
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
+
+    /**
+     * Creates request options for chatAboutPublicDocumentApiDocumentsDocumentIdChatPost without sending the request
+     * @param {string} documentId 
+     * @param {DocumentChatRequest} documentChatRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * @summary Chat About Public Document
+     * @param {string} documentId 
+     * @param {DocumentChatRequest} documentChatRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
      * Creates request options for chatAboutSearchResultsApiSearchChatPost without sending the request
@@ -4119,6 +4150,67 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * Creates request options for chatAboutPublicDocumentApiDocumentsDocumentIdChatPost without sending the request
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['documentId'] == null) {
+            throw new runtime.RequiredError(
+                'documentId',
+                'Required parameter "documentId" was null or undefined when calling chatAboutPublicDocumentApiDocumentsDocumentIdChatPost().'
+            );
+        }
+
+        if (requestParameters['documentChatRequest'] == null) {
+            throw new runtime.RequiredError(
+                'documentChatRequest',
+                'Required parameter "documentChatRequest" was null or undefined when calling chatAboutPublicDocumentApiDocumentsDocumentIdChatPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/documents/{document_id}/chat`;
+        urlPath = urlPath.replace(`{${"document_id"}}`, encodeURIComponent(String(requestParameters['documentId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: DocumentChatRequestToJSON(requestParameters['documentChatRequest']),
+        };
+    }
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters, initOverrides);
     }
 
     /**

@@ -50,8 +50,8 @@
         :key="`${collectionId}:${documentId}`"
         :messages="documentChat.messages.value"
         :streaming="documentChat.streaming.value"
-        scope-label="Asking about this document's passages in the collection"
-        empty-text="Summarize this document or ask a question about it. Answers cite its passages as S1, S2…; click one to show it in the text."
+        :scope-label="documentChatScopeLabel(collectionId)"
+        :empty-text="DOCUMENT_CHAT_EMPTY_TEXT"
         summaries
         :suggested-questions="DOCUMENT_CHAT_QUESTIONS"
         :focus="chatFocus"
@@ -122,6 +122,7 @@ import {
   dismissReaderFocus, dismissedFocusKey, focusKey, readerFocus, type ReaderFocus
 } from 'src/features/documents/readerFocus'
 import { documentChatKey } from 'src/features/chat/chatStorage'
+import { DOCUMENT_CHAT_EMPTY_TEXT, DOCUMENT_CHAT_QUESTIONS, documentChatScopeLabel } from 'src/features/chat/documentChat'
 import { useUserStore } from 'src/features/auth/userStore'
 import { DOCUMENT_SIDEBAR_PANELS } from './documentSidebar'
 import DocumentHeader from 'src/features/documents/workspace/DocumentHeader.vue'
@@ -227,14 +228,6 @@ function onCite (source: ChatSource) {
 const tagsPanelRef = ref<InstanceType<typeof DocumentTagsPanel> | null>(null)
 /** The collection could not be read (no access, or it does not exist). */
 const collectionUnavailable = ref(false)
-
-// Summaries are the chat's answers (#245, #651): the server summarizes the document's chunks in
-// the collection, the chat's scope; a long document's summary of its first chunks says so as
-// partial coverage.
-const DOCUMENT_CHAT_QUESTIONS = [
-  'Who are the people and places mentioned, and what is their role?',
-  'When and where does this take place?'
-]
 
 // Ctrl+F searches the tags while the Tags panel is the sidebar's active panel (also when
 // the sidebar is closed or mini); otherwise the browser's own find is left alone.

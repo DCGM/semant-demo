@@ -1,7 +1,8 @@
 """Contextual chat routes (ADR 0012); the workflow lives in ``service.py``.
 
 ``POST /api/user_collections/{collection_id}/documents/{document_id}/chat`` streams an
-answer about a document of the collection, ``POST /api/search/chat`` one about search
+answer about a document of the collection, ``POST /api/documents/{document_id}/chat`` one about a
+public document (the public document view, #1022), ``POST /api/search/chat`` one about search
 results, ``POST /api/user_collections/{collection_id}/chat`` one about a collection (#247), as
 NDJSON (``schemas.ChatEvent``); with ``summarize`` instead of a question, the page's
 summary of the same scope (#651), as one operation of the summary's own feature. Access is
@@ -33,14 +34,16 @@ from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.tags import TagRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.config import Config
+from semant_demo.core.errors import InvalidRequestError
 from semant_demo.features.chat import service
 from semant_demo.features.chat.collection_evidence import CollectionChatSettings
 from semant_demo.features.chat.document_evidence import DocumentChatSettings
 from semant_demo.features.chat.results_evidence import SearchChatSettings
 from semant_demo.features.annotations import service as annotations_service
 from semant_demo.features.annotations.service import AnnotationStore
-from semant_demo.features.chat.schemas import ChatEvent, CollectionChatRequest, ContextChatRequest, \
-    DocumentChatRequest, SearchChatRequest
+from semant_demo.features.chat.document_focus import SpanReader
+from semant_demo.features.chat.schemas import AnnotationFocus, ChatEvent, CollectionChatRequest, \
+    ContextChatRequest, DocumentChatRequest, SearchChatRequest
 from semant_demo.features.chat.strategy import ChatStrategy
 from semant_demo.features.chat.telemetry import STANDARD, SUMMARY, ChatKind, ChatMetrics, logged_events
 from semant_demo.features.quota.principal import get_allowance_budget
@@ -143,6 +146,18 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
     async def read_span(span_id):
         return await annotations_service.read_span_with_tag(annotations, current_user, collection_id, span_id)
 
+    return await _document_chat(collection_id, document_id, body, documents, collections, backends, config, llm,
+                                load_summarizer, rag_registry, current_user, budget, metrics, started, read_span)
+
+
+async def _document_chat(collection_id: str | None, document_id: str, body: DocumentChatRequest,
+                         documents: DocumentRepository, collections: UserCollectionRepository, backends: SearchBackends,
+                         config: Config, llm: LlmGateway,
+                         load_summarizer: Callable[[], TemplatedDocumentSummarizer], rag_registry: RagRegistry,
+                         current_user: User | None, budget: AllowanceBudget, metrics: ChatMetrics | None,
+                         started: float, read_span: SpanReader | None) -> OperationStreamingResponse:
+    """The document chat's answer, summary or chosen strategy about ``document_id`` in ``collection_id``
+    (None: a public document, #1022), admitted before the stream."""
     chat: ChatStrategy
     strategy = STANDARD
     if body.summarize is not None:
@@ -161,6 +176,41 @@ async def chat_about_document(collection_id: str, document_id: str, body: Docume
     operation = llm.operation(chat.feature, budget)
     await operation.admit()
     return chat_response(chat, llm, operation, "document", strategy, started, metrics)
+
+
+@exp_router.post(
+    "/api/documents/{document_id}/chat",
+    response_class=StreamingResponse,
+    responses={**QUOTA_EXHAUSTED_RESPONSES,
+               400: {"description": "An annotation as the focus, offsets outside the selection's passage, a document "
+                                    "too long to index, or an unknown answering configuration (strategy)."},
+               404: {"description": "The document is not public, or has no passages that can be read."}},
+)
+async def chat_about_public_document(document_id: str, body: DocumentChatRequest,
+                                     documents: DocumentRepository = Depends(get_documents),
+                                     collections: UserCollectionRepository = Depends(get_user_collections),
+                                     backends: SearchBackends = Depends(get_search_backends),
+                                     config: Config = Depends(get_config),
+                                     llm: LlmGateway = Depends(get_llm),
+                                     load_summarizer: Callable[[], TemplatedDocumentSummarizer] = Depends(
+                                         get_document_summarizer_loader),
+                                     rag_registry: RagRegistry = Depends(get_rag_registry),
+                                     current_user: User | None = Depends(current_active_optional_user),
+                                     budget: AllowanceBudget = Depends(get_allowance_budget),
+                                     metrics: ChatMetrics | None = Depends(get_chat_metrics)):
+    """
+    Streams an answer to ``question`` about a public document (#1022), from all its chunks: the
+    public document view's chat, as the collection document chat does in a collection (same
+    request, events and strategies). A document that is not public is 404, with nothing read and
+    no model called (a restricted one is read only through a collection). Signed-out users may ask
+    under the daily AI allowance. ``focus`` is only a text selection: annotations belong to
+    collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+    """
+    started = perf_counter()
+    if isinstance(body.focus, AnnotationFocus):
+        raise InvalidRequestError("A public document has no annotations; ask about a text selection instead.")
+    return await _document_chat(None, document_id, body, documents, collections, backends, config, llm,
+                                load_summarizer, rag_registry, current_user, budget, metrics, started, None)
 
 
 @exp_router.post(

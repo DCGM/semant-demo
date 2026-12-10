@@ -32,17 +32,25 @@ SEARCH = json.dumps({"action": "search", "queries": ["hejtman"]})
 
 
 class FakeDocuments:
-    """The document's ``chunks``; those with ``in_user_collection`` are in COLLECTION."""
+    """The document's ``chunks``; those with ``in_user_collection`` are in COLLECTION. With ``public``,
+    DOCUMENT is public, and its scope without a collection holds all its chunks (#1022)."""
 
-    def __init__(self, chunks: list[DocumentViewChunk], title: str = "Kronika obce Lhota", language: str = "ces"):
+    def __init__(self, chunks: list[DocumentViewChunk], title: str = "Kronika obce Lhota", language: str = "ces",
+                 public: bool = False):
         self.chunks = chunks
+        self.public = public
         self.title, self.language = title, language
         self.reads: list[str] = []
         self.order_reads: list[list[int]] = []
 
     def _in_scope(self, document_id, collection_id):
+        if collection_id is None:
+            return [c for c in self.chunks if document_id == DOCUMENT and self.public]
         return [c for c in self.chunks if document_id == DOCUMENT and collection_id == COLLECTION
                 and c.in_user_collection]
+
+    async def is_public(self, document_id):
+        return document_id == DOCUMENT and self.public
 
     async def read(self, document_id):
         self.reads.append("read")
@@ -86,7 +94,8 @@ class FakeSearch:
         self.queries = []
 
     async def search(self, query):
-        assert (query.collection_id, query.document_id) == (COLLECTION, DOCUMENT)
+        expected = None if self.documents.public else COLLECTION
+        assert (query.collection_id, query.readable_collection_id, query.document_id) == (expected, expected, DOCUMENT)
         self.queries.append(query.text)
         if self.error is not None:
             raise self.error
@@ -144,12 +153,13 @@ def ask(question="Kdo psal kroniku?", history=()):
 
 
 async def run(llm, chunks, user=OWNER, request=None, document=DOCUMENT, settings=DocumentChatSettings(),
-              hits=None, operation=None, embed_error=None, store_error=None, read_span=None):
-    documents = FakeDocuments(chunks)
+              hits=None, operation=None, embed_error=None, store_error=None, read_span=None, public=False):
+    """``public``: the chat of the public document, without a collection (#1022)."""
+    documents = FakeDocuments(chunks, public=public)
     search = FakeSearch(documents, hits, store_error)
     chat = await service.prepare_document_chat(documents, FakeCollections(), backends(search, embed_error),
-                                               llm, user, COLLECTION, document, request or ask(), settings,
-                                               read_span)
+                                               llm, user, None if public else COLLECTION, document,
+                                               request or ask(), settings, read_span)
     events = [event async for event in chat.events(llm, operation or FakeOperation())]
     return chat, events
 
@@ -237,6 +247,53 @@ async def test_citations_the_server_cannot_map_are_not_sources():
     _, events = await run(llm, [chunk(0), chunk(1)])
 
     assert [s.citation for s in events[-2].sources] == [2, 1]
+
+
+@pytest.mark.parametrize("user", [None, OTHER, OWNER])
+async def test_anyone_chats_about_a_public_document_from_all_its_chunks(user):
+    inside, outside = chunk(0), chunk(1, in_user_collection=False, text="Odstavec mimo kolekci")
+    llm = FakeLlm(deltas=["Kronikář [doc2]."])
+
+    chat, events = await run(llm, [outside, inside], user=user, public=True)
+
+    # Without a collection the scope is the whole document: no chunk is left out.
+    assert [c.id for c in chat.whole] == [inside.id, outside.id]
+    assert "[doc1] Odstavec 0\n[doc2] Odstavec mimo kolekci" in prompt(llm)
+    assert [(s.citation, s.chunk_id) for s in events[-2].sources] == [(2, outside.id)]
+    assert (events[-1].coverage, events[-1].used_chunks, events[-1].total_chunks) == ("all", 2, 2)
+
+
+@pytest.mark.parametrize("user", [None, OWNER])
+async def test_a_document_that_is_not_public_is_not_found_without_a_collection(user):
+    documents, llm = FakeDocuments([chunk(0)]), FakeLlm()
+
+    with pytest.raises(NotFoundError):
+        await service.prepare_document_chat(documents, FakeCollections(), backends(), llm, user, None, DOCUMENT, ask())
+    with pytest.raises(NotFoundError):
+        await service.prepare_document_summary(documents, FakeCollections(), user, None, DOCUMENT,
+                                               ContextChatRequest(summarize="short"), lambda: pytest.fail("loaded"))
+    with pytest.raises(NotFoundError):
+        await service.document_chunk_retriever(documents, FakeCollections(), backends(), user, None, DOCUMENT)
+
+    assert documents.reads == [] and llm.calls == [] and llm.plans == []
+
+
+async def test_a_long_public_document_is_searched_without_a_collection():
+    chunks = [chunk(i, in_user_collection=i % 2 == 0) for i in range(10)]
+    llm = FakeLlm(deltas=["Hejtman [doc2]."])
+
+    chat, events = await run(llm, chunks, user=None, settings=LONG, hits={"hejtman": [5]}, public=True)
+
+    assert chat.whole is None
+    # The neighbours are the document's own, also those in no collection.
+    assert "[doc1] Odstavec 4\n[doc2] Odstavec 5\n[doc3] Odstavec 6" in prompt(llm)
+    end = events[-1]
+    assert (end.coverage, end.used_chunks, end.total_chunks, end.retrieval) == ("retrieved", 3, 10, "search")
+
+
+async def test_a_public_document_without_passages_says_so_without_naming_a_collection():
+    with pytest.raises(NotFoundError, match=r"^The document has no passages\.$"):
+        await run(FakeLlm(), [], public=True)
 
 
 #########################
