@@ -59,6 +59,8 @@ Different filters must all be satisfied. Several values in one filter mean “an
 For example, choosing Czech and German includes either language. After applying the form,
 the filter chips show what is active. Removing a chip applies that change immediately.
 
+![Document search for “Lhota” with the chip “Language: Czech” above the passages it found, each showing its source, year and pages.](image:search-filtered-passages)
+
 Keep these distinctions in mind:
 
 - **Year Range** filters by the source's publication year, not the date of an event it

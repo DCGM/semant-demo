@@ -63,6 +63,9 @@ SUITES = {
     "test-browser": "Browser smoke tests",
     "python-locks": "Python dependency locks",
     "api-client-drift": "Generated API client drift",
+    # The manual's screenshots, which every deployment packages (#877): required by every mode
+    # that deploys, so a broken capture scenario cannot reach main.
+    "manual-images": "Manual screenshots",
 }
 
 # Paths that nothing builds, installs, imports or reads at test or run time. Package
@@ -100,6 +103,9 @@ FRONTEND_FORCE_FULL = (
     "semant_demo_frontend/src/features/documents/originalSource.ts",  # test_mcp.py
     "semant_demo_frontend/src/features/documents/upload/textUpload.ts",  # test_text_upload.py
     "semant_demo_frontend/test/e2e/shard_durations.json",  # test_browser_shards.py
+    # The manual's screenshot bundle (#877; test_deploy_manual_images.py): ignored by Git, so no
+    # change ever lists it.
+    "semant_demo_frontend/public/help/images",
 )
 # Backend tests check that browser specs exist (test_browser_shards.py: those named in
 # shard_durations.json; test_e2e_dev_script.py: smoke.spec.ts), so deleting or renaming
@@ -139,10 +145,10 @@ MODES = {
     DOCS: Mode(DOCS, "Documentation only", DOCS_ONLY, frozenset({"docs-check"}), omits_preview=True,
                force_full=USER_MANUAL),
     FRONTEND: Mode(FRONTEND, "Frontend only", FRONTEND_ONLY,
-                   frozenset({"docs-check", "test-frontend", "test-browser"}),
+                   frozenset({"docs-check", "test-frontend", "test-browser", "manual-images"}),
                    force_full=FRONTEND_FORCE_FULL, no_delete=FRONTEND_NO_DELETE),
     DEPLOY: Mode(DEPLOY, "Deployment only", DEPLOY_ONLY,
-                 frozenset({"docs-check", "test-backend", "api-client-drift"}),
+                 frozenset({"docs-check", "test-backend", "api-client-drift", "manual-images"}),
                  force_full=USER_MANUAL, no_delete=DEPLOY_NO_DELETE),
 }
 # Reduced modes, narrowest first. Each contains the documentation allowlist and otherwise

@@ -41,6 +41,8 @@ After adding, return to **Documents & tagging**. A document's count under **Usag
 collection**, such as **1 / 3**, shows how many of its passages are included out of its total.
 A document listed here may therefore be only partly included.
 
+![Documents & tagging of a collection: each document's Usage in collection shows its included passages out of its total, then its annotations and tags.](image:collection-documents)
+
 Open its title to read and annotate it. **All chunks** reveals the rest of the
 document for context; it does not add that text to your collection. **Collection
 only** hides this extra context again. To include an extra passage, use **Add to

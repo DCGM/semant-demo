@@ -44,6 +44,8 @@ For a document with scans, choose **Text and scan**, **Text** or **Scan** above 
 On a phone, switch between **Text** and **Scan**. Use page thumbnails, the page field or the
 previous/next arrows to move through the scan; use the zoom controls to inspect a word.
 
+![The reader with Text and scan selected: the scanned page on the left, the searchable text on the right with the opened passage highlighted.](image:reader-text-and-scan)
+
 Where text and scan are linked, clicking or selecting text locates its lines on the scan,
 and clicking a scan line locates the text. The alignment can be approximate. Look at nearby
 lines if the position is imperfect rather than treating an outline as a transcription.
