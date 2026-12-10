@@ -1,47 +1,41 @@
-"""The read API of entities and their located mentions (#944).
+"""The read API of identities and their located mentions (#944).
 
-Every count and list covers mentions in public documents only. An entity is listed and readable
-only while it has such a mention; a merged entity id answers with the entity it was merged into.
-Offsets are half-open UTF-16 code units in the anchor chunk's text (``chunk_id``), as for
-annotations; ``end`` may exceed the anchor chunk for a mention that continues in the next chunk.
+Identities are public, also without any mention; individual mentions and source documents are
+those of public documents. Offsets are half-open UTF-16 code units in the anchor chunk's text
+(``chunk_id``), as for annotations; ``end`` may exceed the anchor chunk for a mention that
+continues in the next chunk.
 """
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
 
-EntitySort = Literal["mentions", "name"]
-"""``mentions``: most mentions first; ``name``: by name (Czech collation)."""
-
 MentionOrder = Literal["year_asc", "year_desc"]
-"""By the document's ``yearIssued``, then by position in its document (``docStart``, ``start``);
-mentions of different documents of the same year interleave."""
+"""By the document's ``yearIssued`` (mentions without a year first ascending, last descending), then
+by position in its document; mentions of different documents of the same year interleave."""
 
 
-class EntityListItem(BaseModel):
+class EntityItem(BaseModel):
+    """An identity: what its source says about it. Any field but ``id`` may be missing."""
     id: UUID
     type: str | None = None
+    """E.g. ``person``."""
     name: str | None = None
     aliases: list[str] = []
+    description: str | None = None
+    birth_year: int | None = None
+    death_year: int | None = None
     wikidata_id: str | None = None
     nkcr_id: str | None = None
     peoplegator_id: str | None = None
-    mention_count: int
-    """Mentions in public documents, also those of entities merged into this one."""
-    document_count: int
-    """Public documents with such a mention."""
 
 
 class EntityList(BaseModel):
-    items: list[EntityListItem]
+    items: list[EntityItem]
     total: int
-    """Entities with a mention in a public document (of the requested type); until the import's
-    audit lowers stale flags, an upper bound (a page may be short)."""
+    """Identities matching the search and filters."""
     offset: int
     limit: int
-    complete: bool
-    """False when the store holds more entities with mentions than one listing reads (a lower
-    bound then); not expected for the test data."""
 
 
 class NameVariant(BaseModel):
@@ -59,21 +53,9 @@ class EntitySource(BaseModel):
     mention_count: int
 
 
-class EntityDetail(BaseModel):
-    id: UUID
-    """The entity's id; the target's when a merged id was requested."""
-    type: str | None = None
-    name: str | None = None
-    aliases: list[str] = []
-    wikidata_id: str | None = None
-    nkcr_id: str | None = None
-    peoplegator_id: str | None = None
-    attributes: dict[str, int] = {}
-    """E.g. ``birthYear`` / ``deathYear`` when an external record has them."""
-    status: str | None = None
-    """``automatic`` / ``verified``: the identity as a whole."""
-    merged_ids: list[UUID] = []
-    """Ids of entities merged into this one; they answer with this entity."""
+class EntityDetail(EntityItem):
+    """An identity with statistics of its mentions. ``mention_count`` to ``name_variants`` cover
+    all documents, also restricted ones, so they may exceed what the mention list shows."""
     mention_count: int
     document_count: int
     first_year: int | None = None
@@ -82,7 +64,7 @@ class EntityDetail(BaseModel):
     name_variants: list[NameVariant]
     """Spellings, most frequent first (at most ``VARIANT_LIMIT``)."""
     top_sources: list[EntitySource]
-    """The documents with the most mentions (at most ``SOURCE_LIMIT``)."""
+    """The public documents with the most mentions (at most ``SOURCE_LIMIT``)."""
     complete: bool
     """False when the documents or spellings exceeded what one read counts (lower bounds then)."""
 
@@ -103,8 +85,7 @@ class MentionDocument(BaseModel):
 class MentionItem(BaseModel):
     id: UUID
     entity: EntityRef | None = None
-    """The linked entity (merges resolved); None for an unresolved mention, a rejected link or an
-    entity that no longer exists."""
+    """The linked identity; None for an unresolved mention or an identity that no longer exists."""
     entity_type: str | None = None
     """The type from detection, also for unresolved mentions."""
     document_id: UUID
@@ -112,20 +93,19 @@ class MentionItem(BaseModel):
     """The anchor chunk: where the mention starts."""
     start: int
     end: int
-    doc_start: int | None = None
-    """``start`` / ``end`` from the document start, when the writer derived them."""
-    doc_end: int | None = None
+    document_start_char: int | None = None
+    """``start`` / ``end`` from the document start (UTF-16, half-open), as for annotations."""
+    document_end_char: int | None = None
+    document_start_word: int | None = None
+    """The words the mention overlaps, from the document start (half-open), as for annotations."""
+    document_end_word: int | None = None
     text: str
     """The mention as it appears (OCR spelling): exactly what ``start`` / ``end`` select."""
     left_context: str
     right_context: str
     year_issued: int | None = None
-    link_state: str | None = None
-    """``automatic`` / ``manual`` / ``verified`` / ``rejected``."""
     confidence: float | None = None
     """Only when the source provides one; not a probability."""
-    origin: str | None = None
-    """``model`` / ``person``."""
     document: MentionDocument | None = None
     """The document's bibliographic data (entity mention lists only)."""
 
@@ -133,8 +113,8 @@ class MentionItem(BaseModel):
 class MentionPage(BaseModel):
     items: list[MentionItem]
     total: int
-    """Mentions flagged public. Until the import's audit lowers stale flags (#945) it may include
-    mentions of documents that are no longer public, which no page shows (a page may be short),
-    and rows that cannot be located (left out)."""
+    """Mentions flagged as in public documents. Until the flags follow visibility changes (#994) it
+    may include mentions of documents that are no longer public, and rows that cannot be located,
+    which no page shows (a page may be short)."""
     offset: int
     limit: int

@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { EntityListItem } from './EntityListItem';
+import type { EntityItem } from './EntityItem';
 import {
-    EntityListItemFromJSON,
-    EntityListItemFromJSONTyped,
-    EntityListItemToJSON,
-    EntityListItemToJSONTyped,
-} from './EntityListItem';
+    EntityItemFromJSON,
+    EntityItemFromJSONTyped,
+    EntityItemToJSON,
+    EntityItemToJSONTyped,
+} from './EntityItem';
 
 /**
  * 
@@ -29,10 +29,10 @@ import {
 export interface EntityList {
     /**
      * 
-     * @type {Array<EntityListItem>}
+     * @type {Array<EntityItem>}
      * @memberof EntityList
      */
-    items: Array<EntityListItem>;
+    items: Array<EntityItem>;
     /**
      * 
      * @type {number}
@@ -51,12 +51,6 @@ export interface EntityList {
      * @memberof EntityList
      */
     limit: number;
-    /**
-     * 
-     * @type {boolean}
-     * @memberof EntityList
-     */
-    complete: boolean;
 }
 
 /**
@@ -67,7 +61,6 @@ export function instanceOfEntityList(value: object): value is EntityList {
     if (!('total' in value) || value['total'] === undefined) return false;
     if (!('offset' in value) || value['offset'] === undefined) return false;
     if (!('limit' in value) || value['limit'] === undefined) return false;
-    if (!('complete' in value) || value['complete'] === undefined) return false;
     return true;
 }
 
@@ -81,11 +74,10 @@ export function EntityListFromJSONTyped(json: any, ignoreDiscriminator: boolean)
     }
     return {
         
-        'items': ((json['items'] as Array<any>).map(EntityListItemFromJSON)),
+        'items': ((json['items'] as Array<any>).map(EntityItemFromJSON)),
         'total': json['total'],
         'offset': json['offset'],
         'limit': json['limit'],
-        'complete': json['complete'],
     };
 }
 
@@ -100,11 +92,10 @@ export function EntityListToJSONTyped(value?: EntityList | null, ignoreDiscrimin
 
     return {
         
-        'items': ((value['items'] as Array<any>).map(EntityListItemToJSON)),
+        'items': ((value['items'] as Array<any>).map(EntityItemToJSON)),
         'total': value['total'],
         'offset': value['offset'],
         'limit': value['limit'],
-        'complete': value['complete'],
     };
 }
 

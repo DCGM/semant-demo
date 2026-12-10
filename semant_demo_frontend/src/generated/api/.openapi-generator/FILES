@@ -89,8 +89,8 @@ docs/DocumentSource.md
 docs/DocumentStats.md
 docs/DocumentViewChunk.md
 docs/EntityDetail.md
+docs/EntityItem.md
 docs/EntityList.md
-docs/EntityListItem.md
 docs/EntityRef.md
 docs/EntitySource.md
 docs/ErrorModel.md
@@ -307,8 +307,8 @@ models/DocumentSource.ts
 models/DocumentStats.ts
 models/DocumentViewChunk.ts
 models/EntityDetail.ts
+models/EntityItem.ts
 models/EntityList.ts
-models/EntityListItem.ts
 models/EntityRef.ts
 models/EntitySource.ts
 models/ErrorModel.ts

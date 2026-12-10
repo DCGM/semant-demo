@@ -1,26 +1,35 @@
 """The entity read rules (features/entities/service.py, #944) with in-memory fakes.
 
-A document's mentions are read only after the document is found public: for a restricted or
-unknown document nothing is read from the entity store. An entity without a mention in a public
-document is "not found". A store without the collections reads as one without entities. Merge
-chains resolve while their targets exist; a loop or a cut chain counts as not merged.
+Every identity is public: readable and listed whatever its documents are, with an empty mention
+list when none is in a public document. Individual mentions and source documents are shown only
+for documents that are public now; a document's mentions are read only after the document is
+found public. A store without the collections reads as one without entities.
 """
 from uuid import UUID, uuid4
 
 import pytest
 
-from semant_demo.adapters.weaviate.entities import EntityRecord, Groups, MentionStats
-from semant_demo.core.errors import NotFoundError
+from semant_demo.adapters.weaviate.entities import (
+    SEARCH_WINDOW, EntityFilter, EntityRecord, Groups, MentionRecord, MentionStats)
+from semant_demo.config import MAX_QUERY_RESULTS
+from semant_demo.core.errors import InvalidRequestError, NotFoundError
 from semant_demo.features.documents.schemas import Document
 from semant_demo.features.entities import service
 
 PUBLIC, RESTRICTED = uuid4(), uuid4()
-A, B, C = (UUID(int=i) for i in (1, 2, 3))
+A, B = UUID(int=1), UUID(int=2)
 
 
-def entity(entity_id: UUID, merged_into: UUID | None = None) -> EntityRecord:
-    return EntityRecord(id=entity_id, type="person", name=str(entity_id), aliases=(), wikidata_id=None,
-                        nkcr_id=None, peoplegator_id=None, attributes={}, status=None, merged_into=merged_into)
+def entity(entity_id: UUID) -> EntityRecord:
+    return EntityRecord(id=entity_id, type="person", name="Jan Novák", aliases=(), description=None, birth_year=None,
+                        death_year=None, wikidata_id=None, nkcr_id=None, peoplegator_id=None)
+
+
+def mention(document: UUID, linked: UUID | None = A) -> MentionRecord:
+    return MentionRecord(
+        id=uuid4(), entity_id=linked, entity_type="person", document_id=document, chunk_id=uuid4(), start=0, end=3,
+        document_start_char=0, document_end_char=3, document_start_word=0, document_end_word=1, text="Jan",
+        left_context="", right_context="", year_issued=None, confidence=None)
 
 
 class FakeDocuments:
@@ -28,53 +37,51 @@ class FakeDocuments:
         return document_id == PUBLIC
 
     async def read_many(self, document_ids):
-        return {d: Document(id=d, public=True) for d in document_ids if d == PUBLIC}
+        return {d: Document(id=d, public=d == PUBLIC) for d in document_ids if d in (PUBLIC, RESTRICTED)}
 
 
 class FakeEntities:
-    """Records every read; ``mentions`` = visible mentions per entity id."""
+    """Records every read. ``flagged``: the entity mentions flagged public, in any document."""
 
-    def __init__(self, *, available=True, mentions=None, records=()):
+    def __init__(self, *, available=True, records=(), flagged=()):
         self._available = available
-        self._mentions = dict(mentions or {})
         self._records = {r.id: r for r in records}
+        self._flagged = list(flagged)
         self.reads: list[str] = []
 
     async def available(self):
         return self._available
 
-    async def merged_into_any(self, ids):
-        return [r for r in self._records.values() if r.merged_into in ids]
-
-    async def read_entities(self, ids, entity_type=None):
+    async def read_entities(self, ids):
         self.reads.append("read_entities")
-        return {i: self._records[i] for i in ids if i in self._records
-                and (entity_type is None or self._records[i].type == entity_type)}
+        return {i: self._records[i] for i in ids if i in self._records}
 
-    async def mentions_per_entity(self):
-        self.reads.append("mentions_per_entity")
-        return Groups(list(self._mentions.items()), True)
+    async def count_entities(self, selected):
+        return len(self._records)
 
-    async def mentions_per_document(self, ids):
-        return Groups([(PUBLIC, n) for n in [sum(self._mentions.get(i, 0) for i in ids)] if n], True)
+    async def browse(self, selected, *, offset, limit):
+        self.reads.append("browse")
+        return list(self._records.values())
 
-    async def name_variants(self, ids):
-        return Groups([], True)
+    async def search(self, selected, *, offset, limit):
+        self.reads.append("search")
+        return list(self._records.values())
 
-    async def stats(self, ids):
-        n = sum(self._mentions.get(i, 0) for i in ids)
-        return MentionStats(mentions=n, documents=1 if n else 0, first_year=None, last_year=None,
-                            per_document=Groups([(PUBLIC, n)] if n else [], True))
+    async def stats(self, entity_id):
+        return MentionStats(mentions=5, documents=2, first_year=1850, last_year=1900, complete=True)
 
-    async def count(self, ids):
-        return sum(self._mentions.get(i, 0) for i in ids)
+    async def name_variants(self, entity_id):
+        return Groups([("Jan", 5)], True)
 
-    async def entity_mentions(self, ids, *, ascending, offset, limit):
-        return []
+    async def visible_documents(self, entity_id):
+        return Groups([(m.document_id, 1) for m in self._flagged], True)
+
+    async def entity_mentions(self, entity_id, *, ascending, offset, limit):
+        return len(self._flagged), self._flagged
 
     async def document_mentions(self, document_id, *, offset, limit):
         self.reads.append("document_mentions")
-        return 0, []
+        return len(self._flagged), self._flagged
 
 
 @pytest.mark.parametrize("document", [RESTRICTED, uuid4(), "not-a-uuid"])
@@ -92,69 +99,68 @@ async def test_a_public_document_without_the_store_has_no_mentions():
     assert (page.total, page.items, entities.reads) == (0, [], [])
 
 
+async def test_a_mention_whose_identity_does_not_exist_reads_as_unresolved():
+    entities = FakeEntities(records=[entity(A)], flagged=[mention(PUBLIC, A), mention(PUBLIC, B), mention(PUBLIC, None)])
+    page = await service.document_mentions(entities, FakeDocuments(), None, PUBLIC, 0, 10)
+    assert [m.entity.id if m.entity else None for m in page.items] == [A, None, None]
+
+
 async def test_without_the_store_the_list_is_empty_and_entities_are_not_found():
     entities = FakeEntities(available=False)
-    listed = await service.list_entities(entities, FakeDocuments(), "person", "mentions", 0, 10)
-    assert (listed.items, listed.total, listed.complete) == ([], 0, True)
+    listed = await service.list_entities(entities, EntityFilter(type="person"), 0, 10)
+    assert (listed.items, listed.total) == ([], 0)
     with pytest.raises(NotFoundError):
         await service.read_entity(entities, FakeDocuments(), A)
     assert entities.reads == []
 
 
-async def test_an_entity_without_public_mentions_is_hidden_from_list_and_reads():
-    entities = FakeEntities(mentions={A: 2}, records=[entity(A), entity(B)])
-    listed = await service.list_entities(entities, FakeDocuments(), "person", "mentions", 0, 10)
-    assert [item.id for item in listed.items] == [A]
-    for read in (service.read_entity(entities, FakeDocuments(), B),
-                 service.entity_mentions(entities, FakeDocuments(), B, "year_asc", 0, 10)):
+async def test_an_identity_without_accessible_mentions_is_public_with_an_empty_mention_list():
+    """Its statistics cover all documents; a mention still flagged public (#994) is not shown."""
+    entities = FakeEntities(records=[entity(A)], flagged=[mention(RESTRICTED)])
+    detail = await service.read_entity(entities, FakeDocuments(), A)
+    assert (detail.name, detail.mention_count, detail.first_year) == ("Jan Novák", 5, 1850)
+    assert [(v.text, v.count) for v in detail.name_variants] == [("Jan", 5)]
+    assert detail.top_sources == []
+    assert (await service.entity_mentions(entities, FakeDocuments(), A, "year_asc", 0, 10)).items == []
+
+
+async def test_only_documents_that_are_public_now_are_shown_as_sources_and_mentions():
+    entities = FakeEntities(records=[entity(A)], flagged=[mention(RESTRICTED), mention(PUBLIC)])
+    detail = await service.read_entity(entities, FakeDocuments(), A)
+    assert [s.document_id for s in detail.top_sources] == [PUBLIC]
+    page = await service.entity_mentions(entities, FakeDocuments(), A, "year_asc", 0, 10)
+    assert [(m.document_id, m.document.id, m.entity.id) for m in page.items] == [(PUBLIC, PUBLIC, A)]
+
+
+async def test_an_unknown_identity_is_not_found():
+    entities = FakeEntities(records=[entity(A)])
+    for unknown in (B, "not-a-uuid"):
         with pytest.raises(NotFoundError):
-            await read
+            await service.read_entity(entities, FakeDocuments(), unknown)
+        with pytest.raises(NotFoundError):
+            await service.entity_mentions(entities, FakeDocuments(), unknown, "year_asc", 0, 10)
 
 
-async def test_a_merged_entity_counts_for_its_target_and_answers_with_it():
-    entities = FakeEntities(mentions={A: 2, B: 1}, records=[entity(A), entity(B, merged_into=A)])
-    listed = await service.list_entities(entities, FakeDocuments(), None, "mentions", 0, 10)
-    assert [(item.id, item.mention_count) for item in listed.items] == [(A, 3)]
-    detail = await service.read_entity(entities, FakeDocuments(), B)
-    assert (detail.id, detail.merged_ids, detail.mention_count) == (A, [B], 3)
+@pytest.mark.parametrize("words, read, window", [((), "browse", MAX_QUERY_RESULTS), (("novak",), "search", SEARCH_WINDOW)])
+async def test_the_list_is_browsed_or_searched_within_what_the_store_orders(words, read, window):
+    entities = FakeEntities(records=[entity(A)])
+    await service.list_entities(entities, EntityFilter(words=words), window - 10, 10)
+    assert entities.reads == [read]
+    with pytest.raises(InvalidRequestError):
+        await service.list_entities(entities, EntityFilter(words=words), window - 9, 10)
 
 
-async def resolved(records, ids):
-    return {k: v.id for k, v in (await service.resolve_entities(FakeEntities(records=records), ids)).items()}
+async def test_a_year_range_ending_before_it_starts_is_refused():
+    for selected in (EntityFilter(birth_year_min=1900, birth_year_max=1800),
+                     EntityFilter(death_year_min=1900, death_year_max=1800)):
+        with pytest.raises(InvalidRequestError):
+            await service.list_entities(FakeEntities(), selected, 0, 10)
 
 
-async def test_merge_chains_resolve_while_their_targets_exist():
-    assert await resolved([entity(A, B), entity(B, C), entity(C)], [A, B, C]) == {A: C, B: C, C: C}
-    assert await resolved([entity(A, B)], [A]) == {A: A}  # missing target: the last existing entity
-    assert await resolved([entity(A, B), entity(B, A)], [A, B]) == {A: A, B: B}  # a loop: not merged
-    assert await resolved([], [A]) == {}
-
-
-async def test_a_chain_longer_than_the_limit_counts_as_not_merged():
-    chain = [UUID(int=100 + i) for i in range(service.MAX_MERGE_CHAIN + 2)]
-    records = [entity(e, nxt) for e, nxt in zip(chain, chain[1:])] + [entity(chain[-1])]
-    assert (await resolved(records, [chain[0]]))[chain[0]] == chain[0]  # MAX_MERGE_CHAIN + 1 hops
-    assert (await resolved(records, [chain[1]]))[chain[1]] == chain[-1]  # exactly MAX_MERGE_CHAIN hops
-
-
-async def test_an_entity_merged_into_a_missing_one_keeps_its_mentions():
-    entities = FakeEntities(mentions={B: 2}, records=[entity(B, merged_into=A)])
-    listed = await service.list_entities(entities, FakeDocuments(), None, "mentions", 0, 10)
-    assert [(item.id, item.mention_count) for item in listed.items] == [(B, 2)]
-    assert (await service.read_entity(entities, FakeDocuments(), B)).id == B
-
-
-async def test_a_visibility_check_reads_a_bounded_number_of_documents():
-    reads = []
-
-    class CountingDocuments(FakeDocuments):
-        async def read_many(self, document_ids):
-            reads.append(len(document_ids))
-            return {}
-
-    many = Groups([(uuid4(), 1) for _ in range(service.VISIBILITY_SCAN_BATCHES * service.DOCUMENT_READ_BATCH + 1)],
-                  True)
-    assert await service.any_public(CountingDocuments(), many) is True  # beyond the scan the flag is trusted
-    assert len(reads) == service.VISIBILITY_SCAN_BATCHES
-    few = Groups(many.counts[:3], True)
-    assert await service.any_public(CountingDocuments(), few) is False
+def test_search_words_lose_their_diacritics_and_are_split_at_punctuation():
+    assert service.search_words("  J. Nova\u0301k-Novák ") == ("J", "Novak")
+    assert service.search_words("Marii\u0361a") == ("Mariia",)  # a mark with no composed form
+    assert service.search_words(" ") == ()
+    for refused in ("...", " ".join(f"w{i}" for i in range(service.MAX_SEARCH_WORDS + 1))):
+        with pytest.raises(InvalidRequestError):
+            service.search_words(refused)

@@ -13,15 +13,15 @@ Name | Type
 `chunkId` | string
 `start` | number
 `end` | number
-`docStart` | number
-`docEnd` | number
+`documentStartChar` | number
+`documentEndChar` | number
+`documentStartWord` | number
+`documentEndWord` | number
 `text` | string
 `leftContext` | string
 `rightContext` | string
 `yearIssued` | number
-`linkState` | string
 `confidence` | number
-`origin` | string
 `document` | [MentionDocument](MentionDocument.md)
 
 ## Example
@@ -38,15 +38,15 @@ const example = {
   "chunkId": null,
   "start": null,
   "end": null,
-  "docStart": null,
-  "docEnd": null,
+  "documentStartChar": null,
+  "documentEndChar": null,
+  "documentStartWord": null,
+  "documentEndWord": null,
   "text": null,
   "leftContext": null,
   "rightContext": null,
   "yearIssued": null,
-  "linkState": null,
   "confidence": null,
-  "origin": null,
   "document": null,
 } satisfies MentionItem
 

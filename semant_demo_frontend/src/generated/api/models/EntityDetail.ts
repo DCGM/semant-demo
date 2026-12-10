@@ -29,7 +29,8 @@ import {
 } from './NameVariant';
 
 /**
- * 
+ * An identity with statistics of its mentions. ``mention_count`` to ``name_variants`` cover
+ * all documents, also restricted ones, so they may exceed what the mention list shows.
  * @export
  * @interface EntityDetail
  */
@@ -63,6 +64,24 @@ export interface EntityDetail {
      * @type {string}
      * @memberof EntityDetail
      */
+    description?: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EntityDetail
+     */
+    birthYear?: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EntityDetail
+     */
+    deathYear?: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EntityDetail
+     */
     wikidataId?: string | null;
     /**
      * 
@@ -76,24 +95,6 @@ export interface EntityDetail {
      * @memberof EntityDetail
      */
     peoplegatorId?: string | null;
-    /**
-     * 
-     * @type {{ [key: string]: number; }}
-     * @memberof EntityDetail
-     */
-    attributes?: { [key: string]: number; };
-    /**
-     * 
-     * @type {string}
-     * @memberof EntityDetail
-     */
-    status?: string | null;
-    /**
-     * 
-     * @type {Array<string>}
-     * @memberof EntityDetail
-     */
-    mergedIds?: Array<string>;
     /**
      * 
      * @type {number}
@@ -165,12 +166,12 @@ export function EntityDetailFromJSONTyped(json: any, ignoreDiscriminator: boolea
         'type': json['type'] == null ? undefined : json['type'],
         'name': json['name'] == null ? undefined : json['name'],
         'aliases': json['aliases'] == null ? undefined : json['aliases'],
+        'description': json['description'] == null ? undefined : json['description'],
+        'birthYear': json['birth_year'] == null ? undefined : json['birth_year'],
+        'deathYear': json['death_year'] == null ? undefined : json['death_year'],
         'wikidataId': json['wikidata_id'] == null ? undefined : json['wikidata_id'],
         'nkcrId': json['nkcr_id'] == null ? undefined : json['nkcr_id'],
         'peoplegatorId': json['peoplegator_id'] == null ? undefined : json['peoplegator_id'],
-        'attributes': json['attributes'] == null ? undefined : json['attributes'],
-        'status': json['status'] == null ? undefined : json['status'],
-        'mergedIds': json['merged_ids'] == null ? undefined : json['merged_ids'],
         'mentionCount': json['mention_count'],
         'documentCount': json['document_count'],
         'firstYear': json['first_year'] == null ? undefined : json['first_year'],
@@ -196,12 +197,12 @@ export function EntityDetailToJSONTyped(value?: EntityDetail | null, ignoreDiscr
         'type': value['type'],
         'name': value['name'],
         'aliases': value['aliases'],
+        'description': value['description'],
+        'birth_year': value['birthYear'],
+        'death_year': value['deathYear'],
         'wikidata_id': value['wikidataId'],
         'nkcr_id': value['nkcrId'],
         'peoplegator_id': value['peoplegatorId'],
-        'attributes': value['attributes'],
-        'status': value['status'],
-        'merged_ids': value['mergedIds'],
         'mention_count': value['mentionCount'],
         'document_count': value['documentCount'],
         'first_year': value['firstYear'],

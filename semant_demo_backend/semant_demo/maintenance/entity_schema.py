@@ -10,11 +10,11 @@ Check (read-only, the default) and apply::
     python -m semant_demo.maintenance.entity_schema
     python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:PORT
 
-Repeatable: applying again creates nothing. An existing collection lacking one of the
-properties, or declaring one with another type or tokenization, is refused before anything is
-created: it needs a separate, reviewed migration; so is one whose filtered properties are not
-filterable, one that is multi-tenant or one with a vectorizer module. Rollback:
-delete the two collections (nothing else depends on them), then restart the application.
+Repeatable: applying again creates nothing. An existing collection is refused before anything is
+created when it lacks one of the properties, declares one differently (type, tokenization,
+indexes, text analysis), is multi-tenant or has a vectorizer module: it needs a separate,
+reviewed migration. Rollback: delete the two collections (nothing else depends on them), then
+restart the application.
 
 Exit code 0 when both collections exist as expected, 1 when a check finds one missing,
 2 when refused.
@@ -28,42 +28,56 @@ from typing import Any
 from weaviate import WeaviateAsyncClient
 from weaviate.classes.config import Property
 
-from semant_demo.adapters.weaviate.chunk_summaries import declared_properties
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
 from semant_demo.adapters.weaviate.entities import collection_properties, create_entity_collections
 from semant_demo.adapters.weaviate.names import CollectionNames
-
-
-FILTERED = {"type", "mergedInto", "entityId", "documentId", "documentPublic", "linkState", "yearIssued"}
-"""The properties the reads filter on: they must be filterable."""
 
 
 class Refused(LookupError):
     """An existing collection differs from the definition; nothing was created."""
 
 
-def _expected(prop: Property) -> tuple[str, str | None, bool | None]:
-    """(data type, tokenization, filterable) as Weaviate reports them; text defaults to ``word``.
-    Filterable is compared only where the reads filter (``FILTERED``), else None."""
-    data_type = prop.dataType.value
-    tokenization = prop.tokenization.value if prop.tokenization else None
-    if data_type in ("text", "text[]") and tokenization is None:
-        tokenization = "word"
-    return data_type, tokenization, True if prop.name in FILTERED else None
+def _expected(prop: Property) -> dict[str, Any]:
+    """How Weaviate reports ``prop`` once declared, its defaults filled in."""
+    text = prop.dataType.value in ("text", "text[]")
+    analyzer = prop.textAnalyzer
+    stopwords = analyzer.stopwordPreset if analyzer else None
+    return {
+        "type": prop.dataType.value,
+        "tokenization": (prop.tokenization.value if prop.tokenization else "word") if text else None,
+        "filterable": prop.indexFilterable is not False,
+        "searchable": text and prop.indexSearchable is not False,
+        "range": bool(prop.indexRangeFilters),
+        "asciiFold": bool(analyzer and analyzer.asciiFold),
+        "stopwords": str(getattr(stopwords, "value", stopwords)) if stopwords else None,
+    }
+
+
+def _declared(prop: Any) -> dict[str, Any]:
+    """The same of a property of a collection's configuration."""
+    analyzer = prop.text_analyzer
+    return {
+        "type": prop.data_type.value,
+        "tokenization": prop.tokenization.value if prop.tokenization else None,
+        "filterable": bool(prop.index_filterable),
+        "searchable": bool(prop.index_searchable),
+        "range": bool(prop.index_range_filters),
+        "asciiFold": bool(analyzer and analyzer.ascii_fold),
+        "stopwords": analyzer.stopword_preset if analyzer else None,
+    }
 
 
 async def _differences(client: WeaviateAsyncClient, collection: str, properties: tuple[Property, ...]
                        ) -> dict[str, Any]:
-    declared = await declared_properties(client, collection)
+    config = await client.collections.get(collection).config.get()
+    declared = {p.name: _declared(p) for p in config.properties}
     differences: dict[str, Any] = {}
     for prop in properties:
-        expected = _expected(prop)
-        found = declared.get(prop.name)
-        actual = None if found is None else (
-            found.data_type, found.tokenization, found.filterable if expected[2] is not None else None)
+        expected, actual = _expected(prop), declared.get(prop.name)
         if actual != expected:
-            differences[prop.name] = {"expected": list(expected), "declared": list(actual) if actual else None}
-    config = await client.collections.get(collection).config.get()
+            differed = [k for k in expected if actual is None or actual[k] != expected[k]]
+            differences[prop.name] = {"expected": {k: expected[k] for k in differed},
+                                      "declared": {k: actual[k] for k in differed} if actual else None}
     if config.multi_tenancy_config.enabled:
         differences["multiTenancy"] = {"expected": False, "declared": True}
     vectorizers = {str(getattr(v.vectorizer.vectorizer, "value", v.vectorizer.vectorizer))

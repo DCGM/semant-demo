@@ -14,82 +14,86 @@
 
 import { mapValues } from '../runtime';
 /**
- * 
+ * An identity: what its source says about it. Any field but ``id`` may be missing.
  * @export
- * @interface EntityListItem
+ * @interface EntityItem
  */
-export interface EntityListItem {
+export interface EntityItem {
     /**
      * 
      * @type {string}
-     * @memberof EntityListItem
+     * @memberof EntityItem
      */
     id: string;
     /**
      * 
      * @type {string}
-     * @memberof EntityListItem
+     * @memberof EntityItem
      */
     type?: string | null;
     /**
      * 
      * @type {string}
-     * @memberof EntityListItem
+     * @memberof EntityItem
      */
     name?: string | null;
     /**
      * 
      * @type {Array<string>}
-     * @memberof EntityListItem
+     * @memberof EntityItem
      */
     aliases?: Array<string>;
     /**
      * 
      * @type {string}
-     * @memberof EntityListItem
+     * @memberof EntityItem
+     */
+    description?: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EntityItem
+     */
+    birthYear?: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EntityItem
+     */
+    deathYear?: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EntityItem
      */
     wikidataId?: string | null;
     /**
      * 
      * @type {string}
-     * @memberof EntityListItem
+     * @memberof EntityItem
      */
     nkcrId?: string | null;
     /**
      * 
      * @type {string}
-     * @memberof EntityListItem
+     * @memberof EntityItem
      */
     peoplegatorId?: string | null;
-    /**
-     * 
-     * @type {number}
-     * @memberof EntityListItem
-     */
-    mentionCount: number;
-    /**
-     * 
-     * @type {number}
-     * @memberof EntityListItem
-     */
-    documentCount: number;
 }
 
 /**
- * Check if a given object implements the EntityListItem interface.
+ * Check if a given object implements the EntityItem interface.
  */
-export function instanceOfEntityListItem(value: object): value is EntityListItem {
+export function instanceOfEntityItem(value: object): value is EntityItem {
     if (!('id' in value) || value['id'] === undefined) return false;
-    if (!('mentionCount' in value) || value['mentionCount'] === undefined) return false;
-    if (!('documentCount' in value) || value['documentCount'] === undefined) return false;
     return true;
 }
 
-export function EntityListItemFromJSON(json: any): EntityListItem {
-    return EntityListItemFromJSONTyped(json, false);
+export function EntityItemFromJSON(json: any): EntityItem {
+    return EntityItemFromJSONTyped(json, false);
 }
 
-export function EntityListItemFromJSONTyped(json: any, ignoreDiscriminator: boolean): EntityListItem {
+export function EntityItemFromJSONTyped(json: any, ignoreDiscriminator: boolean): EntityItem {
     if (json == null) {
         return json;
     }
@@ -99,19 +103,20 @@ export function EntityListItemFromJSONTyped(json: any, ignoreDiscriminator: bool
         'type': json['type'] == null ? undefined : json['type'],
         'name': json['name'] == null ? undefined : json['name'],
         'aliases': json['aliases'] == null ? undefined : json['aliases'],
+        'description': json['description'] == null ? undefined : json['description'],
+        'birthYear': json['birth_year'] == null ? undefined : json['birth_year'],
+        'deathYear': json['death_year'] == null ? undefined : json['death_year'],
         'wikidataId': json['wikidata_id'] == null ? undefined : json['wikidata_id'],
         'nkcrId': json['nkcr_id'] == null ? undefined : json['nkcr_id'],
         'peoplegatorId': json['peoplegator_id'] == null ? undefined : json['peoplegator_id'],
-        'mentionCount': json['mention_count'],
-        'documentCount': json['document_count'],
     };
 }
 
-export function EntityListItemToJSON(json: any): EntityListItem {
-    return EntityListItemToJSONTyped(json, false);
+export function EntityItemToJSON(json: any): EntityItem {
+    return EntityItemToJSONTyped(json, false);
 }
 
-export function EntityListItemToJSONTyped(value?: EntityListItem | null, ignoreDiscriminator: boolean = false): any {
+export function EntityItemToJSONTyped(value?: EntityItem | null, ignoreDiscriminator: boolean = false): any {
     if (value == null) {
         return value;
     }
@@ -122,11 +127,12 @@ export function EntityListItemToJSONTyped(value?: EntityListItem | null, ignoreD
         'type': value['type'],
         'name': value['name'],
         'aliases': value['aliases'],
+        'description': value['description'],
+        'birth_year': value['birthYear'],
+        'death_year': value['deathYear'],
         'wikidata_id': value['wikidataId'],
         'nkcr_id': value['nkcrId'],
         'peoplegator_id': value['peoplegatorId'],
-        'mention_count': value['mentionCount'],
-        'document_count': value['documentCount'],
     };
 }
 

@@ -684,8 +684,12 @@ export interface ListCollectionAnnotationsApiUserCollectionsCollectionIdAnnotati
 }
 
 export interface ListEntitiesApiEntitiesGetRequest {
+    q?: string;
     type?: string | null;
-    sort?: ListEntitiesApiEntitiesGetSortEnum;
+    birthYearMin?: number | null;
+    birthYearMax?: number | null;
+    deathYearMin?: number | null;
+    deathYearMax?: number | null;
     limit?: number;
     offset?: number;
 }
@@ -1764,7 +1768,7 @@ export interface DefaultApiInterface {
     entityMentionsApiEntitiesEntityIdMentionsGetRequestOpts(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * The entity\'s mentions with their document, date and context, by the document\'s year. 404 as for the entity.
+     * The identity\'s mentions in public documents with their document, date and context, by the document\'s year; empty when there are none. 404 for an unknown identity.
      * @summary Entity Mentions
      * @param {string} entityId 
      * @param {'year_asc' | 'year_desc'} [order] 
@@ -1777,7 +1781,7 @@ export interface DefaultApiInterface {
     entityMentionsApiEntitiesEntityIdMentionsGetRaw(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>>;
 
     /**
-     * The entity\'s mentions with their document, date and context, by the document\'s year. 404 as for the entity.
+     * The identity\'s mentions in public documents with their document, date and context, by the document\'s year; empty when there are none. 404 for an unknown identity.
      * Entity Mentions
      */
     entityMentionsApiEntitiesEntityIdMentionsGet(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage>;
@@ -2543,8 +2547,12 @@ export interface DefaultApiInterface {
 
     /**
      * Creates request options for listEntitiesApiEntitiesGet without sending the request
+     * @param {string} [q] words of the name, an alias or the description
      * @param {string} [type] e.g. person; all types without it
-     * @param {'mentions' | 'name'} [sort] 
+     * @param {number} [birthYearMin] 
+     * @param {number} [birthYearMax] 
+     * @param {number} [deathYearMin] 
+     * @param {number} [deathYearMax] 
      * @param {number} [limit] 
      * @param {number} [offset] 
      * @throws {RequiredError}
@@ -2553,10 +2561,14 @@ export interface DefaultApiInterface {
     listEntitiesApiEntitiesGetRequestOpts(requestParameters: ListEntitiesApiEntitiesGetRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
      * @summary List Entities
+     * @param {string} [q] words of the name, an alias or the description
      * @param {string} [type] e.g. person; all types without it
-     * @param {'mentions' | 'name'} [sort] 
+     * @param {number} [birthYearMin] 
+     * @param {number} [birthYearMax] 
+     * @param {number} [deathYearMin] 
+     * @param {number} [deathYearMax] 
      * @param {number} [limit] 
      * @param {number} [offset] 
      * @param {*} [options] Override http request option.
@@ -2566,7 +2578,7 @@ export interface DefaultApiInterface {
     listEntitiesApiEntitiesGetRaw(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityList>>;
 
     /**
-     * Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
      * List Entities
      */
     listEntitiesApiEntitiesGet(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityList>;
@@ -2875,7 +2887,7 @@ export interface DefaultApiInterface {
     readEntityApiEntitiesEntityIdGetRequestOpts(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+     * The identity and a summary of its mentions: counts, first and last year and name variants over all documents, and the public documents with most mentions. 404 for an unknown identity.
      * @summary Read Entity
      * @param {string} entityId 
      * @param {*} [options] Override http request option.
@@ -2885,7 +2897,7 @@ export interface DefaultApiInterface {
     readEntityApiEntitiesEntityIdGetRaw(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityDetail>>;
 
     /**
-     * The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+     * The identity and a summary of its mentions: counts, first and last year and name variants over all documents, and the public documents with most mentions. 404 for an unknown identity.
      * Read Entity
      */
     readEntityApiEntitiesEntityIdGet(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityDetail>;
@@ -5682,7 +5694,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * The entity\'s mentions with their document, date and context, by the document\'s year. 404 as for the entity.
+     * The identity\'s mentions in public documents with their document, date and context, by the document\'s year; empty when there are none. 404 for an unknown identity.
      * Entity Mentions
      */
     async entityMentionsApiEntitiesEntityIdMentionsGetRaw(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>> {
@@ -5693,7 +5705,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * The entity\'s mentions with their document, date and context, by the document\'s year. 404 as for the entity.
+     * The identity\'s mentions in public documents with their document, date and context, by the document\'s year; empty when there are none. 404 for an unknown identity.
      * Entity Mentions
      */
     async entityMentionsApiEntitiesEntityIdMentionsGet(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage> {
@@ -7350,12 +7362,28 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     async listEntitiesApiEntitiesGetRequestOpts(requestParameters: ListEntitiesApiEntitiesGetRequest): Promise<runtime.RequestOpts> {
         const queryParameters: any = {};
 
+        if (requestParameters['q'] != null) {
+            queryParameters['q'] = requestParameters['q'];
+        }
+
         if (requestParameters['type'] != null) {
             queryParameters['type'] = requestParameters['type'];
         }
 
-        if (requestParameters['sort'] != null) {
-            queryParameters['sort'] = requestParameters['sort'];
+        if (requestParameters['birthYearMin'] != null) {
+            queryParameters['birth_year_min'] = requestParameters['birthYearMin'];
+        }
+
+        if (requestParameters['birthYearMax'] != null) {
+            queryParameters['birth_year_max'] = requestParameters['birthYearMax'];
+        }
+
+        if (requestParameters['deathYearMin'] != null) {
+            queryParameters['death_year_min'] = requestParameters['deathYearMin'];
+        }
+
+        if (requestParameters['deathYearMax'] != null) {
+            queryParameters['death_year_max'] = requestParameters['deathYearMax'];
         }
 
         if (requestParameters['limit'] != null) {
@@ -7380,7 +7408,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
      * List Entities
      */
     async listEntitiesApiEntitiesGetRaw(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityList>> {
@@ -7391,7 +7419,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
      * List Entities
      */
     async listEntitiesApiEntitiesGet(requestParameters: ListEntitiesApiEntitiesGetRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityList> {
@@ -8102,7 +8130,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+     * The identity and a summary of its mentions: counts, first and last year and name variants over all documents, and the public documents with most mentions. 404 for an unknown identity.
      * Read Entity
      */
     async readEntityApiEntitiesEntityIdGetRaw(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityDetail>> {
@@ -8113,7 +8141,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+     * The identity and a summary of its mentions: counts, first and last year and name variants over all documents, and the public documents with most mentions. 404 for an unknown identity.
      * Read Entity
      */
     async readEntityApiEntitiesEntityIdGet(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityDetail> {
@@ -10126,14 +10154,6 @@ export const EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum = {
     yearDesc: 'year_desc'
 } as const;
 export type EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum = typeof EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum[keyof typeof EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum];
-/**
- * @export
- */
-export const ListEntitiesApiEntitiesGetSortEnum = {
-    mentions: 'mentions',
-    name: 'name'
-} as const;
-export type ListEntitiesApiEntitiesGetSortEnum = typeof ListEntitiesApiEntitiesGetSortEnum[keyof typeof ListEntitiesApiEntitiesGetSortEnum];
 /**
  * @export
  */

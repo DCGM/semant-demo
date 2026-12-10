@@ -6,11 +6,10 @@
 
 Name | Type
 ------------ | -------------
-`items` | [Array&lt;EntityListItem&gt;](EntityListItem.md)
+`items` | [Array&lt;EntityItem&gt;](EntityItem.md)
 `total` | number
 `offset` | number
 `limit` | number
-`complete` | boolean
 
 ## Example
 
@@ -23,7 +22,6 @@ const example = {
   "total": null,
   "offset": null,
   "limit": null,
-  "complete": null,
 } satisfies EntityList
 
 console.log(example)

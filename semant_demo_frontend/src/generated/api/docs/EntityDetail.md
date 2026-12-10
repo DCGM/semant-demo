@@ -1,6 +1,7 @@
 
 # EntityDetail
 
+An identity with statistics of its mentions. ``mention_count`` to ``name_variants`` cover all documents, also restricted ones, so they may exceed what the mention list shows.
 
 ## Properties
 
@@ -10,12 +11,12 @@ Name | Type
 `type` | string
 `name` | string
 `aliases` | Array&lt;string&gt;
+`description` | string
+`birthYear` | number
+`deathYear` | number
 `wikidataId` | string
 `nkcrId` | string
 `peoplegatorId` | string
-`attributes` | { [key: string]: number; }
-`status` | string
-`mergedIds` | Array&lt;string&gt;
 `mentionCount` | number
 `documentCount` | number
 `firstYear` | number
@@ -35,12 +36,12 @@ const example = {
   "type": null,
   "name": null,
   "aliases": null,
+  "description": null,
+  "birthYear": null,
+  "deathYear": null,
   "wikidataId": null,
   "nkcrId": null,
   "peoplegatorId": null,
-  "attributes": null,
-  "status": null,
-  "mergedIds": null,
   "mentionCount": null,
   "documentCount": null,
   "firstYear": null,

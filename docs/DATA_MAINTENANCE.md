@@ -707,13 +707,15 @@ python -m semant_demo.maintenance.entity_schema           # read-only check
 python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:PORT
 ```
 
-- Repeatable: applying again creates nothing. An existing collection that lacks one of the
-  properties or declares one with another type or tokenization is refused before anything is
-  created; it needs a separate, reviewed migration.
+- Repeatable: applying again creates nothing. An existing collection is refused before anything is
+  created when it lacks one of the properties, declares one differently (type, tokenization,
+  indexes, text analysis), is multi-tenant or has a vectorizer module; it needs a separate,
+  reviewed migration.
+- A development store that got the collections from a draft of #988 (with `mergedInto` or
+  `linkState`) is refused too. Nothing has filled them yet, so check that they are empty, delete the
+  two and apply again.
 - Exit code 0 when both collections exist as expected, 1 when the check finds one missing, 2
   when refused.
-- An existing collection whose filtered properties are not filterable, that is multi-tenant or that
-  has a vectorizer module is refused as well.
 - Rollback: delete the two collections (nothing else depends on them), then restart the
   application: it keeps them as present once it has seen them.
 - New test stores create them with the rest of the schema (`tests/weaviate_store.py`); the legacy

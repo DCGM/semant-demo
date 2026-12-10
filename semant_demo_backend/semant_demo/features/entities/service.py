@@ -1,226 +1,126 @@
-"""Entities and their located mentions (#944): the read rules over ``adapters/weaviate/entities.py``.
+"""Identities and their located mentions (#944): the read rules over ``adapters/weaviate/entities.py``.
 
-Visibility (ADR 0007, decisions 6 and 7 of #944): public documents only. The store selects
-``Mention.documentPublic == true`` inside every query; here an entity without such a mention is
-"not found" and left out of the list, so a name known only from restricted documents is never
-shown. ``document_mentions`` first requires the document itself to be public
-(``readable_document`` without a collection).
+Access (#353, #944): every identity and what its source says about it is public, whatever its
+documents are, also with no mention at all; the statistics of its mentions (counts, years, name
+variants) cover all documents. Individual mentions, their contexts and the source documents
+follow document access: public documents only (``Mention.documentPublic``, selected in the query).
+An identity without such mentions has an empty mention list. ``document_mentions`` first
+requires the document itself to be public (``readable_document`` without a collection).
 
-Stale flags: ``Mention.documentPublic`` is lowered only by the import's audit (#945), so what is
-shown is also checked against ``Documents.public``: an entity none of whose counted documents is
-public now is not shown, nor is a mention row or source of such a document. Until the audit has
-run, the aggregates (counts, ``total``, first / last year, name variants) may still include those
-mentions: counts are upper bounds and a page may be short.
+``Mention.documentPublic`` does not follow a document's visibility yet (#994), so the rows and
+sources that are shown are also checked against ``Documents.public``.
 
-Merges (``resolve_entities``): an entity with ``mergedInto`` answers with the entity it was merged
-into, followed while the target exists, and the mentions still linked to it count for that
-entity. A chain that loops or is longer than ``MAX_MERGE_CHAIN`` is treated as not merged (the
-entity answers for itself); a missing target ends the chain at the last existing entity. Only the
-entities involved are read, never all merges. Counts and summaries are computed on read (decision
-8), so link corrections and visibility changes apply at once. A store without the collections
-reads as one without entities (``available``).
+A store without the collections reads as one without entities (``available``).
 """
 import asyncio
+import unicodedata
 from collections.abc import Sequence
 from uuid import UUID
 
 from semant_demo.adapters.weaviate.documents import DocumentRepository
-from semant_demo.adapters.weaviate.entities import LINKED_STATES, EntityRecord, EntityRepository, Groups, MentionRecord
+from semant_demo.adapters.weaviate.entities import (
+    SEARCH_WINDOW, EntityFilter, EntityRecord, EntityRepository, MentionRecord)
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
-from semant_demo.core.errors import NotFoundError
-from semant_demo.features.annotations.collation import collation_key
+from semant_demo.config import MAX_QUERY_RESULTS
+from semant_demo.core.errors import InvalidRequestError, NotFoundError
+from semant_demo.features.documents.criteria import TITLE_WORD
 from semant_demo.features.documents.schemas import Document
 from semant_demo.features.documents.service import readable_document
 from semant_demo.features.entities.schemas import (
-    EntityDetail, EntityList, EntityListItem, EntityRef, EntitySort, EntitySource, MentionDocument, MentionItem,
-    MentionOrder, MentionPage, NameVariant)
+    EntityDetail, EntityItem, EntityList, EntityRef, EntitySource, MentionDocument, MentionItem, MentionOrder,
+    MentionPage, NameVariant)
 from semant_demo.features.user_collections.access import parse_id
 
 VARIANT_LIMIT = 20
 SOURCE_LIMIT = 10
-MAX_MERGE_CHAIN = 32
-"""Longer ``mergedInto`` chains are treated as not merged."""
-DOCUMENT_COUNT_CONCURRENCY = 8
-DOCUMENT_READ_BATCH = 100
-VISIBILITY_SCAN_BATCHES = 5
-"""The most document batches a visibility check reads (the documents with most mentions first)."""
+SOURCE_CANDIDATES = 100
+"""The documents with most mentions among which the first ``SOURCE_LIMIT`` public ones are shown."""
+MAX_SEARCH_WORDS = 10
 
 
-async def resolve_entities(entities: EntityRepository, entity_ids: Sequence[UUID]) -> dict[UUID, EntityRecord]:
-    """Each existing id of ``entity_ids`` -> the entity it answers with (the module's merge rule).
-    Reads one batch of entities per chain step."""
-    starts = list(dict.fromkeys(entity_ids))
-    records = await entities.read_entities(starts)
-    paths = {start: [start] for start in starts if start in records}
-    answer = {start: start for start in paths}
-    active = set(paths)
-    for _ in range(MAX_MERGE_CHAIN + 1):  # a move in the last round would be one hop too many
-        targets = {records[answer[s]].merged_into for s in active} - {None} - records.keys()
-        if targets:
-            records.update(await entities.read_entities(list(targets)))
-        moving = set()
-        for start in active:
-            target = records[answer[start]].merged_into
-            if target is None or target not in records:
-                continue  # the end of the chain, or a missing target: stop at the last existing entity
-            if target in paths[start]:
-                answer[start] = start  # a loop: not merged
-                continue
-            paths[start].append(target)
-            answer[start] = target
-            moving.add(start)
-        active = moving
-        if not active:
-            break
-    for start in active:
-        answer[start] = start  # longer than MAX_MERGE_CHAIN: not merged
-    return {start: records[answer[start]] for start in paths}
+def check_window(offset: int, limit: int, window: int = MAX_QUERY_RESULTS) -> None:
+    """Refuse a page past the first ``window`` results, the most the store orders."""
+    if offset + limit > window:
+        raise InvalidRequestError(f"offset + limit may be at most {window}")
 
 
-async def answering_with(entities: EntityRepository, target: EntityRecord) -> list[UUID]:
-    """The ids whose mentions count for ``target``: ``target`` first, then the entities that
-    answer with it."""
-    candidates: list[UUID] = []
-    seen, frontier = {target.id}, [target.id]
-    for _ in range(MAX_MERGE_CHAIN):
-        children = [r.id for r in await entities.merged_into_any(frontier) if r.id not in seen]
-        if not children:
-            break
-        seen.update(children)
-        candidates += children
-        frontier = children
-    resolved = await resolve_entities(entities, candidates)
-    return [target.id, *sorted(c for c in candidates if c in resolved and resolved[c].id == target.id)]
+def search_words(text: str) -> tuple[str, ...]:
+    """The words of a lookup, split at anything but letters and digits. Raises
+    ``InvalidRequestError`` when there are too many, or none in a text that is not blank.
+
+    Without combining marks, as the store's ``ascii_fold`` indexes the names: a mark that has no
+    composed form would otherwise split its word in two."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", text) if unicodedata.category(c) != "Mn")
+    words = tuple(dict.fromkeys(TITLE_WORD.findall(plain)))
+    if text.strip() and not words:
+        raise InvalidRequestError("The search text must contain a letter or a digit")
+    if len(words) > MAX_SEARCH_WORDS:
+        raise InvalidRequestError(f"The search text may have at most {MAX_SEARCH_WORDS} words")
+    return words
 
 
-def _not_found(entity_id: object) -> NotFoundError:
-    return NotFoundError(f"Entity with id {entity_id} not found")
+def _fields(entity: EntityRecord) -> dict:
+    return dict(id=entity.id, type=entity.type, name=entity.name, aliases=list(entity.aliases),
+                description=entity.description, birth_year=entity.birth_year, death_year=entity.death_year,
+                wikidata_id=entity.wikidata_id, nkcr_id=entity.nkcr_id, peoplegator_id=entity.peoplegator_id)
 
 
-def _list_item(entity: EntityRecord, mentions: int, documents: int) -> EntityListItem:
-    return EntityListItem(
-        id=entity.id, type=entity.type, name=entity.name, aliases=list(entity.aliases),
-        wikidata_id=entity.wikidata_id, nkcr_id=entity.nkcr_id, peoplegator_id=entity.peoplegator_id,
-        mention_count=mentions, document_count=documents)
-
-
-def _name_key(entity: EntityRecord) -> tuple[str, str]:
-    name = entity.name or ""
-    return collation_key(name.split()), str(entity.id)
-
-
-async def public_in_order(documents: DocumentRepository, document_ids: Sequence[UUID], want: int,
-                          max_batches: int | None = None) -> list[Document]:
-    """The first ``want`` documents of ``document_ids`` (in that order) that are public now
-    (``Documents.public`` true), read in batches until enough are found (at most ``max_batches``)."""
-    found: list[Document] = []
-    ids = list(dict.fromkeys(document_ids))
-    for i in range(0, min(len(ids), (max_batches or len(ids)) * DOCUMENT_READ_BATCH), DOCUMENT_READ_BATCH):
-        batch = ids[i:i + DOCUMENT_READ_BATCH]
-        read = await documents.read_many(batch)
-        found += [read[d] for d in batch if d in read and read[d].public is True]
-        if len(found) >= want:
-            break
-    return found[:want]
-
-
-async def any_public(documents: DocumentRepository, per_document: Groups) -> bool:
-    """Whether a counted document is public now. Checks the documents with most mentions, at most
-    ``VISIBILITY_SCAN_BATCHES`` batches; beyond them the stored flag is trusted (the issue's
-    enforcement), so one check never reads an unbounded number of documents."""
-    ids = [d for d, _ in per_document.counts]
-    if await public_in_order(documents, ids, 1, VISIBILITY_SCAN_BATCHES):
-        return True
-    return len(ids) > VISIBILITY_SCAN_BATCHES * DOCUMENT_READ_BATCH
-
-
-async def list_entities(entities: EntityRepository, documents: DocumentRepository, entity_type: str | None,
-                        sort: EntitySort, offset: int, limit: int) -> EntityList:
-    """A page of the entities with a mention in a public document."""
+async def list_entities(entities: EntityRepository, selected: EntityFilter, offset: int, limit: int) -> EntityList:
+    """A page of the selected identities: by relevance when words are searched, else by name."""
+    for minimum, maximum in ((selected.birth_year_min, selected.birth_year_max),
+                             (selected.death_year_min, selected.death_year_max)):
+        if minimum is not None and maximum is not None and minimum > maximum:
+            raise InvalidRequestError("The first year of a range must not be after its last year")
+    check_window(offset, limit, SEARCH_WINDOW if selected.words else MAX_QUERY_RESULTS)
     if not await entities.available():
-        return EntityList(items=[], total=0, offset=offset, limit=limit, complete=True)
-    per_entity = await entities.mentions_per_entity()
-    answers = await resolve_entities(entities, [entity_id for entity_id, _ in per_entity.counts])
-    counts: dict[UUID, int] = {}
-    records: dict[UUID, EntityRecord] = {}
-    sources: dict[UUID, list[UUID]] = {}
-    for entity_id, mentions in per_entity.counts:
-        record = answers.get(entity_id)
-        if record is None or (entity_type is not None and record.type != entity_type):
-            continue
-        counts[record.id] = counts.get(record.id, 0) + mentions
-        records[record.id] = record
-        sources.setdefault(record.id, []).append(entity_id)
-    rows = [(records[i], n) for i, n in counts.items()]
-    if sort == "name":
-        rows.sort(key=lambda row: _name_key(row[0]))
-    else:
-        rows.sort(key=lambda row: (-row[1], *_name_key(row[0])))
-    page = rows[offset:offset + limit]
-    limiter = asyncio.Semaphore(DOCUMENT_COUNT_CONCURRENCY)
-
-    async def documents_of(record: EntityRecord) -> tuple[Groups, bool]:
-        async with limiter:
-            per_document = await entities.mentions_per_document(sources[record.id])
-            return per_document, await any_public(documents, per_document)
-
-    checked = await asyncio.gather(*(documents_of(record) for record, _ in page))
-    items = [_list_item(record, mentions, len(per_document.counts))
-             for (record, mentions), (per_document, public) in zip(page, checked) if public]
-    complete = per_entity.complete and all(per_document.complete for per_document, _ in checked)
-    return EntityList(items=items, total=len(rows), offset=offset, limit=limit, complete=complete)
+        return EntityList(items=[], total=0, offset=offset, limit=limit)
+    read = entities.search if selected.words else entities.browse
+    total, records = await asyncio.gather(
+        entities.count_entities(selected), read(selected, offset=offset, limit=limit))
+    return EntityList(items=[EntityItem(**_fields(r)) for r in records], total=total, offset=offset, limit=limit)
 
 
-async def _visible_entity(entities: EntityRepository, entity_id: str | UUID) -> tuple[EntityRecord, list[UUID]]:
-    """The entity ``entity_id`` answers with and the ids whose mentions are its own; "not found"
-    for an unknown entity (also before the schema command) or a malformed id."""
+async def _entity(entities: EntityRepository, entity_id: str | UUID) -> EntityRecord:
+    """The identity; "not found" for an unknown one (also before the schema command) or a malformed id."""
     requested = parse_id(entity_id, "Entity")
-    if not await entities.available():
-        raise _not_found(entity_id)
-    record = (await resolve_entities(entities, [requested])).get(requested)
+    record = (await entities.read_entities([requested])).get(requested) if await entities.available() else None
     if record is None:
-        raise _not_found(entity_id)
-    return record, await answering_with(entities, record)
+        raise NotFoundError(f"Entity with id {entity_id} not found")
+    return record
+
+
+async def _public(documents: DocumentRepository, document_ids: Sequence[UUID]) -> dict[UUID, Document]:
+    """The documents among ``document_ids`` that are public now."""
+    read = await documents.read_many(list(dict.fromkeys(document_ids)))
+    return {i: document for i, document in read.items() if document.public is True}
 
 
 async def read_entity(entities: EntityRepository, documents: DocumentRepository, entity_id: str | UUID
                       ) -> EntityDetail:
-    """The entity, its external ids and a summary of its mentions in public documents."""
-    record, ids = await _visible_entity(entities, entity_id)
-    stats, variants = await asyncio.gather(entities.stats(ids), entities.name_variants(ids))
-    per_document = dict(stats.per_document.counts)
-    sources = await public_in_order(documents, list(per_document), SOURCE_LIMIT, VISIBILITY_SCAN_BATCHES)
-    if stats.mentions == 0 or not (sources or await any_public(documents, stats.per_document)):
-        raise _not_found(entity_id)
+    """The identity, statistics of its mentions and the public documents that mention it most."""
+    record = await _entity(entities, entity_id)
+    stats, variants, sources = await asyncio.gather(
+        entities.stats(record.id), entities.name_variants(record.id), entities.visible_documents(record.id))
+    candidates = sources.counts[:SOURCE_CANDIDATES]
+    public = await _public(documents, [document_id for document_id, _ in candidates])
+    top = [EntitySource(document_id=d, title=public[d].title, library=public[d].library,
+                        year_issued=public[d].yearIssued, mention_count=n) for d, n in candidates if d in public]
     return EntityDetail(
-        id=record.id, type=record.type, name=record.name, aliases=list(record.aliases),
-        wikidata_id=record.wikidata_id, nkcr_id=record.nkcr_id, peoplegator_id=record.peoplegator_id,
-        attributes=record.attributes, status=record.status, merged_ids=ids[1:],
-        mention_count=stats.mentions, document_count=stats.documents,
+        **_fields(record), mention_count=stats.mentions, document_count=stats.documents,
         first_year=stats.first_year, last_year=stats.last_year,
         name_variants=[NameVariant(text=str(text), count=n) for text, n in variants.counts[:VARIANT_LIMIT]],
-        top_sources=[_source(document, per_document[document.id]) for document in sources],
-        complete=stats.complete and variants.complete)
-
-
-def _source(document: Document, mentions: int) -> EntitySource:
-    return EntitySource(document_id=document.id, title=document.title, library=document.library,
-                        year_issued=document.yearIssued, mention_count=mentions)
+        top_sources=top[:SOURCE_LIMIT], complete=stats.complete and variants.complete and sources.complete)
 
 
 async def entity_mentions(entities: EntityRepository, documents: DocumentRepository, entity_id: str | UUID,
                           order: MentionOrder, offset: int, limit: int) -> MentionPage:
-    """A page of the entity's mentions in public documents, by date, with their documents."""
-    record, ids = await _visible_entity(entities, entity_id)
-    total, mentions = await asyncio.gather(
-        entities.count(ids), entities.entity_mentions(ids, ascending=order == "year_asc", offset=offset, limit=limit))
-    public = {d.id: d for d in await public_in_order(documents, [m.document_id for m in mentions], len(mentions))}
-    if not public:  # nothing to show on this page: is any counted document public now?
-        per_document = await entities.mentions_per_document(ids)
-        if total == 0 or not await any_public(documents, per_document):
-            raise _not_found(entity_id)
-    answers = dict.fromkeys(ids, record)
-    items = [_item(m, answers, public[m.document_id]) for m in mentions if m.document_id in public]
+    """A page of the identity's mentions in public documents, by date, with their documents."""
+    check_window(offset, limit)
+    record = await _entity(entities, entity_id)
+    total, mentions = await entities.entity_mentions(
+        record.id, ascending=order == "year_asc", offset=offset, limit=limit)
+    public = await _public(documents, [m.document_id for m in mentions])
+    items = [_item(m, {record.id: record}, public[m.document_id]) for m in mentions if m.document_id in public]
     return MentionPage(items=items, total=total, offset=offset, limit=limit)
 
 
@@ -229,27 +129,23 @@ async def document_mentions(entities: EntityRepository, documents: DocumentRepos
                             ) -> MentionPage:
     """A page of a public document's mentions (linked or not) by position; "not found" for a
     document that is not public or does not exist."""
+    check_window(offset, limit)
     doc = await readable_document(documents, collections, None, document_id)
     if not await entities.available():
         return MentionPage(items=[], total=0, offset=offset, limit=limit)
     total, mentions = await entities.document_mentions(doc, offset=offset, limit=limit)
-    answers = await resolve_entities(entities, [m.entity_id for m in mentions
-                                                if m.entity_id is not None and m.link_state in LINKED_STATES])
-    items = [_item(m, answers, None) for m in mentions]
-    return MentionPage(items=items, total=total, offset=offset, limit=limit)
+    linked = await entities.read_entities([m.entity_id for m in mentions if m.entity_id is not None])
+    return MentionPage(items=[_item(m, linked, None) for m in mentions], total=total, offset=offset, limit=limit)
 
 
-def _item(mention: MentionRecord, answers: dict[UUID, EntityRecord], document: Document | None) -> MentionItem:
-    entity = None
-    if mention.entity_id is not None and mention.link_state in LINKED_STATES:
-        record = answers.get(mention.entity_id)
-        if record is not None:
-            entity = EntityRef(id=record.id, name=record.name, type=record.type)
+def _item(mention: MentionRecord, linked: dict[UUID, EntityRecord], document: Document | None) -> MentionItem:
+    record = linked.get(mention.entity_id) if mention.entity_id is not None else None
     return MentionItem(
-        id=mention.id, entity=entity, entity_type=mention.entity_type, document_id=mention.document_id,
-        chunk_id=mention.chunk_id, start=mention.start, end=mention.end, doc_start=mention.doc_start,
-        doc_end=mention.doc_end, text=mention.text, left_context=mention.left_context,
-        right_context=mention.right_context, year_issued=mention.year_issued, link_state=mention.link_state,
-        confidence=mention.confidence, origin=mention.origin,
+        id=mention.id, entity=EntityRef(id=record.id, name=record.name, type=record.type) if record else None,
+        entity_type=mention.entity_type, document_id=mention.document_id, chunk_id=mention.chunk_id,
+        start=mention.start, end=mention.end, document_start_char=mention.document_start_char,
+        document_end_char=mention.document_end_char, document_start_word=mention.document_start_word,
+        document_end_word=mention.document_end_word, text=mention.text, left_context=mention.left_context,
+        right_context=mention.right_context, year_issued=mention.year_issued, confidence=mention.confidence,
         document=MentionDocument(id=document.id, title=document.title, library=document.library,
                                  year_issued=document.yearIssued) if document else None)

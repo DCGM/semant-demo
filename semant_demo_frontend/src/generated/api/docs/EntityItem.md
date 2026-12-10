@@ -1,6 +1,7 @@
 
-# EntityListItem
+# EntityItem
 
+An identity: what its source says about it. Any field but ``id`` may be missing.
 
 ## Properties
 
@@ -10,16 +11,17 @@ Name | Type
 `type` | string
 `name` | string
 `aliases` | Array&lt;string&gt;
+`description` | string
+`birthYear` | number
+`deathYear` | number
 `wikidataId` | string
 `nkcrId` | string
 `peoplegatorId` | string
-`mentionCount` | number
-`documentCount` | number
 
 ## Example
 
 ```typescript
-import type { EntityListItem } from ''
+import type { EntityItem } from ''
 
 // TODO: Update the object below with actual values
 const example = {
@@ -27,12 +29,13 @@ const example = {
   "type": null,
   "name": null,
   "aliases": null,
+  "description": null,
+  "birthYear": null,
+  "deathYear": null,
   "wikidataId": null,
   "nkcrId": null,
   "peoplegatorId": null,
-  "mentionCount": null,
-  "documentCount": null,
-} satisfies EntityListItem
+} satisfies EntityItem
 
 console.log(example)
 
@@ -41,7 +44,7 @@ const exampleJSON: string = JSON.stringify(example)
 console.log(exampleJSON)
 
 // Parse the JSON string back to an object
-const exampleParsed = JSON.parse(exampleJSON) as EntityListItem
+const exampleParsed = JSON.parse(exampleJSON) as EntityItem
 console.log(exampleParsed)
 ```
 

@@ -81,13 +81,25 @@ export interface MentionItem {
      * @type {number}
      * @memberof MentionItem
      */
-    docStart?: number | null;
+    documentStartChar?: number | null;
     /**
      * 
      * @type {number}
      * @memberof MentionItem
      */
-    docEnd?: number | null;
+    documentEndChar?: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof MentionItem
+     */
+    documentStartWord?: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof MentionItem
+     */
+    documentEndWord?: number | null;
     /**
      * 
      * @type {string}
@@ -114,22 +126,10 @@ export interface MentionItem {
     yearIssued?: number | null;
     /**
      * 
-     * @type {string}
-     * @memberof MentionItem
-     */
-    linkState?: string | null;
-    /**
-     * 
      * @type {number}
      * @memberof MentionItem
      */
     confidence?: number | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof MentionItem
-     */
-    origin?: string | null;
     /**
      * 
      * @type {MentionDocument}
@@ -170,15 +170,15 @@ export function MentionItemFromJSONTyped(json: any, ignoreDiscriminator: boolean
         'chunkId': json['chunk_id'],
         'start': json['start'],
         'end': json['end'],
-        'docStart': json['doc_start'] == null ? undefined : json['doc_start'],
-        'docEnd': json['doc_end'] == null ? undefined : json['doc_end'],
+        'documentStartChar': json['document_start_char'] == null ? undefined : json['document_start_char'],
+        'documentEndChar': json['document_end_char'] == null ? undefined : json['document_end_char'],
+        'documentStartWord': json['document_start_word'] == null ? undefined : json['document_start_word'],
+        'documentEndWord': json['document_end_word'] == null ? undefined : json['document_end_word'],
         'text': json['text'],
         'leftContext': json['left_context'],
         'rightContext': json['right_context'],
         'yearIssued': json['year_issued'] == null ? undefined : json['year_issued'],
-        'linkState': json['link_state'] == null ? undefined : json['link_state'],
         'confidence': json['confidence'] == null ? undefined : json['confidence'],
-        'origin': json['origin'] == null ? undefined : json['origin'],
         'document': json['document'] == null ? undefined : MentionDocumentFromJSON(json['document']),
     };
 }
@@ -201,15 +201,15 @@ export function MentionItemToJSONTyped(value?: MentionItem | null, ignoreDiscrim
         'chunk_id': value['chunkId'],
         'start': value['start'],
         'end': value['end'],
-        'doc_start': value['docStart'],
-        'doc_end': value['docEnd'],
+        'document_start_char': value['documentStartChar'],
+        'document_end_char': value['documentEndChar'],
+        'document_start_word': value['documentStartWord'],
+        'document_end_word': value['documentEndWord'],
         'text': value['text'],
         'left_context': value['leftContext'],
         'right_context': value['rightContext'],
         'year_issued': value['yearIssued'],
-        'link_state': value['linkState'],
         'confidence': value['confidence'],
-        'origin': value['origin'],
         'document': MentionDocumentToJSON(value['document']),
     };
 }

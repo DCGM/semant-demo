@@ -2528,7 +2528,7 @@ No authorization required
 
 Entity Mentions
 
-The entity\&#39;s mentions with their document, date and context, by the document\&#39;s year. 404 as for the entity.
+The identity\&#39;s mentions in public documents with their document, date and context, by the document\&#39;s year; empty when there are none. 404 for an unknown identity.
 
 ### Example
 
@@ -4656,11 +4656,11 @@ example().catch(console.error);
 
 ## listEntitiesApiEntitiesGet
 
-> EntityList listEntitiesApiEntitiesGet(type, sort, limit, offset)
+> EntityList listEntitiesApiEntitiesGet(q, type, birthYearMin, birthYearMax, deathYearMin, deathYearMax, limit, offset)
 
 List Entities
 
-Entities with their mention and document counts, by mentions (most first) or by name. Lists only entities with a mention in a public document; counts cover those mentions only.
+Identities, also those without mentions, by name. With &#x60;&#x60;q&#x60;&#x60;, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
 
 ### Example
 
@@ -4676,10 +4676,18 @@ async function example() {
   const api = new DefaultApi();
 
   const body = {
+    // string | words of the name, an alias or the description (optional)
+    q: q_example,
     // string | e.g. person; all types without it (optional)
     type: type_example,
-    // 'mentions' | 'name' (optional)
-    sort: sort_example,
+    // number (optional)
+    birthYearMin: 56,
+    // number (optional)
+    birthYearMax: 56,
+    // number (optional)
+    deathYearMin: 56,
+    // number (optional)
+    deathYearMax: 56,
     // number (optional)
     limit: 56,
     // number (optional)
@@ -4703,8 +4711,12 @@ example().catch(console.error);
 
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
+| **q** | `string` | words of the name, an alias or the description | [Optional] [Defaults to `&#39;&#39;`] |
 | **type** | `string` | e.g. person; all types without it | [Optional] [Defaults to `undefined`] |
-| **sort** | `mentions`, `name` |  | [Optional] [Defaults to `&#39;mentions&#39;`] [Enum: mentions, name] |
+| **birthYearMin** | `number` |  | [Optional] [Defaults to `undefined`] |
+| **birthYearMax** | `number` |  | [Optional] [Defaults to `undefined`] |
+| **deathYearMin** | `number` |  | [Optional] [Defaults to `undefined`] |
+| **deathYearMax** | `number` |  | [Optional] [Defaults to `undefined`] |
 | **limit** | `number` |  | [Optional] [Defaults to `50`] |
 | **offset** | `number` |  | [Optional] [Defaults to `0`] |
 
@@ -5576,7 +5588,7 @@ example().catch(console.error);
 
 Read Entity
 
-The entity, its external ids and a summary of its mentions: counts, first and last year, name variants and the documents with most mentions. A merged id answers with the entity it was merged into. 404 for an unknown entity or one without a mention in a public document.
+The identity and a summary of its mentions: counts, first and last year and name variants over all documents, and the public documents with most mentions. 404 for an unknown identity.
 
 ### Example
 
