@@ -694,6 +694,33 @@ python -m semant_demo.maintenance.classification_provenance_schema --apply --con
 - Run it once before the first chunk import into a store: `chunk_ingest` refuses a store without
   the property.
 
+## Entity and mention collections (`entity_schema`, #944)
+
+Creates the corpus-wide `Entity` and `Mention` collections
+([DATABASE.md](DATABASE.md#collections-entity-and-mention-944)) in an existing store. Additive
+only: it creates whichever of the two is missing, empty, and changes no other collection,
+property or object, so it needs no backup. Until it has run, the application starts normally
+and the entity endpoints answer as for a store without entities (startup logs a warning).
+
+```bash
+python -m semant_demo.maintenance.entity_schema           # read-only check
+python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:PORT
+```
+
+- Repeatable: applying again creates nothing. An existing collection is refused before anything is
+  created when it lacks one of the properties, declares one differently (type, tokenization,
+  indexes, text analysis), is multi-tenant or has a vectorizer module; it needs a separate,
+  reviewed migration.
+- A development store that got the collections from a draft of #988 (with `mergedInto` or
+  `linkState`) is refused too. Nothing has filled them yet, so check that they are empty, delete the
+  two and apply again.
+- Exit code 0 when both collections exist as expected, 1 when the check finds one missing, 2
+  when refused.
+- Rollback: delete the two collections (nothing else depends on them), then restart the
+  application: it keeps them as present once it has seen them.
+- New test stores create them with the rest of the schema (`tests/weaviate_store.py`); the legacy
+  `weaviate_utils/build_db/create_schema.py` does not and points here.
+
 ## Stored named vectors on chunks (`chunk_have_vector`, #805)
 
 `Chunks.haveVector` (`text[]`, `field` tokenization, filterable, not searchable) lists the named

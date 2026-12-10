@@ -42,6 +42,7 @@ each guide says what it covers in its first paragraph.
 
 | I want to… | Read |
 |---|---|
+| Learn to use the application | [User manual](docs/user/getting-started.md): finding sources, collections, annotation, AI assistance and three research cookbooks; also available in **Help** |
 | Understand the application and its research workflows | [Concepts](docs/CONCEPTS.md): source material, collections, annotations and how researchers work with them |
 | Understand why the project exists and where it is going | [Vision](docs/VISION.md); the proposed [collection annotation and analysis workspace](docs/COLLECTION_ANNOTATION_WORKSPACE_VISION.md) |
 | Run the application locally or run the tests | [Local development](docs/DEVELOPMENT.md#1-quick-start-the-seeded-local-application): prerequisites, `make setup`, the seeded application (`make dev-up`); no project data, GPU or credentials needed |

@@ -62,6 +62,8 @@ export function usePassageSearch () {
   const guard = createContextGuard()
   let abort: AbortController | null = null
   let lastId = 0
+  /** The running Load more, so a second request waits for it instead of reading the same page. */
+  let pendingMore: Promise<void> | null = null
 
   function start (): { isCurrent: () => boolean, signal: AbortSignal } {
     abort?.abort()
@@ -74,6 +76,7 @@ export function usePassageSearch () {
   async function search (query: PassageQuery): Promise<PassageResults | null> {
     guard.enter()
     const { isCurrent, signal } = start()
+    pendingMore = null
     results.value = null
     error.value = null
     loadMoreError.value = null
@@ -117,12 +120,22 @@ export function usePassageSearch () {
   }
 
   /**
-   * Reads the next ranked ids of the current search; nothing without more or while loading.
+   * Reads the next ranked ids of the current search; nothing without more or while a search runs.
+   * While a Load more runs, resolves when it ends instead of reading the same page again.
    * The server applies the search's collection and criteria again, so it may leave some out.
    */
-  async function loadMore (): Promise<void> {
+  function loadMore (): Promise<void> {
+    if (pendingMore) return pendingMore
+    const running = readMore().finally(() => {
+      if (pendingMore === running) pendingMore = null
+    })
+    pendingMore = running
+    return running
+  }
+
+  async function readMore (): Promise<void> {
     const current = results.value
-    if (!current || !hasMorePassages(current) || loading.value || loadingMore.value) return
+    if (!current || !hasMorePassages(current) || loading.value) return
     const ids = current.rankedIds.slice(current.readCount, current.readCount + MORE_PASSAGE_PAGE)
     const { isCurrent, signal } = start()
     loadingMore.value = true
@@ -155,10 +168,30 @@ export function usePassageSearch () {
     }
   }
 
+  /**
+   * Loads the current search's results up to and including a ranked id, a Load more page at a
+   * time (#1021: a chat citation of a result not loaded yet). Resolves true when its rank is
+   * loaded (the passage itself may be gone since the search); false when it is not ranked, a
+   * load failed (`loadMoreError` says why), another search replaced this one, or `wanted`
+   * says it is no longer wanted (checked before each page; a page being read still ends).
+   */
+  async function loadUpTo (chunkId: string, wanted: () => boolean = () => true): Promise<boolean> {
+    const current = results.value
+    const rank = current?.rankedIds.indexOf(chunkId) ?? -1
+    if (!current || rank < 0) return false
+    while (results.value?.id === current.id && results.value.readCount <= rank) {
+      if (loading.value || !wanted()) return false
+      await loadMore()
+      if (loadMoreError.value) return false
+    }
+    return results.value?.id === current.id
+  }
+
   /** Stops a running search and forgets the results. */
   function cancel () {
     abort?.abort()
     abort = null
+    pendingMore = null
     guard.enter()
     results.value = null
     error.value = null
@@ -167,7 +200,7 @@ export function usePassageSearch () {
     loadingMore.value = false
   }
 
-  return { results, loading, loadingMore, error, loadMoreError, search, loadMore, cancel }
+  return { results, loading, loadingMore, error, loadMoreError, search, loadMore, loadUpTo, cancel }
 }
 
 /**

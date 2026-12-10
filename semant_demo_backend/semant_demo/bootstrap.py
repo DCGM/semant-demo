@@ -27,6 +27,7 @@ from semant_demo.adapters.tts.openrouter import OpenRouterSpeech
 from semant_demo.adapters.topicer.client import TopicerClient
 from semant_demo.adapters.weaviate.analytics import CorpusAnalyticsRepository
 from semant_demo.adapters.weaviate.client import connect_weaviate
+from semant_demo.adapters.weaviate.entities import EntityRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.adapters.weaviate.documents import DocumentRepository, missing_position_properties
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
@@ -53,6 +54,21 @@ logger = logging.getLogger(__name__)
 WeaviateConnector = Callable[[Config], Awaitable[WeaviateAsyncClient]]
 
 
+async def detect_entity_store(entities: EntityRepository) -> None:
+    """Log whether the entity store of #944 exists; never creates it. Until it does, the
+    entity endpoints answer as for a store without entities."""
+    try:
+        available = await entities.available()
+    except Exception as e:
+        logger.warning("Could not check the entity collections: %s", type(e).__name__)
+        return
+    if not available:
+        logger.warning("The collections %s and %s do not both exist: the entity endpoints answer as for a store "
+                       "without entities until python -m semant_demo.maintenance.entity_schema creates them "
+                       "(docs/DATA_MAINTENANCE.md).", entities.names.entity_collection_name,
+                       entities.names.mention_collection_name)
+
+
 @dataclass
 class WeaviateRepositories:
     """Repositories sharing the application's one Weaviate client."""
@@ -64,6 +80,8 @@ class WeaviateRepositories:
     spans: SpanRepository
     """Annotation spans, one tenant per user collection (#327); its known-tenant cache is per application."""
     analytics: CorpusAnalyticsRepository
+    entities: EntityRepository
+    """Entities and located mentions (#944); reads as empty until the schema command created them."""
 
     @classmethod
     def create(cls, client: WeaviateAsyncClient, config: Config) -> "WeaviateRepositories":
@@ -77,6 +95,7 @@ class WeaviateRepositories:
             search=ChunkSearchRepository(client, names),
             spans=spans,
             analytics=CorpusAnalyticsRepository(client, names),
+            entities=EntityRepository(client, names),
         )
 
 
@@ -278,6 +297,7 @@ class AppResources:
         except Exception:
             await client.close()
             raise
+        await detect_entity_store(self.weaviate.entities)
         name = self.config.collectionNames.annotation_collection_name
         try:
             exists = await client.collections.exists(name)

@@ -68,14 +68,32 @@ Pages link to Help through `HELP_TOPICS` in `helpLinks.ts` (article id and optio
 
 An image is named, not a file path: `![What the image shows](image:search-results)`. The
 reference is the declaration: its id (lowercase words joined by `-`) names the image, its text is
-the required alt text, which should say what the reader needs from the image. The image files are generated from tracked capture scenarios and packaged with the
-build (#877) as `help/images/<id>.png`; they are not committed. The checks below validate the
-names and alt text without the files; final packaging checks that every declared image exists.
+the required alt text, which should say what the reader needs from the image. Add images only
+where they clarify a task.
+
+The image files are not committed (#877). Each id has a capture scenario in
+[`semant_demo_frontend/test/manual/screenshots.spec.ts`](../../semant_demo_frontend/test/manual/screenshots.spec.ts):
+it opens the seeded synthetic instance (fake AI providers) at a fixed 1000×800 window and
+returns where the image ends. Every deployment captures the referenced images for the commit
+it deploys and packages them as `help/images/<id>.png`; the image build fails when one is
+missing, changed or captured for another commit, and never falls back to older images. A
+scenario must leave the seeded data as it found it, and describe what the article says.
+
+To add an image, reference it in an article, add its scenario and look at the result:
+
+```sh
+make manual-images            # fresh seeded instance (Docker), as deployment does
+make e2e-dev-manual-images    # or against the running fast loop (make e2e-dev-start)
+```
+
+Both write `semant_demo_frontend/public/help/images/` (ignored by Git), which `make dev-frontend`
+and local builds show in Help. They are for developing scenarios, not a deployment step.
 
 ## Checks
 
 ```sh
-make check-manual   # the Help contract: front matter, titles, ids, order, links, sections, image names
+make check-manual   # the Help contract: front matter, titles, ids, order, links, sections, image names,
+                    # and the screenshot bundle checks of packaging
 make check-docs     # relative links and #fragments of all Markdown, this directory included
 ```
 

@@ -1,6 +1,10 @@
 <template>
-  <q-card flat bordered class="attribute-distribution" :data-testid="`statistics-attribute-${attribute.id}`">
-    <q-card-section class="attribute-distribution__head">
+  <q-card flat :bordered="!full" class="attribute-distribution" :class="{ 'attribute-distribution--full': full }" :data-testid="`statistics-attribute-${attribute.id}`">
+    <q-card-section v-if="full" class="attribute-distribution__full-note q-pa-none">
+      Confirmed annotations whose tag the attribute applies to; shares are of those annotations.
+      <template v-if="multiValued">An annotation with several values counts under each, so values can add up to more than the annotations.</template>
+    </q-card-section>
+    <q-card-section v-else class="attribute-distribution__head">
       <h3 class="attribute-distribution__title">{{ attribute.name }}</h3>
       <q-icon name="info_outline" size="16px" class="attribute-distribution__info" tabindex="0" aria-label="How values are counted">
         <q-tooltip max-width="320px">
@@ -9,7 +13,7 @@
         </q-tooltip>
       </q-icon>
     </q-card-section>
-    <q-card-section class="q-pt-none">
+    <q-card-section :class="full ? 'q-px-none' : 'q-pt-none'">
       <p v-if="!distribution" class="attribute-distribution__note" data-testid="statistics-attribute-unavailable">
         Not available for this query.
       </p>
@@ -35,14 +39,20 @@
             :test-id="`statistics-attribute-${attribute.id}-values`"
             @drill="change => emit('drill', change)"
           />
-          <q-btn
-            v-if="hidden > 0 || expanded"
-            flat dense no-caps color="primary" class="attribute-distribution__all"
-            :icon-right="expanded ? 'expand_less' : 'chevron_right'"
-            :label="expanded ? 'Fewer values' : `All ${valueRows} values`"
-            :data-testid="`statistics-attribute-${attribute.id}-all`"
-            @click="expanded = !expanded"
-          />
+          <div v-if="!full && (hidden > 0 || expanded || breakdown)" class="attribute-distribution__actions">
+            <q-btn
+              v-if="hidden > 0 || expanded"
+              flat dense no-caps color="primary" class="attribute-distribution__all"
+              :icon-right="expanded ? 'expand_less' : 'chevron_right'"
+              :label="expanded ? 'Fewer values' : `All ${valueRows} values`"
+              :data-testid="`statistics-attribute-${attribute.id}-all`"
+              @click="expanded = !expanded"
+            />
+            <BreakdownMenu
+              v-if="breakdown" :dimension="attributeFacetName(attribute.id)" :attributes="attributes ?? [attribute]"
+              @select="by => emit('breakdown', by)"
+            />
+          </div>
         </template>
         <q-checkbox
           v-if="retained > 0"
@@ -73,7 +83,8 @@ import { computed, ref, watch } from 'vue'
 import { QBtn, QCard, QCardSection, QCheckbox, QIcon, QTooltip } from 'quasar'
 import { Cardinality, type Attribute, type Facet } from 'src/generated/api'
 import DistributionTable from './DistributionTable.vue'
-import { CARD_ROWS, attributeDistribution, formatCount, type AttributeDistribution } from './statistics'
+import BreakdownMenu from './BreakdownMenu.vue'
+import { CARD_ROWS, attributeDistribution, attributeFacetName, formatCount, type AttributeDistribution } from './statistics'
 import type { ConcordanceFilters } from '../concordance/concordanceStore'
 
 const props = defineProps<{
@@ -82,8 +93,13 @@ const props = defineProps<{
   facet: Facet | null
   filters: ConcordanceFilters
   drillable: boolean
+  /** Offer *Break down* by a second dimension (#820). */
+  breakdown?: boolean
+  attributes?: Attribute[]
+  /** Shown as a distribution's detail: every value, without the card's own actions. */
+  full?: boolean
 }>()
-const emit = defineEmits<{ drill: [change: Partial<ConcordanceFilters>] }>()
+const emit = defineEmits<{ drill: [change: Partial<ConcordanceFilters>], breakdown: [by: string] }>()
 
 const includeRetained = ref(false)
 const distribution = computed<AttributeDistribution | null>(() =>
@@ -97,7 +113,7 @@ const shown = computed(() => {
   const rows = distribution.value?.rows ?? []
   const values = rows.filter(r => r.kind === 'value')
   const missing = rows.filter(r => r.kind === 'missing')
-  return [...(expanded.value ? values : values.slice(0, CARD_ROWS)), ...missing]
+  return [...(expanded.value || props.full ? values : values.slice(0, CARD_ROWS)), ...missing]
 })
 const hidden = computed(() => valueRows.value - Math.min(valueRows.value, CARD_ROWS))
 </script>
@@ -133,6 +149,22 @@ const hidden = computed(() => valueRows.value - Math.min(valueRows.value, CARD_R
   display: flex;
   margin-top: 6px;
   font-size: 0.8rem;
+}
+
+.attribute-distribution--full {
+  background: transparent;
+  --label-width: 28rem;
+}
+
+.attribute-distribution__full-note {
+  color: #4a5568;
+  font-size: 0.85rem;
+}
+
+.attribute-distribution__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 
 .attribute-distribution__all {

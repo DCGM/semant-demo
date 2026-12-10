@@ -11,7 +11,7 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import yaml
@@ -260,12 +260,13 @@ async def test_a_streamed_span_chat_reply_is_settled_before_it_ends(ai):
     assert (status["principal"], status["reserved_usd"]) == ("account", 0) and status["charged_usd"] > 0
 
 
-def summary_stores(user_id: str):
+def summary_stores(user_id: str | None, public: bool = False):
+    """``user_id``'s collection with a two-chunk document; with ``public`` the document is also public (#1022)."""
     class Collections(documents.FakeCollections):
         async def read_access_record(self, collection_id):
-            return (UUID(user_id), set()) if collection_id == documents.COLLECTION else None
+            return (UUID(user_id), set()) if user_id and collection_id == documents.COLLECTION else None
 
-    return Collections(), documents.FakeDocuments([documents.chunk(0), documents.chunk(1)])
+    return Collections(), documents.FakeDocuments([documents.chunk(0), documents.chunk(1)], public=public)
 
 
 async def test_a_document_summary_streams_as_its_own_operation_admitted_after_authorization(ai):
@@ -329,6 +330,52 @@ async def test_document_chat_streams_an_answer_admitted_after_authorization_and_
     # The answer and the exhausting operation; the denied requests reserved nothing.
     assert ai.rows("SELECT feature FROM llm_quota_operation ORDER BY started_at") == [("context_chat",), ("test",)]
     assert ai.rows("SELECT status FROM llm_quota_operation WHERE feature = 'context_chat'") == [("settled",)]
+
+
+async def test_public_document_chat_streams_for_a_guest_and_refuses_what_is_not_public(ai):
+    """#1022: the public document view's chat; anyone may ask about a public document under the daily
+    AI allowance, a document that is not public is 404 before any model call, and there are no
+    annotations to ask about."""
+    collections, chunks = summary_stores(None, public=True)
+    ai.app.dependency_overrides[get_user_collections] = lambda: collections
+    ai.app.dependency_overrides[get_documents] = lambda: chunks
+    path, body = f"/api/documents/{documents.DOCUMENT}/chat", {"question": "Kdo psal kroniku?", "history": []}
+    guest = await ai.guest()
+
+    answered = await ai.client.post(path, json=body)
+    summarized = await ai.client.post(path, json={"summarize": "short"})
+    hidden = await ai.client.post(f"/api/documents/{documents.OUTSIDE_DOCUMENT}/chat", json=body)
+    annotation = await ai.client.post(path, json={**body, "focus": {"kind": "annotation", "span_id": str(uuid4())}})
+    await ai.exhaust(guest)
+    refused = await ai.client.post(path, json=body)
+
+    assert answered.status_code == 200, answered.text
+    events = [json.loads(line) for line in answered.text.splitlines()]
+    assert "".join(e["text"] for e in events if e["event"] == "delta") == "Fake summary of 2 passage(s); last [doc2]."
+    assert [(s["citation"], s["chunk_id"]) for s in events[-2]["sources"]] == [(2, str(chunks._chunks[1].id))]
+    assert events[-1] == {"event": "end", "coverage": "all", "used_chunks": 2, "total_chunks": 2, "retrieval": None,
+                          "focus": None, "facts": [], "strategy": None}
+    assert summarized.status_code == 200, summarized.text
+    assert (hidden.status_code, annotation.status_code) == (404, 400)
+    assert_refused(refused, "guest")
+    assert len(ai.provider.paths) == 2
+    assert ai.rows("SELECT feature, status FROM llm_quota_operation WHERE feature != 'test' ORDER BY started_at") \
+        == [("context_chat", "settled"), ("document_summary", "settled")]
+
+
+async def test_a_document_that_is_not_public_has_no_public_chat_even_for_a_collection_member(ai):
+    # A restricted document is read only through its collection (#279), so the public route is 404 for its members too.
+    account, headers = await ai.account()
+    collections, chunks = summary_stores(account.id)
+    ai.app.dependency_overrides[get_user_collections] = lambda: collections
+    ai.app.dependency_overrides[get_documents] = lambda: chunks
+
+    for body in ({"question": "Kdo psal kroniku?"}, {"summarize": "short"}, {"question": "Kdo?", "strategy": "agent"}):
+        response = await ai.client.post(f"/api/documents/{documents.DOCUMENT}/chat", json=body, headers=headers)
+        assert response.status_code == 404, response.text
+
+    assert chunks.reads == [] and ai.provider.paths == []
+    assert ai.rows("SELECT count(*) FROM llm_quota_operation") == [(0,)]
 
 
 def collection_stores(user_id: str):
@@ -422,7 +469,7 @@ async def post_and_leave(app, path: str, body: dict, headers: dict, *, spec_vers
 
 
 async def chat_request(ai, route: str) -> tuple[str, dict, dict]:
-    """Path, body and headers of a span, document, search or collection chat request of a new account."""
+    """Path, body and headers of a span, document (also public), search or collection chat request of a new account."""
     account, headers = await ai.account()
     if route == "search_chat":
         hits = [hit("Jan Novák byl kronikář."), hit("Obec měla školu.")]
@@ -435,6 +482,11 @@ async def chat_request(ai, route: str) -> tuple[str, dict, dict]:
         ai.app.dependency_overrides[get_user_collections] = lambda: collections
         ai.app.dependency_overrides[get_search_backends] = lambda: backends
         return f"/api/user_collections/{documents.COLLECTION}/chat", {"question": "O čem to je?"}, headers
+    if route == "public_document_chat":
+        collections, chunks = summary_stores(account.id, public=True)
+        ai.app.dependency_overrides[get_user_collections] = lambda: collections
+        ai.app.dependency_overrides[get_documents] = lambda: chunks
+        return f"/api/documents/{documents.DOCUMENT}/chat", {"question": "Kdo psal kroniku?", "history": []}, headers
     if route == "span_chat":
         store = span_store(account.id)
         ai.app.dependency_overrides[get_annotation_store] = lambda: store
@@ -449,8 +501,8 @@ async def chat_request(ai, route: str) -> tuple[str, dict, dict]:
 ASGI_SPECS = pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 # The route and the feature of its operation.
 CHATS = pytest.mark.parametrize(("route", "feature"), [
-    ("span_chat", "span_chat"), ("document_chat", "context_chat"), ("search_chat", "context_chat"),
-    ("collection_chat", "context_chat")])
+    ("span_chat", "span_chat"), ("document_chat", "context_chat"), ("public_document_chat", "context_chat"),
+    ("search_chat", "context_chat"), ("collection_chat", "context_chat")])
 
 
 @ASGI_SPECS
@@ -485,7 +537,8 @@ async def test_a_chat_left_mid_stream_closes_the_provider_stream_and_settles(ai,
     assert status["reserved_usd"] == 0 and status["charged_usd"] > 0
 
 
-SCOPED_CHATS = pytest.mark.parametrize("route", ["document_chat", "search_chat", "collection_chat"])
+SCOPED_CHATS = pytest.mark.parametrize("route", ["document_chat", "public_document_chat", "search_chat",
+                                                 "collection_chat"])
 
 
 @SCOPED_CHATS
@@ -502,7 +555,8 @@ async def test_a_chosen_strategy_answers_in_the_chat_as_a_rag_operation(ai, rout
     assert (end["event"], end["strategy"], end["coverage"], end["retrieval"]) \
         == ("end", "agent", "retrieved", "search"), events
     # The scope's size: the document's two chunks, the two results, the collection's five chunks.
-    assert end["total_chunks"] == {"document_chat": 2, "search_chat": 2, "collection_chat": 5}[route]
+    assert end["total_chunks"] == {"document_chat": 2, "public_document_chat": 2, "search_chat": 2,
+                                   "collection_chat": 5}[route]
     assert ai.rows("SELECT feature, status FROM llm_quota_operation") == [("rag", "settled")]
     assert len(ai.provider.paths) >= 2
 
@@ -622,7 +676,8 @@ def test_ai_routes_declare_the_429_and_search_does_not(openapi_schema):
     for path in ("/api/rag/chat", "/api/rag/explain", "/api/question",
                  "/api/ai/discuss_span", "/api/ai/suggest_spans/thorough", "/api/ai/suggest_spans/optimized",
                  "/api/ai/suggest_spans/selection",
-                 "/api/user_collections/{collection_id}/documents/{document_id}/chat", "/api/search/chat"):
+                 "/api/user_collections/{collection_id}/documents/{document_id}/chat",
+                 "/api/documents/{document_id}/chat", "/api/search/chat"):
         refused = paths[path]["post"]["responses"]["429"]
         assert refused["content"]["application/json"]["schema"]["$ref"].endswith("/QuotaExhaustedResponse")
         assert "Retry-After" in refused["headers"]

@@ -30,10 +30,13 @@ const statistics = {
 describe('the statistics view of the annotations page', () => {
   const originalFetch = globalThis.fetch
   let requests: { path: string, method: string, body: Record<string, unknown> | undefined }[]
+  /** While set, a cross-tabulation is answered only once it resolves (a read in flight). */
+  let crosstabGate: Promise<void> | null
 
   beforeEach(() => {
     setActivePinia(createPinia())
     requests = []
+    crosstabGate = null
     globalThis.fetch = vi.fn(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const path = new URL(String(input)).pathname
       const method = init?.method ?? 'GET'
@@ -42,6 +45,20 @@ describe('the statistics view of the annotations page', () => {
       if (path.endsWith('/annotations/facets')) {
         const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
         return json(body.self_exclusion === false ? statistics : { population: 'filtered', self_exclusion: true, facets: [] })
+      }
+      if (path.endsWith('/annotations/crosstab')) {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
+        if (crosstabGate) await crosstabGate
+        if (body.columns === 'library') {
+          return new Response(JSON.stringify({ detail: 'The annotations are in more than 10000 documents; narrow the query.' }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } })
+        }
+        return json({
+          rows: { facet: 'tag', values: [{ value: 't1', count: 3 }, { value: 't2', count: 1 }], missing: 0 },
+          columns: { facet: 'year', values: [{ value: '1912', count: 4 }], missing: 0 },
+          total: 4,
+          cells: [[3, 0], [1, 0], [0, 0]]
+        })
       }
       if (path.endsWith('/annotations/review')) return json({ succeeded: ['a1'], failed: [], versions: { a1: 2 }, previous: {} })
       if (path.endsWith('/annotations/ids')) return json({ ids: [], versions: {} })
@@ -100,6 +117,79 @@ describe('the statistics view of the annotations page', () => {
     expect(router.currentRoute.value.query).toEqual({})
     expect(store.filters).toMatchObject({ tagIds: ['t2'], text: 'Karel', documentFilters: { yearMin: 1900 } })
     expect(wrapper.find('[data-testid="annotation-statistics"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('breaks a distribution down by a second dimension (#820) and lists exactly a cell, other filters kept', async () => {
+    const store = useConcordanceStore()
+    const { wrapper, router } = await mountPage('?view=statistics')
+    await store.setFilters({ text: 'Karel' })
+    await flushPromises()
+    expect(requests.some(r => r.path.endsWith('/annotations/crosstab'))).toBe(false) // nothing until asked
+    await wrapper.get('[data-testid="statistics-breakdown-tag"]').trigger('click')
+    await flushPromises()
+    ;(document.body.querySelector('[data-testid="statistics-breakdown-tag-by-year"]') as HTMLElement).click()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', dimension: 'tag', by: 'year' })
+    const read = requests.filter(r => r.path.endsWith('/annotations/crosstab'))
+    expect(read).toHaveLength(1)
+    expect(read[0]!.body).toMatchObject({ rows: 'tag', columns: 'year', q: 'Karel' })
+    expect(wrapper.get('[data-testid="crosstab-total"]').text()).toBe('4')
+
+    await wrapper.get('[data-testid="statistics-breakdown-swap"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', dimension: 'year', by: 'tag' })
+    expect(requests.filter(r => r.path.endsWith('/annotations/crosstab'))).toHaveLength(1) // transposed, not read again
+    expect(wrapper.get('[data-testid="crosstab-cell-1912-t1"]').text()).toBe('3')
+    await router.push({ query: { view: 'statistics', dimension: 'tag', by: 'year' } })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="crosstab-cell-t1-1912"] button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(store.filters).toMatchObject({ tagIds: ['t1'], text: 'Karel', documentFilters: { yearMin: 1912, yearMax: 1912 } })
+    wrapper.unmount()
+  })
+
+  it('reads a breakdown again on returning to it with swapped dimensions: counts may have changed meanwhile', async () => {
+    const { router } = await mountPage('?view=statistics&dimension=tag&by=year')
+    const reads = () => requests.filter(r => r.path.endsWith('/annotations/crosstab'))
+    expect(reads()).toHaveLength(1)
+    await router.push({ query: {} }) // the list, where a review would change the counts
+    await flushPromises()
+    await router.push({ query: { view: 'statistics', dimension: 'year', by: 'tag' } })
+    await flushPromises()
+    expect(reads()).toHaveLength(2)
+    expect(reads()[1]!.body).toMatchObject({ rows: 'year', columns: 'tag' })
+  })
+
+  it('does not transpose the previous counts while they are being read again after a review', async () => {
+    const { wrapper, router } = await mountPage('?view=statistics&dimension=tag&by=year')
+    const reads = () => requests.filter(r => r.path.endsWith('/annotations/crosstab'))
+    let release: (() => void) | undefined
+    crosstabGate = new Promise(resolve => { release = resolve })
+    useAnnotationSelectionStore().add([['a1', 1]])
+    await flushPromises()
+    await wrapper.get('[data-testid="review-reject"]').trigger('click')
+    await flushPromises()
+    const ok = Array.from(document.body.querySelectorAll('.q-dialog button')).find(b => b.textContent?.includes('Reject'))
+    ;(ok as HTMLButtonElement | undefined)?.click()
+    await flushPromises()
+    expect(reads()).toHaveLength(2) // the refresh, still pending
+    await wrapper.get('[data-testid="statistics-breakdown-swap"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({ dimension: 'year', by: 'tag' })
+    expect(reads()).toHaveLength(3) // read, not the pre-review counts transposed
+    expect(wrapper.find('[data-testid="crosstab-table"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="crosstab-loading"]').text()).toContain('Counting')
+    release?.()
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('shows the server\'s reason when a breakdown is refused', async () => {
+    const { wrapper } = await mountPage('?view=statistics&dimension=tag&by=library')
+    expect(wrapper.get('[data-testid="crosstab-error"]').text()).toContain('more than 10000 documents')
     wrapper.unmount()
   })
 

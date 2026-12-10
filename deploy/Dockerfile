@@ -19,6 +19,8 @@ RUN if [ -n "${COMMIT}" ]; then \
     else \
         git clone --branch "${BRANCH}" --depth 1 "${REPO}" /tmp/repo; \
     fi
+# The commit actually built, which the manual's screenshots must have been captured for (#877).
+RUN git -C /tmp/repo rev-parse HEAD > /tmp/source-commit
 
 
 # The frontend is built from the committed generated API client (src/generated/api), which
@@ -33,8 +35,17 @@ COPY --from=git /tmp/repo/semant_demo_frontend/package.json \
 COPY --from=git /tmp/repo/semant_demo_frontend/test/unit/environment/ ./test/unit/environment/
 RUN npm ci
 COPY --from=git /tmp/repo/ /repo/
+# The user manual's screenshots (#877), captured by CI from the seeded synthetic instance for
+# the commit this deployment builds (ci-cd.yml, manual-images) and handed over in the build
+# context. Refused unless complete for the manual's references, unchanged and captured for the
+# commit built: there is no fallback to older images. Help serves them as help/images/<id>.png.
+COPY manual-images/ /tmp/manual-images/
+COPY --from=git /tmp/source-commit /tmp/source-commit
+RUN node scripts/manualImages.mjs verify /tmp/manual-images "$(cat /tmp/source-commit)" && \
+    mkdir -p public/help && cp -R /tmp/manual-images public/help/images
 ARG BACKEND_URL
-RUN BACKEND_URL=${BACKEND_URL} npx quasar build
+RUN BACKEND_URL=${BACKEND_URL} npx quasar build && \
+    node scripts/manualImages.mjs verify dist/spa/help/images "$(cat /tmp/source-commit)"
 
 
 
