@@ -114,35 +114,9 @@
     <!-- The general right sidebar; the public view is read-only and has no collection tools. The
          document's metadata stays the default panel (the lowest order); AI Chat and Language tools
          open on request. -->
-    <!-- AI Chat (#1022): the document chat of the collection reader, about the whole public document
-         (or, opened through a collection, its passages there). fill: the conversation scrolls. -->
-    <RightSidebarPanel
-      :id="DOCUMENT_SIDEBAR_PANELS.chat"
-      label="AI Chat"
-      icon="forum"
-      :order="2.5"
-      :busy="documentChat.streaming.value"
-      fill
-    >
-      <!-- keyed: another document gets a fresh panel, so a typed question is not asked about it -->
-      <ScopedChatPanel
-        v-bind="chatStrategy.panel.value"
-        :key="`${collectionId ?? ''}:${documentId}`"
-        :messages="documentChat.messages.value"
-        :streaming="documentChat.streaming.value"
-        :scope-label="documentChatScopeLabel(collectionId)"
-        :empty-text="DOCUMENT_CHAT_EMPTY_TEXT"
-        summaries
-        :suggested-questions="DOCUMENT_CHAT_QUESTIONS"
-        :focus="chatFocus"
-        @summarize="documentChat.summarize"
-        @ask="askDocument"
-        @dismiss-focus="dismissFocus"
-        @stop="documentChat.stop"
-        @new-conversation="clearChat"
-        @cite="onCite"
-      />
-    </RightSidebarPanel>
+    <!-- AI Chat (#1022): the collection reader's document chat, about the whole public document
+         (or, opened through a collection, its passages there) -->
+    <DocumentChatPanel :collection-id="collectionId" :document-id="documentId" :order="2.5" />
     <RightSidebarPanel
       :id="DOCUMENT_SIDEBAR_PANELS.languageTools"
       label="Language tools"
@@ -185,13 +159,9 @@ import type { ScanTarget } from '../scan/DocumentImagePane.vue'
 import { selectionRange } from '../correspondence/layoutMap'
 import { useDocumentText } from '../correspondence/useDocumentText'
 import { useTextScanSync } from '../correspondence/useTextScanSync'
-import { citeInReader, clearReaderCitation, requestedCitation } from '../readerCitation'
-import { useUserStore } from 'src/features/auth/userStore'
-import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
-import { documentChatKey } from 'src/features/chat/chatStorage'
-import { useChatStrategy } from 'src/features/chat/chatStrategyStore'
-import { DOCUMENT_CHAT_EMPTY_TEXT, DOCUMENT_CHAT_QUESTIONS, documentChatScopeLabel } from 'src/features/chat/documentChat'
-import useScopedChat, { type ChatSource, type DocumentChatScope } from 'src/features/chat/useScopedChat'
+import { clearReaderCitation, requestedCitation } from '../readerCitation'
+import { forgetDismissedFocus, setReaderFocus } from '../readerFocus'
+import DocumentChatPanel from '../viewer/DocumentChatPanel.vue'
 import { DOCUMENT_SIDEBAR_PANELS } from '../viewer/documentSidebar'
 import DocumentTextPane from '../viewer/DocumentTextPane.vue'
 import WhitespaceToggle from '../viewer/WhitespaceToggle.vue'
@@ -449,53 +419,28 @@ function translateSelection () {
 }
 
 // ── AI Chat (#1022) ──
-// The collection reader's document chat: about all of a public document, for anyone (the guest
-// daily AI allowance applies); opened through a collection, about its passages there, as the same
-// conversation the collection reader keeps. A signed-in user's conversation is kept in this browser
-// (`chatStorage.ts`), a guest's only for the visit. A typed question is asked about the current text
-// selection, unless the user left it out (×) until the selection ends; there are no annotations here.
-const userStore = useUserStore()
-const chatStrategy = useChatStrategy()
-const documentChat = useScopedChat((): DocumentChatScope => ({
-  kind: 'document', collectionId: collectionId.value, documentId: props.documentId
-}), {
-  storageKey: (scope) => userStore.getUserId ? documentChatKey(userStore.getUserId, scope) : null,
-  strategy: chatStrategy.requestStrategy
+// The collection reader's document chat (`DocumentChatPanel`): about all of a public document, for
+// anyone (the guest daily AI allowance applies); opened through a collection, about its passages
+// there, as the same conversation the collection reader keeps. The current text selection is
+// published for it (`readerFocus.ts`; there are no annotations here): a typed question is asked
+// about it, unless the user left it out (×) until the selection ends.
+watch(selectionSource, (source) => {
+  if (!source) forgetDismissedFocus()
+  setReaderFocus(source
+    ? {
+        documentId: source.documentId,
+        collectionId: source.collectionId,
+        chunkId: source.chunkId,
+        start: source.start,
+        end: source.end,
+        spanId: null,
+        tagId: null,
+        text: source.text,
+        order: source.order,
+        endOrder: source.endOrder
+      }
+    : null)
 })
-const selectionKey = (source: TranslationSource | null) => source ? `${source.chunkId}:${source.start}:${source.end}` : ''
-const dismissedSelection = ref('')
-watch(selectionSource, (source) => { if (!source) dismissedSelection.value = '' })
-const chatFocus = computed(() => {
-  const source = selectionSource.value
-  if (!source || selectionKey(source) === dismissedSelection.value) return null
-  return { kind: 'selection' as const, tag: null, text: source.text }
-})
-function dismissFocus () {
-  dismissedSelection.value = selectionKey(selectionSource.value)
-}
-// Suggested questions and summaries are about the whole document; only a typed question is asked
-// about the selection.
-function askDocument (question: string, typed: boolean) {
-  const source = typed && chatFocus.value ? selectionSource.value : null
-  if (!source) {
-    void documentChat.ask(question)
-    return
-  }
-  void documentChat.ask(question, {
-    kind: 'selection',
-    tag: null,
-    request: { kind: 'selection', chunkId: source.chunkId, start: source.start, end: source.end }
-  })
-}
-function clearChat () {
-  documentChat.reset()
-  clearReaderCitation()
-}
-function onCite (source: ChatSource) {
-  // The document chat is not a cross-document navigation tool; ignore a mismatched source.
-  if (source.documentId !== props.documentId) return
-  citeInReader(source.chunkId, source.order, props.documentId, collectionId.value)
-}
 
 // ── Read aloud (#350) ──
 // The selection read aloud by anyone (the anonymous allowance applies): the server reads the
@@ -586,7 +531,8 @@ function onTextScroll () {
 /** Keys that scroll the page cancel a focus still on its way, like the wheel (not in the scan viewer or a field). */
 function onKeydown (e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
-  if (e.key === 'Escape' && (selected.value || selectionSource.value)) {
+  // Escape typed in the chat keeps the selection its question is about (as in the collection reader, #843).
+  if (e.key === 'Escape' && (selected.value || selectionSource.value) && !target?.closest?.('.scoped-chat-panel')) {
     selected.value = null
     selectionSource.value = null
   }
@@ -774,6 +720,8 @@ onBeforeUnmount(() => {
   else tts.forgetReplay()
   sync.cancel()
   sync.clearCitationScan()
+  setReaderFocus(null)
+  forgetDismissedFocus()
 })
 </script>
 
