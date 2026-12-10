@@ -10,8 +10,8 @@ import { forgetConversation, loadConversation, saveConversation } from './chatSt
 
 /**
  * Contextual chat in the right sidebar (ADR 0012). One composable for every scope; the
- * page owns the scope and passes it in: a document of a collection (#248), search
- * results (#245) or a whole collection (#247).
+ * page owns the scope and passes it in: a document of a collection (#248) or a public
+ * document (#1022), search results (#245) or a whole collection (#247).
  *
  * The conversation lives in memory, and with `storageKey` also in this browser
  * (`chatStorage.ts`; document chat, ADR 0012 decision 1): each finished answer saves it, and
@@ -32,9 +32,13 @@ import { forgetConversation, loadConversation, saveConversation } from './chatSt
  * instead of a question (#651): the server summarizes the scope and streams it like an answer.
  */
 
+/**
+ * A document's passages in a collection (#248), or with `collectionId` null all passages of a
+ * public document (the public document view, #1022; guests may ask too).
+ */
 export interface DocumentChatScope {
   kind: 'document'
-  collectionId: string
+  collectionId: string | null
   documentId: string
 }
 
@@ -199,8 +203,9 @@ function chatRequest (scope: ChatScope, ask: ChatAsk, focus: ChatFocus | null): 
       })
     }
   }
+  const document = `/documents/${encodeURIComponent(scope.documentId)}/chat`
   return {
-    path: `/user_collections/${encodeURIComponent(scope.collectionId)}/documents/${encodeURIComponent(scope.documentId)}/chat`,
+    path: scope.collectionId === null ? document : `/user_collections/${encodeURIComponent(scope.collectionId)}${document}`,
     body: DocumentChatRequestToJSON({ ...ask, ...(focus ? { focus: focus.request } : {}) })
   }
 }
@@ -212,7 +217,7 @@ export function scopeKey (scope: ChatScope | null): string {
     return `search:${scope.userCollectionId ?? ''}:${scope.vector ?? ''}:${JSON.stringify(scope.criteria)}:${scope.chunkIds.join(',')}`
   }
   if (scope.kind === 'collection') return `collection:${scope.collectionId}`
-  return `document:${scope.collectionId}:${scope.documentId}`
+  return `document:${scope.collectionId ?? ''}:${scope.documentId}`
 }
 
 /**

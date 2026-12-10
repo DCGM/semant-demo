@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from weaviate import WeaviateAsyncClient
+from weaviate.classes.data import DataReference
 from weaviate.classes.query import Filter, QueryReference, Sort
 
 from semant_demo.adapters.weaviate.documents import LAYOUT_START, chunk_properties
@@ -28,6 +29,8 @@ logger = logging.getLogger(__name__)
 DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
 """Chunks per query of the reads of one document's chunks (``paging.fetch_all_excluding``): a
 document may have more chunks than one query can reach (#939)."""
+REFERENCE_BATCH = 1000
+"""Chunk links per batch request when a collection's membership is copied (#901)."""
 
 
 def _ref_ids(obj, link: str) -> set[UUID]:
@@ -499,6 +502,30 @@ class UserCollectionRepository:
         except Exception as e:
             failed.append(step_failure("link_document", document_id, e))
         return WriteResult(outcome=outcome_of(len(succeeded), len(failed)), succeeded=succeeded, failed=failed)
+
+    async def copy_membership(self, source_id: UUID, target_id: UUID) -> tuple[int, int, int]:
+        """Links ``target_id`` to exactly the chunks of ``source_id`` and their documents, which
+        are not copied (the PR preview seed, #901). ``add_document`` would link every chunk of a
+        document, while a collection may hold only some. A document is linked only once its
+        chunks are. Returns (documents linked, chunks linked, links refused)."""
+        documents = chunks = refused = 0
+        for document in await self.read_all_documents(source_id):
+            members = await self._document_chunks(document.id, source_id)
+            if not members:
+                continue
+            failed = 0
+            for start in range(0, len(members), REFERENCE_BATCH):
+                result = await self._chunks().data.reference_add_many([
+                    DataReference(from_uuid=chunk.uuid, from_property=self.link, to_uuid=target_id)
+                    for chunk in members[start:start + REFERENCE_BATCH]])
+                failed += len(result.errors or {})
+            refused += failed
+            chunks += len(members) - failed
+            if failed == len(members):
+                continue
+            await self._link_document(document.id, target_id)
+            documents += 1
+        return documents, chunks, refused
 
     async def remove_document(self, document_id: UUID, collection_id: UUID) -> WriteResult:
         """

@@ -205,3 +205,5 @@ tasks.db
 
 # PyPI configuration file
 .pypirc
+# The user manual's captured screenshots (#877; make manual-images)
+semant_demo_frontend/public/help/images/

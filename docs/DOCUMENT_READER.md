@@ -26,8 +26,9 @@ the public view, `scan/`, `correspondence/`, `useChunkContext.ts`, `readerCitati
 | Route | `/collections/:cid/documents/:did/v1` | `/documents/:did` |
 | Who | owner and shared users of the collection | anyone for a public document; with `?collection=` a user who can read that collection, for a document it holds |
 | Text | the collection's chunks of the document, with gaps | bounded windows of the whole document |
-| Annotations, tags, AI Tagging, chats | yes | none read or shown |
-| Sidebar | Tags, AI Tagging, AI Chat, Language tools, Document | Document (default), Language tools |
+| Annotations, tags, AI Tagging | yes | none read or shown |
+| AI Chat (document chat, `viewer/DocumentChatPanel.vue`) | about the collection's chunks of the document; a selection or open annotation as focus | about the whole public document, also for guests (#1022), a text selection as focus; with `?collection=` the collection's chat and conversation |
+| Sidebar | Tags, AI Tagging, AI Chat, Language tools, Document | Document (default), AI Chat, Language tools |
 
 Both put the text and the scan side by side with the same components and correspondence
 (`DocumentWorkspace`); a document without a page manifest is text only. A collection the user
