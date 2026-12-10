@@ -6,6 +6,7 @@ Weaviate is covered by ``tests/integration/test_preview_seed.py``.
 """
 import json
 from argparse import Namespace
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -16,6 +17,7 @@ from semant_demo.adapters.sql.attributes import AttributeRepository
 from semant_demo.adapters.sql.tables import create_tables
 from semant_demo.config import Config
 from semant_demo.features.annotations import attribute_codec as codec
+from semant_demo.features.annotations.schemas import Tag
 from semant_demo.features.attributes.schemas import Cardinality, PostAttribute, PostAttributeValue
 from semant_demo.maintenance import preview_seed
 from semant_demo.users.models import User
@@ -109,6 +111,91 @@ async def test_import_creates_the_user_once_with_a_new_id_and_the_same_hash(data
     assert "template-hash" not in json.dumps(first)
 
 
+async def test_a_failed_user_insert_reports_no_password_hash(tmp_path):
+    """The database error quotes the inserted values; the summary goes into the public job log."""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'preview.db'}")  # parameters not hidden
+    await create_tables(engine)
+    seed = {"format": 1, "collections": [], "user": {
+        "id": str(TEMPLATE_ID), "email": None, "username": "preview", "name": None, "institution": None,
+        "hashed_password": "$argon2id$secret-template-hash"}}  # no email: NOT NULL fails
+    try:
+        summary = await preview_seed.import_seed(seed, async_sessionmaker(engine), repos=None)
+    finally:
+        await engine.dispose()
+
+    assert summary == {"failures": ["creating the user failed: IntegrityError"]}
+    assert "secret-template-hash" not in json.dumps(summary)
+
+
+class _Tags:
+    def __init__(self, template_tags):
+        self.template_tags, self.deleted, self.linked = template_tags, [], []
+
+    async def read_by_collection(self, collection_id):
+        return self.template_tags
+
+    async def insert(self, tag):
+        return uuid4()
+
+    async def link_to_collection(self, tag_id, collection_id):
+        if not self.linked:
+            self.linked.append(tag_id)
+            raise TimeoutError("link timed out")
+        self.linked.append(tag_id)
+
+    async def delete_unlinked(self, tag_id):
+        self.deleted.append(tag_id)
+
+
+class _Collections:
+    async def read(self, collection_id):
+        return SimpleNamespace(name="Kroniky", description=None, color="blue", owner="Preview")
+
+    async def create(self, collection, owner_id, owner_name):
+        return SimpleNamespace(id=uuid4())
+
+    async def copy_membership(self, source_id, target_id):
+        raise TimeoutError("membership timed out")
+
+
+class _Spans:
+    def __init__(self, stored):
+        self.stored, self.inserted = stored, []
+
+    async def iterate_copies(self, collection_id):
+        for item in self.stored:
+            yield item
+
+    async def insert_copies(self, collection_id, objects):
+        self.inserted.extend(objects)
+        return 0
+
+
+async def test_a_failing_step_leaves_the_others_and_no_unlinked_tag(tmp_path):
+    first, second = (Tag(id=uuid4(), name=n, shorthand=n[0], color="red", pictogram="", definition="", examples=[])
+                     for n in ("person", "place"))
+    tags = _Tags([first, second])
+    spans = _Spans([(uuid4(), {"tagId": second.id, "chunkId": uuid4(), "type": "pos"}, {}),
+                    (uuid4(), {"tagId": first.id, "chunkId": uuid4(), "type": "pos"}, {})])
+    repos = SimpleNamespace(user_collections=_Collections(), tags=tags, spans=spans)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'preview.db'}")
+    await create_tables(engine)
+    summary = preview_seed._summary("preview")
+    try:
+        await preview_seed.clone_collection(repos, async_sessionmaker(engine), COLLECTION, [], uuid4(), "Preview",
+                                            summary)
+    finally:
+        await engine.dispose()
+
+    # The first tag's link failed: the tag is deleted again, and its annotation is not copied.
+    assert tags.deleted == [tags.linked[0]]
+    assert summary["tags"] == 1
+    # The membership failed, but the annotations of the copied tag still were.
+    assert [p["tagId"] for p, _ in spans.inserted] == [UUID(str(tags.linked[1]))]
+    assert (summary["annotations"], summary["skipped_annotations"]) == (1, 1)
+    assert [f.split(": ")[1] for f in summary["failures"]] == [f"tag {first.id}", "documents"]
+
+
 async def test_an_unknown_seed_format_is_a_failure():
     assert (await preview_seed.import_seed({"format": 99}, session_maker=None, repos=None))["failures"]
 
@@ -146,14 +233,26 @@ def _script(job: str, step: str) -> str:
 
 def test_a_new_preview_is_seeded_after_the_schema_step_and_before_it_starts():
     script = _script("deploy-test-pr", "Build and start")
-    schema, export, import_, up = (script.index(part) for part in (
-        "semant_demo.maintenance.attribute_scope_schema", "preview_seed export", "preview_seed import", " up -d"))
-    assert schema < export < import_ < up
-    assert "steps.sqlite.outputs.new_db" in script
-    # The export runs in test-main's project (its image and database), the import in the preview's.
-    assert '-p "${{ vars.DEPLOY_SUBDIR }}-test-main"' in script[:export]
+    schema, pending, image, export, import_, done, up = (script.index(part) for part in (
+        "semant_demo.maintenance.attribute_scope_schema", 'if [ -f "$SQL_DB_PATH/seed_pending" ]',
+        "images -q app", "preview_seed export", "preview_seed import", '"$SQL_DB_PATH/seed_pending" fi', " up -d"))
+    assert schema < pending < image < export < import_ < done < up
+    # The export runs in test-main's project (its running image and database), the import in the preview's.
+    assert 'MAIN_PROJECT="${{ vars.DEPLOY_SUBDIR }}-test-main"' in script[:export]
+    assert '-p "$MAIN_PROJECT"' in script[image:export]
     assert '-p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}"' in script[export:import_]
-    assert 'new_db=true' in _step(_job("deploy-test-pr"), "Initialize SQLite database (first run only)")["run"]
+    # A skipped seed is a warning too, not only a failed one.
+    assert "\"skipped\"" in script[import_:done] and script[import_:done].count("::warning") == 2
+
+
+def test_the_seed_marker_is_set_with_a_new_database_and_kept_until_a_seed_was_attempted():
+    """A first run cancelled or failed before "Build and start" seeds on the next run (the marker
+    is removed only after the seed block, never when the database is created)."""
+    init = _step(_job("deploy-test-pr"), "Initialize SQLite database (first run only)")["run"]
+    start = init.index('if [ ! -f "$SQL_DB_PATH/tasks.db" ]')
+    new_database = init[start:init.index("else", start)]
+    assert 'touch "$SQL_DB_PATH/seed_pending"' in new_database
+    assert "seed_pending" not in init.replace('touch "$SQL_DB_PATH/seed_pending"', "")
 
 
 def test_teardown_removes_the_preview_collections_before_removing_its_image():

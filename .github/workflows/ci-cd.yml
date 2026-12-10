@@ -1049,7 +1049,6 @@ jobs:
           echo "Test URL: https://${TEST_SUBDOMAIN}"
 
       - name: Initialize SQLite database (first run only)
-        id: sqlite
         run: |
           DEPLOY_PATH="${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}"
           SQL_DB_PATH=$(grep "^SQL_DB_PATH=" "$DEPLOY_PATH/.env" | cut -d= -f2)
@@ -1064,8 +1063,9 @@ jobs:
           if [ ! -f "$SQL_DB_PATH/tasks.db" ]; then
             touch "$SQL_DB_PATH/tasks.db"
             echo "Created new SQLite database"
-            # Seeded from test-main's template account before the first start (#901).
-            echo "new_db=true" >> "$GITHUB_OUTPUT"
+            # Seeded from test-main's template account by "Build and start" (#901). The marker stays until a
+            # seed was attempted, so a first run cancelled or failed before that still gets the seed later.
+            touch "$SQL_DB_PATH/seed_pending"
           else
             echo "Using existing SQLite database"
           fi
@@ -1083,26 +1083,38 @@ jobs:
           # mount and SQL_DB_URL as the app; a refusal changed nothing and fails the deployment.
           docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml run --rm --no-deps -T -l traefik.enable=false \
             --entrypoint python app -m semant_demo.maintenance.attribute_scope_schema
-          if [ "${{ steps.sqlite.outputs.new_db }}" = "true" ]; then
+          SQL_DB_PATH=$(grep "^SQL_DB_PATH=" .env | cut -d= -f2)
+          if [ -f "$SQL_DB_PATH/seed_pending" ]; then
             # A new preview starts with a copy of test-main's template account and the collections it owns
             # (#901, deploy/README.md#preview-seed-901). The export runs in test-main's image (merged code)
             # with test-main's database, so this PR's code never reads test-main's users; it writes one
             # seed file into this preview's directory, which the import in this PR's image reads and deletes.
-            # A failure is a warning: the preview then starts empty.
-            SQL_DB_PATH=$(grep "^SQL_DB_PATH=" .env | cut -d= -f2)
+            # Only with test-main's running image: while test-main redeploys, `compose run` would build it.
+            # Anything short of a full seed is a warning; the preview starts with what was copied.
             TEMPLATE="${{ vars.PREVIEW_TEMPLATE_USERNAME || 'preview' }}"
-            if EXPORTED=$(cd "${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-main" && docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-main" -f docker-compose.app-test.yml \
+            MAIN_PATH="${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-main"
+            MAIN_PROJECT="${{ vars.DEPLOY_SUBDIR }}-test-main"
+            EXPORTED="" ; IMPORTED=""
+            if [ -z "$(cd "$MAIN_PATH" 2>/dev/null && docker compose -p "$MAIN_PROJECT" -f docker-compose.app-test.yml images -q app 2>/dev/null)" ]; then
+              echo "::warning title=Preview seed::Skipped: test-main has no running app image (not deployed, or redeploying); the preview starts empty."
+              echo "**Preview seed skipped** (#901): test-main has no running app image." >> "$GITHUB_STEP_SUMMARY"
+            elif EXPORTED=$(cd "$MAIN_PATH" && docker compose -p "$MAIN_PROJECT" -f docker-compose.app-test.yml \
                   run --rm --no-deps -T -l traefik.enable=false -v "$SQL_DB_PATH:/seed" \
                   --entrypoint python app -m semant_demo.maintenance.preview_seed export --username "$TEMPLATE" --out /seed/preview_seed.json) \
                && IMPORTED=$(docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml \
                   run --rm --no-deps -T -l traefik.enable=false \
                   --entrypoint python app -m semant_demo.maintenance.preview_seed import --file /app/sql_data/preview_seed.json); then
-              echo "Preview seed (#901): export ${EXPORTED}; import ${IMPORTED}" >> "$GITHUB_STEP_SUMMARY"
+              if printf '%s %s' "$EXPORTED" "$IMPORTED" | grep -q '"skipped"'; then
+                echo "::warning title=Preview seed::Skipped: export ${EXPORTED}; import ${IMPORTED}"
+                echo "**Preview seed skipped** (#901): export \`${EXPORTED}\`; import \`${IMPORTED}\`" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "Preview seed (#901): export \`${EXPORTED}\`; import \`${IMPORTED}\`" >> "$GITHUB_STEP_SUMMARY"
+              fi
             else
-              echo "::warning title=Preview seed::The preview starts without the template account: export ${EXPORTED:-failed}; import ${IMPORTED:-not run}"
-              echo "**Preview seed failed** (#901): export \`${EXPORTED:-failed}\`; import \`${IMPORTED:-not run}\`" >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning title=Preview seed::Seed incomplete; the preview has what was copied: export ${EXPORTED:-failed}; import ${IMPORTED:-not run}"
+              echo "**Preview seed incomplete** (#901): export \`${EXPORTED:-failed}\`; import \`${IMPORTED:-not run}\`" >> "$GITHUB_STEP_SUMMARY"
             fi
-            rm -f "$SQL_DB_PATH/preview_seed.json"
+            rm -f "$SQL_DB_PATH/preview_seed.json" "$SQL_DB_PATH/seed_pending"
           fi
           docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml up -d
 

@@ -954,7 +954,9 @@ protection, not the preview, blocks merging. The deploy job's summary repeats th
 A new PR preview has its own empty SQLite database, so it has no accounts. To spare testers
 from registering and building a collection by hand, its first deploy copies a **template
 account** from `test-main` and the collections it owns. Later pushes to the PR keep whatever
-testers changed: the seed runs only when the preview's `tasks.db` is new.
+testers changed. A new `tasks.db` gets a `seed_pending` marker beside it, which is removed only
+after a seed was attempted. So a first run that was cancelled (a quick follow-up push) or failed
+before seeding still seeds on the next run.
 
 **Setting up the template (once, and whenever it should change).** On `test-main`, register
 the account `preview` (or the name in the `PREVIEW_TEMPLATE_USERNAME` variable). Create the
@@ -990,9 +992,18 @@ and before `up`:
 2. `import` runs in the PR's image against the preview's database. It creates the account,
    clones the collections and deletes the seed file.
 
-The job summary shows the counts. A missing template, a `test-main` without the command (before
-the merge of #901), or any failure is a warning, and the preview then starts empty or with what
-was copied. The deployment never fails because of it.
+The export runs only while `test-main`'s app image exists. While `test-main` is redeploying,
+`compose run` would otherwise build that image a second time.
+
+The job summary shows the counts. Everything short of a full copy is a warning annotation, and
+the preview then starts empty or with what was copied:
+- a missing template (`"skipped"`);
+- no running `test-main`, or one without the command (before the merge of #901);
+- a failed step. A failed step of one collection (tags, documents, attributes, annotations)
+  doesn't stop the others.
+
+The deployment never fails because of it. Errors never quote the password hash: the user insert
+reports only the error type, and the database connection hides statement parameters.
 
 **Teardown.** Before `docker compose down`, `preview_seed remove` runs in the preview's image.
 It deletes from the shared Weaviate every collection owned by a user of the preview's database,
