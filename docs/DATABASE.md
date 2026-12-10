@@ -47,6 +47,20 @@ erDiagram
         int end "UTF-16, exclusive"
         text type "pos | neg | auto"
     }
+    Entity {
+        uuid id PK
+        text type
+        text name
+    }
+    Mention {
+        uuid id PK
+        uuid entityId "empty: unresolved"
+        uuid documentId
+        uuid chunkId
+        int start "UTF-16, inclusive"
+        int end "UTF-16, exclusive"
+        bool documentPublic
+    }
 
     Documents ||--o{ Chunks : "document"
     Documents }o--o{ UserCollection : "collection"
@@ -55,6 +69,9 @@ erDiagram
     Chunks ||--o{ Annotation : "text_chunk"
     UserCollection ||..o{ Annotation : "tenant named by collection id"
     Tag ||..o{ Annotation : "tagId"
+    Entity |o..o{ Mention : "entityId"
+    Documents ||..o{ Mention : "documentId"
+    Chunks ||..o{ Mention : "chunkId"
 ```
 
 Document membership and included-passage membership are distinct. Adding a passage links its
@@ -386,6 +403,63 @@ The application never creates the collection; the migration does
 > collection still exists. The collection's SQL rows (attribute definitions, saved filters) are
 > deleted after it; the full order and what a failure leaves are in
 > [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#deletion-and-partial-failures).
+
+### Collections: `Entity` and `Mention` (#944)
+
+Corpus-wide identities (persons first) and their exactly located occurrences in the documents
+(#353, ADR 0006). The two are separate: equal names do not make one identity, and a mention may
+be located without being linked to any. Corpus data, separate from the annotations of user
+collections. Not multi-tenant, no vectors (an explicit self-provided vector that nothing writes,
+so no vectorizer module applies) and no cross-references: ids are `uuid` properties filtered by
+value. Defined in `adapters/weaviate/entities.py`. Filled by the PeopleGator import (#945); the
+application only reads them (`features/entities/`). Existing stores get them from `entity_schema`
+([DATA_MAINTENANCE](DATA_MAINTENANCE.md#entity-and-mention-collections-entity_schema-944)); a store
+without them reads as one without entities, and nothing creates them automatically.
+
+`Entity` — one identity. Its UUID is deterministic from the source and the source's own id (e.g.
+uuid5 of `peoplegator:<id>`), so a re-import keeps it; never derived from a name. All but `type`
+and `name` are optional; an identity without any external identifier is normal:
+- `type` (`TEXT`, field, filterable) — `person` now
+- `name`, `description` (`TEXT`), `aliases` (`TEXT[]`) — searchable by word, ignoring case **and
+  diacritics** (`ascii_fold`: `Novak` finds `Novák`) and without stopwords, which are also names
+  (`Will`). Weaviate cannot change either on an existing property
+- `birthYear`, `deathYear` (`INT`, range filters) — absent when not known
+- `wikidataId`, `nkcrId`, `peoplegatorId` (`TEXT`, field, filterable) — external identifiers
+- `source`, `runId` (`TEXT`, field) — the supplying source and import (not returned by the API)
+
+`Mention` — one located occurrence; its text, contexts and positions mean the same as those of an
+[`Annotation`](#collection-annotation-multi-tenant-327) (`features/annotations/derivation.py`):
+- `entityId` (`UUID`, optional) — the identity; empty for an unresolved mention
+- `entityType` (`TEXT`, field) — the type from detection, also for unresolved mentions
+- `documentId`, `chunkId` (`UUID`) — `chunkId` is the anchor chunk, where the mention starts
+- `start`, `end` (`INT`) — half-open UTF-16 offsets in the anchor chunk's text; `end` may exceed
+  it for a mention that continues in the next chunk
+- `documentStartChar`, `documentEndChar`, `documentStartWord`, `documentEndWord` (`INT`, range
+  filters) — the position in the document; a document's mentions are returned by
+  `documentStartChar`
+- `text`, `leftContext`, `rightContext` (`TEXT`, searchable) — the canonical text the offsets
+  select and what surrounds it; a mention that cannot be located exactly is not stored (#945)
+- `yearIssued` (`INT`, range filters, optional) — copy of the document's, for ordering by date
+- `documentPublic` (`BOOL`, filterable) — derived visibility, **fail-closed** like
+  `Chunks.documentPublic` (#793): a writer sets `true` only after verifying `Documents.public` is
+  exactly `true`; `false` or **absent counts as not public**. It does not follow later visibility
+  changes yet (#994)
+- `confidence` (`NUMBER`, optional) — only when the source provides it and its meaning is
+  documented; not a probability
+- `source`, `runId` (`TEXT`, field) — the supplying source and import (not returned by the API)
+
+Access: **identities are public**, with everything their source says about them, whatever documents
+mention them and also when none does. The statistics of an identity's mentions (counts, years, name
+variants) cover all documents, also restricted ones. Individual mentions and source documents
+follow document access: every such read selects `documentPublic == true` inside the query (before
+sorting, paging and counts), and the rows shown are also checked against `Documents.public` until
+#994. So an identity's mention list may be shorter than its `mention_count`, or empty.
+
+Reads are bounded: the list of identities is browsed by name (in Weaviate's text order, not Czech
+collation) up to 10,000 results; a text search ranks by BM25 and pages through the 1,000 best
+(`SEARCH_WINDOW`), always ranking all of them and ordering equal scores by id, because Weaviate's
+own BM25 paging repeats and skips equally relevant results, which namesakes are. A document's or an
+identity's mentions are paged up to 10,000.
 
 ### Legacy collection: `Span`
 
