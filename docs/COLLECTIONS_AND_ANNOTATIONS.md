@@ -404,11 +404,13 @@ others are reported as `missing` / `unavailable` and never replaced (none readab
 annotation edited since the set was fixed is read as it is now. The whole set is used if it fits
 the budget, otherwise a seeded sample spread over documents (a ranked set: its most relevant
 first); each annotation's text is clipped to `ANNOTATION_CHAT_TEXT_CHARS`, and a block that still
-does not fit is skipped. The server labels the annotations `A1…An`; their text is fenced as quoted
+does not fit is skipped (a ranked set stops there, so a less relevant one never takes its place).
+The set's description, tags and frame count towards `ANNOTATION_CHAT_INPUT_CHARS`. The server labels the annotations `A1…An`; their text is fenced as quoted
 data. Events, citations and limits: [CHAT.md](CHAT.md#events-and-citations).
 
 In the workspace the *AI Chat* panel switches between *Open annotation*, *Selected (N)* and *All
-filtered (N)* (*Top N* for a ranked query); it follows the workspace until the user picks a scope.
+filtered (N)* (*Top N* for a ranked query; more than 5,000 matches cannot be asked about and
+the panel says so before a question); it follows the workspace until the user picks a scope.
 One conversation per set scope is kept in memory while the page is open
 (`useAnnotationSetChat.ts`); a later change of the selection or filters offers a new
 conversation. In a set scope opening a row shows *Annotation*; a citation opens the cited

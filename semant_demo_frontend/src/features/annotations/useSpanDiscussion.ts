@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import { captureSession, createContextGuard, isAbortError, postNdjson, quotaRefusalMessage, quotaRefusalOf, reportAiOperation } from 'src/shared/api'
 
 /**
@@ -84,7 +84,18 @@ interface ReplyLine {
 /** Where a conversation's turns go: the route and the request body of a turn. */
 export interface DiscussionEndpoint<Context> {
   path: string
-  body: (context: Context, history: { role: SpanChatRole, content: string }[]) => unknown
+  body (context: Context, history: { role: SpanChatRole, content: string }[]): unknown
+}
+
+/** A conversation as the chat views use it; `Context` is what its turns are about. */
+export interface Discussion<Context = unknown> {
+  messages: Ref<SpanChatMessage[]>
+  isStreaming: ComputedRef<boolean>
+  error: ComputedRef<string | null>
+  context: ComputedRef<Context | null>
+  reset (ctx?: Context | null, history?: readonly SpanChatMessage[]): void
+  cancel (): void
+  send (text: string): Promise<void>
 }
 
 /** The open annotation's conversation (`POST /api/ai/discuss_span`, #679). */
@@ -109,9 +120,13 @@ export { copyMessage }
  * A conversation sent to `endpoint`: the open annotation's (the default) or, with another
  * endpoint and context, one about an annotation set (#978).
  */
-export function useSpanDiscussion<Context = SpanChatStartArgs>(
-  endpoint: DiscussionEndpoint<Context> = SPAN_ENDPOINT as unknown as DiscussionEndpoint<Context>
-) {
+export function useSpanDiscussion (): Discussion<SpanChatStartArgs>
+export function useSpanDiscussion<Context> (endpoint: DiscussionEndpoint<Context>): Discussion<Context>
+export function useSpanDiscussion (endpoint: DiscussionEndpoint<unknown> = SPAN_ENDPOINT): Discussion {
+  return createDiscussion(endpoint)
+}
+
+function createDiscussion<Context> (endpoint: DiscussionEndpoint<Context>): Discussion<Context> {
   const messages = ref<SpanChatMessage[]>([])
   const isStreaming = ref(false)
   const error = ref<string | null>(null)
@@ -249,9 +264,5 @@ export function useSpanDiscussion<Context = SpanChatStartArgs>(
     send
   }
 }
-
-/** A conversation of any context, as the chat view shows it. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type Discussion = ReturnType<typeof useSpanDiscussion<any>>
 
 export default useSpanDiscussion

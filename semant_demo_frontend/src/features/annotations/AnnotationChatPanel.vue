@@ -84,6 +84,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { MAX_SELECTION } from './annotationSelectionStore'
 import SpanDiscussionChat from './SpanDiscussionChat.vue'
 import SpanDiscussionPanel from './SpanDiscussionPanel.vue'
 import type { AnnotationSetChat, SetScope } from './useAnnotationSetChat'
@@ -145,13 +146,18 @@ const conversation = computed(() => props.setChat.conversation(props.scope as Se
 const set = computed(() => props.scope === 'open' ? null : props.setChat.set(props.scope))
 const resolveError = computed(() => props.scope === 'open' ? null : props.setChat.resolveError.value[props.scope])
 
+/** More matches than a set can hold (`MAX_SELECTION`, as the server's id limit). */
+const tooMany = computed(() => props.scope === 'filters' && (props.filteredCount ?? 0) > MAX_SELECTION)
+
 const available = computed(() => props.scope === 'selection'
   ? props.selectionCount > 0
-  : (props.filteredCount ?? 1) > 0)
+  : (props.filteredCount ?? 1) > 0 && !tooMany.value)
 
 const unavailableText = computed(() => props.scope === 'selection'
   ? 'No annotations are selected. Check annotations in the list (also on other pages) to ask about them.'
-  : 'No annotations match the current filters.')
+  : tooMany.value
+    ? `More than ${n(MAX_SELECTION)} annotations match. Narrow the filters to ask about them, or ask about selected annotations.`
+    : 'No annotations match the current filters.')
 
 /** The set the conversation is about: as fixed, or as it would be resolved now. */
 const setLabel = computed(() => {

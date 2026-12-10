@@ -217,6 +217,18 @@ describe('the AI Chat about an annotation set', () => {
     wrapper.unmount()
   })
 
+  it('explains, before any question, that more matches than a set can hold cannot be asked about', async () => {
+    const { wrapper } = await mountPage()
+    const store = useConcordanceStore()
+    store.page = { ...store.page!, total: 5001 }
+    await flushPromises()
+    expect(find('annotation-chat-scope')?.textContent).toContain('All filtered (5,001)')
+    expect(find('annotation-set-empty')?.textContent).toContain('More than 5,000 annotations match')
+    expect(panel().querySelector('textarea')).toBeNull()
+    expect(resolved).toHaveLength(0)
+    wrapper.unmount()
+  })
+
   it('resolves every filtered annotation on the server and discloses a sample', async () => {
     const { wrapper } = await mountPage()
     expect(find('annotation-chat-scope')?.textContent).toContain('All filtered (2)')

@@ -253,12 +253,16 @@ async def assemble_evidence(store: AnnotationStore, definitions: AttributeReposi
 
     def fit(order: list[AnnotationRow]) -> list[tuple[str, AnnotationRow, str]]:
         chosen: list[tuple[str, AnnotationRow, str]] = []
-        size = len(_tag_section(order, tags))
+        # The tags of all of ``order`` and the longest set description bound what is added
+        # around the blocks, so the whole evidence stays within ``input_chars``.
+        size = len(_tag_section(order, tags)) + _frame_chars(request, len(ids), len(order), missing + unavailable)
         for row in order:
             label = f"A{len(chosen) + 1}"
             block = format_annotation(label, row, tags, documents, attributes, budget.context_chars,
                                       budget.text_chars)
             if size + len(block) + 2 > budget.input_chars:
+                if ranked:
+                    break  # never a less relevant one in place of a more relevant one
                 continue  # a shorter one later may still fit; never over the budget
             chosen.append((label, row, block))
             size += len(block) + 2
@@ -281,10 +285,21 @@ async def assemble_evidence(store: AnnotationStore, definitions: AttributeReposi
                                      missing=missing, unavailable=unavailable, clipped=clipped)
     # Only the tags of the annotations given.
     tag_section = _tag_section([r for _, r, _ in used], tags)
-    block = "\n".join([_describe_set(request.scope, request.result, coverage), "", tag_section, "",
-                       "<annotations>", "\n\n".join(blocks), "</annotations>"])
+    block = _frame(_describe_set(request.scope, request.result, coverage), tag_section, "\n\n".join(blocks))
     return Evidence(block=block, coverage=coverage,
                     sources=[AnnotationCitation(label=label, annotation_id=row.id) for label, row, _ in used])
+
+
+def _frame(description: str, tag_section: str, blocks: str) -> str:
+    return "\n".join([description, "", tag_section, "", "<annotations>", blocks, "</annotations>"])
+
+
+def _frame_chars(request: DiscussAnnotationsRequest, requested: int, used: int, unread: int) -> int:
+    """The most characters the set's description and the frame around the blocks can take
+    (whichever method the sample ends up with; ``used`` is an upper bound)."""
+    return max(len(_frame(_describe_set(request.scope, request.result, AnnotationSetCoverage(
+        requested=requested, used=used, method=method, missing=unread, unavailable=0, clipped=0)), "", ""))
+        for method in SamplingMethod)
 
 
 def _describe_set(scope: AnnotationChatScope, result: AnnotationResultSet, coverage: AnnotationSetCoverage) -> str:

@@ -198,8 +198,7 @@ async def test_the_character_budget_bounds_the_evidence():
     discussion = await prepare(FakeStore(rows), request([r.id for r in rows]),
                                budget=SetChatBudget(input_chars=2000))
     assert 0 < discussion.evidence.coverage.used < 20
-    annotations = discussion.evidence.block.split("<annotations>")[1]
-    assert len(annotations) < 2000 + 600
+    assert len(discussion.evidence.block) <= 2000  # description, tags and frame included
 
 
 async def test_large_sets_are_read_in_pages():
@@ -327,3 +326,13 @@ async def test_a_block_that_does_not_fit_is_skipped_not_the_rest_of_the_sample()
     used = {s.annotation_id for s in discussion.evidence.sources}
     assert used == {r.id for r in short}  # later, shorter annotations are still given
     assert discussion.evidence.coverage.method == SamplingMethod.stratified
+
+
+async def test_a_ranked_sample_never_gives_a_less_relevant_annotation_in_place_of_a_more_relevant_one():
+    rows = [row("r0"), row("x" * 1_600), row("r2"), row("r3")]
+    result = AnnotationResultSet(kind=ResultKind.top_k, mode=RetrievalMode.semantic, k=4)
+    discussion = await prepare(FakeStore(rows), request([r.id for r in rows], scope="filters", result=result),
+                               budget=SetChatBudget(input_chars=1_700, text_chars=2_000))
+    assert [s.annotation_id for s in discussion.evidence.sources] == [rows[0].id]
+    assert discussion.evidence.coverage.method == SamplingMethod.ranked
+    assert len(discussion.evidence.block) <= 1_700
