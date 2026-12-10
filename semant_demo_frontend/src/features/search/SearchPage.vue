@@ -402,7 +402,7 @@
               :context-shown="contextChunkId === chunk.id"
               :query-terms="passageTerms"
               @update:selected="setSelected(chunk.id, $event)"
-              @view-context="viewContext(chunk)"
+              @view-context="openResultContext(chunk)"
             />
           </div>
 
@@ -810,29 +810,59 @@ function chatSourceDetail (source: ChatSource): string | null {
   return position === null ? null : `result ${position}`
 }
 
-/** Each citation click; a later one (or a new search) makes an earlier one's scroll stale. */
-let chatSourceRequest = 0
+/**
+ * Each request to show a result: a citation, a card's *View context*, *Focus on result*. A later
+ * one (or a new search) makes an earlier one's loading and scroll stale (#1021 review).
+ */
+let showRequest = 0
+
+/**
+ * Scrolls to a ranked result, loading it first with the results before it when it is not loaded
+ * yet (#1021). A notice says that it is loading and why it failed, as Load more's own spinner
+ * and error are below the list, out of view. Stops, scrolling nowhere, once `request` is stale.
+ */
+async function scrollToRankedResult (chunkId: string, request: number): Promise<void> {
+  const current = passages.results.value
+  const position = resultPosition(chunkId)
+  if (!current || position === null) return
+  const isCurrent = () => request === showRequest && passages.results.value?.id === current.id
+  const dismiss = current.readCount < position
+    ? Notify.create({ message: `Loading the results up to result ${position}…`, position: 'top', spinner: true, timeout: 0, group: false })
+    : null
+  let loaded: boolean
+  try {
+    loaded = await passages.loadUpTo(chunkId, isCurrent)
+  } finally {
+    dismiss?.()
+  }
+  if (!isCurrent()) return
+  if (!loaded) {
+    const reason = passages.loadMoreError.value
+    if (reason) Notify.create({ message: `Result ${position} could not be loaded: ${reason}`, position: 'top', color: 'negative' })
+    return
+  }
+  const index = results.value.findIndex(result => result.id === chunkId)
+  if (index < 0) {
+    Notify.create({ message: `Result ${position} is no longer among the results: it changed since the search.`, position: 'top', color: 'warning' })
+    return
+  }
+  await jumpToResult(index + 1)
+}
 
 /**
  * A citation shows its result and opens it in the Document panel; it never changes the selection (the scope).
  * A result not loaded yet (the chat reads all results, #931) is loaded first, with the results
- * before it, then shown (#1021). On narrow screens the sidebar covers the results: the Document
- * panel alone shows it, and nothing is loaded.
+ * before it (#1021). On narrow screens the sidebar covers the results: the Document panel alone
+ * shows it, and nothing is loaded.
  */
 async function showChatSource (source: ChatSource) {
-  const request = ++chatSourceRequest
-  const current = passages.results.value
-  if (!current?.rankedIds.includes(source.chunkId)) {
+  const request = ++showRequest
+  if (!passages.results.value?.rankedIds.includes(source.chunkId)) {
     Notify.create({ message: `Source S${source.label} is not among the search results.`, position: 'top', color: 'warning' })
     return
   }
   const opening = viewContext({ document: source.documentId, id: source.chunkId })
-  if ($q.screen.gt.sm && await passages.loadUpTo(source.chunkId) &&
-    request === chatSourceRequest && passages.results.value?.id === current.id) {
-    // The passage may be gone since the search: then only the Document panel shows it.
-    const index = results.value.findIndex(result => result.id === source.chunkId)
-    if (index >= 0) await jumpToResult(index + 1)
-  }
+  if ($q.screen.gt.sm) await scrollToRankedResult(source.chunkId, request)
   await opening
 }
 
@@ -876,6 +906,12 @@ const contextResultHeading = computed(() => {
   return position === null ? null : `Result ${position}`
 })
 
+/** A card's *View context*: a new request to show a result, so an earlier citation scrolls nowhere. */
+async function openResultContext (chunk: { document: string, id: string }) {
+  showRequest++
+  await viewContext(chunk)
+}
+
 async function viewContext (chunk: { document: string, id: string }) {
   contextChunkId.value = chunk.id
   // The results' own collection (#279): a restricted document of it is readable only through it.
@@ -886,16 +922,14 @@ async function viewContext (chunk: { document: string, id: string }) {
   await opening
 }
 
+/** *Focus on result*: scrolls to the shown result, loading the results up to it if needed (#1021 review). */
 async function returnToContextResult () {
-  if (contextChunkId.value === null) return
-  const index = results.value.findIndex(result => result.id === contextChunkId.value)
-  if (index < 0) {
-    Notify.create({ message: 'This result is not loaded yet: load more results to see it in the list.', position: 'top', color: 'warning' })
-    return
-  }
+  const chunkId = contextChunkId.value
+  if (chunkId === null) return
+  const request = ++showRequest
   // On narrow screens the sidebar covers the results.
   if ($q.screen.lt.md) rightSidebar.open = false
-  await jumpToResult(index + 1)
+  await scrollToRankedResult(chunkId, request)
 }
 
 // The shown result belongs to one search: another search (or none) closes it and its

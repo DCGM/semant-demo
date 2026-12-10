@@ -117,10 +117,12 @@ Five things are kept apart in the Search chat ([ADR 0006](adr/0006-context-and-t
    for a result not loaded.
 5. **UI selection and focus**: clicking a citation scrolls to and highlights its result (on wide
    screens) and opens it in the Document panel. A result not loaded yet is loaded first, with
-   the results before it, in Load more's pages (#1021); a failed load shows Load more's error and
-   leaves the Document panel open, and a later citation or a new search during the loading
-   scrolls to nothing stale. Below the `md` breakpoint the sidebar covers the results, so only the
-   Document panel shows the result and nothing is loaded. A citation never checks or unchecks a
+   the results before it, in Load more's pages (#1021), with a notice while it loads. A failed
+   load says why in a notice and leaves the Document panel open. A later request to show a result
+   (another citation, a card's *View context*, *Focus on result*) or a new search stops the
+   loading before its next page and scrolls to nothing stale. Below the `md` breakpoint the
+   sidebar covers the results, so only the Document panel shows the result and nothing is loaded.
+   *Focus on result* in the Document panel loads the results up to the shown one in the same way. A citation never checks or unchecks a
    result: only the user changes the selection, and that is a scope change.
 
 Example: a search filtered to Hungarian returns 50 ranked results, with none selected.

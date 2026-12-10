@@ -172,14 +172,15 @@ export function usePassageSearch () {
    * Loads the current search's results up to and including a ranked id, a Load more page at a
    * time (#1021: a chat citation of a result not loaded yet). Resolves true when its rank is
    * loaded (the passage itself may be gone since the search); false when it is not ranked, a
-   * load failed (`loadMoreError` says why) or another search replaced this one.
+   * load failed (`loadMoreError` says why), another search replaced this one, or `wanted`
+   * says it is no longer wanted (checked before each page; a page being read still ends).
    */
-  async function loadUpTo (chunkId: string): Promise<boolean> {
+  async function loadUpTo (chunkId: string, wanted: () => boolean = () => true): Promise<boolean> {
     const current = results.value
     const rank = current?.rankedIds.indexOf(chunkId) ?? -1
     if (!current || rank < 0) return false
     while (results.value?.id === current.id && results.value.readCount <= rank) {
-      if (loading.value) return false
+      if (loading.value || !wanted()) return false
       await loadMore()
       if (loadMoreError.value) return false
     }

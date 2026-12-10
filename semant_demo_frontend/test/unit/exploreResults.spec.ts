@@ -454,6 +454,21 @@ describe('usePassageSearch', () => {
     expect(requests.map(r => r.path.endsWith('/read'))).toEqual([false, true, true, false]) // nothing more read for the old search
     requests[3].answer(ranking(['new']))
     await second
+
+    // No longer wanted (a later citation): the page being read ends, no next one is read.
+    let wanted = true
+    const third = search.search(query('three'))
+    await flush()
+    requests[4].answer(ranking(ids(300), 20))
+    await third
+    const stopped = search.loadUpTo('c250', () => wanted)
+    await flush()
+    wanted = false
+    requests[5].answer(read(ids(100, 20)))
+    expect(await stopped).toBe(false)
+    await flush()
+    expect(requests).toHaveLength(6)
+    expect(search.results.value?.readCount).toBe(120)
   })
 
   it('reports a refused search with the server reason and keeps loaded passages when Load more fails', async () => {

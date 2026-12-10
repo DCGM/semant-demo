@@ -180,10 +180,10 @@ import { documentCoverageText, STANDARD_INSTEAD_TEXT, strategyCoverageText } fro
 type CoverageText = (coverage: ChatCoverage) => string
 type NameOf = (id: string) => string
 type ShownFocus = Pick<ChatFocus, 'kind' | 'tag'> & { text: string }
-
-// The wording defaults to the document scope (#248); other scopes pass their own.
 /** What a citation's source is, besides its label. */
 type SourceDetail = (source: ChatSource) => string | null
+
+// The wording defaults to the document scope (#248); other scopes pass their own.
 
 const props = withDefaults(defineProps<{
   messages: ChatMessage[]
