@@ -16,6 +16,8 @@ from semant_demo.features.chat.routes import exp_router as chat_router
 from semant_demo.features.exports.routes import exp_router as exports_router
 from semant_demo.features.saved_selections.routes import exp_router as saved_selections_router
 from semant_demo.features.translation.routes import exp_router as translation_router
+from semant_demo.features.tts.routes import exp_router as tts_router
+from semant_demo.features.entities.routes import exp_router as entities_router
 
 export_router = APIRouter()
 export_router.include_router(user_router)
@@ -36,5 +38,7 @@ export_router.include_router(chat_router)
 export_router.include_router(exports_router)
 export_router.include_router(saved_selections_router)
 export_router.include_router(translation_router)
+export_router.include_router(tts_router)
+export_router.include_router(entities_router)
 
 __all__ = ["export_router"]

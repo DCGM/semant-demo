@@ -1,6 +1,6 @@
 # Target architecture
 
-> **Archived snapshot (2026-10-08).** The original design goals and roadmap seams; see [current architecture](../../ARCHITECTURE.md). Historical issue states and claims about branch protection are preserved as written; consult [active TODOs](../../TODO.md) and [contribution guidance](../../../CONTRIBUTING.md) for current instructions.
+> **Archived snapshot (2026-10-08).** The original design goals and roadmap seams; see [current architecture](../../ARCHITECTURE.md). Historical issue states and claims about branch protection are preserved as written; consult [open issues](https://github.com/DCGM/semant-demo/issues) and [contribution guidance](../../../CONTRIBUTING.md) for current instructions.
 
 Status: architectural intent, updated 2026-10-07 with confirmed Q1-Q5 decisions. The
 refactor (#198–#210) implemented it where REFACTOR_STATUS.md says so; the current code is

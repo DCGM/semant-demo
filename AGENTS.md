@@ -11,8 +11,9 @@ change; do not load every guide or repeat their rules here.
   issue rather than replace it. For `[User draft]` reports, use the
   [feedback guide](docs/USER_FEEDBACK_ISSUES.md) and preserve the reporter's use case.
 - Resolve material ambiguity or conflicts with confirmed product/architecture decisions
-  with a maintainer before implementing. Read the architecture module map and affected
-  feature sections, not the whole document.
+  with a maintainer before implementing. Read the architecture
+  [feature map](docs/ARCHITECTURE.md#feature-map) and the affected feature's contract, not
+  the whole document.
 - Branch from the latest `origin/main`, not an unmerged topic branch, unless stacking was
   explicitly requested. Keep the change focused.
 
@@ -44,6 +45,9 @@ without asking. Report unavailable access or tooling instead of bypassing safegu
   before the first push/review; use only synthetic/fixture evidence you actually captured.
 
 ## Handoff and self-reflection
+
+For review tasks and responding to PR feedback, follow the [PR review policy](docs/PR_REVIEW.md).
+The authorization rules above still apply.
 
 Fill in the [PR template](.github/pull_request_template.md), update relevant active docs
 and explicitly request review. Report checks actually run, unavailable checks and why,

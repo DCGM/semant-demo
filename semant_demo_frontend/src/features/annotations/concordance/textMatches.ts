@@ -3,12 +3,13 @@
  * matches them: a query word matches inside a word of the text (a run of letters and digits),
  * ignoring case. The browser only marks them; it never decides which rows match. Text whose
  * words the browser splits differently than Weaviate (e.g. decomposed letters) may stay
- * unmarked, never wrongly marked as something the server did not match.
+ * unmarked, never wrongly marked as something the server did not match. Search results mark
+ * whole words instead, as BM25 matches them (`features/search/queryMatches.ts`, #925).
  */
 
-export interface TextPart {
-  text: string
-  match: boolean
+import { markedParts, wordMatches, type MarkedPart, type TextRange } from 'src/shared/textMarks'
+
+export interface TextPart extends MarkedPart {
   /** Part of a neighbor annotation that made the row match the proximity filter (#333): its tag's
    * color and a label. */
   near?: { color: string, label: string }
@@ -53,11 +54,9 @@ export function markNeighbors (parts: TextPart[], ranges: NeighborRange[]): Text
   return result
 }
 
-const WORD = /[\p{L}\p{N}]+/gu
-
 /** The query's words as the server searches them (composed, at most 10). */
 export function queryWords (query: string): string[] {
-  return (query.normalize('NFC').match(WORD) ?? []).slice(0, 10)
+  return Array.from(wordMatches(query.normalize('NFC')), m => m[0]).slice(0, 10)
 }
 
 /**
@@ -67,27 +66,19 @@ export function queryWords (query: string): string[] {
 export function markMatches (text: string, words: string[]): TextPart[] {
   if (!text || !words.length) return text ? [{ text, match: false }] : []
   const needles = words.map(w => w.toLocaleLowerCase())
-  const marked = new Array<boolean>(text.length).fill(false)
-  for (const found of text.matchAll(WORD)) {
+  const ranges: TextRange[] = []
+  for (const found of wordMatches(text)) {
     const word = found[0]
     const lower = word.toLocaleLowerCase()
     // Lowercasing may change the length (rare letters): such a word is left unmarked.
     if (lower.length !== word.length) continue
     for (const needle of needles) {
       for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, at + 1)) {
-        marked.fill(true, found.index + at, found.index + at + needle.length)
+        ranges.push({ start: found.index + at, end: found.index + at + needle.length })
       }
     }
   }
-  const parts: TextPart[] = []
-  let start = 0
-  for (let i = 1; i <= text.length; i++) {
-    if (i === text.length || marked[i] !== marked[start]) {
-      parts.push({ text: text.slice(start, i), match: marked[start] })
-      start = i
-    }
-  }
-  return parts
+  return markedParts(text, ranges)
 }
 
 /**

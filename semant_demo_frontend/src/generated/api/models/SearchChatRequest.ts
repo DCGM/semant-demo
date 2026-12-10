@@ -66,6 +66,12 @@ export interface SearchChatRequest {
     history?: Array<ChatTurn>;
     /**
      * 
+     * @type {string}
+     * @memberof SearchChatRequest
+     */
+    strategy?: string | null;
+    /**
+     * 
      * @type {Array<string>}
      * @memberof SearchChatRequest
      */
@@ -114,6 +120,7 @@ export function SearchChatRequestFromJSONTyped(json: any, ignoreDiscriminator: b
         'question': json['question'] == null ? undefined : json['question'],
         'summarize': json['summarize'] == null ? undefined : SummaryLengthFromJSON(json['summarize']),
         'history': json['history'] == null ? undefined : ((json['history'] as Array<any>).map(ChatTurnFromJSON)),
+        'strategy': json['strategy'] == null ? undefined : json['strategy'],
         'chunkIds': json['chunk_ids'],
         'criteria': SearchCriteriaFromJSON(json['criteria']),
         'userCollectionId': json['user_collection_id'] == null ? undefined : json['user_collection_id'],
@@ -135,6 +142,7 @@ export function SearchChatRequestToJSONTyped(value?: SearchChatRequest | null, i
         'question': value['question'],
         'summarize': SummaryLengthToJSON(value['summarize']),
         'history': value['history'] == null ? undefined : ((value['history'] as Array<any>).map(ChatTurnToJSON)),
+        'strategy': value['strategy'],
         'chunk_ids': value['chunkIds'],
         'criteria': SearchCriteriaToJSON(value['criteria']),
         'user_collection_id': value['userCollectionId'],

@@ -20,7 +20,14 @@ declare module 'vue-router' {
 
 export const isKept = (route: Pick<RouteLocationNormalized, 'meta'>) => route.meta.keepAlive === true
 
-/** Remembers the scroll position of the kept pages left; returns the router's scroll behavior. */
+/** How far below the top of the window a linked section arrives: under the fixed header. */
+export const SECTION_OFFSET = 80
+
+/**
+ * Remembers the scroll position of the kept pages left; returns the router's scroll behavior.
+ * A link with a fragment (a Help section, #875) arrives at the element of that id, below the
+ * fixed header; browser back/forward restores the position the entry was left at.
+ */
 export function keepScrollOfKeptPages (router: Router, scrollY: () => number = () => window.scrollY): RouterScrollBehavior {
   const positions = new Map<string, number>()
   router.beforeEach((_to, from) => {
@@ -28,6 +35,9 @@ export function keepScrollOfKeptPages (router: Router, scrollY: () => number = (
   })
   return (to, _from, saved) => {
     if (saved) return saved
+    if (to.hash && typeof document !== 'undefined' && document.getElementById(to.hash.slice(1))) {
+      return { el: to.hash, top: SECTION_OFFSET }
+    }
     const top = typeof to.name === 'string' && isKept(to) ? positions.get(to.name) : undefined
     return { left: 0, top: top ?? 0 }
   }

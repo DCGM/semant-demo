@@ -9,6 +9,7 @@ from uuid import UUID
 import pytest
 
 from semant_demo.adapters.filesystem.page_assets import ManifestPage, PageAssetStore, PageManifest, write_atomically
+from semant_demo.adapters.weaviate import layout_anchors
 from semant_demo.adapters.weaviate.layout_anchors import declare_layout_start, read_document_chunks
 from semant_demo.maintenance.page_import import run
 from semant_demo.maintenance.page_import.__main__ import WeaviateAnchors
@@ -30,7 +31,10 @@ def _plan(store: PageAssetStore, document_id: UUID, chunks, anchors) -> None:
 
 
 async def test_anchor_writes_keep_text_and_vectors_and_are_repeatable(seeded_store, collection_names, corpus,
-                                                                      tmp_path):
+                                                                      tmp_path, monkeypatch):
+    # The document's chunks are read in one-chunk queries, as a document of more than
+    # QUERY_MAXIMUM_RESULTS chunks is (#939).
+    monkeypatch.setattr(layout_anchors, "DOCUMENT_CHUNK_PAGE", 1)
     names = collection_names.chunks_collection_name
     document = UUID(corpus.documents["chronicle"]["id"])
     chunks = sorted((c for c in corpus.chunks.values() if c["key"].startswith("chronicle_")), key=lambda c: c["order"])

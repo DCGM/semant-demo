@@ -53,7 +53,7 @@ rejected, never ignored. Each calls the same service as the corresponding REST e
 | `get_document_range` | `document_id`, `start_order` (0, ≤ 10 000 000), `limit` (10, ≤ 25) | Consecutive passages by order (canonical text), `next_order`, `has_more`, document | `documents.service.read_document_range` (no REST equivalent yet) |
 | `get_document_page` | `document_id`, `page` (zero-based page-list index, not the printed label), `limit` (20, ≤ 25) | Passages whose stored page range covers the page (canonical text), `has_more`, `page_label`, `page_scans_available` | `documents.pages.read_page_chunks` (`…/chunks/by_page`) |
 
-Filters are semANT's search criteria ([ARCHITECTURE.md](ARCHITECTURE.md#search-criteria-featuresdocumentscriteriapy-adaptersweaviatecriteriapy)):
+Filters are semANT's search criteria ([EXPLORATION.md](EXPLORATION.md#shared-criteria-and-matching)):
 `document_filters` (`year_min`, `year_max`, `title_contains`, `libraries`, `languages`) apply
 to the document's bibliographic metadata; `chunk_filters` (`languages`, `classifications`:
 classification → values, as configured in `SEARCH_FILTERS_CONFIG`) must hold on the returned

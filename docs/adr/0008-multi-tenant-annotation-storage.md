@@ -1,7 +1,7 @@
 # ADR 0008 - One annotation tenant per user collection
 
-Status: storage, access, lifecycle and migration tooling implemented in #327; production and
-the shared test store were migrated on 2026-10-18. Enabling idle deactivation is pending.
+Status: accepted; storage, access, lifecycle and migration tooling implemented in #327 (rollout
+records on the issue). Idle deactivation is implemented but disabled by default.
 Date: 2026-10-18. Agreed in the collection-workspace plan (#311, #323); refines ADR 0004's
 storage of span annotations (its chunk tag search was later removed, ADR 0013). Derived annotation data on the same
 objects: [ADR 0009](0009-derived-annotation-data.md) (#328); provenance and edit versions:

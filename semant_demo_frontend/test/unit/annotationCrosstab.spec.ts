@@ -117,7 +117,7 @@ describe('the cross-tabulation view', () => {
     }
     const wrapper = mountView({ crosstab: truncated, rows: 'tag' })
     expect(wrapper.get('[data-testid="crosstab-rows-truncated"]').text()).toContain('3 more tag values')
-    expect(wrapper.get('[data-testid="crosstab-truncated-totals"]').text()).toContain('less than 100 %')
+    expect(wrapper.get('[data-testid="crosstab-truncated-totals"]').text()).toContain('need not add up to their row or column total')
     // Years left out by count leave gaps: said so, not "fewer annotations" alone.
     const years = mountView({ crosstab: { ...truncated, rows: { facet: 'year', values: [{ value: '1912', count: 4 }], missing: 1, truncated: 3 }, columns: { facet: 'tag', values: [{ value: 't1', count: 5 }], missing: 0 } }, rows: 'year', columns: 'tag' })
     expect(years.get('[data-testid="crosstab-rows-truncated"]').text()).toContain('not consecutive')

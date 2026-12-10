@@ -7,7 +7,7 @@ import { FilterType, type SearchFilter, type SearchResultChunk } from 'src/gener
 import { classificationBadges } from 'src/features/search/classifications'
 import {
   criteriaKey, effectiveMode, emptyLocation, locationQuery, normalizeCriteria, parseLocationQuery, sameCriteria,
-  type ExploreLocation
+  textQueryTooLong, type ExploreLocation
 } from 'src/features/explore/criteria'
 import { useExploreLocation, type AppliedReason } from 'src/features/explore/useExploreLocation'
 import { hasMorePassages, passageCoverage, usePassageSearch, type PassageQuery, type PassageResults } from 'src/features/explore/usePassageSearch'
@@ -120,6 +120,18 @@ describe('the Explore URL', () => {
     expect(parseLocationQuery({ year_min: '1900', year_max: '1850' }, NOW).invalid).toEqual(['Publication years 1900–1850'])
     const long = parseLocationQuery({ q: 'x'.repeat(1001) }, NOW)
     expect([long.location.criteria.textQuery, long.invalid]).toEqual([null, ['Text query (too long)']])
+  })
+
+  it('measures a text query as the server does: composed, stripped, in code points (#925)', () => {
+    const decomposed = 'č'.normalize('NFD') // two code points, one composed
+    expect(textQueryTooLong(decomposed.repeat(1000))).toBe(false)
+    expect(textQueryTooLong(`  ${'x'.repeat(1000)}  `)).toBe(false)
+    expect(textQueryTooLong('𝐀'.repeat(1000))).toBe(false) // 2000 UTF-16 units, 1000 code points
+    expect(textQueryTooLong('\u0958'.repeat(501))).toBe(true) // a composition exclusion: composing lengthens it
+    expect(textQueryTooLong('x'.repeat(1001))).toBe(true)
+    // Stripped as Python strips: a BOM stays (trim() would drop it), U+0085 goes (trim() would keep it).
+    expect(textQueryTooLong(`${'x'.repeat(1000)}\uFEFF`)).toBe(true)
+    expect(textQueryTooLong(`${'x'.repeat(1000)}\u0085 `)).toBe(false)
   })
 })
 
@@ -389,6 +401,74 @@ describe('usePassageSearch', () => {
     const found = await second
     expect([found?.items.map(i => i.id), found?.rankedIds]).toEqual([['new'], ['new']]) // the new ranking replaces the old
     expect([search.loading.value, search.loadingMore.value]).toEqual([false, false])
+  })
+
+  it('loads up to a ranked id a Load more page at a time, sharing a running Load more (#1021)', async () => {
+    serve()
+    const search = usePassageSearch()
+    const first = search.search(query('Lhota'))
+    await flush()
+    requests[0].answer(ranking(ids(250), 20))
+    await first
+
+    const clicked = search.loadMore() // the user's Load more runs when the citation is clicked
+    const upTo = search.loadUpTo('c150')
+    await flush()
+    expect(requests).toHaveLength(2) // the same page is not read twice
+    expect(requests[1].body).toMatchObject({ ids: ids(100, 20) })
+    requests[1].answer(read(ids(100, 20)))
+    await clicked
+    await flush()
+    expect(requests[2].body).toMatchObject({ ids: ids(100, 120) })
+    requests[2].answer(read(ids(100, 120)))
+    expect(await upTo).toBe(true)
+    expect(search.results.value?.readCount).toBe(220) // not the rest of the ranking
+
+    expect(await search.loadUpTo('c5')).toBe(true) // loaded already: nothing read
+    expect(await search.loadUpTo('unranked')).toBe(false)
+    expect(requests).toHaveLength(3)
+  })
+
+  it('stops loading up to an id when a load fails or another search replaces it', async () => {
+    muteConsole('error')
+    serve()
+    const search = usePassageSearch()
+    const first = search.search(query('one'))
+    await flush()
+    requests[0].answer(ranking(ids(300), 20))
+    await first
+
+    const failing = search.loadUpTo('c250')
+    await flush()
+    requests[1].answer({ detail: 'Collection not found' }, 404)
+    expect(await failing).toBe(false)
+    expect(requests).toHaveLength(2)
+    expect(search.loadMoreError.value).toBe('Collection not found')
+
+    const replaced = search.loadUpTo('c250')
+    await flush()
+    const second = search.search(query('two'))
+    requests[2].answer(read(ids(100, 20)))
+    expect(await replaced).toBe(false)
+    await flush()
+    expect(requests.map(r => r.path.endsWith('/read'))).toEqual([false, true, true, false]) // nothing more read for the old search
+    requests[3].answer(ranking(['new']))
+    await second
+
+    // No longer wanted (a later citation): the page being read ends, no next one is read.
+    let wanted = true
+    const third = search.search(query('three'))
+    await flush()
+    requests[4].answer(ranking(ids(300), 20))
+    await third
+    const stopped = search.loadUpTo('c250', () => wanted)
+    await flush()
+    wanted = false
+    requests[5].answer(read(ids(100, 20)))
+    expect(await stopped).toBe(false)
+    await flush()
+    expect(requests).toHaveLength(6)
+    expect(search.results.value?.readCount).toBe(120)
   })
 
   it('reports a refused search with the server reason and keeps loaded passages when Load more fails', async () => {

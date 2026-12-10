@@ -10,6 +10,7 @@ from semant_demo.adapters.sql.users import UserLookup
 from semant_demo.adapters.llm.gateway import FeatureChat, LlmGateway
 from semant_demo.adapters.topicer.client import TopicerClient
 from semant_demo.adapters.weaviate.analytics import CorpusAnalyticsRepository
+from semant_demo.adapters.weaviate.entities import EntityRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.tags import TagRepository
@@ -24,6 +25,7 @@ from semant_demo.features.saved_selections.service import SavedSelectionStore
 from semant_demo.features.quota.service import QuotaPolicy
 from semant_demo.features.search.service import SearchBackends
 from semant_demo.features.search.vectors import SearchVectors
+from semant_demo.features.tts.service import SpeechService
 from semant_demo.features.rag.registry import RagRegistry
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,6 +82,10 @@ async def get_text_upload_store(connection: HTTPConnection) -> TextUploadReposit
     """The writes of the text document upload (#785)."""
     return TextUploadRepository(_weaviate(connection).client, get_config(connection).collectionNames)
 
+async def get_entities(connection: HTTPConnection) -> EntityRepository:
+    """Entities and their located mentions (#944)."""
+    return _weaviate(connection).entities
+
 async def get_corpus_analytics(connection: HTTPConnection) -> CorpusAnalyticsRepository:
     return _weaviate(connection).analytics
 
@@ -133,6 +139,16 @@ def get_span_chat(connection: HTTPConnection) -> FeatureChat:
 
 def get_llm(connection: HTTPConnection) -> LlmGateway:
     return get_resources(connection).llm
+
+def get_speech(connection: HTTPConnection) -> SpeechService:
+    speech = get_resources(connection).speech
+    if speech is None:
+        raise HTTPException(status_code=503, detail="Application is not started.")
+    return speech
+
+def get_chat_metrics(connection: HTTPConnection):
+    """The app's OpenTelemetry (``features/chat/telemetry.ChatMetrics``), None when telemetry is off."""
+    return connection.app.state.telemetry
 
 async def get_summarizer(connection: HTTPConnection) -> TemplatedSearchResultsSummarizer:
     return get_resources(connection).get_summarizer()

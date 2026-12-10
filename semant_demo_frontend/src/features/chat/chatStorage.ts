@@ -1,11 +1,12 @@
 import { readStored, removeStored, storedKeys, writeStored } from 'src/shared/browserStorage'
 import type {
-  ChatCoverage, ChatFocusKind, ChatMessage, ChatMessageStatus, ChatRetrieval, ChatSource, DocumentChatScope
+  ChatCoverage, ChatFact, ChatFocusKind, ChatMessage, ChatMessageStatus, ChatRetrieval, ChatSource, DocumentChatScope
 } from './useScopedChat'
 
 /**
- * Document chat conversations kept in this browser (ADR 0012 decision 1, maintainer
- * 2026-11-12): one per document of a collection and signed-in user, its latest. A user keeps
+ * Document and collection chat conversations kept in this browser (ADR 0012 decision 1, maintainer
+ * 2026-11-12; #247, #1022): one per document of a collection, public document, or collection, and
+ * signed-in user, its latest. A user keeps
  * the `MAX_STORED_CONVERSATIONS` most recently used ones, each for `STORED_CONVERSATION_DAYS`
  * after its last answer (also another user's, removed on any save); signing out removes them
  * all. Only what the panel shows is kept
@@ -21,6 +22,7 @@ const PREFIX = 'semant.chat.v1.'
 const STATUSES: readonly ChatMessageStatus[] = ['done', 'stopped', 'interrupted', 'error']
 const RETRIEVALS: readonly ChatRetrieval[] = ['search', 'beginning', 'middle', 'end']
 const FOCUS_KINDS: readonly ChatFocusKind[] = ['selection', 'annotation']
+const FACTS: readonly ChatFact[] = ['stats', 'tags', 'documents']
 
 interface StoredConversation {
   savedAt: number
@@ -31,9 +33,16 @@ function userPrefix (userId: string): string {
   return `${PREFIX}${userId}.`
 }
 
-/** The storage key of a user's conversation about a document of a collection. */
+/** The storage key of a user's conversation about a document of a collection, or about a public
+ * document (#1022: `collectionId` null; a collection id is never `public`, so the keys stay apart). */
 export function documentChatKey (userId: string, scope: DocumentChatScope): string {
-  return `${userPrefix(userId)}${scope.collectionId}.${scope.documentId}`
+  return `${userPrefix(userId)}${scope.collectionId ?? 'public'}.${scope.documentId}`
+}
+
+/** The storage key of a user's conversation about a whole collection (#247); a collection id is
+ * never `collection`, so it is apart from the document keys. */
+export function collectionChatKey (userId: string, collectionId: string): string {
+  return `${userPrefix(userId)}collection.${collectionId}`
 }
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
@@ -51,7 +60,10 @@ function isCoverage (value: unknown): value is ChatCoverage {
   return !!c && typeof c === 'object' && (c.coverage === 'all' || c.coverage === 'part' || c.coverage === 'retrieved') &&
     isNumber(c.usedChunks) && isNumber(c.totalChunks) &&
     (c.retrieval === undefined || c.retrieval === null || RETRIEVALS.includes(c.retrieval as ChatRetrieval)) &&
-    (c.focus === undefined || c.focus === null || FOCUS_KINDS.includes(c.focus as ChatFocusKind))
+    (c.focus === undefined || c.focus === null || FOCUS_KINDS.includes(c.focus as ChatFocusKind)) &&
+    (c.facts === undefined || (Array.isArray(c.facts) && c.facts.every(fact => FACTS.includes(fact)))) &&
+    (c.strategy === undefined || isString(c.strategy)) &&
+    (c.standardInstead === undefined || typeof c.standardInstead === 'boolean')
 }
 
 function isFocus (value: unknown): value is ChatMessage['focus'] {

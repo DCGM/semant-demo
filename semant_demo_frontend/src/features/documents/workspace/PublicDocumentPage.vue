@@ -60,6 +60,7 @@
           :cited-chunk-id="citedChunkId"
           :active-range="activeRange"
           :active-approximate="!!sync.textFocus.value?.approximate"
+          :spoken-range="spokenRange"
           :page-marks="sync.pageMarks.value"
           @text-click="onTextClick"
           @select="onTextSelect"
@@ -87,33 +88,50 @@
       </section>
     </DocumentWorkspace>
 
-    <!-- Translate (#349): a text selection's action, beside it until the reader clicks or scrolls. -->
+    <!-- Translate (#349) and Read aloud (#350): a text selection's actions, beside it while the
+         selection is there and in view (they follow it as the text scrolls). -->
     <Teleport to="body">
-      <q-btn
+      <div
         v-if="selected"
-        class="public-document__translate"
+        class="public-document__translate row no-wrap q-gutter-x-xs"
         :style="{ left: `${selected.x}px`, top: `${selected.y}px` }"
-        no-caps unelevated dense color="primary" icon="translate" label="Translate"
-        data-testid="selection-translate"
-        @mousedown.prevent
-        @click="translateSelection"
-      />
+      >
+        <q-btn
+          no-caps unelevated dense color="primary" icon="translate" label="Translate"
+          data-testid="selection-translate"
+          @mousedown.prevent
+          @click="translateSelection"
+        />
+        <q-btn
+          no-caps unelevated dense color="primary" icon="volume_up" label="Read aloud"
+          data-testid="selection-read-aloud"
+          @mousedown.prevent
+          @click="readSelection"
+        />
+      </div>
     </Teleport>
 
     <!-- The general right sidebar; the public view is read-only and has no collection tools. The
-         document's metadata stays the default panel (the lowest order); Translate opens on request. -->
+         document's metadata stays the default panel (the lowest order); AI Chat and Language tools
+         open on request. -->
+    <!-- AI Chat (#1022): the collection reader's document chat, about the whole public document
+         (or, opened through a collection, its passages there) -->
+    <DocumentChatPanel :collection-id="collectionId" :document-id="documentId" :order="2.5" />
     <RightSidebarPanel
-      :id="DOCUMENT_SIDEBAR_PANELS.translation"
-      label="Translate"
+      :id="DOCUMENT_SIDEBAR_PANELS.languageTools"
+      label="Language tools"
       icon="translate"
       :order="3"
-      :busy="translation.loading"
+      :busy="translation.loading || tts.status === 'loading'"
     >
-      <TranslationPanel
+      <LanguageToolsPanel
         :document-id="documentId"
         :collection-id="collectionId"
-        :selection="selected?.source ?? null"
-        empty-text="Select text in the document, then choose Translate beside it. Only the selected text is translated."
+        :selection="selectionSource"
+        :language-hint="documentData?.language ?? null"
+        can-read-document
+        translate-empty-text="Select text in the document, then choose Translate beside it. Only the selected text is translated."
+        listen-empty-text="Select text and choose Read aloud beside it, read from the first passage you see, or listen to a translation from the Translate view."
       />
     </RightSidebarPanel>
     <RightSidebarPanel :id="DOCUMENT_SIDEBAR_PANELS.metadata" label="Document" icon="description" :order="2">
@@ -130,7 +148,9 @@ import type { Document, DocumentPage } from 'src/generated/api'
 import { errorStatus } from 'src/shared/api'
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
-import TranslationPanel from 'src/features/translation/TranslationPanel.vue'
+import LanguageToolsPanel from 'src/features/languageTools/LanguageToolsPanel.vue'
+import { useLanguageToolsStore } from 'src/features/languageTools/languageToolsStore'
+import { useTtsStore } from 'src/features/tts/ttsStore'
 import { useTranslationStore, type TranslationSource } from 'src/features/translation/translationStore'
 import { useDocumentsRepository } from 'src/features/documents/useDocumentsRepository'
 import DocumentMetadataPanel from '../DocumentMetadataPanel.vue'
@@ -140,6 +160,8 @@ import { selectionRange } from '../correspondence/layoutMap'
 import { useDocumentText } from '../correspondence/useDocumentText'
 import { useTextScanSync } from '../correspondence/useTextScanSync'
 import { clearReaderCitation, requestedCitation } from '../readerCitation'
+import { forgetDismissedFocus, setReaderFocus } from '../readerFocus'
+import DocumentChatPanel from '../viewer/DocumentChatPanel.vue'
 import { DOCUMENT_SIDEBAR_PANELS } from '../viewer/documentSidebar'
 import DocumentTextPane from '../viewer/DocumentTextPane.vue'
 import WhitespaceToggle from '../viewer/WhitespaceToggle.vue'
@@ -155,8 +177,8 @@ import WorkspaceControls from './WorkspaceControls.vue'
 
 // The public document view (#545, `/documents/:documentId`): the document's canonical text
 // and its page scans in the paired workspace, with the text/scan correspondence (#544) and the
-// document's metadata in the general right sidebar. Read-only: no annotation is read and no
-// editing state exists. A public document needs no collection; a restricted or unknown one is
+// document's metadata, its AI Chat (#1022) and Language tools in the general right sidebar.
+// Read-only: no annotation is read and no editing state exists. A public document needs no collection; a restricted or unknown one is
 // read through the collection it was found in (`?collection=<id>`, #279). Deep links: `?page=<page id>` opens a page
 // and its text, `?chunk=<chunk id>&start=&end=` a passage (UTF-16 offsets in the chunk) and its
 // lines, `?view=split|text|scan` the view, `?from=search|chat` the back link. A change of these
@@ -293,6 +315,7 @@ function onLine (target: ScanTarget) {
 
 function onTextClick (point: TextPoint | null) {
   selected.value = null
+  selectionSource.value = null
   if (!point) return
   showInteractionOnScan({ chunkId: point.chunkId, start: point.charOffset, end: point.charOffset }, { markLine: true })
 }
@@ -302,7 +325,11 @@ function onTextSelect ({ start, end }: TextSelection, e: MouseEvent) {
   selected.value = null
   if (!range) return
   showInteractionOnScan(range)
-  if (range.end > range.start) selected.value = { source: translationSource(range), ...buttonPlace(e) }
+  if (range.end > range.start) {
+    const source = translationSource(range)
+    selectionSource.value = source
+    selected.value = { source, ...buttonPlace(e) }
+  }
 }
 
 // ── Translate (#349) ──
@@ -310,8 +337,10 @@ function onTextSelect ({ start, end }: TextSelection, e: MouseEvent) {
 // daily AI allowance applies), as in the collection reader: the server reads the text itself.
 const translation = useTranslationStore()
 const rightSidebar = useRightSidebarStore()
-/** The current text selection, as a translation source, and where its Translate button is. */
+/** The current text selection's actions: its source and where its buttons are (null: not shown). */
 const selected = shallowRef<{ source: TranslationSource, x: number, y: number } | null>(null)
+/** The last text selection, for the Language tools: kept when its buttons are used or scrolled away. */
+const selectionSource = shallowRef<TranslationSource | null>(null)
 
 function translationSource (range: ChunkRange): TranslationSource {
   const chunks = text.chunks.value
@@ -337,24 +366,176 @@ function buttonPlace (e: MouseEvent): { x: number, y: number } {
   }
 }
 
+/** The browser's selection in the document text, if it is one (not collapsed). */
+function textSelectionRange (): Range | null {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null
+  const range = selection.getRangeAt(0)
+  return textPane.value?.root?.contains(range.commonAncestorContainer) ? range : null
+}
+
+/**
+ * The text scrolled: the selection's buttons follow its end, and hide while it is out of view
+ * (the selection itself stays, also in the Language tools).
+ */
+function placeActions () {
+  const source = selectionSource.value
+  const range = source ? textSelectionRange() : null
+  if (!source || !range) {
+    selected.value = null
+    return
+  }
+  const rects = range.getClientRects()
+  const last = rects[rects.length - 1] ?? range.getBoundingClientRect()
+  const view = textPane.value?.root?.closest('[data-testid="text-scroll"]')?.parentElement?.getBoundingClientRect()
+  const visible = last.bottom > (view?.top ?? 0) && last.top < (view?.bottom ?? window.innerHeight)
+  selected.value = visible
+    ? {
+        source,
+        x: Math.max(8, Math.min(last.right - 40, window.innerWidth - 120)),
+        y: Math.max(8, Math.min(last.bottom + 14, window.innerHeight - 48))
+      }
+    : null
+}
+
+let placing = 0
+function onAnyScroll () {
+  if (!selectionSource.value || placing) return
+  placing = requestAnimationFrame(() => { placing = 0; placeActions() })
+}
+
+/** The selection went (another click, a cleared selection): its buttons go too. */
+function onSelectionChange () {
+  if (selected.value && !textSelectionRange()) selected.value = null
+}
+
 function translateSelection () {
   const source = selected.value?.source
   if (!source) return
   selected.value = null
   void translation.translate(source)
-  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.translation)
+  languageTools.show('translate')
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
 }
 
-/** The wheel or a touch scrolls the text: a focus still on its way is cancelled, and the button left behind goes. */
+// ── AI Chat (#1022) ──
+// The collection reader's document chat (`DocumentChatPanel`): about all of a public document, for
+// anyone (the guest daily AI allowance applies); opened through a collection, about its passages
+// there, as the same conversation the collection reader keeps. The current text selection is
+// published for it (`readerFocus.ts`; there are no annotations here): a typed question is asked
+// about it, unless the user left it out (×) until the selection ends.
+watch(selectionSource, (source) => {
+  if (!source) forgetDismissedFocus()
+  setReaderFocus(source
+    ? {
+        documentId: source.documentId,
+        collectionId: source.collectionId,
+        chunkId: source.chunkId,
+        start: source.start,
+        end: source.end,
+        spanId: null,
+        tagId: null,
+        text: source.text,
+        order: source.order,
+        endOrder: source.endOrder
+      }
+    : null)
+})
+
+// ── Read aloud (#350) ──
+// The selection read aloud by anyone (the anonymous allowance applies): the server reads the
+// public document's text itself. The part being spoken is marked and, until the reader clicks,
+// selects or scrolls, followed in the text and on the scan.
+const tts = useTtsStore()
+const languageTools = useLanguageToolsStore()
+const spokenRange = shallowRef<ChunkRange | null>(null)
+let spokenMark = -1
+
+function readSelection () {
+  const source = selected.value?.source
+  if (!source) return
+  selected.value = null
+  spokenMark = interactionMark()
+  void tts.start({
+    kind: 'original',
+    documentId: source.documentId,
+    collectionId: source.collectionId,
+    chunkId: source.chunkId,
+    start: source.start,
+    end: source.end,
+    languageHint: source.languageHint ?? null,
+    scope: 'Selection',
+    characters: source.text.length
+  })
+  languageTools.show('listen')
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
+}
+
+/** The first passage the reader sees: in the text when it is shown, else the first on the scan page. */
+function readingPosition (): string | null {
+  if (workspace.shown.value !== 'scan') return textPane.value?.firstVisibleChunk() ?? null
+  const page = sync.currentPageId.value ?? pageId.value
+  const onPage = text.chunks.value.find(c => (c as { startPageId?: string | null }).startPageId === page)
+  return onPage?.id ?? null
+}
+
+/** Reads from the reading position (`here`; never the whole document instead) or the whole document, after its estimate. */
+function readAloud (scope: 'here' | 'document') {
+  spokenMark = interactionMark()
+  void tts.readDocument(
+    { documentId: props.documentId, collectionId: collectionId.value, languageHint: documentData.value?.language ?? null },
+    scope,
+    scope === 'here' ? readingPosition() : null
+  )
+  languageTools.show('listen')
+  rightSidebar.activate(DOCUMENT_SIDEBAR_PANELS.languageTools)
+}
+
+watch(() => languageTools.readingRequest, (request) => {
+  if (request && request.documentId === props.documentId && request.collectionId === collectionId.value) {
+    readAloud(request.scope)
+  }
+})
+
+/** Leaving the document or its collection stops reading it aloud and forgets its kept replay. */
+function stopReadingHere () {
+  const item = tts.item
+  if (item?.kind === 'original' && (item.documentId !== props.documentId || item.collectionId !== collectionId.value)) tts.leave()
+  else tts.forgetReplay()
+}
+watch(() => [props.documentId, collectionId.value], stopReadingHere)
+
+watch(() => tts.spokenRange, async (spoken) => {
+  if (!spoken || spoken.documentId !== props.documentId || spoken.collectionId !== collectionId.value) {
+    if (spokenRange.value && !citedChunkId.value && !citedRange.value) sync.clearCitationScan()
+    spokenRange.value = null
+    return
+  }
+  if (spokenMark < 0) spokenMark = interactionMark() // a playback started from the sidebar
+  const chunk = await text.openChunk(spoken.chunkId)
+  if (!chunk || tts.spokenRange !== spoken) return
+  const range = { chunkId: spoken.chunkId, start: spoken.start, end: spoken.end }
+  spokenRange.value = range
+  const following = spokenMark === interactionMark()
+  await nextTick()
+  if (following) textPane.value?.revealRange(range)
+  void sync.showCitationOnScan(range, { focus: following })
+})
+watch(() => tts.active, (active) => { if (!active) spokenMark = -1 })
+
+/** The wheel or a touch scrolls the text: a focus still on its way is cancelled (the selection's buttons follow it). */
 function onTextScroll () {
   sync.cancel()
-  selected.value = null
 }
 
 /** Keys that scroll the page cancel a focus still on its way, like the wheel (not in the scan viewer or a field). */
 function onKeydown (e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
-  if (e.key === 'Escape' && selected.value) selected.value = null
+  // Escape typed in the chat keeps the selection its question is about (as in the collection reader, #843).
+  if (e.key === 'Escape' && (selected.value || selectionSource.value) && !target?.closest?.('.scoped-chat-panel')) {
+    selected.value = null
+    selectionSource.value = null
+  }
   if (e.key === 'Escape' && (citedChunkId.value || citedRange.value) && !target?.closest?.('input, textarea, [contenteditable]')) {
     ++citationGeneration
     citedChunkId.value = null
@@ -372,6 +553,7 @@ function onKeydown (e: KeyboardEvent) {
 async function open (documentId: string) {
   ++citationGeneration
   selected.value = null
+  selectionSource.value = null
   citedRange.value = false
   following = false
   followPageOnceOpen = false
@@ -521,13 +703,25 @@ watch(() => route.query.view, (view) => {
   workspace.chosen.value = parseMode(view) ?? 'split'
 })
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('scroll', onAnyScroll, { capture: true, passive: true })
+  document.addEventListener('selectionchange', onSelectionChange)
+})
 onBeforeUnmount(() => {
   ++citationGeneration
   selected.value = null
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', onAnyScroll, { capture: true })
+  document.removeEventListener('selectionchange', onSelectionChange)
+  if (placing) cancelAnimationFrame(placing)
+  const item = tts.item
+  if (item?.kind === 'original' && item.documentId === props.documentId) tts.leave() // nothing to read again elsewhere
+  else tts.forgetReplay()
   sync.cancel()
   sync.clearCitationScan()
+  setReaderFocus(null)
+  forgetDismissedFocus()
 })
 </script>
 

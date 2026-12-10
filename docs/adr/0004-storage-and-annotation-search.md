@@ -8,7 +8,8 @@ chunks and vectors in Weaviate and SQL identity storage still applies.
 Status: chunk-based storage and search adopted; consistency implemented in #204–#206.
 Broader search redesign and existing-data repair remain separate reviewed work.
 Span annotations themselves moved to one tenant per user collection in #327
-([ADR 0008](0008-multi-tenant-annotation-storage.md)); the chunk tag search is unchanged.
+([ADR 0008](0008-multi-tenant-annotation-storage.md)); the chunk tag search was unchanged then
+and was removed later by [ADR 0013](0013-no-chunk-tag-references.md).
 Date: 2026-10-07. Updated after the Q2 clarification; supersedes the initial proposal
 for approved-only defaults and historical whole-chunk compatibility.
 
@@ -18,8 +19,9 @@ Keep documents, chunks, vectors, and search-relevant membership/tag information 
 Weaviate. Keep SQL identity storage. Do not introduce a SQL split, an unbounded ID-list
 bridge, or a new annotation-search representation as part of cleanup.
 
-Search uses tags stored in chunk attributes/references. Preserve that contract and the
-existing search options. Do not replace it with span traversal or redesign retrieval
+*Superseded by [ADR 0013](0013-no-chunk-tag-references.md): chunks no longer hold tags and
+search has no tag filter.* Search uses tags stored in chunk attributes/references. Preserve
+that contract and the existing search options. Do not replace it with span traversal or redesign retrieval
 without a separately reviewed product and compatibility decision.
 
 There is no supported category of historical whole-chunk tags without backing annotations.

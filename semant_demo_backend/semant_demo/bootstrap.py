@@ -22,9 +22,12 @@ from semant_demo.adapters.sql.ai_runs import AiRunRepository
 from semant_demo.adapters.sql.saved_selections import SavedSelectionRepository
 from semant_demo.adapters.sql.quota import QuotaLedger
 from semant_demo.adapters.sql.tenant_activity import TenantActivity
+from semant_demo.adapters.sql.tts_events import TtsEventRepository
+from semant_demo.adapters.tts.openrouter import OpenRouterSpeech
 from semant_demo.adapters.topicer.client import TopicerClient
 from semant_demo.adapters.weaviate.analytics import CorpusAnalyticsRepository
 from semant_demo.adapters.weaviate.client import connect_weaviate
+from semant_demo.adapters.weaviate.entities import EntityRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.adapters.weaviate.documents import DocumentRepository, missing_position_properties
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
@@ -38,6 +41,8 @@ from semant_demo.features.analytics.service import OverviewCache
 from semant_demo.features.annotations.enrichment import AnnotationVector, Enrichment, load_annotation_vector_settings
 from semant_demo.features.quota.service import QuotaPolicy
 from semant_demo.features.rag.registry import RagRegistry
+from semant_demo.features.tts.catalog import TtsCatalog
+from semant_demo.features.tts.service import SpeechService, TtsSettings
 from semant_demo.features.search.vectors import (
     Embedder, EmbeddingSettings, SearchVectors, load_search_vectors_settings,
 )
@@ -47,6 +52,21 @@ from semant_demo.features.summarization.templated import TemplatedSearchResultsS
 logger = logging.getLogger(__name__)
 
 WeaviateConnector = Callable[[Config], Awaitable[WeaviateAsyncClient]]
+
+
+async def detect_entity_store(entities: EntityRepository) -> None:
+    """Log whether the entity store of #944 exists; never creates it. Until it does, the
+    entity endpoints answer as for a store without entities."""
+    try:
+        available = await entities.available()
+    except Exception as e:
+        logger.warning("Could not check the entity collections: %s", type(e).__name__)
+        return
+    if not available:
+        logger.warning("The collections %s and %s do not both exist: the entity endpoints answer as for a store "
+                       "without entities until python -m semant_demo.maintenance.entity_schema creates them "
+                       "(docs/DATA_MAINTENANCE.md).", entities.names.entity_collection_name,
+                       entities.names.mention_collection_name)
 
 
 @dataclass
@@ -60,6 +80,8 @@ class WeaviateRepositories:
     spans: SpanRepository
     """Annotation spans, one tenant per user collection (#327); its known-tenant cache is per application."""
     analytics: CorpusAnalyticsRepository
+    entities: EntityRepository
+    """Entities and located mentions (#944); reads as empty until the schema command created them."""
 
     @classmethod
     def create(cls, client: WeaviateAsyncClient, config: Config) -> "WeaviateRepositories":
@@ -73,6 +95,7 @@ class WeaviateRepositories:
             search=ChunkSearchRepository(client, names),
             spans=spans,
             analytics=CorpusAnalyticsRepository(client, names),
+            entities=EntityRepository(client, names),
         )
 
 
@@ -219,6 +242,8 @@ class AppResources:
     annotation_enrichment: Enrichment = field(default_factory=Enrichment.disabled)
     """What span writes derive, decided by the annotation collection's schema at connect."""
     rag: RagRegistry = field(default_factory=RagRegistry)
+    speech: SpeechService | None = None
+    """Read aloud (#350); built by ``create``."""
     weaviate: WeaviateRepositories | None = None
     _summarizer: TemplatedSearchResultsSummarizer | None = None
     _document_summarizer: TemplatedDocumentSummarizer | None = None
@@ -229,8 +254,8 @@ class AppResources:
         """Construct resources without connecting to any external service.
 
         Raises ``LlmConfigurationError`` when the model tier catalog is invalid,
-        ``ValidationError`` when the search or annotation vector configuration is, and ``ValueError``
-        for invalid LLM quota or Topicer limit settings.
+        ``ValidationError`` when the search or annotation vector configuration or the speech model
+        catalog is, and ``ValueError`` for invalid LLM quota or Topicer limit settings.
         """
         quota_policy = QuotaPolicy.from_config(config)
         llm = LlmGateway(ModelCatalog.load(config.LLM_MODELS_CONFIG), ProviderSettings.from_config(config),
@@ -250,7 +275,11 @@ class AppResources:
                    tenant_activity=TenantActivity(session_maker, config.ANNOTATION_TENANT_TOUCH_SECONDS),
                    attributes=AttributeRepository(session_maker),
                    ai_runs=AiRunRepository(session_maker),
-                   saved_selections=SavedSelectionRepository(session_maker))
+                   saved_selections=SavedSelectionRepository(session_maker),
+                   speech=SpeechService(TtsCatalog.load(config.TTS_MODELS_CONFIG),
+                                        OpenRouterSpeech(config.OPENAI_API_KEY, config.OPENAI_API_URL or None,
+                                                         config.TTS_TIMEOUT_SECONDS, transport=llm_transport),
+                                        TtsEventRepository(session_maker), TtsSettings.from_config(config)))
 
     async def connect_weaviate(self, connector: WeaviateConnector = connect_weaviate) -> None:
         """Open the application's Weaviate client; raises if it cannot be connected.
@@ -268,6 +297,7 @@ class AppResources:
         except Exception:
             await client.close()
             raise
+        await detect_entity_store(self.weaviate.entities)
         name = self.config.collectionNames.annotation_collection_name
         try:
             exists = await client.collections.exists(name)
@@ -313,4 +343,6 @@ class AppResources:
         finally:
             # Settlements of operations whose requests were cancelled write to SQL.
             await self.llm.wait_for_settlements()
+            if self.speech is not None:
+                await self.speech.speech.aclose()
             await self.engine.dispose()

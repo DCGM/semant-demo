@@ -34,47 +34,23 @@
     >
       <AiAssistPanel :collection-id="collectionId" :document-id="documentId" />
     </RightSidebarPanel>
-    <!-- AI Chat: summaries and questions about the document in one conversation (#248, #245).
-         fill: the conversation scrolls; the controls and the question input stay in view -->
+    <!-- AI Chat: the document chat (#248), shared with the public document view -->
+    <DocumentChatPanel :collection-id="collectionId" :document-id="documentId" :order="1.5" />
+    <!-- Language tools (#349, #350): the reader's selection translated or read aloud, on request -->
     <RightSidebarPanel
-      :id="DOCUMENT_SIDEBAR_PANELS.chat"
-      label="AI Chat"
-      icon="forum"
-      :order="1.5"
-      :busy="documentChat.streaming.value"
-      fill
-    >
-      <!-- keyed: another document gets a fresh panel, so a typed question is not asked about it -->
-      <ScopedChatPanel
-        :key="`${collectionId}:${documentId}`"
-        :messages="documentChat.messages.value"
-        :streaming="documentChat.streaming.value"
-        scope-label="Asking about this document's passages in the collection"
-        empty-text="Summarize this document or ask a question about it. Answers cite its passages as S1, S2…; click one to show it in the text."
-        summaries
-        :suggested-questions="DOCUMENT_CHAT_QUESTIONS"
-        :focus="chatFocus"
-        @summarize="documentChat.summarize"
-        @ask="askDocument"
-        @dismiss-focus="dismissFocus"
-        @stop="documentChat.stop"
-        @new-conversation="clearChat"
-        @cite="onCite"
-      />
-    </RightSidebarPanel>
-    <!-- Translation (#349): the reader's selection in another language, on request -->
-    <RightSidebarPanel
-      :id="DOCUMENT_SIDEBAR_PANELS.translation"
-      label="Translate"
+      :id="DOCUMENT_SIDEBAR_PANELS.languageTools"
+      label="Language tools"
       icon="translate"
       :order="1.7"
-      :busy="translation.loading"
+      :busy="translation.loading || tts.status === 'loading'"
     >
-      <TranslationPanel
+      <LanguageToolsPanel
         :document-id="documentId"
         :collection-id="collectionId"
         :selection="translationSelection"
-        empty-text="Select text in the document, then choose Translate in the menu that opens. Only the selected text is translated."
+        :language-hint="documentData?.language ?? null"
+        can-read-document
+        translate-empty-text="Select text in the document, then choose Translate in the menu that opens. Only the selected text is translated."
       />
     </RightSidebarPanel>
     <RightSidebarPanel :id="DOCUMENT_SIDEBAR_PANELS.metadata" label="Document" icon="description" :order="2">
@@ -111,17 +87,13 @@ import DocumentTagsPanel from 'src/features/annotations/DocumentTagsPanel.vue'
 import { useTagsStore } from 'src/features/annotations/tagsStore'
 import useAiAssistance from 'src/features/annotations/useAiAssistance'
 import useTagSpans from 'src/features/annotations/useTagSpans'
-import { citeInReader, clearReaderCitation } from 'src/features/documents/readerCitation'
-import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
-import useScopedChat, { type ChatFocus, type ChatSource, type DocumentChatScope } from 'src/features/chat/useScopedChat'
-import {
-  dismissReaderFocus, dismissedFocusKey, focusKey, readerFocus, type ReaderFocus
-} from 'src/features/documents/readerFocus'
-import { documentChatKey } from 'src/features/chat/chatStorage'
-import { useUserStore } from 'src/features/auth/userStore'
+import { clearReaderCitation } from 'src/features/documents/readerCitation'
+import { readerFocus } from 'src/features/documents/readerFocus'
+import DocumentChatPanel from './DocumentChatPanel.vue'
 import { DOCUMENT_SIDEBAR_PANELS } from './documentSidebar'
 import DocumentHeader from 'src/features/documents/workspace/DocumentHeader.vue'
-import TranslationPanel from 'src/features/translation/TranslationPanel.vue'
+import LanguageToolsPanel from 'src/features/languageTools/LanguageToolsPanel.vue'
+import { useTtsStore } from 'src/features/tts/ttsStore'
 import { useTranslationStore, type TranslationSource } from 'src/features/translation/translationStore'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
 
@@ -148,53 +120,11 @@ const tagsStore = useTagsStore()
 const { fetchTagsByCollection } = tagsStore
 const aiAssist = useAiAssistance()
 const tagSpans = useTagSpans()
-// Document chat (#248): one conversation per document of a collection, kept in this browser
-// for the signed-in user (ADR 0012 decision 1), so it comes back after a reload or on
-// returning to the document; *New conversation* forgets it.
-const userStore = useUserStore()
-const documentChat = useScopedChat((): DocumentChatScope => ({
-  kind: 'document', collectionId: props.collectionId, documentId: props.documentId
-}), {
-  storageKey: (scope) => userStore.getUserId ? documentChatKey(userStore.getUserId, scope) : null
-})
-function clearChat () {
-  documentChat.reset()
-  clearReaderCitation()
-}
-// The reader's selection or open annotation is asked about with the next question (#843),
-// unless the user left it out (×) until the selection ends (`readerFocus.ts`). Compared by
-// position, as the reader publishes the same selection again when its preview text changes.
-function dismissFocus () {
-  dismissReaderFocus()
-}
-const chatFocus = computed((): (Pick<ChatFocus, 'kind' | 'tag'> & { text: string, focus: ReaderFocus }) | null => {
-  const focus = readerFocus.value
-  if (!focus || focusKey(focus) === dismissedFocusKey.value) return null
-  if (focus.documentId !== props.documentId || focus.collectionId !== props.collectionId) return null
-  const tag = focus.tagId ? tagsStore.tags.find(t => t.id === focus.tagId)?.name ?? null : null
-  return { kind: focus.spanId ? 'annotation' : 'selection', tag: focus.spanId ? tag : null, text: focus.text, focus }
-})
-// Suggested questions and summaries are about the whole document; only a typed question is
-// asked about the selection.
-function askDocument (question: string, typed: boolean) {
-  const shown = typed ? chatFocus.value : null
-  if (!shown) {
-    void documentChat.ask(question)
-    return
-  }
-  const { focus } = shown
-  void documentChat.ask(question, {
-    kind: shown.kind,
-    tag: shown.tag,
-    request: focus.spanId
-      ? { kind: 'annotation', spanId: focus.spanId }
-      : { kind: 'selection', chunkId: focus.chunkId, start: focus.start, end: focus.end }
-  })
-}
 // Translation (#349): the reader's selection (the one the chat may ask about) can be translated
 // from the panel too. The panel lists this document's translations of the reading session; the
 // store keeps them while the tab is open and forgets them when the account changes.
 const translation = useTranslationStore()
+const tts = useTtsStore()
 const translationSelection = computed((): TranslationSource | null => {
   const focus = readerFocus.value
   if (!focus || focus.documentId !== props.documentId || focus.collectionId !== props.collectionId) return null
@@ -211,22 +141,9 @@ const translationSelection = computed((): TranslationSource | null => {
     languageHint: documentData.value?.language ?? null
   }
 })
-function onCite (source: ChatSource) {
-  // Document chat is not a cross-document navigation tool; ignore a mismatched source.
-  if (source.documentId !== props.documentId) return
-  citeInReader(source.chunkId, source.order, props.documentId, props.collectionId)
-}
 const tagsPanelRef = ref<InstanceType<typeof DocumentTagsPanel> | null>(null)
 /** The collection could not be read (no access, or it does not exist). */
 const collectionUnavailable = ref(false)
-
-// Summaries are the chat's answers (#245, #651): the server summarizes the document's chunks in
-// the collection, the chat's scope; a long document's summary of its first chunks says so as
-// partial coverage.
-const DOCUMENT_CHAT_QUESTIONS = [
-  'Who are the people and places mentioned, and what is their role?',
-  'When and where does this take place?'
-]
 
 // Ctrl+F searches the tags while the Tags panel is the sidebar's active panel (also when
 // the sidebar is closed or mini); otherwise the browser's own find is left alone.

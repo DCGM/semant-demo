@@ -10,12 +10,14 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from weaviate import WeaviateAsyncClient
+from weaviate.classes.data import DataReference
 from weaviate.classes.query import Filter, QueryReference, Sort
 
 from semant_demo.adapters.weaviate.documents import LAYOUT_START, chunk_properties
 from semant_demo.adapters.weaviate.names import CollectionNames
-from semant_demo.adapters.weaviate.paging import fetch_all
+from semant_demo.adapters.weaviate.paging import fetch_all, fetch_all_excluding
 from semant_demo.adapters.weaviate.writes import delete_collection_cascade, step_failure
+from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.core.errors import NotFoundError
 from semant_demo.features.user_collections.schemas import CollectionChunk, Collection, CollectionStats, PatchCollection, PostCollection
 from semant_demo.features.documents.schemas import Document, DocumentStats
@@ -24,10 +26,21 @@ from semant_demo.core.outcomes import StepFailure, WriteResult, outcome_of
 
 logger = logging.getLogger(__name__)
 
+DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
+"""Chunks per query of the reads of one document's chunks (``paging.fetch_all_excluding``): a
+document may have more chunks than one query can reach (#939)."""
+REFERENCE_BATCH = 1000
+"""Chunk links per batch request when a collection's membership is copied (#901)."""
+
 
 def _ref_ids(obj, link: str) -> set[UUID]:
     refs = obj.references.get(link) if obj.references else None
     return {ref.uuid for ref in (refs.objects if refs else [])}
+
+
+def _by_order(objects: list) -> list:
+    """Chunk objects sorted by order, then by id (several chunks may share an order)."""
+    return sorted(objects, key=lambda obj: (obj.properties["order"], obj.uuid))
 
 
 def _shared_with(props) -> list[UUID]:
@@ -275,22 +288,25 @@ class UserCollectionRepository:
         return {o.uuid for o in response.objects}
 
     async def read_all_chunks_by_document(self, document_id: UUID, collection_id: UUID) -> list[CollectionChunk]:
-        """The document's chunks that belong to the collection, in order."""
-        objects = await fetch_all(
+        """The document's chunks that belong to the collection, in order (then by id), any number
+        of them (#939). Sorted here: a server-side sort loads every chunk of the document (#376)."""
+        objects = await fetch_all_excluding(
             self._chunks(),
             filters=Filter.by_ref("document").by_id().equal(document_id)
             & Filter.by_ref(self.link).by_id().equal(collection_id),
-            sort=Sort.by_property("order", ascending=True),
+            page_size=DOCUMENT_CHUNK_PAGE,
         )
-        return [to_chunk(obj, in_collection=True) for obj in objects]
+        return [to_chunk(obj, in_collection=True) for obj in _by_order(objects)]
 
     async def read_chunk_texts_in_collection(self, document_id: UUID, collection_id: UUID) -> list[AnnotationChunk]:
         """The document's chunks that belong to the collection: id, order and text only, in no
-        particular order (no server-side sort, which loads every chunk of the document, #376)."""
-        objects = await fetch_all(
+        particular order (no server-side sort, which loads every chunk of the document, #376), any
+        number of them (#939)."""
+        objects = await fetch_all_excluding(
             self._chunks(),
             filters=Filter.by_ref("document").by_id().equal(document_id)
             & Filter.by_ref(self.link).by_id().equal(collection_id),
+            page_size=DOCUMENT_CHUNK_PAGE,
             return_properties=["order", "text"])
         return [AnnotationChunk(id=o.uuid, document_id=document_id, order=o.properties["order"],
                                 text=o.properties.get("text") or "") for o in objects]
@@ -299,20 +315,21 @@ class UserCollectionRepository:
                                   order_gt: int | None, order_lt: int | None) -> list[CollectionChunk]:
         """
         The document's chunks with order strictly greater than ``order_gt`` and strictly
-        less than ``order_lt`` (each bound optional), in order, marked with membership.
+        less than ``order_lt`` (each bound optional), in order (then by id), marked with
+        membership; any number of them (#939). Sorted here, as ``read_all_chunks_by_document``.
         """
         filters = Filter.by_ref("document").by_id().equal(document_id)
         if order_gt is not None:
             filters = filters & Filter.by_property("order").greater_than(order_gt)
         if order_lt is not None:
             filters = filters & Filter.by_property("order").less_than(order_lt)
-        objects = await fetch_all(
+        objects = await fetch_all_excluding(
             self._chunks(),
             filters=filters,
-            sort=Sort.by_property("order", ascending=True),
+            page_size=DOCUMENT_CHUNK_PAGE,
             return_references=[QueryReference(link_on=self.link)],
         )
-        return [to_chunk(obj, in_collection=collection_id in _ref_ids(obj, self.link)) for obj in objects]
+        return [to_chunk(obj, in_collection=collection_id in _ref_ids(obj, self.link)) for obj in _by_order(objects)]
 
     async def get_neighbour_chunk(self, document_id: UUID, collection_id: UUID,
                                   direction: str, boundary_order: int) -> CollectionChunk | None:
@@ -443,15 +460,16 @@ class UserCollectionRepository:
             await chunks.data.reference_delete(from_uuid=chunk_id, from_property=self.link, to=collection_id)
 
     async def _document_chunks(self, document_id: UUID, collection_id: UUID | None = None) -> list:
-        """All chunks of a document (optionally only those in the collection), with their collection refs.
+        """All chunks of a document (optionally only those in the collection), with their collection
+        refs, any number of them (#939), in no particular order.
 
         Listed completely before any write, so writes cannot change the pages being read.
         """
         chunk_filter = Filter.by_ref("document").by_id().equal(document_id)
         if collection_id is not None:
             chunk_filter = chunk_filter & Filter.by_ref(self.link).by_id().equal(collection_id)
-        return await fetch_all(self._chunks(), filters=chunk_filter, return_properties=[],
-                               return_references=[QueryReference(link_on=self.link)])
+        return await fetch_all_excluding(self._chunks(), filters=chunk_filter, page_size=DOCUMENT_CHUNK_PAGE,
+                                         return_properties=[], return_references=[QueryReference(link_on=self.link)])
 
     async def add_document(self, document_id: UUID, collection_id: UUID) -> WriteResult:
         """
@@ -484,6 +502,30 @@ class UserCollectionRepository:
         except Exception as e:
             failed.append(step_failure("link_document", document_id, e))
         return WriteResult(outcome=outcome_of(len(succeeded), len(failed)), succeeded=succeeded, failed=failed)
+
+    async def copy_membership(self, source_id: UUID, target_id: UUID) -> tuple[int, int, int]:
+        """Links ``target_id`` to exactly the chunks of ``source_id`` and their documents, which
+        are not copied (the PR preview seed, #901). ``add_document`` would link every chunk of a
+        document, while a collection may hold only some. A document is linked only once its
+        chunks are. Returns (documents linked, chunks linked, links refused)."""
+        documents = chunks = refused = 0
+        for document in await self.read_all_documents(source_id):
+            members = await self._document_chunks(document.id, source_id)
+            if not members:
+                continue
+            failed = 0
+            for start in range(0, len(members), REFERENCE_BATCH):
+                result = await self._chunks().data.reference_add_many([
+                    DataReference(from_uuid=chunk.uuid, from_property=self.link, to_uuid=target_id)
+                    for chunk in members[start:start + REFERENCE_BATCH]])
+                failed += len(result.errors or {})
+            refused += failed
+            chunks += len(members) - failed
+            if failed == len(members):
+                continue
+            await self._link_document(document.id, target_id)
+            documents += 1
+        return documents, chunks, refused
 
     async def remove_document(self, document_id: UUID, collection_id: UUID) -> WriteResult:
         """

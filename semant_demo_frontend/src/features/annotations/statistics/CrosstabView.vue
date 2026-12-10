@@ -177,7 +177,7 @@ const truncationNotes = computed(() => {
     notes.push({
       testId: 'crosstab-truncated-totals',
       text: 'The totals and percentages also count the annotations of the values not shown, so the cells shown ' +
-        'add up to less than their row or column total (and its percentages to less than 100 %).'
+        'need not add up to their row or column total (nor its percentages to 100 %).'
     })
   }
   return notes

@@ -1,8 +1,7 @@
 # ADR 0011 - Collection attributes and accepted assignments
 
-Status: proposed with #331; backend merged (#495) and its schema on the deployed stores
-(2026-10-25); definitions are edited in the Attributes part of the Tags & attributes tab, values are assigned and
-filtered by in the annotation workspace.
+Status: accepted and implemented (#331; backend #495); rollout records on #331. Current
+behaviour: [COLLECTIONS_AND_ANNOTATIONS](../COLLECTIONS_AND_ANNOTATIONS.md#collection-attributes).
 Date: 2026-10-24. Decided in the collection-workspace plan (#311, #324, #331);
 refines ADR 0008 (annotation storage), ADR 0010 (provenance and edit versions) and ADR 0007
 (rights); the exact-match design follows the issue's Weaviate representation.
@@ -158,7 +157,7 @@ examples, so what a value meant when it was assigned is known only as far as its
 Collection deletion crosses two stores: the collection (Weaviate) first, then its definitions and
 change records (SQL), so a failed collection deletion never costs a surviving collection its
 definitions or history; rows a failed second step leaves behind belong to a collection that no
-longer exists and are unreachable (cleaning them is a follow-up, `docs/TODO.md`). A retag can
+longer exists and are unreachable (cleaning them is a follow-up, [#499](https://github.com/DCGM/semant-demo/issues/499)). A retag can
 create inapplicable values, as a confirmed narrowing does (#568); they stay until someone
 removes them (#500). The document view does not show attributes yet.
 

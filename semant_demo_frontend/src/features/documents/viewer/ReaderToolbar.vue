@@ -51,6 +51,29 @@
       </q-tooltip>
     </q-btn>
     </div>
+    <!-- Read aloud (#350): from the first passage shown, or the whole document. -->
+    <div class="paper-view-toolbar">
+      <q-btn-dropdown
+        flat dense no-caps split
+        icon="volume_up"
+        label="Read aloud"
+        size="sm"
+        class="view-btn"
+        data-testid="toolbar-read-aloud"
+        dropdown-icon="arrow_drop_down"
+        @click="emit('readAloud', 'here')"
+      >
+        <q-list dense>
+          <q-item v-close-popup clickable data-testid="toolbar-read-here" @click="emit('readAloud', 'here')">
+            <q-item-section>Read from here</q-item-section>
+          </q-item>
+          <q-item v-close-popup clickable data-testid="toolbar-read-document" @click="emit('readAloud', 'document')">
+            <q-item-section>Read the whole document</q-item-section>
+          </q-item>
+        </q-list>
+      </q-btn-dropdown>
+      <q-tooltip>Read aloud from the first passage you see</q-tooltip>
+    </div>
     <!-- The tag focused in the tags panel (#479): new selections are tagged with it. -->
     <div v-if="focusedTag" class="paper-view-toolbar focus-tag-box" role="status">
       <q-icon :name="focusedTag.pictogram || 'label'" :style="{ color: focusedTag.color || '#64748b' }" size="18px" />
@@ -92,6 +115,7 @@ const emit = defineEmits<{
   showCollectionOnly: []
   showAllChunks: []
   clearFocusedTag: []
+  readAloud: [scope: 'here' | 'document']
 }>()
 </script>
 

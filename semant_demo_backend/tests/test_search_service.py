@@ -65,6 +65,12 @@ class FakeChunks:
         by_id = {h.id: h for h in self.hits}
         return [by_id[i].model_copy() for i in ids if i in by_id and i not in self.out_of_scope]
 
+    async def document_values(self, ids, scope, properties):
+        """(chunk id, document id, {}) of the stored hits among ``ids``, as ``read_hits`` reads them."""
+        self.read.append((list(ids), scope))
+        by_id = {h.id: h for h in self.hits}
+        return [(i, by_id[i].document, {}) for i in ids if i in by_id and i not in self.out_of_scope]
+
 
 class FakeEmbeddings:
     def __init__(self, offset=0.0):
@@ -451,6 +457,14 @@ async def test_retrieval_returns_display_text_and_log():
     assert response.warnings == [] and response.results_summary is None
 
 
+def test_display_text_says_where_it_joined_words():
+    # #925: UTF-16 offsets, as the browser counts; a line break becomes a space and keeps them.
+    assert service.display_text_joins("Mas-\naryk a\nBe-\nneš") == ("Masaryk a Beneš", [3, 12])
+    assert service.display_text_joins("\U0001D400 ab-\ncd") == ("\U0001D400 abcd", [5])  # an astral letter is 2 units
+    assert service.display_text_joins("no joins\nhere-") == ("no joins here-", [])
+    assert service.display_text_joins("Mas-\naryk")[0] == service.display_text("Mas-\naryk")
+
+
 async def test_search_adds_requested_summaries():
     summarizer = RecordingSummarizer()
 
@@ -673,6 +687,7 @@ async def test_passages_use_the_selected_vector_and_report_it():
     assert (query.mode, query.target_vector, response.vector) == (SearchType.hybrid, "second_target", "second")
     assert second.calls == [("query", "Novák")]
     assert [r.text for r in response.items] == ["Rozdělené řádky"]  # display text, as Search shows it
+    assert [r.text_joins for r in response.items] == [[3]]  # "Roz|dělené": two words for BM25 (#925)
 
 
 @pytest.mark.parametrize("user, collection, error", [

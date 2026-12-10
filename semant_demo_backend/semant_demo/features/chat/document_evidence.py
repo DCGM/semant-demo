@@ -27,7 +27,7 @@ from semant_demo.features.documents.schemas import DocumentChunk, HitContexts
 from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.search import service as search_service
 from semant_demo.features.search.schemas import SearchType
-from semant_demo.features.search.scoped import PassageRetriever, search_unavailable
+from semant_demo.features.search.scoped import DOCUMENT_SEARCH_UNAVAILABLE, PassageRetriever, search_unavailable
 
 @dataclass(frozen=True)
 class DocumentChatSettings(PlanOnceSettings):
@@ -93,7 +93,7 @@ class ScopedRetriever:
 # The plan       #
 ##################
 
-SEARCH_UNAVAILABLE = "The search within the document is not available right now. Please try again later."
+SEARCH_UNAVAILABLE = DOCUMENT_SEARCH_UNAVAILABLE
 
 PLAN_FOCUS_CHARS = 1000
 """Most characters of the user's selection the plan sees."""

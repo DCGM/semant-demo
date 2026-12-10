@@ -1,6 +1,6 @@
 # Refactor status
 
-> **Archived snapshot (2026-10-08).** The per-issue progress log through #210 / PR #235, before final integration #236. Historical issue states and claims about branch protection are preserved as written; consult [active TODOs](../../TODO.md) and [contribution guidance](../../../CONTRIBUTING.md) for current instructions.
+> **Archived snapshot (2026-10-08).** The per-issue progress log through #210 / PR #235, before final integration #236. Historical issue states and claims about branch protection are preserved as written; consult [open issues](https://github.com/DCGM/semant-demo/issues) and [contribution guidance](../../../CONTRIBUTING.md) for current instructions.
 
 Last updated: 2026-10-08 (#210)
 

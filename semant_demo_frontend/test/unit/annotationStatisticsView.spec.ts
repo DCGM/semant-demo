@@ -30,10 +30,13 @@ const statistics = {
 describe('the statistics view of the annotations page', () => {
   const originalFetch = globalThis.fetch
   let requests: { path: string, method: string, body: Record<string, unknown> | undefined }[]
+  /** While set, a cross-tabulation is answered only once it resolves (a read in flight). */
+  let crosstabGate: Promise<void> | null
 
   beforeEach(() => {
     setActivePinia(createPinia())
     requests = []
+    crosstabGate = null
     globalThis.fetch = vi.fn(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const path = new URL(String(input)).pathname
       const method = init?.method ?? 'GET'
@@ -45,6 +48,7 @@ describe('the statistics view of the annotations page', () => {
       }
       if (path.endsWith('/annotations/crosstab')) {
         const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
+        if (crosstabGate) await crosstabGate
         if (body.columns === 'library') {
           return new Response(JSON.stringify({ detail: 'The annotations are in more than 10000 documents; narrow the query.' }),
             { status: 400, headers: { 'Content-Type': 'application/json' } })
@@ -144,6 +148,42 @@ describe('the statistics view of the annotations page', () => {
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({})
     expect(store.filters).toMatchObject({ tagIds: ['t1'], text: 'Karel', documentFilters: { yearMin: 1912, yearMax: 1912 } })
+    wrapper.unmount()
+  })
+
+  it('reads a breakdown again on returning to it with swapped dimensions: counts may have changed meanwhile', async () => {
+    const { router } = await mountPage('?view=statistics&dimension=tag&by=year')
+    const reads = () => requests.filter(r => r.path.endsWith('/annotations/crosstab'))
+    expect(reads()).toHaveLength(1)
+    await router.push({ query: {} }) // the list, where a review would change the counts
+    await flushPromises()
+    await router.push({ query: { view: 'statistics', dimension: 'year', by: 'tag' } })
+    await flushPromises()
+    expect(reads()).toHaveLength(2)
+    expect(reads()[1]!.body).toMatchObject({ rows: 'year', columns: 'tag' })
+  })
+
+  it('does not transpose the previous counts while they are being read again after a review', async () => {
+    const { wrapper, router } = await mountPage('?view=statistics&dimension=tag&by=year')
+    const reads = () => requests.filter(r => r.path.endsWith('/annotations/crosstab'))
+    let release: (() => void) | undefined
+    crosstabGate = new Promise(resolve => { release = resolve })
+    useAnnotationSelectionStore().add([['a1', 1]])
+    await flushPromises()
+    await wrapper.get('[data-testid="review-reject"]').trigger('click')
+    await flushPromises()
+    const ok = Array.from(document.body.querySelectorAll('.q-dialog button')).find(b => b.textContent?.includes('Reject'))
+    ;(ok as HTMLButtonElement | undefined)?.click()
+    await flushPromises()
+    expect(reads()).toHaveLength(2) // the refresh, still pending
+    await wrapper.get('[data-testid="statistics-breakdown-swap"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({ dimension: 'year', by: 'tag' })
+    expect(reads()).toHaveLength(3) // read, not the pre-review counts transposed
+    expect(wrapper.find('[data-testid="crosstab-table"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="crosstab-loading"]').text()).toContain('Counting')
+    release?.()
+    await flushPromises()
     wrapper.unmount()
   })
 

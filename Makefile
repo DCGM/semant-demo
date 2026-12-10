@@ -7,7 +7,7 @@ PYTHON ?= $(VENV)/bin/python
 PY := $(if $(findstring /,$(PYTHON)),$(abspath $(PYTHON)),$(PYTHON))
 FAST_TESTS := not integration and not live and not benchmark
 
-.PHONY: setup docker-check deps-check deps-check-backend deps-check-frontend check check-backend check-classifier check-frontend check-docs api-generate api-check lock lock-check test-integration test-e2e \
+.PHONY: setup docker-check deps-check deps-check-backend deps-check-frontend check check-backend check-classifier check-frontend check-docs check-manual api-generate api-check lock lock-check test-integration test-e2e manual-images e2e-dev-manual-images \
 	dev-up dev-down dev-backend dev-frontend dev-reset dev-status dev-verify dev-add-documents \
 	e2e-dev-start e2e-dev-test e2e-dev-capture e2e-dev-rebuild e2e-dev-restart e2e-dev-stop e2e-dev-status
 
@@ -76,9 +76,16 @@ check-backend: deps-check-backend
 check-classifier: deps-check-backend
 	cd data_tools/meta_data_enrichment && $(PY) -m ruff check .
 
-## Relative links in the project's Markdown resolve (#687); the documentation-only CI check.
+## Relative links and their heading fragments in the project's Markdown resolve (#687, #957);
+## the documentation-only CI check. ARGS="--untracked" also checks new files, or name files.
 check-docs:
-	python3 scripts/check_doc_links.py
+	python3 scripts/check_doc_links.py $(ARGS)
+
+## The built-in Help's manual (docs/user/, #875) against its contract (docs/user/README.md):
+## front matter, ids, navigation, links, sections, named images and source pointers. Part of
+## check-frontend; this runs only it, offline, without Docker or generated images.
+check-manual: deps-check-frontend
+	cd semant_demo_frontend && npx vitest run test/unit/helpManual.spec.ts test/unit/manualImages.spec.ts
 
 check-frontend: deps-check-frontend
 	cd semant_demo_frontend && npm run lint
@@ -103,6 +110,25 @@ test-e2e: deps-check
 	@test -n "$$SEMANT_TEST_WEAVIATE_HOST" || scripts/docker-preflight.sh --image
 	cd semant_demo_frontend && npx playwright install --only-shell chromium
 	scripts/with-test-weaviate.sh sh -c 'cd semant_demo_frontend && env -u DISPLAY PYTHON="$(PY)" npm run test:e2e'
+
+## The user manual's screenshots (#877): capture every image docs/user references from a fresh
+## seeded profile, as deployment does, into semant_demo_frontend/public/help/images (ignored by
+## Git; `quasar dev` and local builds show them). Deployment does not need it: CI captures for
+## the deployed commit. e2e-dev-manual-images uses the running fast loop (make e2e-dev-start).
+MANUAL_IMAGES := semant_demo_frontend/public/help/images
+MANUAL_COMMIT = $$(git rev-parse HEAD)$$(test -z "$$(git status --porcelain)" || echo -dirty)
+
+manual-images: deps-check
+	@test -n "$$SEMANT_TEST_WEAVIATE_HOST" || scripts/docker-preflight.sh --image
+	cd semant_demo_frontend && npx playwright install --only-shell chromium
+	node semant_demo_frontend/scripts/manualImages.mjs clean $(MANUAL_IMAGES)
+	scripts/with-test-weaviate.sh sh -c 'cd semant_demo_frontend && env -u DISPLAY E2E_MANUAL=1 PYTHON="$(PY)" npx playwright test'
+	node semant_demo_frontend/scripts/manualImages.mjs manifest $(MANUAL_IMAGES) "$(MANUAL_COMMIT)"
+
+e2e-dev-manual-images: deps-check-frontend
+	node semant_demo_frontend/scripts/manualImages.mjs clean $(MANUAL_IMAGES)
+	scripts/e2e-dev.sh manual $(ARGS)
+	node semant_demo_frontend/scripts/manualImages.mjs manifest $(MANUAL_IMAGES) "$(MANUAL_COMMIT)"
 
 ## Fast local browser-test loop (scripts/e2e-dev.sh; docs/DEVELOPMENT.md). Not a substitute
 ## for the fresh `make test-e2e` suite (CONTRIBUTING.md §4). Start once, run selected specs
