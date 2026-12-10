@@ -1049,6 +1049,7 @@ jobs:
           echo "Test URL: https://${TEST_SUBDOMAIN}"
 
       - name: Initialize SQLite database (first run only)
+        id: sqlite
         run: |
           DEPLOY_PATH="${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}"
           SQL_DB_PATH=$(grep "^SQL_DB_PATH=" "$DEPLOY_PATH/.env" | cut -d= -f2)
@@ -1063,6 +1064,8 @@ jobs:
           if [ ! -f "$SQL_DB_PATH/tasks.db" ]; then
             touch "$SQL_DB_PATH/tasks.db"
             echo "Created new SQLite database"
+            # Seeded from test-main's template account before the first start (#901).
+            echo "new_db=true" >> "$GITHUB_OUTPUT"
           else
             echo "Using existing SQLite database"
           fi
@@ -1080,6 +1083,27 @@ jobs:
           # mount and SQL_DB_URL as the app; a refusal changed nothing and fails the deployment.
           docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml run --rm --no-deps -T -l traefik.enable=false \
             --entrypoint python app -m semant_demo.maintenance.attribute_scope_schema
+          if [ "${{ steps.sqlite.outputs.new_db }}" = "true" ]; then
+            # A new preview starts with a copy of test-main's template account and the collections it owns
+            # (#901, deploy/README.md#preview-seed-901). The export runs in test-main's image (merged code)
+            # with test-main's database, so this PR's code never reads test-main's users; it writes one
+            # seed file into this preview's directory, which the import in this PR's image reads and deletes.
+            # A failure is a warning: the preview then starts empty.
+            SQL_DB_PATH=$(grep "^SQL_DB_PATH=" .env | cut -d= -f2)
+            TEMPLATE="${{ vars.PREVIEW_TEMPLATE_USERNAME || 'preview' }}"
+            if EXPORTED=$(cd "${{ vars.RUNNER_WORKDIR }}/${{ vars.DEPLOY_SUBDIR }}-test-main" && docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-main" -f docker-compose.app-test.yml \
+                  run --rm --no-deps -T -l traefik.enable=false -v "$SQL_DB_PATH:/seed" \
+                  --entrypoint python app -m semant_demo.maintenance.preview_seed export --username "$TEMPLATE" --out /seed/preview_seed.json) \
+               && IMPORTED=$(docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml \
+                  run --rm --no-deps -T -l traefik.enable=false \
+                  --entrypoint python app -m semant_demo.maintenance.preview_seed import --file /app/sql_data/preview_seed.json); then
+              echo "Preview seed (#901): export ${EXPORTED}; import ${IMPORTED}" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning title=Preview seed::The preview starts without the template account: export ${EXPORTED:-failed}; import ${IMPORTED:-not run}"
+              echo "**Preview seed failed** (#901): export \`${EXPORTED:-failed}\`; import \`${IMPORTED:-not run}\`" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            rm -f "$SQL_DB_PATH/preview_seed.json"
+          fi
           docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml up -d
 
       - name: Health check
@@ -1143,6 +1167,17 @@ jobs:
           fi
 
           cd "$DEPLOY_PATH"
+          # The shared test Weaviate keeps what the preview wrote; delete the collections of the preview's
+          # users (seeded or registered) with their tags and annotations, while its image still exists
+          # (#901, deploy/README.md#preview-seed-901). A failure is a warning: teardown goes on.
+          if [ -n "$(docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml images -q app 2>/dev/null)" ]; then
+            if ! docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml \
+                run --rm --no-deps -T -l traefik.enable=false --entrypoint python app -m semant_demo.maintenance.preview_seed remove; then
+              echo "::warning title=Preview collections::Could not remove the preview's collections from the shared test Weaviate"
+            fi
+          else
+            echo "::warning title=Preview collections::No preview image to run the cleanup with; its collections stay in the shared test Weaviate"
+          fi
           docker compose -p "${{ vars.DEPLOY_SUBDIR }}-test-pr-${PR_NUMBER}" -f docker-compose.app-test.yml down --rmi local
           
           # Clean up SQLite database directory

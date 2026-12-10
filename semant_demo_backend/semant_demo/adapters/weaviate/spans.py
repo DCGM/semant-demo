@@ -52,6 +52,7 @@ from typing import Awaitable, Callable, TypeVar
 from uuid import UUID
 
 from weaviate import WeaviateAsyncClient
+from weaviate.classes.data import DataObject
 from weaviate.classes.config import Configure, DataType, Property, ReferenceProperty, Tokenization
 from weaviate.classes.aggregate import GroupByAggregate
 from weaviate.classes.query import Filter, MetadataQuery, Sort
@@ -505,6 +506,29 @@ class SpanRepository:
         await self.ensure_tenant(collection_id)
         return await self._tenant(collection_id).data.insert(
             properties=properties, references={"text_chunk": span.chunkId})
+
+    async def iterate_copies(self, collection_id: UUID):
+        """Every span of the collection as stored: ``(id, properties, vectors)``, all properties
+        and every named vector (the PR preview seed copies them, #901). Nothing without a tenant."""
+        if not await self.tenant_exists(collection_id):
+            return
+        async for obj in self._tenant(collection_id).iterator(include_vector=True):
+            yield UUID(str(obj.uuid)), dict(obj.properties), dict(obj.vector or {})
+
+    async def insert_copies(self, collection_id: UUID, objects: list[tuple[dict, dict]]) -> int:
+        """Insert ``(properties, vectors)`` as new spans of the collection's tenant (created if
+        needed), each with a new id and its ``text_chunk`` reference from ``chunkId``; nothing is
+        derived or embedded (#901). Returns how many Weaviate refused."""
+        if not objects:
+            return 0
+        await self.ensure_tenant(collection_id)
+        result = await self._tenant(collection_id).data.insert_many([
+            DataObject(properties=properties, vector=vectors or None,
+                       references={"text_chunk": str(properties["chunkId"])})
+            for properties, vectors in objects])
+        for error in list(result.errors.values())[:3]:
+            logger.warning("Span copy refused: %s", error.message)
+        return len(result.errors)
 
     async def read(self, collection_id: UUID, span_id: UUID) -> TagSpan | None:
         """The collection's span with this id, or None."""

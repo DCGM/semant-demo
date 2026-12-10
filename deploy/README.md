@@ -873,8 +873,8 @@ of the deploy jobs.
 |---|---|---|
 | `ci-cd.yml` | Push of a `v*.*.*` tag from `main` | Deploy to production |
 | `ci-cd.yml` | Push to `main` | Deploy/update `test-main` preview |
-| `ci-cd.yml` | PR opened or updated | Deploy/update ephemeral `test-pr-<N>` preview with telemetry enabled |
-| `ci-cd.yml` | PR closed | Tear down `test-pr-<N>` preview and remove its database |
+| `ci-cd.yml` | PR opened or updated | Deploy/update ephemeral `test-pr-<N>` preview with telemetry enabled; a new preview starts with a copy of the template account ([Preview seed](#preview-seed-901)) |
+| `ci-cd.yml` | PR closed | Tear down `test-pr-<N>` preview: remove its collections from the shared test Weaviate, then its database |
 
 Runs are serialized per PR (`test-pr-<N>`) and per ref otherwise (`main`, tags). A new push to a
 PR cancels its running checks; the teardown of a closed or merged PR is not cancelled by runs on `main` or other PRs and waits
@@ -891,6 +891,7 @@ Set these in **Settings → Secrets and variables → Actions → Variables**:
 | `DEPLOY_SUBDIR` | `semant-demo` | Subdirectory under `RUNNER_WORKDIR` for the production deploy |
 | `SQL_DB_DIR` | `/mnt/ssd2/semant_demo_app_data` | Production SQLite database directory (must exist, owned by `runner`) |
 | `SQL_DB_DIR_TEST` | `/mnt/ssd2/semant_demo_app_test_data` | Test SQLite database root (subdirectories are created per instance) |
+| `PREVIEW_TEMPLATE_USERNAME` (optional) | `preview` (default) | The `test-main` account that new PR previews start with a copy of ([Preview seed](#preview-seed-901)) |
 | `CI_PIP_CACHE_DIR` (optional) | `/var/cache/semant-ci/pip` (default) | Host directory for the pip cache shared by the Python CI jobs (see below) |
 
 ### Required GitHub Secrets
@@ -947,6 +948,57 @@ diagnose a failing PR by hand. The preview build shares the host and Docker daem
 `semant-ci` test jobs. A healthy preview (and a green "Deploy test PR" job) does **not** mean
 the PR passed CI or can be merged: the failed checks stay visible on the PR, and branch
 protection, not the preview, blocks merging. The deploy job's summary repeats this.
+
+### Preview seed (#901)
+
+A new PR preview has its own empty SQLite database, so it has no accounts. To spare testers
+from registering and building a collection by hand, its first deploy copies a **template
+account** from `test-main` and the collections it owns. Later pushes to the PR keep whatever
+testers changed: the seed runs only when the preview's `tasks.db` is new.
+
+**Setting up the template (once, and whenever it should change).** On `test-main`, register
+the account `preview` (or the name in the `PREVIEW_TEMPLATE_USERNAME` variable). Create the
+collections testers need, with their tags, documents, attributes and annotations. Previews
+deployed afterwards start with a copy; existing previews keep theirs.
+
+**What a preview gets**
+- **The account,** with a new id and the template's username, email, name and password hash.
+  Sign in with the template account's `test-main` password. No new secret is needed, and the
+  hash is never printed.
+- **A copy of every collection the template owns** (not the ones shared with it), owned by the
+  preview account:
+  - name, description and colour;
+  - tags;
+  - exactly the template's chunks and their documents (linked, not copied);
+  - attributes (definitions and values, without the change history);
+  - annotations and AI suggestions as stored, with their contextual vectors and derived fields.
+    Nothing is recomputed. The copies point to the copied tags and attribute values, their
+    author is the preview account, and the AI run link is cleared.
+
+  Changing the copy never changes the template.
+
+Why a copy and not the database itself: collections, tags and annotations live in the shared
+test Weaviate and are linked to their owner only by user id. An account with the template's id
+would open `test-main`'s own collections, and every preview could change them.
+
+**How (`semant_demo.maintenance.preview_seed`).** In "Build and start", after the schema step
+and before `up`:
+1. `export` runs in `test-main`'s image against `test-main`'s database, opened read-only. It
+   writes one seed file (mode 600) into the preview's directory: the template account and its
+   collections' ids and attributes. The PR's code thus never reads `test-main`'s users.
+   Because of the shared Docker daemon (see above), this is not a security boundary.
+2. `import` runs in the PR's image against the preview's database. It creates the account,
+   clones the collections and deletes the seed file.
+
+The job summary shows the counts. A missing template, a `test-main` without the command (before
+the merge of #901), or any failure is a warning, and the preview then starts empty or with what
+was copied. The deployment never fails because of it.
+
+**Teardown.** Before `docker compose down`, `preview_seed remove` runs in the preview's image.
+It deletes from the shared Weaviate every collection owned by a user of the preview's database,
+seeded or registered there, with its tags, annotations and annotation tenant. Preview user ids
+are new UUIDs, so no `test-main` collection matches. A failure is a warning. Collections left by
+previews closed before #901, and uploaded private documents, are not covered (#902).
 
 ### First-time Server Setup
 
