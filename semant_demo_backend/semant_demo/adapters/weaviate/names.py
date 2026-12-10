@@ -11,5 +11,9 @@ class CollectionNames(BaseModel):
     """The legacy, single-tenant span collection: only the source of the annotation migration (#327)."""
     annotation_collection_name: str
     """The multi-tenant annotation collection, one tenant per user collection (#327)."""
+    entity_collection_name: str
+    """Corpus-wide identities (persons, ...) of located mentions (#944)."""
+    mention_collection_name: str
+    """Corpus-wide located mentions, each linked to at most one entity (#944)."""
     user_collection_link_name: str
     tag_to_user_collection_link_name: str

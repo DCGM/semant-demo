@@ -7,6 +7,8 @@ docs/AiSuggestionRunInfo.md
 docs/AnnotatedDocument.md
 docs/AnnotationChatScope.md
 docs/AnnotationCounts.md
+docs/AnnotationCrosstab.md
+docs/AnnotationCrosstabRequest.md
 docs/AnnotationExportRequest.md
 docs/AnnotationExportScope.md
 docs/AnnotationFacets.md
@@ -59,6 +61,7 @@ docs/CorpusDistributions.md
 docs/CorpusDistributionsRequest.md
 docs/CorpusOverview.md
 docs/CreateResponse.md
+docs/CrosstabAxis.md
 docs/CsvDelimiter.md
 docs/DefaultApi.md
 docs/DeleteAutoSpansRequest.md
@@ -90,6 +93,11 @@ docs/DocumentSearchResponse.md
 docs/DocumentSource.md
 docs/DocumentStats.md
 docs/DocumentViewChunk.md
+docs/EntityDetail.md
+docs/EntityItem.md
+docs/EntityList.md
+docs/EntityRef.md
+docs/EntitySource.md
 docs/ErrorModel.md
 docs/ExplainSelectionRequest.md
 docs/Explanation.md
@@ -108,8 +116,12 @@ docs/LiveQuery.md
 docs/LocationInner.md
 docs/MaxValue.md
 docs/MaxValue1.md
+docs/MentionDocument.md
+docs/MentionItem.md
+docs/MentionPage.md
 docs/MinValue.md
 docs/MinValue1.md
+docs/NameVariant.md
 docs/NearDirection.md
 docs/NearFilter.md
 docs/NearNeighbor.md
@@ -220,6 +232,8 @@ models/AiSuggestionRunInfo.ts
 models/AnnotatedDocument.ts
 models/AnnotationChatScope.ts
 models/AnnotationCounts.ts
+models/AnnotationCrosstab.ts
+models/AnnotationCrosstabRequest.ts
 models/AnnotationExportRequest.ts
 models/AnnotationExportScope.ts
 models/AnnotationFacets.ts
@@ -271,6 +285,7 @@ models/CorpusDistributions.ts
 models/CorpusDistributionsRequest.ts
 models/CorpusOverview.ts
 models/CreateResponse.ts
+models/CrosstabAxis.ts
 models/CsvDelimiter.ts
 models/DeleteAutoSpansRequest.ts
 models/DeleteAutoSpansResponse.ts
@@ -301,6 +316,11 @@ models/DocumentSearchResponse.ts
 models/DocumentSource.ts
 models/DocumentStats.ts
 models/DocumentViewChunk.ts
+models/EntityDetail.ts
+models/EntityItem.ts
+models/EntityList.ts
+models/EntityRef.ts
+models/EntitySource.ts
 models/ErrorModel.ts
 models/ExplainSelectionRequest.ts
 models/Explanation.ts
@@ -319,8 +339,12 @@ models/LiveQuery.ts
 models/LocationInner.ts
 models/MaxValue.ts
 models/MaxValue1.ts
+models/MentionDocument.ts
+models/MentionItem.ts
+models/MentionPage.ts
 models/MinValue.ts
 models/MinValue1.ts
+models/NameVariant.ts
 models/NearDirection.ts
 models/NearFilter.ts
 models/NearNeighbor.ts

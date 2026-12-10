@@ -68,10 +68,11 @@
             :unelevated="statusActive(option.value)"
             :outline="!statusActive(option.value)"
             :color="statusActive(option.value) ? 'primary' : 'grey-8'"
-            :icon="statusActive(option.value) ? 'check' : undefined"
+            :class="{ 'concordance-toolbar__status-btn--locked': statusLocked(option.value) }"
             :label="option.label"
             :aria-pressed="statusActive(option.value) ? 'true' : 'false'"
-            :disable="filters.types.length === 1 && statusActive(option.value)"
+            :aria-disabled="statusLocked(option.value) ? 'true' : undefined"
+            :ripple="!statusLocked(option.value)"
             :data-testid="`concordance-status-${option.value}`"
             @click="toggleType(option.value, !statusActive(option.value))"
           >
@@ -648,6 +649,8 @@ const activeCount = computed(() =>
   concordanceChips(props.filters, props.tags, props.documents, attributes.value).length)
 const queryText = computed(() => props.filters.text.trim() ? `\u201c${props.filters.text.trim()}\u201d` : '')
 const statusActive = (type: SpanType) => props.filters.types.includes(type)
+/** The sole chosen status: at least one stays chosen. */
+const statusLocked = (type: SpanType) => props.filters.types.length === 1 && statusActive(type)
 
 const statusOptions = [
   { value: SpanType.pos, label: 'Confirmed', hint: 'Created by hand or confirmed proposals' },
@@ -898,10 +901,23 @@ const shownLabel = computed(() => {
   padding: 0 12px;
 }
 
-/* The check mark and the label stay on one line, whatever the width. */
+/* The fill alone says which statuses are chosen; a label and an inline count stay on one line. */
 .concordance-toolbar__status :deep(.q-btn__content) {
   flex-wrap: nowrap;
   white-space: nowrap;
+}
+
+/*
+ * The sole chosen status cannot be switched off (`toggleType` ignores it). It is not `disabled`,
+ * which would dim it like a switched-off status and take it out of the tab order.
+ */
+.concordance-toolbar__status :deep(.concordance-toolbar__status-btn--locked) {
+  cursor: not-allowed;
+}
+
+/* Nor does it light up on hover or ripple as if a click did something; keyboard focus still shows. */
+.concordance-toolbar__status :deep(.concordance-toolbar__status-btn--locked:hover:not(:focus-visible) > .q-focus-helper) {
+  opacity: 0;
 }
 
 .concordance-toolbar__more-group {

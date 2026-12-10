@@ -628,13 +628,14 @@ def _breaks(chunks: Sequence[DocumentChunk]) -> frozenset[UUID]:
 
 async def prepare_document_chat(documents: DocumentRepository, collections: UserCollectionRepository,
                                 backends: search_service.SearchBackends, llm: StreamingLlm, user: Principal | None,
-                                collection_id: str | UUID, document_id: str | UUID,
+                                collection_id: str | UUID | None, document_id: str | UUID,
                                 request: ContextChatRequest | DocumentChatRequest,
                                 settings: DocumentChatSettings = DocumentChatSettings(),
                                 read_span: SpanReader | None = None) -> DocumentChat:
     """A chat request about ``document_id`` in ``collection_id``, checked before anything is
     streamed: collection read access, the document in the collection (``document_scope``), and
-    only its chunks in the collection (ADR 0006). A scope of at most ``whole_document_chunks``
+    only its chunks in the collection (ADR 0006); with ``collection_id`` None, a public document
+    and all its chunks (#1022). A scope of at most ``whole_document_chunks``
     chunks that fits the input limit beside the history budget is read now and sent whole; a
     longer one is only indexed (orders, no text). Raises ``NotFoundError`` when the collection
     holds none of the document's chunks (none with an order), ``ScopeTooLong`` (400) for a scope
@@ -669,15 +670,17 @@ async def prepare_document_chat(documents: DocumentRepository, collections: User
 
 
 async def _read_scope(documents: DocumentRepository, collections: UserCollectionRepository, user: Principal | None,
-                      collection_id: str | UUID, document_id: str | UUID
+                      collection_id: str | UUID | None, document_id: str | UUID
                       ) -> tuple[documents_service.DocumentScope, documents_service.ScopeIndex]:
-    """The checked scope of ``document_id`` in ``collection_id`` and its index; ``NotFoundError``
-    when the collection holds none of the document's chunks (none with an order)."""
+    """The checked scope of ``document_id`` in ``collection_id`` (None: a public document, #1022)
+    and its index; ``NotFoundError`` when the scope holds none of the document's chunks (none with
+    an order)."""
     scope = await documents_service.document_scope(documents, collections, user, document_id, collection_id)
     index = await documents_service.read_scope_index(documents, scope)
     if not index.orders:
-        raise NotFoundError("The document's passages in this collection have no position in the document and "
-                            "cannot be read." if index.unordered else "The document has no passages in this collection.")
+        where = "" if collection_id is None else " in this collection"
+        raise NotFoundError(f"The document's passages{where} have no position in the document and cannot be read."
+                            if index.unordered else f"The document has no passages{where}.")
     return scope, index
 
 
@@ -689,7 +692,7 @@ def _summary(summary: SummaryInput, chunks: list[DocumentChunk], total_chunks: i
 
 async def document_chunk_retriever(documents: DocumentRepository, collections: UserCollectionRepository,
                                    backends: search_service.SearchBackends, user: Principal | None,
-                                   collection_id: str | UUID, document_id: str | UUID,
+                                   collection_id: str | UUID | None, document_id: str | UUID,
                                    ) -> tuple[ScopedChunkRetriever, int]:
     """The document scope's chunk retriever for a configuration the user chose (#986), checked as for
     :func:`prepare_document_chat` (collection read access, the document in the collection, some of
@@ -699,7 +702,7 @@ async def document_chunk_retriever(documents: DocumentRepository, collections: U
 
 
 async def prepare_document_summary(documents: DocumentRepository, collections: UserCollectionRepository,
-                                   user: Principal | None, collection_id: str | UUID, document_id: str | UUID,
+                                   user: Principal | None, collection_id: str | UUID | None, document_id: str | UUID,
                                    request: ContextChatRequest,
                                    load_summarizer: Callable[[], TemplatedDocumentSummarizer]) -> PreparedChat:
     """A summary of ``document_id`` in ``collection_id`` (#249, #651), checked as a question is

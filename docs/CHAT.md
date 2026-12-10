@@ -15,7 +15,7 @@ are in [AI_SERVICES.md](AI_SERVICES.md).
 |---|---|---|---|---|---|
 | **Search chat** (#245, #931) | *AI Chat* panel on Search (Passages mode) | `POST /api/search/chat` | the selected results, or all the search's results (its ranking, not only the loaded ones) | up to 20 results: fixed, the first that fit; more: *plan once* within the results (below) | `context_chat` |
 | **Search summary** (#651) | *Summarize briefly / in detail* in the same panel | the same route, `summarize` | the first 20 still-readable Search chat results, in result order | fixed: the summarizer's prompt | `search_summary` |
-| **Document chat** (#248, #843) | *AI Chat* panel in the document reader | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection | the whole document, or *plan once* (below) | `context_chat` |
+| **Document chat** (#248, #843, #1022) | *AI Chat* panel in the document reader, and in the public document view | `POST /api/user_collections/{cid}/documents/{did}/chat`; in the public view `POST /api/documents/{did}/chat` (also for guests), or the collection route when the view was opened through a collection (`?collection=`) | the document's chunks in the collection; all chunks of a public document | the whole document, or *plan once* (below) | `context_chat` |
 | **Document summary** (#249, #651) | *Summarize* in the same panel | the same route, `summarize` | as the document chat | fixed: the first `chunk_limit` (40) chunks | `document_summary` |
 | **Span discussion** | *Discuss with AI* in an annotation's popover (document view), and the *AI Chat* panel of the collection's annotation workspace about the open annotation (#679) | `POST /api/ai/discuss_span` | one annotation, its tag and a window of text around it | fixed: the span and its surroundings | `span_chat` |
 | **Annotation-set discussion** (#978) | the same *AI Chat* panel of the annotation workspace, scope *Selected* or *All filtered* | `POST /api/ai/discuss_annotations` | a fixed set of the collection's annotations: the checked ones, or every match of the query (a ranked query: its top k) | all of the set if it fits the budget, otherwise a seeded sample spread over documents (a ranked set: its most relevant), disclosed | `annotation_chat` |
@@ -81,7 +81,7 @@ Rules every chat follows:
 | Summaries | the summarizers' prompts as a chat answer | `results_summary_input`, `summary_input` in `features/summarization/` |
 | Routes | the two chat routes | `features/chat/routes.py` |
 | Models and limits | tiers per feature, input and output limits, call caps, allowance reserves | `configs/llm_models.yaml`, `adapters/llm/gateway.py` |
-| Frontend | the conversation, stream handling, scope changes, browser storage | `features/chat/useScopedChat.ts`, `ScopedChatPanel.vue`, `chatStorage.ts`, `chatCoverage.ts`; `features/documents/readerFocus.ts` |
+| Frontend | the conversation, stream handling, scope changes, browser storage | `features/chat/useScopedChat.ts`, `ScopedChatPanel.vue`, `chatStorage.ts`, `chatCoverage.ts`; `features/documents/readerFocus.ts`, `features/documents/viewer/DocumentChatPanel.vue` (the document chat panel of both document views) |
 
 ## Scopes
 
@@ -90,7 +90,7 @@ Rules every chat follows:
 | Search results | the ids the page chose, read again under the search's criteria and collection | `read_search_hits` (collection access, filters) | Search chat with up to 20 results, and summary |
 | A search's results, searchable (#930) | the passages one passage search returned (its ranked ids as the page sends them, up to `SEARCH_PASSAGES_LIMIT`) or a selection of them, searched and read only under the search's criteria and collection (the ids are not checked against the text query, as for Analytics of a ranked result); no keyword fallback when the query cannot be embedded; a result's neighbours in its document are read as its context though they need not be results | `results_scope`, `search_result_passages`, `read_result_contexts` (`ResultsRetriever`) | Search chat with more than 20 results (#931) |
 | Document in a collection | only the document's chunks linked to the collection, never the whole document (#279) | `document_scope` (collection read access, document in the collection) | document chat and summary |
-| Public document | all chunks of a public document | `document_scope` without a collection | MCP tools |
+| Public document | all chunks of a public document | `document_scope` without a collection | MCP tools, the public document view's chat and summary (#1022) |
 | One annotation | the span, its tag, its document's metadata and the text around it: the span's chunks and up to two neighbouring chunks on each side, also those the collection does not link (wider than *Document in a collection*: the annotation is collection data, ADR 0007; its document is reached through the span's chunk) | `span_chat.py` (collection access, span in the collection, the span's chunk still linked to the collection: a span left on a removed document or chunk reads nothing, 404) | span discussion |
 | An annotation set (#978) | the stored text, left/right context, tag with its definition, status, origin, accepted attribute values and document title/year of each annotation of the set the client sends (at most 5,000 ids, resolved when the conversation started); the source text around them is not read | `set_chat.py` (collection access; each id read from the collection's tenant; only annotations whose chunk is still linked to the collection and whose text is current; the others counted as `missing` / `unavailable`, never replaced; none readable: 404) | annotation-set discussion |
 | Public corpus | public documents, narrowed by year and language; one search vector per answer; read by id (public chunks only) | `PublicCorpusRetriever` in `features/search/scoped.py` (a `ChunkRetriever`: returns the chunks' text, can only be narrowed, `Narrowing`) | Chat assistant's pipelines |
@@ -113,10 +113,19 @@ Five things are kept apart in the Search chat ([ADR 0006](adr/0006-context-and-t
    the document's scope for the search (the collection's chunks of the document, or a public
    document's). It is not numbered, so a fact from it cites its result; it never joins the
    result set or the selection. Up to 20 results and the `top` action read no neighbours.
-4. **Citation target**: always a result of the set (`S1`, `S2`… in the panel).
+4. **Citation target**: always a result of the set (`S1`, `S2`… in the panel, in the order of
+   first citation, not result numbers). A citation's hover text and the Document panel's heading
+   name the result's position in the ranking (`S1 · result 57`, *Result 57*; #1021), known also
+   for a result not loaded.
 5. **UI selection and focus**: clicking a citation scrolls to and highlights its result (on wide
-   screens) and opens it in the Document panel; a result not loaded only opens there. It never
-   checks or unchecks a result: only the user changes the selection, and that is a scope change.
+   screens) and opens it in the Document panel. A result not loaded yet is loaded first, with
+   the results before it, in Load more's pages (#1021), with a notice while it loads. A failed
+   load says why in a notice and leaves the Document panel open. A later request to show a result
+   (another citation, a card's *View context*, *Focus on result*) or a new search stops the
+   loading before its next page and scrolls to nothing stale. Below the `md` breakpoint the
+   sidebar covers the results, so only the Document panel shows the result and nothing is loaded.
+   *Focus on result* in the Document panel loads the results up to the shown one in the same way. A citation never checks or unchecks a
+   result: only the user changes the selection, and that is a scope change.
 
 Example: a search filtered to Hungarian returns 50 ranked results, with none selected.
 With the default threshold of 20, a question may trigger the `search` action within those
@@ -285,8 +294,10 @@ text in an annotation does not change the scope, the labels or the events.
 ## Conversations
 
 - **Search chat:** in memory only; a new search or selection starts a new one.
-- **Document chat:** kept in this browser per signed-in user and document of a collection (the
-  20 most recently used, 30 days, removed on sign-out; `chatStorage.ts`).
+- **Document chat:** kept in this browser per signed-in user and document of a collection, or
+  public document (#1022: a key apart from the collection ones; the public view opened through a
+  collection shows that collection's conversation) (the 20 most recently used, 30 days, removed
+  on sign-out; `chatStorage.ts`). A guest's public document chat is kept in memory only.
 - **Collection chat:** the same, one per collection (`collectionChatKey`), and the same on every
   collection tab that shows it; the 20 most recently used count the document and collection
   conversations together.
@@ -373,6 +384,11 @@ public documents ([MCP.md](MCP.md)).
   fills the budget skips the plan. When the input limit cuts the focus's chunks, the selection
   is neither marked nor described, the model is told the passages were chosen around a
   selection, and `end.focus` is null.
+- **Public document** (#1022): `POST /api/documents/{did}/chat` takes the same request and gives
+  the same events and strategies, over all chunks of a public document, for anyone under the
+  daily AI allowance. A document that is not public is 404 before anything is read or a model
+  called, also for a member of a collection that holds it (a restricted document is read only
+  through a collection, #279). The focus is only a text selection: an annotation is 400.
 - **History.** The newest question and answer exchanges that fit
   `DOCUMENT_CHAT_HISTORY_TOKENS`; an exchange with a turn left empty by removed citations is not
   sent.

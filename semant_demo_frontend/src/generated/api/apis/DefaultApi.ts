@@ -19,6 +19,8 @@ import type {
   AiSuggestionRunInfo,
   AnnotatedDocument,
   AnnotationCounts,
+  AnnotationCrosstab,
+  AnnotationCrosstabRequest,
   AnnotationExportRequest,
   AnnotationFacets,
   AnnotationFacetsRequest,
@@ -67,11 +69,14 @@ import type {
   DocumentSearchRequest,
   DocumentSearchResponse,
   DocumentStats,
+  EntityDetail,
+  EntityList,
   ExplainSelectionRequest,
   Explanation,
   FeedbackRequest,
   HTTPValidationError,
   LibraryYearDistribution,
+  MentionPage,
   NearDirection,
   NearRelation,
   PageChunks,
@@ -140,6 +145,10 @@ import {
     AnnotatedDocumentToJSON,
     AnnotationCountsFromJSON,
     AnnotationCountsToJSON,
+    AnnotationCrosstabFromJSON,
+    AnnotationCrosstabToJSON,
+    AnnotationCrosstabRequestFromJSON,
+    AnnotationCrosstabRequestToJSON,
     AnnotationExportRequestFromJSON,
     AnnotationExportRequestToJSON,
     AnnotationFacetsFromJSON,
@@ -236,6 +245,10 @@ import {
     DocumentSearchResponseToJSON,
     DocumentStatsFromJSON,
     DocumentStatsToJSON,
+    EntityDetailFromJSON,
+    EntityDetailToJSON,
+    EntityListFromJSON,
+    EntityListToJSON,
     ExplainSelectionRequestFromJSON,
     ExplainSelectionRequestToJSON,
     ExplanationFromJSON,
@@ -246,6 +259,8 @@ import {
     HTTPValidationErrorToJSON,
     LibraryYearDistributionFromJSON,
     LibraryYearDistributionToJSON,
+    MentionPageFromJSON,
+    MentionPageToJSON,
     NearDirectionFromJSON,
     NearDirectionToJSON,
     NearRelationFromJSON,
@@ -419,6 +434,11 @@ export interface ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumen
     documentChatRequest: DocumentChatRequest;
 }
 
+export interface ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest {
+    documentId: string;
+    documentChatRequest: DocumentChatRequest;
+}
+
 export interface ChatAboutSearchResultsApiSearchChatPostRequest {
     searchChatRequest: SearchChatRequest;
 }
@@ -468,6 +488,11 @@ export interface CreateUserCollectionApiUserCollectionsPostRequest {
     postCollection: PostCollection;
 }
 
+export interface CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest {
+    collectionId: string;
+    annotationCrosstabRequest: AnnotationCrosstabRequest;
+}
+
 export interface DeleteAttributeApiUserCollectionsCollectionIdAttributesAttributeIdDeleteRequest {
     collectionId: string;
     attributeId: string;
@@ -514,8 +539,21 @@ export interface DiscussSpanApiAiDiscussSpanPostRequest {
     discussSpanRequest: DiscussSpanRequest;
 }
 
+export interface DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest {
+    documentId: string;
+    limit?: number;
+    offset?: number;
+}
+
 export interface DownloadCollectionExportApiExportsCollectionsTokenGetRequest {
     token: string;
+}
+
+export interface EntityMentionsApiEntitiesEntityIdMentionsGetRequest {
+    entityId: string;
+    order?: EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum;
+    limit?: number;
+    offset?: number;
 }
 
 export interface ExplainSelectionApiRagExplainPostRequest {
@@ -663,6 +701,17 @@ export interface ListCollectionAnnotationsApiUserCollectionsCollectionIdAnnotati
     includeSource?: boolean;
 }
 
+export interface ListEntitiesApiEntitiesGetRequest {
+    q?: string;
+    type?: string | null;
+    birthYearMin?: number | null;
+    birthYearMax?: number | null;
+    deathYearMin?: number | null;
+    deathYearMax?: number | null;
+    limit?: number;
+    offset?: number;
+}
+
 export interface ListSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGetRequest {
     collectionId: string;
 }
@@ -721,6 +770,10 @@ export interface ReadDocumentPagesApiDocumentsDocumentIdPagesGetRequest {
 
 export interface ReadDocumentsApiSearchDocumentsReadPostRequest {
     documentReadRequest: DocumentReadRequest;
+}
+
+export interface ReadEntityApiEntitiesEntityIdGetRequest {
+    entityId: string;
 }
 
 export interface ReadPassagesApiSearchPassagesReadPostRequest {
@@ -1120,6 +1173,32 @@ export interface DefaultApiInterface {
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
+     * Creates request options for chatAboutPublicDocumentApiDocumentsDocumentIdChatPost without sending the request
+     * @param {string} documentId 
+     * @param {DocumentChatRequest} documentChatRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * @summary Chat About Public Document
+     * @param {string} documentId 
+     * @param {DocumentChatRequest} documentChatRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
+
+    /**
      * Creates request options for chatAboutSearchResultsApiSearchChatPost without sending the request
      * @param {SearchChatRequest} searchChatRequest 
      * @throws {RequiredError}
@@ -1416,6 +1495,32 @@ export interface DefaultApiInterface {
     createUserCollectionApiUserCollectionsPost(requestParameters: CreateUserCollectionApiUserCollectionsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Collection>;
 
     /**
+     * Creates request options for crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost without sending the request
+     * @param {string} collectionId 
+     * @param {AnnotationCrosstabRequest} annotationCrosstabRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequestOpts(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The annotations of a lexical annotation query counted by a value of ``rows`` and of ``columns`` at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most ``MAX_CROSSTAB_VALUES`` values per axis are shown, the others reported as ``truncated``. With an attribute among the dimensions the population is the query\'s confirmed annotations of tags it applies to.
+     * @summary Crosstab Collection Annotations
+     * @param {string} collectionId 
+     * @param {AnnotationCrosstabRequest} annotationCrosstabRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRaw(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationCrosstab>>;
+
+    /**
+     * The annotations of a lexical annotation query counted by a value of ``rows`` and of ``columns`` at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most ``MAX_CROSSTAB_VALUES`` values per axis are shown, the others reported as ``truncated``. With an attribute among the dimensions the population is the query\'s confirmed annotations of tags it applies to.
+     * Crosstab Collection Annotations
+     */
+    crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationCrosstab>;
+
+    /**
      * Creates request options for deleteAttributeApiUserCollectionsCollectionIdAttributesAttributeIdDelete without sending the request
      * @param {string} collectionId 
      * @param {string} attributeId 
@@ -1668,6 +1773,34 @@ export interface DefaultApiInterface {
     discussSpanApiAiDiscussSpanPost(requestParameters: DiscussSpanApiAiDiscussSpanPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
+     * Creates request options for documentMentionsApiDocumentsDocumentIdMentionsGet without sending the request
+     * @param {string} documentId 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    documentMentionsApiDocumentsDocumentIdMentionsGetRequestOpts(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The mentions of one public document by position, linked or not, for the reader. 404 for a document that is not public or does not exist.
+     * @summary Document Mentions
+     * @param {string} documentId 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    documentMentionsApiDocumentsDocumentIdMentionsGetRaw(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>>;
+
+    /**
+     * The mentions of one public document by position, linked or not, for the reader. 404 for a document that is not public or does not exist.
+     * Document Mentions
+     */
+    documentMentionsApiDocumentsDocumentIdMentionsGet(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage>;
+
+    /**
      * Creates request options for downloadCollectionExportApiExportsCollectionsTokenGet without sending the request
      * @param {string} token 
      * @throws {RequiredError}
@@ -1690,6 +1823,36 @@ export interface DefaultApiInterface {
      * Download Collection Export
      */
     downloadCollectionExportApiExportsCollectionsTokenGet(requestParameters: DownloadCollectionExportApiExportsCollectionsTokenGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
+
+    /**
+     * Creates request options for entityMentionsApiEntitiesEntityIdMentionsGet without sending the request
+     * @param {string} entityId 
+     * @param {'year_asc' | 'year_desc'} [order] 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    entityMentionsApiEntitiesEntityIdMentionsGetRequestOpts(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The identity\'s mentions in public documents with their document, date and context, by the document\'s year; empty when there are none. 404 for an unknown identity.
+     * @summary Entity Mentions
+     * @param {string} entityId 
+     * @param {'year_asc' | 'year_desc'} [order] 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    entityMentionsApiEntitiesEntityIdMentionsGetRaw(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>>;
+
+    /**
+     * The identity\'s mentions in public documents with their document, date and context, by the document\'s year; empty when there are none. 404 for an unknown identity.
+     * Entity Mentions
+     */
+    entityMentionsApiEntitiesEntityIdMentionsGet(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage>;
 
     /**
      * Creates request options for explainSelectionApiRagExplainPost without sending the request
@@ -2451,6 +2614,44 @@ export interface DefaultApiInterface {
     listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet(requestParameters: ListCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationPage>;
 
     /**
+     * Creates request options for listEntitiesApiEntitiesGet without sending the request
+     * @param {string} [q] words of the name, an alias or the description
+     * @param {string} [type] e.g. person; all types without it
+     * @param {number} [birthYearMin] 
+     * @param {number} [birthYearMax] 
+     * @param {number} [deathYearMin] 
+     * @param {number} [deathYearMax] 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    listEntitiesApiEntitiesGetRequestOpts(requestParameters: ListEntitiesApiEntitiesGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
+     * @summary List Entities
+     * @param {string} [q] words of the name, an alias or the description
+     * @param {string} [type] e.g. person; all types without it
+     * @param {number} [birthYearMin] 
+     * @param {number} [birthYearMax] 
+     * @param {number} [deathYearMin] 
+     * @param {number} [deathYearMax] 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    listEntitiesApiEntitiesGetRaw(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityList>>;
+
+    /**
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
+     * List Entities
+     */
+    listEntitiesApiEntitiesGet(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityList>;
+
+    /**
      * Creates request options for listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet without sending the request
      * @param {string} collectionId 
      * @throws {RequiredError}
@@ -2744,6 +2945,30 @@ export interface DefaultApiInterface {
      * Read Documents
      */
     readDocumentsApiSearchDocumentsReadPost(requestParameters: ReadDocumentsApiSearchDocumentsReadPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DocumentReadResponse>;
+
+    /**
+     * Creates request options for readEntityApiEntitiesEntityIdGet without sending the request
+     * @param {string} entityId 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    readEntityApiEntitiesEntityIdGetRequestOpts(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The identity and a summary of its mentions: counts, first and last year and name variants over all documents, and the public documents with most mentions. 404 for an unknown identity.
+     * @summary Read Entity
+     * @param {string} entityId 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    readEntityApiEntitiesEntityIdGetRaw(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityDetail>>;
+
+    /**
+     * The identity and a summary of its mentions: counts, first and last year and name variants over all documents, and the public documents with most mentions. 404 for an unknown identity.
+     * Read Entity
+     */
+    readEntityApiEntitiesEntityIdGet(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityDetail>;
 
     /**
      * Creates request options for readPassagesApiSearchPassagesReadPost without sending the request
@@ -4153,6 +4378,67 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for chatAboutPublicDocumentApiDocumentsDocumentIdChatPost without sending the request
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['documentId'] == null) {
+            throw new runtime.RequiredError(
+                'documentId',
+                'Required parameter "documentId" was null or undefined when calling chatAboutPublicDocumentApiDocumentsDocumentIdChatPost().'
+            );
+        }
+
+        if (requestParameters['documentChatRequest'] == null) {
+            throw new runtime.RequiredError(
+                'documentChatRequest',
+                'Required parameter "documentChatRequest" was null or undefined when calling chatAboutPublicDocumentApiDocumentsDocumentIdChatPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/documents/{document_id}/chat`;
+        urlPath = urlPath.replace(`{${"document_id"}}`, encodeURIComponent(String(requestParameters['documentId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: DocumentChatRequestToJSON(requestParameters['documentChatRequest']),
+        };
+    }
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters, initOverrides);
+    }
+
+    /**
      * Creates request options for chatAboutSearchResultsApiSearchChatPost without sending the request
      */
     async chatAboutSearchResultsApiSearchChatPostRequestOpts(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest): Promise<runtime.RequestOpts> {
@@ -4820,6 +5106,68 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost without sending the request
+     */
+    async crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequestOpts(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['collectionId'] == null) {
+            throw new runtime.RequiredError(
+                'collectionId',
+                'Required parameter "collectionId" was null or undefined when calling crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost().'
+            );
+        }
+
+        if (requestParameters['annotationCrosstabRequest'] == null) {
+            throw new runtime.RequiredError(
+                'annotationCrosstabRequest',
+                'Required parameter "annotationCrosstabRequest" was null or undefined when calling crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/user_collections/{collection_id}/annotations/crosstab`;
+        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: AnnotationCrosstabRequestToJSON(requestParameters['annotationCrosstabRequest']),
+        };
+    }
+
+    /**
+     * The annotations of a lexical annotation query counted by a value of ``rows`` and of ``columns`` at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most ``MAX_CROSSTAB_VALUES`` values per axis are shown, the others reported as ``truncated``. With an attribute among the dimensions the population is the query\'s confirmed annotations of tags it applies to.
+     * Crosstab Collection Annotations
+     */
+    async crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRaw(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationCrosstab>> {
+        const requestOptions = await this.crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => AnnotationCrosstabFromJSON(jsonValue));
+    }
+
+    /**
+     * The annotations of a lexical annotation query counted by a value of ``rows`` and of ``columns`` at once (#820; dimensions as the facets of #667), with a Missing line on both axes. At most ``MAX_CROSSTAB_VALUES`` values per axis are shown, the others reported as ``truncated``. With an attribute among the dimensions the population is the query\'s confirmed annotations of tags it applies to.
+     * Crosstab Collection Annotations
+     */
+    async crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPost(requestParameters: CrosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationCrosstab> {
+        const response = await this.crosstabCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsCrosstabPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for deleteAttributeApiUserCollectionsCollectionIdAttributesAttributeIdDelete without sending the request
      */
     async deleteAttributeApiUserCollectionsCollectionIdAttributesAttributeIdDeleteRequestOpts(requestParameters: DeleteAttributeApiUserCollectionsCollectionIdAttributesAttributeIdDeleteRequest): Promise<runtime.RequestOpts> {
@@ -5389,6 +5737,61 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for documentMentionsApiDocumentsDocumentIdMentionsGet without sending the request
+     */
+    async documentMentionsApiDocumentsDocumentIdMentionsGetRequestOpts(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['documentId'] == null) {
+            throw new runtime.RequiredError(
+                'documentId',
+                'Required parameter "documentId" was null or undefined when calling documentMentionsApiDocumentsDocumentIdMentionsGet().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['limit'] != null) {
+            queryParameters['limit'] = requestParameters['limit'];
+        }
+
+        if (requestParameters['offset'] != null) {
+            queryParameters['offset'] = requestParameters['offset'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/documents/{document_id}/mentions`;
+        urlPath = urlPath.replace(`{${"document_id"}}`, encodeURIComponent(String(requestParameters['documentId'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * The mentions of one public document by position, linked or not, for the reader. 404 for a document that is not public or does not exist.
+     * Document Mentions
+     */
+    async documentMentionsApiDocumentsDocumentIdMentionsGetRaw(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>> {
+        const requestOptions = await this.documentMentionsApiDocumentsDocumentIdMentionsGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => MentionPageFromJSON(jsonValue));
+    }
+
+    /**
+     * The mentions of one public document by position, linked or not, for the reader. 404 for a document that is not public or does not exist.
+     * Document Mentions
+     */
+    async documentMentionsApiDocumentsDocumentIdMentionsGet(requestParameters: DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage> {
+        const response = await this.documentMentionsApiDocumentsDocumentIdMentionsGetRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for downloadCollectionExportApiExportsCollectionsTokenGet without sending the request
      */
     async downloadCollectionExportApiExportsCollectionsTokenGetRequestOpts(requestParameters: DownloadCollectionExportApiExportsCollectionsTokenGetRequest): Promise<runtime.RequestOpts> {
@@ -5432,6 +5835,65 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async downloadCollectionExportApiExportsCollectionsTokenGet(requestParameters: DownloadCollectionExportApiExportsCollectionsTokenGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.downloadCollectionExportApiExportsCollectionsTokenGetRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * Creates request options for entityMentionsApiEntitiesEntityIdMentionsGet without sending the request
+     */
+    async entityMentionsApiEntitiesEntityIdMentionsGetRequestOpts(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['entityId'] == null) {
+            throw new runtime.RequiredError(
+                'entityId',
+                'Required parameter "entityId" was null or undefined when calling entityMentionsApiEntitiesEntityIdMentionsGet().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['order'] != null) {
+            queryParameters['order'] = requestParameters['order'];
+        }
+
+        if (requestParameters['limit'] != null) {
+            queryParameters['limit'] = requestParameters['limit'];
+        }
+
+        if (requestParameters['offset'] != null) {
+            queryParameters['offset'] = requestParameters['offset'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/entities/{entity_id}/mentions`;
+        urlPath = urlPath.replace(`{${"entity_id"}}`, encodeURIComponent(String(requestParameters['entityId'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * The identity\'s mentions in public documents with their document, date and context, by the document\'s year; empty when there are none. 404 for an unknown identity.
+     * Entity Mentions
+     */
+    async entityMentionsApiEntitiesEntityIdMentionsGetRaw(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MentionPage>> {
+        const requestOptions = await this.entityMentionsApiEntitiesEntityIdMentionsGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => MentionPageFromJSON(jsonValue));
+    }
+
+    /**
+     * The identity\'s mentions in public documents with their document, date and context, by the document\'s year; empty when there are none. 404 for an unknown identity.
+     * Entity Mentions
+     */
+    async entityMentionsApiEntitiesEntityIdMentionsGet(requestParameters: EntityMentionsApiEntitiesEntityIdMentionsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MentionPage> {
+        const response = await this.entityMentionsApiEntitiesEntityIdMentionsGetRaw(requestParameters, initOverrides);
+        return await response.value();
     }
 
     /**
@@ -7078,6 +7540,77 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for listEntitiesApiEntitiesGet without sending the request
+     */
+    async listEntitiesApiEntitiesGetRequestOpts(requestParameters: ListEntitiesApiEntitiesGetRequest): Promise<runtime.RequestOpts> {
+        const queryParameters: any = {};
+
+        if (requestParameters['q'] != null) {
+            queryParameters['q'] = requestParameters['q'];
+        }
+
+        if (requestParameters['type'] != null) {
+            queryParameters['type'] = requestParameters['type'];
+        }
+
+        if (requestParameters['birthYearMin'] != null) {
+            queryParameters['birth_year_min'] = requestParameters['birthYearMin'];
+        }
+
+        if (requestParameters['birthYearMax'] != null) {
+            queryParameters['birth_year_max'] = requestParameters['birthYearMax'];
+        }
+
+        if (requestParameters['deathYearMin'] != null) {
+            queryParameters['death_year_min'] = requestParameters['deathYearMin'];
+        }
+
+        if (requestParameters['deathYearMax'] != null) {
+            queryParameters['death_year_max'] = requestParameters['deathYearMax'];
+        }
+
+        if (requestParameters['limit'] != null) {
+            queryParameters['limit'] = requestParameters['limit'];
+        }
+
+        if (requestParameters['offset'] != null) {
+            queryParameters['offset'] = requestParameters['offset'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/entities`;
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
+     * List Entities
+     */
+    async listEntitiesApiEntitiesGetRaw(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityList>> {
+        const requestOptions = await this.listEntitiesApiEntitiesGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => EntityListFromJSON(jsonValue));
+    }
+
+    /**
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
+     * List Entities
+     */
+    async listEntitiesApiEntitiesGet(requestParameters: ListEntitiesApiEntitiesGetRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityList> {
+        const response = await this.listEntitiesApiEntitiesGetRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet without sending the request
      */
     async listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGetRequestOpts(requestParameters: ListSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGetRequest): Promise<runtime.RequestOpts> {
@@ -7749,6 +8282,53 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async readDocumentsApiSearchDocumentsReadPost(requestParameters: ReadDocumentsApiSearchDocumentsReadPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DocumentReadResponse> {
         const response = await this.readDocumentsApiSearchDocumentsReadPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for readEntityApiEntitiesEntityIdGet without sending the request
+     */
+    async readEntityApiEntitiesEntityIdGetRequestOpts(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['entityId'] == null) {
+            throw new runtime.RequiredError(
+                'entityId',
+                'Required parameter "entityId" was null or undefined when calling readEntityApiEntitiesEntityIdGet().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/entities/{entity_id}`;
+        urlPath = urlPath.replace(`{${"entity_id"}}`, encodeURIComponent(String(requestParameters['entityId'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * The identity and a summary of its mentions: counts, first and last year and name variants over all documents, and the public documents with most mentions. 404 for an unknown identity.
+     * Read Entity
+     */
+    async readEntityApiEntitiesEntityIdGetRaw(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityDetail>> {
+        const requestOptions = await this.readEntityApiEntitiesEntityIdGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => EntityDetailFromJSON(jsonValue));
+    }
+
+    /**
+     * The identity and a summary of its mentions: counts, first and last year and name variants over all documents, and the public documents with most mentions. 404 for an unknown identity.
+     * Read Entity
+     */
+    async readEntityApiEntitiesEntityIdGet(requestParameters: ReadEntityApiEntitiesEntityIdGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityDetail> {
+        const response = await this.readEntityApiEntitiesEntityIdGetRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -9749,6 +10329,14 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
 
 }
 
+/**
+ * @export
+ */
+export const EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum = {
+    yearAsc: 'year_asc',
+    yearDesc: 'year_desc'
+} as const;
+export type EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum = typeof EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum[keyof typeof EntityMentionsApiEntitiesEntityIdMentionsGetOrderEnum];
 /**
  * @export
  */

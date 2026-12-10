@@ -247,6 +247,8 @@ class Config:
             document_collection_name= "Documents",
             span_collection_name = "Span",
             annotation_collection_name = "Annotation",
+            entity_collection_name = "Entity",
+            mention_collection_name = "Mention",
             user_collection_link_name = "userCollection",
             tag_to_user_collection_link_name= "tagToUserCollection",
         )

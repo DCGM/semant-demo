@@ -51,6 +51,8 @@ def test_feature_for_request_tracks_user_actions_only():
     assert feature_for_request("/api/search/chat", "POST") == "chat"
     assert feature_for_request("/api/user_collections/c1/documents/d1/chat", "POST") == "chat"
     assert feature_for_request("/api/user_collections/c1/chat", "POST") == "chat"
+    assert feature_for_request("/api/documents/d1/chat", "POST") == "chat"
+    assert feature_for_request("/api/documents/d1/chat/x", "POST") is None
     assert feature_for_request("/api/user_collections/c1/documents/d1/chat/x", "POST") is None
     assert feature_for_request("/api/tags", "POST") == "tagging"
     assert feature_for_request("/api/tag_spans", "POST") == "tagging"

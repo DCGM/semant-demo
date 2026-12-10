@@ -52,8 +52,8 @@ SYSTEM_METRICS = {
 }
 
 
-_CHAT_ROUTE = re.compile(r"/api/search/chat|/api/user_collections/[^/]+(/documents/[^/]+)?/chat")
-"""The contextual chat routes (ADR 0012): Search, collection and document chat."""
+_CHAT_ROUTE = re.compile(r"/api/search/chat|/api/documents/[^/]+/chat|/api/user_collections/[^/]+(/documents/[^/]+)?/chat")
+"""The contextual chat routes (ADR 0012): Search, collection and document chat (also of a public document)."""
 
 
 def feature_for_request(path: str, method: str) -> str | None:

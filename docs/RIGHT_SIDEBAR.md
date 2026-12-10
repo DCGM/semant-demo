@@ -66,6 +66,14 @@ Notes on the implementation:
   register; when the active panel goes or becomes disabled, the lowest-ordered enabled one left
   becomes the default again. A disabled panel is never active: `activate` and `select` ignore
   it.
+- The rail marks a panel as active (highlighted, `aria-current="true"`, `markedPanelId`)
+  only once it was chosen or shown (#898): while the sidebar is collapsed to its rail and no
+  panel was chosen (e.g. the annotation workspace and collection pages start so), no icon is
+  marked, so the first click reads as "open this panel". While the sidebar is expanded its
+  panel is marked. When the user expands or collapses it (the double chevron, the header's
+  toggle) on the default panel, they saw that panel, so it stays marked from then on (also on
+  pages that start expanded, such as Search). A sidebar that starts expanded and is collapsed
+  by the page does not count.
 - `register()` returns the function that removes exactly that registration. A second panel
   with an id that is already registered is refused with a warning, and removing it does
   not remove the first one.
@@ -199,7 +207,8 @@ rightSidebar.activate('search-chat')
 |--------|-------------|
 | `sortedPanels` | Registered panels ordered by `order` (`id`, `label`, `icon`, `order`, `busy`, `disabled`). |
 | `hasPanels` | Whether at least one panel is registered. Controls the visibility of the sidebar. |
-| `activePanelId`, `activePanel` | The currently shown panel (its rail item has `aria-current="true"`). |
+| `activePanelId`, `activePanel` | The panel an expanded sidebar shows (the default one until a panel is chosen). |
+| `markedPanelId` | The panel the rail marks active (`aria-current="true"`): `activePanelId` while expanded, once chosen, or once the user toggled the sidebar on the default panel; otherwise `null`. |
 | `open` | Whether the drawer is open (toggled by the button in the header). |
 | `miniState` | Whether only the icon rail is shown. |
 | `activate(id)` | Shows the given registered, enabled panel, opens the sidebar and leaves the mini state. |
@@ -232,7 +241,7 @@ composables, and citations through `readerCitation.ts`).
 |------|-------------|-----------|
 | Search | `search-chat` (AI Chat, default), `search-context` (one result in its document, registered once a result is opened, removed by a new search) | [CHAT](CHAT.md#search-chat-results-evidence-context-and-citations), [DOCUMENT_READER](DOCUMENT_READER.md#document-context-panel) |
 | Collection document view (`documents/viewer/DocumentViewLayout.vue`; ids in `documentSidebar.ts`) | `document-tags`, `document-ai` (AI Tagging; proposals are shown in the text only while it is active), `document-chat`, `document-language-tools`, `document-metadata` | [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#ai-span-suggestions-and-span-discussion), [CHAT](CHAT.md#document-chat), [DOCUMENT_READER](DOCUMENT_READER.md#language-tools-in-the-reader) |
-| Public document view (`documents/workspace/PublicDocumentPage.vue`) | `document-metadata` (default), `document-language-tools` | [DOCUMENT_READER](DOCUMENT_READER.md#two-views) |
+| Public document view (`documents/workspace/PublicDocumentPage.vue`) | `document-metadata` (default), `document-chat` (#1022), `document-language-tools` | [DOCUMENT_READER](DOCUMENT_READER.md#two-views), [CHAT](CHAT.md#document-chat) |
 | Chat assistant (`rag/RagPage.vue`) | `chat-sources` (registered once the conversation has sources), `chat-source-context` | [CHAT](CHAT.md#events-and-citations), [DOCUMENT_READER](DOCUMENT_READER.md#document-context-panel) |
 | Collection pages except Annotations (`user_collections/CollectionDetailLayout.vue`) | `collection-chat` (default, once the collection has loaded), `collection-chat-context` (a cited passage, once one is opened) | [CHAT](CHAT.md#collection-chat) |
 | Collection annotations (`annotations/concordance/CollectionAnnotationsPage.vue`) | always registered: `annotation-context` (the open annotation) and `annotation-ai` (AI Chat: the open annotation, the selected or all filtered annotations, #978; available once a row is open or checked, the query matches anything or a set conversation exists, and `notDefault`), `annotation-context` disabled until an annotation is open; `annotation-statistics`, `annotation-export` | [COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#frontend-state), [CHAT](CHAT.md#conversations) |

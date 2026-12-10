@@ -72,6 +72,12 @@ async def _lexical_scope(store: service.AnnotationStore, cid: UUID, filters: Ann
     conditions = document_conditions(filters.document_filters)
     # The proximity filter (#333) restricts the annotations before any counting, as for the list.
     query, _ = await service._apply_near(store, cid, filters, query, conditions)
+    return await query_scope(store, cid, query, documents, conditions)
+
+
+async def query_scope(store: service.AnnotationStore, cid: UUID, query: AnnotationQuery, documents: list[UUID] | None,
+                      conditions: list) -> _Scope:
+    """The annotations of ``query`` within ``documents`` and the documents the ``conditions`` select."""
     if conditions:
         found = await service._annotated_documents(store, cid, query, AnnotationSort.document, documents, conditions)
         return _Scope(query, found.order, sum(found.counts.values()), found)
@@ -89,6 +95,17 @@ async def _by_property(store: service.AnnotationStore, cid: UUID, name: str, sco
                  total=scope.total)
 
 
+def document_value(name: str, document: UUID, found: "service._Documents") -> str | None:
+    """The value of the document facet ``name`` (document, year, library, language) of an annotated
+    document; None: unknown."""
+    if name == "document":
+        return str(document)
+    metadata = found.documents.get(document)
+    value = getattr(metadata, {"year": "yearIssued", "library": "library", "language": "language"}[name], None) \
+        if metadata is not None else None
+    return str(value) if value is not None and value != "" else None
+
+
 async def _by_document(store: service.AnnotationStore, cid: UUID, name: str, scope: _Scope) -> Facet:
     """Document, year, library and language: the matching annotations per document, then the
     documents' metadata (read once; at most ``service._MAX_DOCUMENTS`` documents, as the filters)."""
@@ -100,25 +117,29 @@ async def _by_document(store: service.AnnotationStore, cid: UUID, name: str, sco
                      total=scope.total, distinct=len(found.counts), truncated=len(values) > MAX_FACET_VALUES)
     counts: dict[str, int] = {}
     for document, n in found.counts.items():
-        metadata = found.documents.get(document)
-        value = getattr(metadata, {"year": "yearIssued", "library": "library", "language": "language"}[name], None) \
-            if metadata is not None else None
-        if value is not None and value != "":
-            counts[str(value)] = counts.get(str(value), 0) + n
+        value = document_value(name, document, found)
+        if value is not None:
+            counts[value] = counts.get(value, 0) + n
     return Facet(facet=name, values=_sorted(counts), missing=max(0, scope.total - sum(counts.values())),
                  total=scope.total)
 
 
 async def _by_attribute(store: service.AnnotationStore, cid: UUID, facet: str, scope: _Scope, attribute,
-                        limiter: asyncio.Semaphore, statistics: bool = False) -> Facet:
+                        limiter: asyncio.Semaphore, statistics: bool = False, inapplicable: bool = True,
+                        only: "set[str] | None" = None) -> Facet:
     """Approved annotations holding each value of the attribute (as the attribute filter matches), and
     of them those whose current tag the attribute no longer applies to (#500). An annotation holding
     several values counts once under each.
 
     ``statistics`` (#819) adds the applicable-only population the accepted-value statistics count:
     ``eligible`` (approved annotations of a tag the attribute applies to), ``with_value`` (of them, those
-    with at least one value) and ``assignments`` (their values, one per annotation and value)."""
+    with at least one value) and ``assignments`` (their values, one per annotation and value).
+
+    ``only`` counts just those values (their ids as text), for a caller that shows no other: a
+    cross-tabulation's lines (#820) count the at most ``MAX_CROSSTAB_VALUES`` values shown, not every one
+    of up to ``MAX_VALUES_PER_ATTRIBUTE``. Not with ``statistics``."""
     query, documents = scope.query, scope.document_ids
+    defined = attribute.values if only is None else [d for d in attribute.values if str(d.id) in only]
 
     async def count(q: AnnotationQuery) -> int:
         async with limiter:
@@ -133,7 +154,7 @@ async def _by_attribute(store: service.AnnotationStore, cid: UUID, facet: str, s
     async def value(v) -> FacetValue:
         held = query.model_copy(update={"holds_value": codec.encode(attribute.id, v.id)})
         n = await count(held)
-        if n == 0 or attribute.all_tags:
+        if n == 0 or attribute.all_tags or not inapplicable:
             return FacetValue(value=str(v.id), count=n)
         applying = await count(held.model_copy(update={"tag_ids": applicable_tags})) if applicable_tags else 0
         return FacetValue(value=str(v.id), count=n, inapplicable=n - applying)
@@ -153,9 +174,9 @@ async def _by_attribute(store: service.AnnotationStore, cid: UUID, facet: str, s
 
     unassigned = query.model_copy(update={"attribute_unassigned": [*query.attribute_unassigned, attribute.id]})
     extra = (eligible(), with_value()) if statistics else ()
-    answers = await asyncio.gather(*(value(v) for v in attribute.values), count(unassigned), *extra)
-    values, (missing, *rest) = answers[:len(attribute.values)], answers[len(attribute.values):]
-    shown = [v for v, d in zip(values, attribute.values) if v.count or not d.retired]
+    answers = await asyncio.gather(*(value(v) for v in defined), count(unassigned), *extra)
+    values, (missing, *rest) = answers[:len(defined)], answers[len(defined):]
+    shown = [v for v, d in zip(values, defined) if v.count or not d.retired]
     result = Facet(facet=facet, values=shown, missing=missing, total=scope.total)
     if statistics:
         result.eligible, result.with_value = rest

@@ -33,6 +33,7 @@ from weaviate.classes.tenants import TenantActivityStatus
 
 from semant_demo.features.search.filters import TASK_CLASSES
 from semant_demo.adapters.weaviate.names import CollectionNames
+from semant_demo.adapters.weaviate.entities import create_entity_collections
 from semant_demo.adapters.weaviate.spans import create_annotation_collection
 from tests.fakes import SECOND_VECTOR
 from tests.fixture_profile import phase
@@ -151,6 +152,8 @@ async def claim_store(client: WeaviateAsyncClient, token: str) -> None:
 def _app_collections_in_drop_order(names: CollectionNames) -> list[str]:
     return [
         names.annotation_collection_name,
+        names.mention_collection_name,
+        names.entity_collection_name,
         names.span_collection_name,
         names.chunks_collection_name,
         names.document_collection_name,
@@ -350,6 +353,7 @@ async def create_app_schema(client: WeaviateAsyncClient, names: CollectionNames)
         ],
     )
     await create_annotation_collection(client, names)
+    await create_entity_collections(client, names)
     # The legacy single-tenant spans: the annotation migration's source (#327).
     await client.collections.create(
         names.span_collection_name,
