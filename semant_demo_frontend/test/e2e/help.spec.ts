@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { useViewport } from './support'
+import { ensureLoggedIn, fixture, useViewport } from './support'
 
 // The built-in Help (#875): the user manual of docs/user/ bundled with the build. Public, works
 // while the server is unreachable, keyboard-operable, with direct section links that survive a
@@ -7,7 +7,7 @@ import { useViewport } from './support'
 // discover its articles, links and headings instead of naming its wording, so ordinary manual
 // edits do not break them; the contract and the detailed rendering and search behaviour are
 // tested on synthetic articles in test/unit/helpManual.spec.ts. Stable ids they rely on:
-// the `search` article (the Document search page's contextual link, helpLinks.ts).
+// the `search`, `collections` and `annotations` articles (the pages' contextual links, helpLinks.ts).
 
 const drawerItem = (page: Page, label: string) => page.locator('.q-drawer--left .drawer-item').filter({ hasText: label })
 const article = (page: Page) => page.getByTestId('help-article')
@@ -159,6 +159,22 @@ test('the contextual link of Document search opens its article and returns to th
   await drawerItem(page, 'Document search').click() // Search as it was left (kept page, #605)
   await expect(page).toHaveURL(/#\/search\?.*q=hrad/)
   await expect(page.getByRole('combobox', { name: 'Search query' })).toHaveValue('hrad')
+})
+
+test('the collection pages link to Help on collections, and on annotations from the annotation tabs', async ({ page }) => {
+  await ensureLoggedIn(page, 'owner')
+  await page.goto('/#/collections')
+  await page.getByTestId('collections-help').click()
+  await expect(page).toHaveURL(/#\/help\/collections$/)
+  await expect(title(page)).toBeVisible()
+
+  const collection = `/#/collections/${fixture.collection('chronicles').id}`
+  for (const [tab, articleId] of [['documents', 'collections'], ['annotations', 'annotations'], ['tags', 'annotations']]) {
+    await page.goto(`${collection}/${tab}`)
+    await page.getByTestId('collection-help').click()
+    await expect(page).toHaveURL(endsWith(`#/help/${articleId}`))
+    await expect(title(page)).toBeVisible()
+  }
 })
 
 test('Help is operable by keyboard', async ({ page }) => {

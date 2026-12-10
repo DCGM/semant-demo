@@ -66,22 +66,8 @@
                   :aria-expanded="showFilters"
                   @click="showFilters = !showFilters"
                 />
-                <!-- Contextual Help (#875): the article on searching documents. Its fixed size keeps
-                     the row from moving while the icon font loads (the icon's name shows as wide
-                     text until then), so a tap meant for Search filters cannot land on it. -->
-                <q-btn
-                  flat
-                  round
-                  dense
-                  class="search-help-btn"
-                  color="grey-7"
-                  icon="help_outline"
-                  aria-label="Help: searching documents"
-                  data-testid="search-help"
-                  :to="helpTopicRoute('documentSearch')"
-                >
-                  <q-tooltip>Help: searching documents</q-tooltip>
-                </q-btn>
+                <!-- Contextual Help (#875): the article on searching documents. -->
+                <HelpButton topic="documentSearch" label="Help: searching documents" color="grey-7" data-testid="search-help" />
               </div>
             </div>
 
@@ -539,7 +525,7 @@ import { whileShown } from 'src/shared/whileShown'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
 import { addRestrictedWarning, nonPublicDocuments } from 'src/features/documents/documentRights'
-import { helpTopicRoute } from 'src/features/help/helpLinks'
+import HelpButton from 'src/features/help/HelpButton.vue'
 
 // The Search page is being evolved into Explore Results (#605, docs/EXPLORATION.md): it edits
 // draft search criteria, and Enter or Search applies them. The applied criteria, the search
@@ -1508,13 +1494,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.search-help-btn {
-  width: 36px;
-  height: 36px;
-  overflow: hidden;
-  flex: none;
-}
-
 .selection-toolbar__actions {
   display: flex;
   flex-wrap: wrap;

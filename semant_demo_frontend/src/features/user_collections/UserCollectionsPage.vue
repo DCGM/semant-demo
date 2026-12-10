@@ -3,19 +3,7 @@
     <PageTitle title="Collections" />
     <div class="row items-center q-my-sm q-px-md">
       <CreateButton @click="handleCreate" />
-      <q-btn
-        flat
-        round
-        dense
-        color="primary"
-        icon="help_outline"
-        aria-label="Help with collections"
-        data-testid="collections-help"
-        :to="helpTopicRoute('collections')"
-        class="q-ml-sm"
-      >
-        <q-tooltip>Build and share a collection</q-tooltip>
-      </q-btn>
+      <HelpButton topic="collections" label="Help with collections" tooltip="Build and share a collection" class="q-ml-sm" data-testid="collections-help" />
 
       <q-input
         v-model="searchQuery"
@@ -149,7 +137,7 @@ import useConfirmDelete from 'src/shared/useConfirmDelete'
 import { annotationsOfCollections } from 'src/features/annotations/annotationCounts'
 import { Collection, PatchCollection, PostCollection } from 'src/generated/api'
 import { useRouter } from 'vue-router'
-import { helpTopicRoute } from 'src/features/help/helpLinks'
+import HelpButton from 'src/features/help/HelpButton.vue'
 
 const $router = useRouter()
 const $q = useQuasar()
