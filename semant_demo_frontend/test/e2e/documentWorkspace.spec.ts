@@ -684,7 +684,8 @@ test.describe('from Search and Chat and back', () => {
     await expect(page).toHaveURL(new RegExp(`/documents/${chronicle.id}\\?chunk=${target.id}&from=search`))
     await expect(chunk(page, 'chronicle_2')).toBeVisible()
     await expect(overlay(page)).toHaveAttribute('data-layout-page-id', PAGE_1)
-    await expect(page.getByRole('listitem', { name: 'AI Chat' })).toHaveCount(0)
+    // The public view's own AI Chat (the document chat, #1022); Search's panel does not come along.
+    await expect(page.getByRole('listitem', { name: 'AI Chat' })).toHaveCount(1)
 
     // Back: the same results, the opened result still in its panel.
     await page.getByRole('link', { name: 'Back to search results' }).click()
