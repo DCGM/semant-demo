@@ -7,7 +7,8 @@
 // captures every referenced id from the seeded synthetic instance into a bundle directory
 // (public/help/images, ignored by Git), this script writes the bundle's manifest, and the
 // image build (deploy/Dockerfile) verifies the bundle against the commit it builds before and
-// after packaging it. No dependencies: the image build runs it with plain Node.
+// after packaging it. The image build runs it with plain Node after npm ci: which images an
+// article shows is read with Help's own Marked-based reader (src/features/help/imageReferences.mjs).
 //
 //   node scripts/manualImages.mjs list [--json]              referenced ids and their articles
 //   node scripts/manualImages.mjs clean <dir>                remove a bundle's images and manifest
@@ -17,6 +18,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { shownImageIds } from '../src/features/help/imageReferences.mjs'
 
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const DOCS_DIR = join(FRONTEND, '..', 'docs', 'user')
@@ -25,28 +27,11 @@ export const BUNDLE_DIR = join(FRONTEND, 'public', 'help', 'images')
 export const MANIFEST = 'manifest.json'
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
-/**
- * The named image ids an article's Markdown shows. Help renders neither author notes (HTML
- * comments) nor code as images, so references there do not count; the unit tests check that
- * this agrees with the Help parser (src/features/help/manual.ts) on the real manual.
- */
-export function imageIdsOf (markdown) {
-  const shown = markdown
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm, '')
-    .replace(/(`+)[\s\S]*?\1/g, '')
-  const ids = []
-  for (const match of shown.matchAll(/!\[[^\]]*\]\(\s*image:([a-z0-9]+(?:-[a-z0-9]+)*)\s*\)/g)) {
-    if (!ids.includes(match[1])) ids.push(match[1])
-  }
-  return ids
-}
-
 /** Every referenced id (sorted) with the articles that show it; the authors' README is not an article. */
 export function referencedImages (docsDir = DOCS_DIR) {
   const images = new Map()
   for (const file of readdirSync(docsDir).filter((f) => f.endsWith('.md') && f !== 'README.md').sort()) {
-    for (const id of imageIdsOf(readFileSync(join(docsDir, file), 'utf8'))) {
+    for (const id of shownImageIds(readFileSync(join(docsDir, file), 'utf8'))) {
       images.set(id, [...(images.get(id) ?? []), file])
     }
   }

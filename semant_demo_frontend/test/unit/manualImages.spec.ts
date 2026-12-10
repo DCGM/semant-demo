@@ -4,9 +4,9 @@ import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { manual } from 'src/features/help/content'
-import { buildManual } from 'src/features/help/manual'
+import { buildManual, renderArticle } from 'src/features/help/manual'
 import {
-  cleanBundle, imageIdsOf, MANIFEST, referencedImages, verifyBundle, writeManifest
+  cleanBundle, MANIFEST, referencedImages, verifyBundle, writeManifest
 } from '../../scripts/manualImages.mjs'
 
 // The manual's screenshots (#877): the ids packaging requires are exactly the named images
@@ -27,18 +27,33 @@ function bundle (ids: string[]): string {
 }
 
 describe('the referenced images', () => {
-  it('are those the Help parser shows: not in author notes or code', () => {
+  // The review cases of #1018: Markdown that a pattern match gets wrong either way.
+  it('are exactly the images Help renders, read with its parser', () => {
     const body = [
       '![Shown](image:shown) and again ![Shown twice](image:shown).',
+      '![Angle brackets](<image:angle-brackets>) and ![Titled](image:titled "A title").',
+      '![Reference][ref]\n\n[ref]: image:by-reference',
+      '[![Linked](image:linked)](getting-started.md)',
+      'Escaped: \\![Escaped](image:escaped).',
       '<!-- ![Note](image:in-note) -->',
       'Code: `![Code](image:in-code)`.',
       '```\n![Fenced](image:in-fence)\n```',
-      '[![Linked](image:linked)](getting-started.md)',
+      '    ![Indented](image:in-indented-code)',
       '![Last](image:last-one)'
     ].join('\n\n')
-    const parsed = buildManual({ 'a.md': article(body) }).articles[0].images
-    expect(parsed).toEqual(['shown', 'linked', 'last-one'])
-    expect(imageIdsOf(body)).toEqual(parsed)
+    const expected = ['shown', 'angle-brackets', 'titled', 'by-reference', 'linked', 'last-one']
+    const [parsed] = buildManual({ 'a.md': article(body) }).articles
+    expect(parsed.images).toEqual(expected)
+    const rendered = [...renderArticle(parsed).matchAll(/<img src="help\/images\/([^"]+)\.png"/g)].map((m) => m[1])
+    expect([...new Set(rendered)]).toEqual(expected)
+
+    const docs = fs.mkdtempSync(path.join(os.tmpdir(), 'manual-docs-'))
+    dirs.push(docs)
+    fs.writeFileSync(path.join(docs, 'a.md'), article(body))
+    fs.writeFileSync(path.join(docs, 'README.md'), '![Authors only](image:authors-only)\n')
+    expect(Object.fromEntries(referencedImages(docs))).toEqual(
+      Object.fromEntries([...expected].sort().map((id) => [id, ['a.md']]))
+    )
   })
 
   it('of the real manual agree with the bundled Help', () => {

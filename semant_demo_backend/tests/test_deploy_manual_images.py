@@ -53,6 +53,8 @@ def test_the_capture_is_of_the_commit_the_deployments_build():
     assert upload["name"] == "manual-images"
     assert upload["path"] == "semant_demo_frontend/public/help/images/"
     assert upload["if-no-files-found"] == "error"
+    # A re-run (e.g. a deployment retried after the bundle expired) replaces the bundle.
+    assert upload["overwrite"] is True
 
 
 def test_the_capture_runs_whenever_a_deployment_can():

@@ -1047,6 +1047,10 @@ runtime needs no browser tooling and no CI artifact. PR previews therefore wait 
 capture (a few minutes), not for the tests; a failed capture skips the preview and fails the
 *CI result* gate.
 
+The bundle is kept for 7 days. To retry a deployment later, re-run its workflow run's
+*Manual screenshots* job: GitHub re-runs the jobs that depend on it, so the deployment gets a
+fresh bundle of the same commit (the re-run replaces the run's artifact).
+
 **Manual builds** (`./update.sh app-build`) need the same bundle in the deploy directory:
 download the `manual-images` artifact of the CI run for that commit, or capture it with
 `make manual-images` in a clean checkout of that commit and copy

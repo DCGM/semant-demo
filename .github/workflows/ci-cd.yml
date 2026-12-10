@@ -569,6 +569,8 @@ jobs:
           name: manual-images
           path: semant_demo_frontend/public/help/images/
           if-no-files-found: error
+          # A re-run captures again and replaces the bundle (artifacts are immutable otherwise).
+          overwrite: true
           retention-days: 7
       - name: Upload Playwright traces
         if: failure()

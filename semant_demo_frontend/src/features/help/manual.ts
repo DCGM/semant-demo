@@ -1,5 +1,6 @@
-import { Lexer, Marked, type Token, type Tokens } from 'marked'
+import { Marked, type Token, type Tokens } from 'marked'
 import { escapeHtml } from 'src/shared/markdown'
+import { FRONT_MATTER, NAME, imagesOf, lexArticle, namedImageId } from './imageReferences.mjs'
 
 /**
  * The user manual (#875): the Markdown articles of `docs/user/` as Help articles, their links,
@@ -13,25 +14,17 @@ import { escapeHtml } from 'src/shared/markdown'
  */
 
 /** An article's id: its file name without `.md`, lowercase words joined by `-`. */
-export const ARTICLE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+export const ARTICLE_ID = NAME
 /** The author index of docs/user/: never an article. */
 export const AUTHOR_INDEX = 'README.md'
-/** A named image `![alt](image:<id>)`; its file is produced at packaging (#877). */
-export const IMAGE_SCHEME = 'image:'
+export { IMAGE_SCHEME, namedImageId } from './imageReferences.mjs'
 /** Where a named image is served from, relative to the application. */
 export const helpImageUrl = (id: string) => `help/images/${id}.png`
-
-/** The id of a named image reference `image:<id>`, or null for any other image source. */
-export function namedImageId (href: string): string | null {
-  const id = href.startsWith(IMAGE_SCHEME) ? href.slice(IMAGE_SCHEME.length) : ''
-  return ARTICLE_ID.test(id) ? id : null
-}
 
 const EXTERNAL_URL = /^(https?:|mailto:)/i
 const ANY_SCHEME = /^[a-z][a-z0-9+.-]*:/i
 const ARTICLE_FILE = /^([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/
 const HTML_COMMENT = /^\s*<!--[\s\S]*?-->\s*$/
-const FRONT_MATTER = /^---\n([\s\S]*?)\n---\n/
 const FRONT_MATTER_KEYS = ['group', 'order', 'aliases', 'sources'] as const
 
 export interface HelpHeading {
@@ -240,13 +233,12 @@ interface ParsedFile {
 function parseArticleFile (fileName: string, raw: string): ParsedFile {
   const errors: string[] = []
   const links: string[] = []
-  const images: ParsedFile['images'] = []
   const idMatch = ARTICLE_FILE.exec(fileName)
-  if (!idMatch) return { article: null, errors: ['the file name must be lowercase words joined by "-", ending in .md'], links, images }
+  if (!idMatch) return { article: null, errors: ['the file name must be lowercase words joined by "-", ending in .md'], links, images: [] }
   const id = idMatch[1]
   const text = raw.replace(/\r\n?/g, '\n')
   const front = FRONT_MATTER.exec(text)
-  if (!front) return { article: null, errors: ['the article must start with front matter (--- group, order ---)'], links, images }
+  if (!front) return { article: null, errors: ['the article must start with front matter (--- group, order ---)'], links, images: [] }
   const { values, errors: frontErrors } = parseFrontMatter(front[1])
   errors.push(...frontErrors)
   const group = typeof values.group === 'string' ? values.group : ''
@@ -258,7 +250,7 @@ function parseArticleFile (fileName: string, raw: string): ParsedFile {
   for (const alias of aliases) if (!ARTICLE_ID.test(alias)) errors.push(`alias "${alias}" is not a valid article id`)
 
   const body = text.slice(front[0].length)
-  const tokens = new Lexer({ gfm: true }).lex(body)
+  const tokens = lexArticle(body)
   // Every heading id, the title's included, in document order: links may name any of them.
   const slugger = new Slugger()
   const headingIds = new Map<Token, string>()
@@ -285,9 +277,6 @@ function parseArticleFile (fileName: string, raw: string): ParsedFile {
       errors.push(`heading "${(token as Tokens.Heading).text}": headings must not be inside a list or quote`)
     } else if (token.type === 'link') {
       links.push((token as Tokens.Link).href)
-    } else if (token.type === 'image') {
-      const image = token as Tokens.Image
-      images.push({ href: image.href, alt: image.text })
     } else if (token.type === 'html' && !HTML_COMMENT.test((token as Tokens.HTML).raw)) {
       errors.push(`raw HTML is not allowed: "${(token as Tokens.HTML).raw.trim().slice(0, 40)}"; author notes are <!-- comments -->`)
     }
@@ -297,6 +286,8 @@ function parseArticleFile (fileName: string, raw: string): ParsedFile {
   else if (firstBlock?.type !== 'heading' || (firstBlock as Tokens.Heading).depth !== 1) errors.push('the title (level-1 heading) must come first')
 
   // The reference is the declaration: its id names the packaged file, its text is the alt text.
+  // imagesOf is also what packaging reads (scripts/manualImages.mjs), so both agree.
+  const images = imagesOf(tokens)
   const namedImages: string[] = []
   for (const image of images) {
     const id = namedImageId(image.href)
