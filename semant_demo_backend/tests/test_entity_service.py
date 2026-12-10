@@ -132,6 +132,13 @@ async def test_only_documents_that_are_public_now_are_shown_as_sources_and_menti
     assert [(m.document_id, m.document.id, m.entity.id) for m in page.items] == [(PUBLIC, PUBLIC, A)]
 
 
+@pytest.mark.parametrize("beyond, complete", [(0, True), (1, False)])
+async def test_sources_that_may_be_missing_are_reported(beyond, complete):
+    flagged = [mention(uuid4()) for _ in range(service.SOURCE_CANDIDATES + beyond)]  # none is public any more
+    detail = await service.read_entity(FakeEntities(records=[entity(A)], flagged=flagged), FakeDocuments(), A)
+    assert (detail.top_sources, detail.complete) == ([], complete)
+
+
 async def test_an_unknown_identity_is_not_found():
     entities = FakeEntities(records=[entity(A)])
     for unknown in (B, "not-a-uuid"):

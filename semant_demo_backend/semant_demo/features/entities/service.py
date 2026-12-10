@@ -105,11 +105,13 @@ async def read_entity(entities: EntityRepository, documents: DocumentRepository,
     public = await _public(documents, [document_id for document_id, _ in candidates])
     top = [EntitySource(document_id=d, title=public[d].title, library=public[d].library,
                         year_issued=public[d].yearIssued, mention_count=n) for d, n in candidates if d in public]
+    # Stale flags (#994) can fill the candidates with documents that are not shown.
+    all_sources = sources.complete and (len(top) >= SOURCE_LIMIT or len(sources.counts) <= SOURCE_CANDIDATES)
     return EntityDetail(
         **_fields(record), mention_count=stats.mentions, document_count=stats.documents,
         first_year=stats.first_year, last_year=stats.last_year,
         name_variants=[NameVariant(text=str(text), count=n) for text, n in variants.counts[:VARIANT_LIMIT]],
-        top_sources=top[:SOURCE_LIMIT], complete=stats.complete and variants.complete and sources.complete)
+        top_sources=top[:SOURCE_LIMIT], complete=stats.complete and variants.complete and all_sources)
 
 
 async def entity_mentions(entities: EntityRepository, documents: DocumentRepository, entity_id: str | UUID,

@@ -66,7 +66,8 @@ class EntityDetail(EntityItem):
     top_sources: list[EntitySource]
     """The public documents with the most mentions (at most ``SOURCE_LIMIT``)."""
     complete: bool
-    """False when the documents or spellings exceeded what one read counts (lower bounds then)."""
+    """False when the documents or spellings exceeded what one read counts (lower bounds then), or
+    ``top_sources`` may lack public documents."""
 
 
 class EntityRef(BaseModel):
