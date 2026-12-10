@@ -12,7 +12,7 @@ import {
 } from 'src/features/chat/chatStorage'
 import type { ChatMessage } from 'src/features/chat/useScopedChat'
 
-// Document and collection chat conversations kept in the browser (ADR 0012 decision 1, #248, #247).
+// Document and collection chat conversations kept in the browser (ADR 0012 decision 1, #248, #247, #1022).
 
 const DAY = 24 * 60 * 60 * 1000
 const key = (documentId: string, userId = 'u1') => documentChatKey(userId, { kind: 'document', collectionId: 'c1', documentId })
@@ -84,12 +84,37 @@ describe('chatStorage', () => {
     expect(loadConversation(collectionChatKey('u1', 'c2'))).toBeNull()
   })
 
+  it('keeps a public document\'s conversation apart from the same document\'s in a collection (#1022)', () => {
+    const publicKey = documentChatKey('u1', { kind: 'document', collectionId: null, documentId: 'd1' })
+
+    saveConversation(publicKey, conversation('Public'))
+    saveConversation(key('d1'), conversation('In c1'))
+
+    expect(publicKey).not.toBe(key('d1'))
+    expect(loadConversation(publicKey)).toEqual(conversation('Public'))
+    expect(loadConversation(key('d1'))).toEqual(conversation('In c1'))
+  })
+
   it('drops a conversation with a fact it does not know (#247)', () => {
     const [question, answer] = conversation('Q')
     const unknown = { ...answer, coverage: { coverage: 'retrieved', usedChunks: 0, totalChunks: 90, facts: ['members'] } }
     localStorage.setItem(collectionChatKey('u1', 'c1'), JSON.stringify({ savedAt: Date.now(), messages: [question, unknown] }))
 
     expect(loadConversation(collectionChatKey('u1', 'c1'))).toBeNull()
+  })
+
+  it('keeps the configuration that answered, and that Standard answered instead (#986)', () => {
+    const [question, answer] = conversation('Q')
+    const chosen: ChatMessage = {
+      ...answer, coverage: { coverage: 'retrieved', usedChunks: 4, totalChunks: 90, retrieval: 'search', strategy: 'agent' }
+    }
+    const instead: ChatMessage = { ...answer, coverage: { coverage: 'all', usedChunks: 2, totalChunks: 2, standardInstead: true } }
+
+    saveConversation(key('d1'), [question, chosen, question, instead])
+
+    expect(loadConversation(key('d1'))).toEqual([question, chosen, question, instead])
+    localStorage.setItem(key('d2'), JSON.stringify({ savedAt: Date.now(), messages: [question, { ...answer, coverage: { ...chosen.coverage, strategy: 7 } }] }))
+    expect(loadConversation(key('d2'))).toBeNull()
   })
 
   it('keeps what a question was asked about, without its text (#843)', () => {
@@ -225,12 +250,15 @@ describe('chatStorage', () => {
     saveConversation(key('d2'), conversation('Q2'))
     saveConversation(key('d1', 'u2'), conversation('Q3'))
     saveConversation(collectionChatKey('u1', 'c1'), conversation('Q4'))
+    const publicKey = documentChatKey('u1', { kind: 'document', collectionId: null, documentId: 'd1' })
+    saveConversation(publicKey, conversation('Q5'))
     localStorage.setItem('semant.tagPanelSort', 'name')
 
     forgetStoredConversations('u1')
     forgetStoredConversations(undefined)
 
     expect(loadConversation(collectionChatKey('u1', 'c1'))).toBeNull()
+    expect(loadConversation(publicKey)).toBeNull()
     expect(loadConversation(key('d1'))).toBeNull()
     expect(loadConversation(key('d2'))).toBeNull()
     expect(loadConversation(key('d1', 'u2'))).not.toBeNull()

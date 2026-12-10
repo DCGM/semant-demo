@@ -49,7 +49,7 @@ def test_documentation_only_paths_select_the_docs_mode(files):
     "semant_demo_backend/README.md",  # pyproject.toml readme: installed with the package
     "data_tools/embedder/README.md",
     "semant_demo_frontend/src/generated/api/docs/Values.md",  # generated client
-    "docs/weaviate-audit-2026-10/inventory-2026-10-16b.json",
+    "docs/archive/reports-2026/weaviate-audit-2026-10/inventory-2026-10-16b.json",
     "docs/screenshot.png",
     "docs/README.MD",
     ".github/workflows/ci-cd.yml",
@@ -74,6 +74,32 @@ def test_documentation_only_change_runs_everything_until_the_mode_is_enabled():
 
     assert (decision.mode, decision.classification) == (ci.FULL, ci.DOCS)
     assert "observe-only" in decision.reason
+
+
+# --- the user manual (#875) -------------------------------------------------------------------
+
+@pytest.mark.parametrize("files", [
+    ["docs/user/search.md"],
+    ["docs/user/README.md", "docs/DEVELOPMENT.md"],
+    ["docs/user/getting-started.md", FE + "src/features/help/HelpPage.vue"],
+])
+def test_manual_changes_select_the_frontend_mode_never_docs(files):
+    decision = ci.classify_paths(files, ALL_ON)
+
+    assert (decision.mode, decision.classification) == (ci.FRONTEND, ci.FRONTEND)
+
+
+def test_a_manual_change_runs_everything_when_only_the_docs_mode_is_enabled():
+    decision = ci.classify_paths(["docs/user/search.md"], DOCS_ON)
+
+    assert decision.mode == ci.FULL
+    assert decision.classification == ci.FRONTEND
+
+
+def test_manual_and_deployment_changes_together_select_full_validation():
+    decision = ci.classify_paths(["deploy/Dockerfile", "docs/user/search.md"], ALL_ON)
+
+    assert decision.mode == ci.FULL
 
 
 # --- the frontend mode ----------------------------------------------------------------------
@@ -583,6 +609,17 @@ def _linking(tmp_path, monkeypatch, target_text: str, links_text: str) -> list[s
     monkeypatch.setattr(links, "ROOT", tmp_path)
     links.anchors.cache_clear()
     return links.broken_links("x.md")
+
+
+def test_link_check_derives_the_heading_ids_help_derives(tmp_path, monkeypatch):
+    """The user manual's supported headings (#875) get the same ids here as in Help, whose
+    unit test (helpManual.spec.ts) reads the same fixture."""
+    cases = json.loads((ROOT / "semant_demo_backend/tests/fixtures/heading_ids.json").read_text(encoding="utf-8"))["headings"]
+    target = "\n\nText.\n\n".join(heading for heading, _ in cases)
+    expected = [heading_id for _, heading_id in cases]
+
+    assert _linking(tmp_path, monkeypatch, target, " ".join(f"[x](T.md#{heading_id})" for heading_id in expected)) == []
+    assert links.anchors(tmp_path / "T.md") == frozenset(expected)
 
 
 def test_link_check_reports_a_missing_heading_in_another_file_and_in_the_same_file(tmp_path, monkeypatch):

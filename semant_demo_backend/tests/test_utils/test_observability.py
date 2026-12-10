@@ -51,6 +51,8 @@ def test_feature_for_request_tracks_user_actions_only():
     assert feature_for_request("/api/search/chat", "POST") == "chat"
     assert feature_for_request("/api/user_collections/c1/documents/d1/chat", "POST") == "chat"
     assert feature_for_request("/api/user_collections/c1/chat", "POST") == "chat"
+    assert feature_for_request("/api/documents/d1/chat", "POST") == "chat"
+    assert feature_for_request("/api/documents/d1/chat/x", "POST") is None
     assert feature_for_request("/api/user_collections/c1/documents/d1/chat/x", "POST") is None
     assert feature_for_request("/api/tags", "POST") == "tagging"
     assert feature_for_request("/api/tag_spans", "POST") == "tagging"
@@ -88,6 +90,10 @@ def _recording_telemetry(counter=None, duration=None) -> OpenTelemetry:
         llm_call_duration_histogram=RecordingInstrument(),
         llm_token_counter=RecordingInstrument(),
         llm_cost_counter=RecordingInstrument(),
+        chat_answer_counter=RecordingInstrument(),
+        chat_answer_duration_histogram=RecordingInstrument(),
+        chat_first_text_histogram=RecordingInstrument(),
+        chat_cost_counter=RecordingInstrument(),
         trace_provider=None,
         meter_provider=None,
         log_provider=None,
@@ -134,6 +140,20 @@ def test_llm_call_records_known_tokens_and_cost_only():
     assert telemetry.llm_token_counter.calls == [(100, {**attributes, "token_type": "input"}),
                                                  (20, {**attributes, "token_type": "output"})]
     assert telemetry.llm_cost_counter.calls == [(0.001, attributes)]
+
+
+def test_chat_answer_records_its_count_times_and_known_cost():
+    telemetry = _recording_telemetry()
+    answered = {"kind": "document", "strategy": "standard", "outcome": "answered"}
+    refused = {**answered, "outcome": "refused"}
+
+    telemetry.record_chat_answer(attributes=answered, duration_seconds=3.2, first_text_seconds=1.1, cost_usd=0.002)
+    telemetry.record_chat_answer(attributes=refused, duration_seconds=0.1, first_text_seconds=None, cost_usd=None)
+
+    assert telemetry.chat_answer_counter.calls == [(1, answered), (1, refused)]
+    assert telemetry.chat_answer_duration_histogram.calls == [(3.2, answered), (0.1, refused)]
+    assert telemetry.chat_first_text_histogram.calls == [(1.1, answered)]
+    assert telemetry.chat_cost_counter.calls == [(0.002, answered)]
 
 
 def _middleware_app(telemetry: OpenTelemetry | None) -> RequestTelemetryMiddleware:

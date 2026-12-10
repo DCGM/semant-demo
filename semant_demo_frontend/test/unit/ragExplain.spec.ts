@@ -23,6 +23,8 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 beforeEach(() => {
+  // Explain is offered by the configuration r1, chosen app-wide (#986); Standard is the default (#991).
+  localStorage.setItem('semant.chat.strategy', 'r1')
   setActivePinia(createPinia())
   sent = []
   bodies = {}
@@ -44,6 +46,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch
   vi.restoreAllMocks()
   document.body.innerHTML = ''
+  localStorage.clear()
 })
 
 /** Asks a question, selects the answer and clicks Explain; returns the AI operations reported. */
@@ -71,15 +74,50 @@ async function explainAnswer () {
   return { operations, unmount: () => layout.unmount() }
 }
 
-describe('Chat assistant without a configuration', () => {
-  it('says so and takes no question', async () => {
-    answers['/api/rag/configurations'] = () => json([])
+describe('Standard on the Chat assistant page (#991)', () => {
+  async function askStandard () {
     const InLayout = defineComponent({ render: () => h(QLayout, () => [h(QPageContainer, () => h(RagPage))]) })
     const layout = mount(InLayout, { attachTo: document.body, global: { plugins: [[Quasar, { plugins: { Notify } }]] } })
     await flushPromises()
+    await layout.find('input[placeholder="Vaše otázka?"]').setValue('Question')
+    await layout.findAll('button').find((b) => b.text() === 'send')!.trigger('click')
+    await flushPromises()
+    return layout
+  }
 
-    expect(document.body.textContent).toContain('No assistant configuration is available.')
-    expect(layout.find('input[placeholder="Vaše otázka?"]').attributes('disabled')).toBeDefined()
+  it('is the default, uses the conversation and offers no Explain', async () => {
+    localStorage.clear()
+
+    const layout = await askStandard()
+
+    expect(bodies['/api/rag/chat']).toMatchObject({ rag_id: 'standard', question: 'Question' })
+    expect(layout.text()).toContain('Standard')
+    expect(layout.find('[data-testid="rag-explain-tip"]').exists()).toBe(false)
+    expect(layout.find('[data-testid="rag-no-history"]').exists()).toBe(false)
+    layout.unmount()
+  })
+
+  it.each([
+    ['there is no configuration', () => json([])],
+    ['the configuration list cannot be read', () => json({ detail: 'down' }, 500)]
+  ])('answers when %s', async (_case, configurations) => {
+    answers['/api/rag/configurations'] = configurations
+
+    const layout = await askStandard()
+
+    expect(bodies['/api/rag/chat']).toMatchObject({ rag_id: 'standard' })
+    expect(layout.text()).toContain('Answer that can be explained')
+    layout.unmount()
+  })
+
+  it('shows its own text when it used no passages', async () => {
+    localStorage.clear()
+    answers['/api/rag/chat'] = () => ragAnswer('The passages found do not say.', [])
+
+    const layout = await askStandard()
+
+    expect(layout.text()).toContain('The passages found do not say.')
+    expect(layout.text()).not.toContain('Sorry we have no information')
     layout.unmount()
   })
 })

@@ -109,6 +109,12 @@
           >
             <q-tooltip>Search, filter and chart the documents of this collection in Explore</q-tooltip>
           </q-btn>
+          <HelpButton
+            :topic="collectionHelpTopic"
+            :label="collectionHelpTopic === 'annotations' ? 'Help with annotations' : 'Help with collections'"
+            :tooltip="collectionHelpTopic === 'annotations' ? 'Annotate and compare evidence' : 'Build and share a collection'"
+            data-testid="collection-help"
+          />
         </div>
       </div>
 
@@ -175,6 +181,7 @@
     >
       <!-- keyed: another collection gets a fresh panel, so a typed question is not asked about it -->
       <ScopedChatPanel
+        v-bind="chatStrategy.panel.value"
         :key="collectionId"
         :messages="collectionChat.messages.value"
         :streaming="collectionChat.streaming.value"
@@ -236,13 +243,21 @@ import { overlayOpen } from 'src/shared/overlays'
 import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
+import { useChatStrategy } from 'src/features/chat/chatStrategyStore'
 import useScopedChat, { type ChatSource, type CollectionChatScope } from 'src/features/chat/useScopedChat'
 import { collectionChatKey } from 'src/features/chat/chatStorage'
 import { collectionCoverageText } from 'src/features/chat/chatCoverage'
 import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
+import HelpButton from 'src/features/help/HelpButton.vue'
+import type { HelpTopic } from 'src/features/help/helpLinks'
 
 const $route = useRoute()
+const collectionHelpTopic = computed<HelpTopic>(() =>
+  ['collectionAnnotations', 'collectionTags', 'collectionAttributes'].includes(String($route.name))
+    ? 'annotations'
+    : 'collections'
+)
 const collectionsStore = useUserCollectionsStore()
 const { activeCollection, loadedCollectionId, loading: collectionLoading } = storeToRefs(collectionsStore)
 const { fetchCollection, updateCollection } = collectionsStore
@@ -391,9 +406,11 @@ watch(collectionLoading, (loading) => {
 })
 const onAnnotations = computed(() => $route.name === 'collectionAnnotations')
 const collectionChatShown = computed(() => chatCollectionId.value === collectionId.value && !onAnnotations.value)
+const chatStrategy = useChatStrategy()
 const collectionChat = useScopedChat((): CollectionChatScope | null =>
   collectionId.value ? { kind: 'collection', collectionId: collectionId.value } : null, {
-  storageKey: (scope) => userStore.getUserId ? collectionChatKey(String(userStore.getUserId), scope.collectionId) : null
+  storageKey: (scope) => userStore.getUserId ? collectionChatKey(String(userStore.getUserId), scope.collectionId) : null,
+  strategy: chatStrategy.requestStrategy
 })
 
 // The tab's content is the task: when the panel appears, the sidebar the shell opens for it is

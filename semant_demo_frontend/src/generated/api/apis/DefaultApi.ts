@@ -110,6 +110,13 @@ import type {
   SearchVectorsResponse,
   ShareCollectionRequest,
   SpanType,
+  SpeechCapabilities,
+  SpeechLengthRequest,
+  SpeechLengthResponse,
+  SpeechSegmentRequest,
+  SpeechSegmentResponse,
+  SpeechTextRequest,
+  SpeechTextResponse,
   SuggestSpansRequest,
   SuggestSpansSelectionRequest,
   SummaryResponse,
@@ -317,6 +324,20 @@ import {
     ShareCollectionRequestToJSON,
     SpanTypeFromJSON,
     SpanTypeToJSON,
+    SpeechCapabilitiesFromJSON,
+    SpeechCapabilitiesToJSON,
+    SpeechLengthRequestFromJSON,
+    SpeechLengthRequestToJSON,
+    SpeechLengthResponseFromJSON,
+    SpeechLengthResponseToJSON,
+    SpeechSegmentRequestFromJSON,
+    SpeechSegmentRequestToJSON,
+    SpeechSegmentResponseFromJSON,
+    SpeechSegmentResponseToJSON,
+    SpeechTextRequestFromJSON,
+    SpeechTextRequestToJSON,
+    SpeechTextResponseFromJSON,
+    SpeechTextResponseToJSON,
     SuggestSpansRequestFromJSON,
     SuggestSpansRequestToJSON,
     SuggestSpansSelectionRequestFromJSON,
@@ -400,6 +421,11 @@ export interface ChatAboutCollectionApiUserCollectionsCollectionIdChatPostReques
 
 export interface ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest {
     collectionId: string;
+    documentId: string;
+    documentChatRequest: DocumentChatRequest;
+}
+
+export interface ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest {
     documentId: string;
     documentChatRequest: DocumentChatRequest;
 }
@@ -815,6 +841,18 @@ export interface TranslateApiTranslationPostRequest {
     translationRequest: TranslationRequest;
 }
 
+export interface TtsLengthApiTtsLengthPostRequest {
+    speechLengthRequest: SpeechLengthRequest;
+}
+
+export interface TtsSegmentApiTtsSegmentPostRequest {
+    speechSegmentRequest: SpeechSegmentRequest;
+}
+
+export interface TtsTextApiTtsTextPostRequest {
+    speechTextRequest: SpeechTextRequest;
+}
+
 export interface UnshareCollectionApiUserCollectionsCollectionIdShareUserIdDeleteRequest {
     collectionId: string;
     userId: string;
@@ -1111,6 +1149,32 @@ export interface DefaultApiInterface {
      * Chat About Document
      */
     chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
+
+    /**
+     * Creates request options for chatAboutPublicDocumentApiDocumentsDocumentIdChatPost without sending the request
+     * @param {string} documentId 
+     * @param {DocumentChatRequest} documentChatRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * @summary Chat About Public Document
+     * @param {string} documentId 
+     * @param {DocumentChatRequest} documentChatRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
      * Creates request options for chatAboutSearchResultsApiSearchChatPost without sending the request
@@ -2589,7 +2653,7 @@ export interface DefaultApiInterface {
     ragChatApiRagChatPostRequestOpts(requestParameters: RagChatApiRagChatPostRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). ``rag_id`` ``standard`` (#991): the side chats\' own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of ``context_chat``, as in the side chats. A configuration is admitted as one AI operation of the ``rag`` feature. Either before the stream (429).
      * @summary Rag Chat
      * @param {RagChatRequest} ragChatRequest 
      * @param {*} [options] Override http request option.
@@ -2599,7 +2663,7 @@ export interface DefaultApiInterface {
     ragChatApiRagChatPostRaw(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
 
     /**
-     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). ``rag_id`` ``standard`` (#991): the side chats\' own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of ``context_chat``, as in the side chats. A configuration is admitted as one AI operation of the ``rag`` feature. Either before the stream (429).
      * Rag Chat
      */
     ragChatApiRagChatPost(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
@@ -3339,6 +3403,100 @@ export interface DefaultApiInterface {
      * Translate
      */
     translateApiTranslationPost(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TranslationResponse>;
+
+    /**
+     * Creates request options for ttsCapabilitiesApiTtsCapabilitiesGet without sending the request
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsCapabilitiesApiTtsCapabilitiesGetRequestOpts(): Promise<runtime.RequestOpts>;
+
+    /**
+     * The speech models, languages and voices the server allows, and whether it can synthesize.
+     * @summary Tts Capabilities
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsCapabilitiesApiTtsCapabilitiesGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechCapabilities>>;
+
+    /**
+     * The speech models, languages and voices the server allows, and whether it can synthesize.
+     * Tts Capabilities
+     */
+    ttsCapabilitiesApiTtsCapabilitiesGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechCapabilities>;
+
+    /**
+     * Creates request options for ttsLengthApiTtsLengthPost without sending the request
+     * @param {SpeechLengthRequest} speechLengthRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsLengthApiTtsLengthPostRequestOpts(requestParameters: TtsLengthApiTtsLengthPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\'s access (404 when it is not readable); nothing is synthesized or charged.
+     * @summary Tts Length
+     * @param {SpeechLengthRequest} speechLengthRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsLengthApiTtsLengthPostRaw(requestParameters: TtsLengthApiTtsLengthPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechLengthResponse>>;
+
+    /**
+     * How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\'s access (404 when it is not readable); nothing is synthesized or charged.
+     * Tts Length
+     */
+    ttsLengthApiTtsLengthPost(requestParameters: TtsLengthApiTtsLengthPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechLengthResponse>;
+
+    /**
+     * Creates request options for ttsSegmentApiTtsSegmentPost without sending the request
+     * @param {SpeechSegmentRequest} speechSegmentRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsSegmentApiTtsSegmentPostRequestOpts(requestParameters: TtsSegmentApiTtsSegmentPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The next segment of a source read aloud (#350); signed in or not. A ``document`` source is read under the caller\'s access to the document (and collection), checked for every segment: 404 when it is not readable (any more). A ``text`` source is spoken as given and reads no document. An unsupported model, language or voice is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed synthesis 502, an unconfigured server 503.
+     * @summary Tts Segment
+     * @param {SpeechSegmentRequest} speechSegmentRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsSegmentApiTtsSegmentPostRaw(requestParameters: TtsSegmentApiTtsSegmentPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechSegmentResponse>>;
+
+    /**
+     * The next segment of a source read aloud (#350); signed in or not. A ``document`` source is read under the caller\'s access to the document (and collection), checked for every segment: 404 when it is not readable (any more). A ``text`` source is spoken as given and reads no document. An unsupported model, language or voice is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed synthesis 502, an unconfigured server 503.
+     * Tts Segment
+     */
+    ttsSegmentApiTtsSegmentPost(requestParameters: TtsSegmentApiTtsSegmentPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechSegmentResponse>;
+
+    /**
+     * Creates request options for ttsTextApiTtsTextPost without sending the request
+     * @param {SpeechTextRequest} speechTextRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsTextApiTtsTextPostRequestOpts(requestParameters: TtsTextApiTtsTextPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The next segment of a source as text, for the browser\'s own speech (#350): the same segments and document access as ``/api/tts/segment`` (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+     * @summary Tts Text
+     * @param {SpeechTextRequest} speechTextRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    ttsTextApiTtsTextPostRaw(requestParameters: TtsTextApiTtsTextPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechTextResponse>>;
+
+    /**
+     * The next segment of a source as text, for the browser\'s own speech (#350): the same segments and document access as ``/api/tts/segment`` (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+     * Tts Text
+     */
+    ttsTextApiTtsTextPost(requestParameters: TtsTextApiTtsTextPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechTextResponse>;
 
     /**
      * Creates request options for unshareCollectionApiUserCollectionsCollectionIdShareUserIdDelete without sending the request
@@ -4137,6 +4295,67 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost(requestParameters: ChatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPostRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * Creates request options for chatAboutPublicDocumentApiDocumentsDocumentIdChatPost without sending the request
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['documentId'] == null) {
+            throw new runtime.RequiredError(
+                'documentId',
+                'Required parameter "documentId" was null or undefined when calling chatAboutPublicDocumentApiDocumentsDocumentIdChatPost().'
+            );
+        }
+
+        if (requestParameters['documentChatRequest'] == null) {
+            throw new runtime.RequiredError(
+                'documentChatRequest',
+                'Required parameter "documentChatRequest" was null or undefined when calling chatAboutPublicDocumentApiDocumentsDocumentIdChatPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/documents/{document_id}/chat`;
+        urlPath = urlPath.replace(`{${"document_id"}}`, encodeURIComponent(String(requestParameters['documentId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: DocumentChatRequestToJSON(requestParameters['documentChatRequest']),
+        };
+    }
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Streams an answer to ``question`` about a public document (#1022), from all its chunks: the public document view\'s chat, as the collection document chat does in a collection (same request, events and strategies). A document that is not public is 404, with nothing read and no model called (a restricted one is read only through a collection). Signed-out users may ask under the daily AI allowance. ``focus`` is only a text selection: annotations belong to collections (400). ``summarize``: the document summary of its first ``chunk_limit`` chunks.
+     * Chat About Public Document
+     */
+    async chatAboutPublicDocumentApiDocumentsDocumentIdChatPost(requestParameters: ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.chatAboutPublicDocumentApiDocumentsDocumentIdChatPostRaw(requestParameters, initOverrides);
     }
 
     /**
@@ -7385,7 +7604,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). ``rag_id`` ``standard`` (#991): the side chats\' own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of ``context_chat``, as in the side chats. A configuration is admitted as one AI operation of the ``rag`` feature. Either before the stream (429).
      * Rag Chat
      */
     async ragChatApiRagChatPostRaw(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -7396,7 +7615,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). The answer is admitted as one AI operation of the ``rag`` feature before the stream (429).
+     * Streams the answer of the Chat assistant\'s configuration ``rag_id`` to ``question`` (#932) as NDJSON chat events (``features/chat/schemas.ChatEvent``), from the public corpus. The client sends the earlier turns with the chunk ids their citations refer to, never source text (#554). ``rag_id`` ``standard`` (#991): the side chats\' own strategy over the public documents (one planning call, the passages its searches find; only the cited ones are sent, with their text), admitted as one operation of ``context_chat``, as in the side chats. A configuration is admitted as one AI operation of the ``rag`` feature. Either before the stream (429).
      * Rag Chat
      */
     async ragChatApiRagChatPost(requestParameters: RagChatApiRagChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
@@ -9064,6 +9283,207 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async translateApiTranslationPost(requestParameters: TranslateApiTranslationPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TranslationResponse> {
         const response = await this.translateApiTranslationPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for ttsCapabilitiesApiTtsCapabilitiesGet without sending the request
+     */
+    async ttsCapabilitiesApiTtsCapabilitiesGetRequestOpts(): Promise<runtime.RequestOpts> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/tts/capabilities`;
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * The speech models, languages and voices the server allows, and whether it can synthesize.
+     * Tts Capabilities
+     */
+    async ttsCapabilitiesApiTtsCapabilitiesGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechCapabilities>> {
+        const requestOptions = await this.ttsCapabilitiesApiTtsCapabilitiesGetRequestOpts();
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => SpeechCapabilitiesFromJSON(jsonValue));
+    }
+
+    /**
+     * The speech models, languages and voices the server allows, and whether it can synthesize.
+     * Tts Capabilities
+     */
+    async ttsCapabilitiesApiTtsCapabilitiesGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechCapabilities> {
+        const response = await this.ttsCapabilitiesApiTtsCapabilitiesGetRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for ttsLengthApiTtsLengthPost without sending the request
+     */
+    async ttsLengthApiTtsLengthPostRequestOpts(requestParameters: TtsLengthApiTtsLengthPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['speechLengthRequest'] == null) {
+            throw new runtime.RequiredError(
+                'speechLengthRequest',
+                'Required parameter "speechLengthRequest" was null or undefined when calling ttsLengthApiTtsLengthPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/tts/length`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: SpeechLengthRequestToJSON(requestParameters['speechLengthRequest']),
+        };
+    }
+
+    /**
+     * How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\'s access (404 when it is not readable); nothing is synthesized or charged.
+     * Tts Length
+     */
+    async ttsLengthApiTtsLengthPostRaw(requestParameters: TtsLengthApiTtsLengthPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechLengthResponse>> {
+        const requestOptions = await this.ttsLengthApiTtsLengthPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => SpeechLengthResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * How many characters reading a source aloud from its position would speak (#350), for the estimate of its allowance use shown before a long playback. Read under the caller\'s access (404 when it is not readable); nothing is synthesized or charged.
+     * Tts Length
+     */
+    async ttsLengthApiTtsLengthPost(requestParameters: TtsLengthApiTtsLengthPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechLengthResponse> {
+        const response = await this.ttsLengthApiTtsLengthPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for ttsSegmentApiTtsSegmentPost without sending the request
+     */
+    async ttsSegmentApiTtsSegmentPostRequestOpts(requestParameters: TtsSegmentApiTtsSegmentPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['speechSegmentRequest'] == null) {
+            throw new runtime.RequiredError(
+                'speechSegmentRequest',
+                'Required parameter "speechSegmentRequest" was null or undefined when calling ttsSegmentApiTtsSegmentPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/tts/segment`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: SpeechSegmentRequestToJSON(requestParameters['speechSegmentRequest']),
+        };
+    }
+
+    /**
+     * The next segment of a source read aloud (#350); signed in or not. A ``document`` source is read under the caller\'s access to the document (and collection), checked for every segment: 404 when it is not readable (any more). A ``text`` source is spoken as given and reads no document. An unsupported model, language or voice is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed synthesis 502, an unconfigured server 503.
+     * Tts Segment
+     */
+    async ttsSegmentApiTtsSegmentPostRaw(requestParameters: TtsSegmentApiTtsSegmentPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechSegmentResponse>> {
+        const requestOptions = await this.ttsSegmentApiTtsSegmentPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => SpeechSegmentResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * The next segment of a source read aloud (#350); signed in or not. A ``document`` source is read under the caller\'s access to the document (and collection), checked for every segment: 404 when it is not readable (any more). A ``text`` source is spoken as given and reads no document. An unsupported model, language or voice is 422. One AI operation against the caller\'s daily allowance (429 when refused); a failed synthesis 502, an unconfigured server 503.
+     * Tts Segment
+     */
+    async ttsSegmentApiTtsSegmentPost(requestParameters: TtsSegmentApiTtsSegmentPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechSegmentResponse> {
+        const response = await this.ttsSegmentApiTtsSegmentPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for ttsTextApiTtsTextPost without sending the request
+     */
+    async ttsTextApiTtsTextPostRequestOpts(requestParameters: TtsTextApiTtsTextPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['speechTextRequest'] == null) {
+            throw new runtime.RequiredError(
+                'speechTextRequest',
+                'Required parameter "speechTextRequest" was null or undefined when calling ttsTextApiTtsTextPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/tts/text`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: SpeechTextRequestToJSON(requestParameters['speechTextRequest']),
+        };
+    }
+
+    /**
+     * The next segment of a source as text, for the browser\'s own speech (#350): the same segments and document access as ``/api/tts/segment`` (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+     * Tts Text
+     */
+    async ttsTextApiTtsTextPostRaw(requestParameters: TtsTextApiTtsTextPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechTextResponse>> {
+        const requestOptions = await this.ttsTextApiTtsTextPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => SpeechTextResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * The next segment of a source as text, for the browser\'s own speech (#350): the same segments and document access as ``/api/tts/segment`` (404 when the document is not readable any more), but nothing is synthesized, charged against the allowance or recorded.
+     * Tts Text
+     */
+    async ttsTextApiTtsTextPost(requestParameters: TtsTextApiTtsTextPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechTextResponse> {
+        const response = await this.ttsTextApiTtsTextPostRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

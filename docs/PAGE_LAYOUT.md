@@ -6,7 +6,8 @@ line where the chunk's first character is (`layoutStart`). Both are produced off
 PERO PAGE XML by `python -m semant_demo.maintenance.page_layout` (#540); the application
 never parses PAGE XML. Storage, serving and the `Chunks` field are #541
 ([below](#page-asset-store-and-reads-541)); the import of the existing corpus is #542; the frontend mapping is #544
-([below](#textscan-correspondence-544)); the workspace is #545. Its validation on real OCR
+([below](#textscan-correspondence-544)); the workspace is #545
+([DOCUMENT_READER](DOCUMENT_READER.md)). Its validation on real OCR
 material, with the measured coverage and the known approximations, is
 [below](#validation-on-real-material-546) (#546). The operator command is described in
 [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#page-layout-files-and-anchors-page_layout-540).
@@ -211,7 +212,7 @@ is #544 ([below](#textscan-correspondence-544)).
 - **Missing parts**: a document without a manifest is text only; a page without a scan says so;
   a scan without a layout (or a layout that fails to load, with Retry) is shown without lines.
 
-In the application the pane is a part of the document workspace (#545, below). On its own it
+In the application the pane is a part of the document workspace (#545, [DOCUMENT_READER](DOCUMENT_READER.md)). On its own it
 has a preview page, `/#/preview/scan/<document id>?page=<page id>`, the harness of its browser
 tests, built only with `SEMANT_PREVIEW_ROUTES=1` (the dev server and the browser-test builds).
 The browser-test profile and the local development backend serve synthetic page fixtures
@@ -272,61 +273,9 @@ chunks (`fixture_anchors` in `tests/page_fixtures.py`; verified against `replay`
 
 ## Document workspace (#545)
 
-`semant_demo_frontend/src/features/documents/workspace/` puts the text and the scan viewer
-side by side in the application, in two places that share the components and the
-correspondence but not their text:
-
-- **The public document view**, `/#/documents/<document id>` (`PublicDocumentPage`, no sign-in):
-  the bounded public text (`useDocumentText`), read-only, no collection and no annotation read,
-  the document's metadata in the general right sidebar (*Document*). `?page=<page id>` opens a
-  page and its text, `?chunk=<chunk id>&start=&end=` a passage (UTF-16 offsets in the chunk) and
-  its lines, `?view=split|text|scan` the view, `?from=search|chat` the back link. Search
-  results and chat sources open it from their context panel (*Open document*), which stays the
-  light, in-page view of a passage.
-- **The collection's document view**, `/#/collections/<cid>/documents/<did>/v1`: the reader with
-  its annotations, gutters and tools unchanged, the scan beside it (`useReaderScanSync`). A page
-  opened in the scan is found in the reader's text by reading that page's chunks
-  (`pageChunks.ts`: `/chunks/by_page`, continued with `/adjacent`) and showing only their orders
-  in the reader (`useChunkWindow.showRange`, with their annotations), leaving a gap to the text
-  shown rather than loading everything in between. As on the initial load (`preloadGapChunks`),
-  a gap it opens of at most `GAP_PRELOAD_LIMIT` (100) chunks is read as hidden chunks, so
-  annotations crossing it are shown and edited across it; a larger gap is not read, and an
-  annotation running into it is reported in the gap's row (*An annotation continues in the
-  missing text*, `useAnnotations.cutAtGapOrders`) rather than cut silently. The initial load
-  still shows all the collection's chunks of the document. Clicks and selections in the text, an
-  annotation link (`?annotation=`), a chunk link (`?chunk=&order=`), a page link (`?page=`) and
-  summary or chat citations show their lines on the scan; the annotation popover works as
-  before. A collection the user cannot read says so and links to the public view.
-- **Layout** (#600). Both views fill the window under the application header and do not
-  scroll as a page: a one-row header (`DocumentHeader`: back link, title cut with an ellipsis
-  and whole in its tooltip, subtitle or byline, *Original*, and the collection in the
-  collection view), a fixed controls row (`WorkspaceControls`: the whitespace toggle, in the
-  collection view with the rest of the reader's tools; the synchronization notice; the view
-  toggle) and the workspace (`DocumentWorkspace`). The workspace shows the scan on the left
-  and the text on the right; the text scrolls in its own pane, the scan keeps its page
-  controls and thumbnails in view and is panned and zoomed on its own. The divider between
-  them is dragged or moved with the arrow keys (Shift: larger steps; Home/End: the text's
-  smallest and largest width; a double click resets it); the text starts at 55 %, both panes
-  keep a minimum width (`splitRatio.ts`), and the split is remembered in this browser. A
-  document without scans is text only, without a choice of views; otherwise *Scan*, *Text
-  and scan* or *Text* (`WorkspaceModeToggle`), and only one of them when the workspace is
-  under 720 px wide. The scan viewer stays mounted while hidden, so it keeps its page;
-  showing the text again reveals the passage last focused from the scan.
-- **Links.** The link's target (a passage, an annotation or chunk, a page) and its view are
-  followed also when only the query changes (another link to the same document: the page is
-  reused, the document is not read again). The reader's own page changes in the scan viewer
-  (page buttons and keys, thumbnails, the page field: the pane's `navigate` event) are written
-  into the URL as `?page=`, replacing the target they supersede (`chunk`/`start`/`end`, or
-  `annotation`/`chunk`/`order`), so a reload opens the page the reader moved to. The first page
-  and pages opened for the text (a click, a selection, a linked target) leave the link as it was.
-  In the collection view the scan's page is followed in the text only once the reader's text
-  is loaded, and only the latest page shown meanwhile.
-- **Return.** Search and Chat are kept alive while another page is shown (`router/keptPages.ts`,
-  `meta.keepAlive`; their sidebar panels leave and return with them and their window listeners
-  pause, `shared/whileShown.ts`), so the back link or browser back finds the results, the
-  opened result or source and the scroll position as they were. The state is in memory: after
-  a reload of the document the back link leads to an empty search or conversation. This part
-  of #545's reload criterion is deferred, tracked in #584.
+The two views that put the text and the scan side by side (the collection reader and the
+public document view), their links, bounded text and return to Search or Chat are described in
+[DOCUMENT_READER.md](DOCUMENT_READER.md).
 
 ## Validation on real material (#546)
 

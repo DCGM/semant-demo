@@ -4,6 +4,9 @@ Status: adopted and implemented in #199–#200, #212 and CONTRIBUTING.
 Updated: 2026-10-21. Detailed guidance moved here from CONTRIBUTING to keep the everyday
 guide short. Confirmed product rules are reflected in the cases below.
 
+2026-12-09 clarification: the examples below use the implemented text and chat contracts;
+this does not change the testing decision. Feature guides own their current behavior.
+
 ## Purpose and tools
 
 The pinned review found order-dependent auth tests, placeholder frontend tests, and
@@ -29,7 +32,11 @@ overrides instead of mutating globals and reloading modules.
 
 Each automated integration run owns its mutable test data namespace; add worker suffixes when parallel. Fixture cleanup must positively verify test ownership before deleting anything. Never use production or shared preview databases for automated tests.
 
-Developers may use the local realistic database snapshot under local_data/, as described in DEVELOPMENT.md, for manual development, exploratory testing, and compatibility checks. This snapshot is not the canonical automated integration-test fixture: automated tests must create or reset the data they depend on and must not assume that particular collections, users, or annotations already exist in the snapshot.
+Use the [seeded local application](../DEVELOPMENT.md#1-quick-start-the-seeded-local-application)
+for ordinary manual development. A realistic snapshot under `local_data/` requires explicit
+task authorization and the [snapshot safety procedure](../DEVELOPMENT.md#5-advanced-an-authorized-realistic-snapshot).
+Neither store is an automated integration-test fixture: automated tests create or reset the
+data they own and do not assume particular collections, users or annotations already exist.
 
 Use fixed vectors rather than a live embedding service where embedding behavior itself is not under test. Browser context isolation does not isolate shared backend data.
 
@@ -102,7 +109,7 @@ changes. Do not require all layers for every PR or demand features that do not e
 | Partial writes | One/all failures, already-completed retry, unattempted steps, uncertain timeout; returned item/step outcomes and counts match acknowledged work. |
 | AI streams | Save before saved-result event; provider/persistence failure; explicit terminal event; unexpected EOF is incomplete; cancel retains saved work; saved proposals reload. |
 | Document-view state | Progressive automatic annotations display without a reload; switch collection/document during a request; late events cannot alter the new context/loading state; logout clears scope; failed writes are visible. |
-| Text | Existing manual/AI offset semantics; Unicode conversion; half-open target convention only with compatibility; cross-chunk spans/gaps; canonical versus display text. |
+| Text | Half-open UTF-16 offsets on canonical text; code-point conversion at provider boundaries; cross-chunk spans/gaps; canonical versus display text ([reader contract](../DOCUMENT_READER.md#text-and-positions)). |
 | Lifecycle | Separate app instances/resources; partial-startup cleanup; connection-free OpenAPI export. |
 | API compatibility | Stable operation IDs/wire mappings during moves; generated client matches backend; NDJSON schemas and parsing work across fragmented lines/UTF-8 boundaries. |
 | Old job removal | Login/users survive; SQL metadata, callers, and generated clients do not accidentally depend on removed jobs. |
@@ -117,13 +124,14 @@ A minimal release browser suite exercises login, collection membership, annotati
 shared annotation access with membership denial, search, and streamed AI/cancellation.
 Keep it small; use the lower-level suites for combinatorial coverage.
 
-## Tests added with later roadmap features
+## Feature-specific regression coverage
 
-These require focused tests when the corresponding feature is implemented:
+Use these cases when changing the corresponding feature; current contracts are linked below.
+Located entities remain future work, so that row applies when they are implemented.
 
 | Feature | Targeted coverage |
 | --- | --- |
-| Search chat | Full retrieved set and explicitly selected subset only; empty/missing/revoked sources; no query-scope expansion or unselected history sources. |
+| Search chat | Result or explicitly selected anchors; empty/missing/revoked sources; authorized neighbouring context remains context, never an eligible result or an independent citation; citation navigation does not change selection ([chat scope](../CHAT.md#search-chat-results-evidence-context-and-citations)). |
 | Document view/export/concordances selectors | Manual, automatic, and both using the application's category mapping; filtering is not replaced with an approved-only rule. |
 | ALTO text-image alignment | Line breaks/hyphenation, repeated text, ambiguous/missing matches, Unicode, canonical-offset mapping, cross-page polygons, resize/zoom transforms. |
 | Located NER | Distinguish repeated surface strings and missing positions; text-only fallback; use shared location conventions. |

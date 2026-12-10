@@ -9,6 +9,7 @@ import pytest
 from weaviate.classes.data import DataObject
 from weaviate.classes.query import Filter, QueryReference
 
+from semant_demo.adapters.weaviate import documents as document_store, user_collections as collection_store
 from semant_demo.core.errors import NotFoundError
 from semant_demo.features.documents import service as document_service
 from semant_demo.features.user_collections.schemas import PatchCollection
@@ -20,6 +21,9 @@ pytestmark = pytest.mark.integration
 
 UNKNOWN = UUID("5e3a0000-0000-4000-8000-00000000ffff")
 BIG_DOCUMENT_CHUNKS = 205  # more than two pages of 100
+SMALL_DOCUMENT_PAGE = 100
+"""The page of the reads of one document's chunks in these tests, so that they take several
+queries, as a document of more than QUERY_MAXIMUM_RESULTS chunks does (#939)."""
 
 
 def col(corpus, key) -> UUID:
@@ -225,7 +229,13 @@ async def test_browse_scopes_filters_and_pages(documents, corpus):
 # Many pages #
 ##############
 
-async def test_document_reads_span_several_pages(documents, collections, big_document, corpus):
+@pytest.fixture
+def small_document_page(monkeypatch):
+    monkeypatch.setattr(document_store, "DOCUMENT_CHUNK_PAGE", SMALL_DOCUMENT_PAGE)
+    monkeypatch.setattr(collection_store, "DOCUMENT_CHUNK_PAGE", SMALL_DOCUMENT_PAGE)
+
+
+async def test_document_reads_span_several_pages(documents, collections, big_document, corpus, small_document_page):
     document_id, chunk_ids = big_document
     chronicles = col(corpus, "chronicles")
 
@@ -237,10 +247,12 @@ async def test_document_reads_span_several_pages(documents, collections, big_doc
     assert sorted(c.id for c in detail.chunks) == sorted(chunk_ids)
     assert [c.order for c in all_chunks] == list(range(BIG_DOCUMENT_CHUNKS))
     assert [c.order for c in middle] == list(range(100, 201))
+    assert all(not c.in_collection for c in all_chunks)
 
 
 async def test_add_and_remove_a_document_with_several_pages_of_chunks(collections, big_document, corpus,
-                                                                      seeded_store, collection_names):
+                                                                      seeded_store, collection_names,
+                                                                      small_document_page):
     document_id, chunk_ids = big_document
     newspapers = col(corpus, "newspapers")
 
@@ -249,6 +261,10 @@ async def test_add_and_remove_a_document_with_several_pages_of_chunks(collection
     assert added.outcome == "complete" and len(added.succeeded) == BIG_DOCUMENT_CHUNKS + 1
     members = await collections.read_all_chunks_by_document(document_id, newspapers)
     assert [c.order for c in members] == list(range(BIG_DOCUMENT_CHUNKS))
+    texts = await collections.read_chunk_texts_in_collection(document_id, newspapers)
+    assert sorted(c.id for c in texts) == sorted(chunk_ids)
+    in_range = await collections.get_chunks_in_range(document_id, newspapers, None, None)
+    assert [c.order for c in in_range] == list(range(BIG_DOCUMENT_CHUNKS)) and all(c.in_collection for c in in_range)
     stats = await collections.read_document_stats(newspapers, document_id)
     assert (stats.chunks_in_collection, stats.total_chunks) == (BIG_DOCUMENT_CHUNKS, BIG_DOCUMENT_CHUNKS)
 

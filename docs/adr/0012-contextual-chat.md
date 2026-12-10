@@ -1,13 +1,14 @@
 # ADR 0012 - Contextual chat in the right sidebar
 
 Status: accepted (proposed with #243; product decisions made by a maintainer on 2026-11-02,
-later amendments dated below). Implementation is partial:
+later amendments dated below). Implementation:
 
 | Part | State |
 |---|---|
 | Document chat and summary (#248, #843, #651) | implemented |
 | Search chat and summary (#245, #931, #651) | implemented |
-| Collection chat (#247) | implemented (#949 backend, plan once, not model tools; sidebar panel on the collection pages but Annotations); the Annotations tab planned |
+| Collection chat (#247) | implemented (plan once, not model tools) on the collection pages except Annotations, which keeps its span discussion (decided on #897; consolidation drafted in #938) |
+| A strategy the user chooses for these chats (#846, #986) | implemented: one app-wide setting; a Chat assistant configuration answers within the chat's scope, without web search |
 
 The current behaviour is described in [CHAT.md](../CHAT.md); where this ADR's technical
 contract below differs from it (it was written as the target before delivery), CHAT.md and
@@ -151,6 +152,7 @@ the backend. Already in place:
   | `POST /api/search/chat` | `chunk_ids`: the result set the page chose | optional sign-in; allowance |
   | `POST /api/user_collections/{cid}/chat` | the collection | sign-in, collection read access; allowance |
   | `POST /api/user_collections/{cid}/documents/{did}/chat` | the document's chunks in the collection; the document must belong to it | sign-in, collection read access; allowance |
+  | `POST /api/documents/{did}/chat` (added in #1022) | all chunks of a public document | optional sign-in; the document must be public; allowance |
 
   Sign-in and read access follow the document summary route
   (`POST /api/user_collections/{cid}/documents/{did}/summary`, replaced by this route's

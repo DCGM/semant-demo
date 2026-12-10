@@ -12,6 +12,8 @@
 #   scripts/e2e-dev.sh test --all [...]   run the whole suite against it
 #   scripts/e2e-dev.sh capture [args...]  screenshots at wide desktop, narrow desktop with both
 #                                         sidebars and phone (test/capture + selected specs)
+#   scripts/e2e-dev.sh manual [args...]   the user manual's screenshots (test/manual, #877) into
+#                                         semant_demo_frontend/public/help/images
 #   scripts/e2e-dev.sh rebuild            rebuild the frontend into the served directory
 #   scripts/e2e-dev.sh restart            stop, then start again (fresh Weaviate and seed)
 #   scripts/e2e-dev.sh status | stop | logs
@@ -39,8 +41,9 @@ PYTHON="${PYTHON:-$ROOT/.venv/bin/python}"
 case "$PYTHON" in /*) ;; */*) PYTHON="$(cd "$(dirname "$PYTHON")" && pwd)/$(basename "$PYTHON")" ;; esac
 
 # What the served build / the running backend were made from (tracked and untracked,
-# non-ignored files). Spec files and the Playwright config are excluded on purpose.
-FRONTEND_PATHS=(semant_demo_frontend ':(exclude)semant_demo_frontend/test' ':(exclude)semant_demo_frontend/playwright.config.ts')
+# non-ignored files). Spec files and the Playwright config are excluded on purpose; the user
+# manual (docs/user/) is bundled into the build as Help (#875).
+FRONTEND_PATHS=(semant_demo_frontend docs/user ':(exclude)semant_demo_frontend/test' ':(exclude)semant_demo_frontend/playwright.config.ts')
 BACKEND_PATHS=(semant_demo_backend/semant_demo semant_demo_backend/tests semant_demo_backend/requirements.txt
   ':(exclude,glob)semant_demo_backend/tests/**/test_*.py' ':(exclude)semant_demo_backend/tests/conftest.py')
 
@@ -234,6 +237,11 @@ cmd_capture() {
   playwright test/capture "$@"
 }
 
+cmd_manual() {
+  export E2E_MANUAL=1
+  playwright test/manual "$@"
+}
+
 cmd_rebuild() {
   mkdir -p "$STATE"
   build
@@ -269,6 +277,7 @@ case "$command" in
   rebuild) use_session_port; cmd_rebuild ;;
   test) use_session_port; cmd_test "$@" ;;
   capture) use_session_port; cmd_capture "$@" ;;
+  manual) use_session_port; cmd_manual "$@" ;;
   status) use_session_port; cmd_status ;;
   logs) exec cat "$STATE/server.log" ;;
   *) sed -n '2,/^set /p' "$0" | sed -n 's/^# \{0,1\}//p' >&2; exit 2 ;;

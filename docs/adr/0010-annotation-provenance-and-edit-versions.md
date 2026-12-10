@@ -1,8 +1,7 @@
 # ADR 0010 - Annotation provenance and edit versions
 
-Status: accepted and implemented (#460). Provenance recorded on production since `v0.1.29`
-(2026-10-24) and on the shared test store ([deployment record](https://github.com/DCGM/semant-demo/issues/460#issuecomment-6397032986));
-another store needs the operator step in [DATA_MAINTENANCE.md](../DATA_MAINTENANCE.md#annotation-provenance-annotation_provenance-460).
+Status: accepted and implemented (#460); rollout records on #460. A store without the schema
+needs the operator step in [DATA_MAINTENANCE.md](../DATA_MAINTENANCE.md#annotation-provenance-annotation_provenance-460).
 Amended by #801 (2026-11-21): suggestion runs now have persistent SQL metadata (below).
 Date: 2026-10-22. Decided in the collection-workspace plan (#330, decisions of 2026-10-21 and
 2026-10-22 in #330 and #460); refines ADR 0008 (annotation storage) and ADR 0007

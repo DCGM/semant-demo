@@ -205,7 +205,8 @@ describe('MainLayout navigation', () => {
           RightSidebar: true,
           LoginDialog: true,
           RegisterDialog: true,
-          UserInfoDialog: true
+          UserInfoDialog: true,
+          SettingsDialog: true
         }
       }
     })
@@ -259,8 +260,9 @@ describe('MainLayout navigation', () => {
     const { wrapper } = await mountLayout()
 
     const labels = drawerLabels(wrapper)
-    expect(labels).toEqual(expect.arrayContaining(['Document search', 'Chat Assistant', 'Corpus', 'About', 'Log in', 'Register']))
-    expect(labels.filter((l) => ['Collections', 'Settings', 'Sign out'].includes(l))).toEqual([])
+    expect(labels).toEqual(expect.arrayContaining(['Document search', 'Chat Assistant', 'Corpus', 'About', 'Settings', 'Log in',
+      'Register']))
+    expect(labels.filter((l) => ['Collections', 'Sign out'].includes(l))).toEqual([])
   })
 
   it('switches between the signed-out and signed-in menus without a reload', async () => {
@@ -275,8 +277,8 @@ describe('MainLayout navigation', () => {
     store.forgetSession() // expired session or sign-out
     await flushPromises()
     labels = drawerLabels(wrapper)
-    expect(labels).toEqual(expect.arrayContaining(['Log in', 'Register']))
-    expect(labels.filter((l) => ['Collections', 'Settings', 'Sign out'].includes(l))).toEqual([])
+    expect(labels).toEqual(expect.arrayContaining(['Log in', 'Register', 'Settings']))
+    expect(labels.filter((l) => ['Collections', 'Sign out'].includes(l))).toEqual([])
   })
 
   it('keeps the same items in the collapsed drawer', async () => {
@@ -443,7 +445,7 @@ describe('late /users/me answers', () => {
     const wrapper = mount(MainLayout, {
       global: {
         plugins: [[Quasar, { plugins: { Notify } }], pinia, router],
-        stubs: { RightSidebar: true, LoginDialog: true, RegisterDialog: true, UserInfoDialog: true }
+        stubs: { RightSidebar: true, LoginDialog: true, RegisterDialog: true, UserInfoDialog: true, SettingsDialog: true }
       }
     })
     await flushPromises() // the layout restores the stored session
@@ -454,7 +456,7 @@ describe('late /users/me answers', () => {
     await flushPromises()
 
     const labels = wrapper.findAll('.drawer-item .item-label').map((item) => item.text())
-    expect(labels).toEqual(expect.arrayContaining(['Log in', 'Register']))
-    expect(labels.filter((l) => ['Collections', 'Settings', 'Sign out'].includes(l))).toEqual([])
+    expect(labels).toEqual(expect.arrayContaining(['Log in', 'Register', 'Settings']))
+    expect(labels.filter((l) => ['Collections', 'Sign out'].includes(l))).toEqual([])
   })
 })

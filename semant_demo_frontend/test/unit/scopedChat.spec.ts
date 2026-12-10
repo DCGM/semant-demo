@@ -139,6 +139,37 @@ describe('useScopedChat', () => {
     expect(requests[1].body).not.toHaveProperty('focus')
   })
 
+  it('asks a public document\'s route without a collection, and the collection\'s document is another scope (#1022)', async () => {
+    const collectionId = ref<string | null>(null)
+    const scope = effectScope()
+    const chat = scope.run(() => useScopedChat(() => ({ kind: 'document' as const, collectionId: collectionId.value, documentId: 'd1' })))!
+
+    const asked = chat.ask('Who wrote it?', {
+      kind: 'selection', tag: null, request: { kind: 'selection', chunkId: 'k1', start: 0, end: 4 }
+    })
+    await flush()
+    streams[0].push({ event: 'delta', text: 'A chronicler.' })
+    streams[0].push({ event: 'sources', sources: [] })
+    streams[0].push({ event: 'end', coverage: 'all', used_chunks: 3, total_chunks: 3, focus: 'selection' })
+    streams[0].close()
+    await asked
+
+    expect(requests[0].url).toMatch(/\/api\/documents\/d1\/chat$/)
+    expect(requests[0].body).toEqual({
+      question: 'Who wrote it?', history: [], focus: { kind: 'selection', chunk_id: 'k1', start: 0, end: 4 }
+    })
+
+    collectionId.value = 'c1'
+    await nextTick()
+    expect(chat.messages.value).toEqual([])
+    const next = chat.ask('And here?')
+    await flush()
+    streams[1].close()
+    await next
+    expect(requests[1].url).toMatch(/\/user_collections\/c1\/documents\/d1\/chat$/)
+    scope.stop()
+  })
+
   it('streams an answer with its sources, coverage and conversation-wide labels', async () => {
     const { chat } = mountChat()
 
@@ -336,6 +367,58 @@ describe('useScopedChat', () => {
     await asking
 
     expect([chat.messages.value, chat.streaming.value]).toEqual([[], false])
+  })
+
+  describe('chosen strategy (#986)', () => {
+    function mountChat (strategy: string | undefined) {
+      const scope = effectScope()
+      const chat = scope.run(() => useScopedChat(() => ({ kind: 'collection' as const, collectionId: 'c1' }), {
+        strategy: () => strategy
+      }))!
+      return chat
+    }
+
+    it('sends the chosen strategy with a question and keeps the configuration that answered', async () => {
+      const chat = mountChat('agent')
+
+      const asked = chat.ask('Who?')
+      await flush()
+      streams[0].push({ event: 'delta', text: 'Novák [doc1].' })
+      streams[0].push({ event: 'sources', sources: [wireSource(1, 'k1')] })
+      streams[0].push({ event: 'end', coverage: 'retrieved', used_chunks: 4, total_chunks: 120, retrieval: 'search', strategy: 'agent' })
+      streams[0].close()
+      await asked
+
+      expect(requests[0].body).toEqual({ question: 'Who?', history: [], strategy: 'agent' })
+      expect(chat.messages.value[1].coverage).toEqual({
+        coverage: 'retrieved', usedChunks: 4, totalChunks: 120, retrieval: 'search', strategy: 'agent'
+      })
+    })
+
+    it('notes when a strategy was chosen but the chat\'s own answered', async () => {
+      const chat = mountChat('agent')
+
+      const asked = chat.ask('This?')
+      await flush()
+      streams[0].push({ event: 'end', coverage: 'all', used_chunks: 2, total_chunks: 2, strategy: null, focus: 'selection' })
+      streams[0].close()
+      await asked
+
+      expect(chat.messages.value[1].coverage).toMatchObject({ focus: 'selection', standardInstead: true })
+    })
+
+    it('sends no strategy for Standard', async () => {
+      const chat = mountChat(undefined)
+
+      const asked = chat.ask('Who?')
+      await flush()
+      streams[0].push({ event: 'end', coverage: 'retrieved', used_chunks: 0, total_chunks: 1 })
+      streams[0].close()
+      await asked
+
+      expect(requests[0].body).toEqual({ question: 'Who?', history: [] })
+      expect(chat.messages.value[1].coverage?.standardInstead).toBeUndefined()
+    })
   })
 
   describe('collection chat (#247)', () => {

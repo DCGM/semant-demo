@@ -63,6 +63,9 @@ SUITES = {
     "test-browser": "Browser smoke tests",
     "python-locks": "Python dependency locks",
     "api-client-drift": "Generated API client drift",
+    # The manual's screenshots, which every deployment packages (#877): required by every mode
+    # that deploys, so a broken capture scenario cannot reach main.
+    "manual-images": "Manual screenshots",
 }
 
 # Paths that nothing builds, installs, imports or reads at test or run time. Package
@@ -75,12 +78,17 @@ DOCS_ONLY = (
     ".github/pull_request_template.md",
     ".github/ISSUE_TEMPLATE/*.md",
 )
+# The user manual (#875): Markdown under docs/ that the frontend bundles as its Help, so it is
+# frontend input, not prose. The docs and deploy modes exclude it (their suites neither build
+# nor test it); the frontend mode includes it (Frontend checks validate it, the browser suite
+# builds and shows it).
+USER_MANUAL = ("docs/user/**",)
 
 # The frontend's source, tests and static assets, which only "Frontend checks", the browser
 # suite and the image build consume. Not included, so they run everything: package.json and
 # the lock (dependencies), build, lint, type and test configuration, scripts/ (the API
 # client generator) and anything else in the frontend's root.
-FRONTEND_ONLY = DOCS_ONLY + (
+FRONTEND_ONLY = DOCS_ONLY + USER_MANUAL + (
     "semant_demo_frontend/src/**",
     "semant_demo_frontend/test/**",
     "semant_demo_frontend/public/**",
@@ -95,6 +103,9 @@ FRONTEND_FORCE_FULL = (
     "semant_demo_frontend/src/features/documents/originalSource.ts",  # test_mcp.py
     "semant_demo_frontend/src/features/documents/upload/textUpload.ts",  # test_text_upload.py
     "semant_demo_frontend/test/e2e/shard_durations.json",  # test_browser_shards.py
+    # The manual's screenshot bundle (#877; test_deploy_manual_images.py): ignored by Git, so no
+    # change ever lists it.
+    "semant_demo_frontend/public/help/images",
 )
 # Backend tests check that browser specs exist (test_browser_shards.py: those named in
 # shard_durations.json; test_e2e_dev_script.py: smoke.spec.ts), so deleting or renaming
@@ -120,6 +131,7 @@ class Mode:
     allowlist: tuple[str, ...]
     required: frozenset[str]
     omits_preview: bool = False
+    # Paths of the allowlist that do not fit this mode (another mode or full validation).
     force_full: tuple[str, ...] = ()
     no_delete: tuple[str, ...] = ()
 
@@ -130,13 +142,14 @@ class Mode:
 
 MODES = {
     FULL: Mode(FULL, "Full validation", (), frozenset(SUITES)),
-    DOCS: Mode(DOCS, "Documentation only", DOCS_ONLY, frozenset({"docs-check"}), omits_preview=True),
+    DOCS: Mode(DOCS, "Documentation only", DOCS_ONLY, frozenset({"docs-check"}), omits_preview=True,
+               force_full=USER_MANUAL),
     FRONTEND: Mode(FRONTEND, "Frontend only", FRONTEND_ONLY,
-                   frozenset({"docs-check", "test-frontend", "test-browser"}),
+                   frozenset({"docs-check", "test-frontend", "test-browser", "manual-images"}),
                    force_full=FRONTEND_FORCE_FULL, no_delete=FRONTEND_NO_DELETE),
     DEPLOY: Mode(DEPLOY, "Deployment only", DEPLOY_ONLY,
-                 frozenset({"docs-check", "test-backend", "api-client-drift"}),
-                 no_delete=DEPLOY_NO_DELETE),
+                 frozenset({"docs-check", "test-backend", "api-client-drift", "manual-images"}),
+                 force_full=USER_MANUAL, no_delete=DEPLOY_NO_DELETE),
 }
 # Reduced modes, narrowest first. Each contains the documentation allowlist and otherwise
 # they are disjoint, so at most one mode beyond `docs` fits a PR.

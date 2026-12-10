@@ -57,6 +57,19 @@
             />
             <q-tooltip>{{ translatable ? 'Translate the selected text in the sidebar.' : translateUnavailable }}</q-tooltip>
           </span>
+          <!-- Read aloud (#350), the same text as Translate: an icon here, where room is short. -->
+          <span v-if="!showAiTagPicker && translatable !== null">
+            <q-btn
+              flat dense round
+              icon="volume_up"
+              class="suggest-tags-btn"
+              :disable="!translatable"
+              aria-label="Read aloud"
+              data-testid="popover-read-aloud"
+              @click="emit('readAloud')"
+            />
+            <q-tooltip>{{ translatable ? 'Read the selected text aloud.' : readUnavailable }}</q-tooltip>
+          </span>
         </div>
         <div class="popover-header">
           <span class="popover-title">Select tag</span>
@@ -228,6 +241,19 @@
             />
             <q-tooltip v-if="!translatable">{{ translateUnavailable }}</q-tooltip>
           </span>
+          <span v-if="translatable !== null" class="popover-btn-wrap">
+            <q-btn
+              no-caps outline
+              icon="volume_up"
+              label="Read aloud"
+              color="primary"
+              class="popover-btn"
+              :disable="!translatable"
+              data-testid="popover-read-aloud"
+              @click="emit('readAloud')"
+            />
+            <q-tooltip v-if="!translatable">{{ readUnavailable }}</q-tooltip>
+          </span>
           <q-btn
             v-if="isEditing"
             no-caps outline
@@ -270,7 +296,7 @@ const props = withDefaults(defineProps<{
   /** A span request for this selection is being saved: tags and actions are disabled. */
   busy: boolean
   aiSelectionRunning: boolean
-  /** Whether the selection can be translated (#349); null: the page offers no translation. */
+  /** Whether the selection can be translated (#349) and read aloud (#350); null: the page offers neither. */
   translatable?: boolean | null
 }>(), { translatable: null })
 
@@ -285,11 +311,13 @@ const emit = defineEmits<{
   tagDetails: []
   discuss: []
   translate: []
+  readAloud: []
   delete: []
 }>()
 
 const showTagPicker = ref(false)
 const translateUnavailable = 'Only text of the collection\'s passages can be translated.'
+const readUnavailable = 'Only text of the collection\'s passages can be read aloud.'
 const tagSearch = ref('')
 
 const selectedTag = computed(() => props.tags.find((t) => t.id === props.selectedTagId) ?? null)
@@ -507,9 +535,9 @@ defineExpose({ moveTo, moveBeside, showMode })
   border-radius: 10px;
   box-shadow: 0 8px 32px rgba(15, 23, 42, 0.18);
   border: 1px solid rgba(15, 23, 42, 0.08);
-  /* Wide enough for Suggest tags and Translate beside the close button. */
-  min-width: 240px;
-  max-width: 280px;
+  /* Wide enough for Suggest tags, Translate and Read aloud beside the close button. */
+  min-width: 272px;
+  max-width: 300px;
 }
 
 .popover-close {

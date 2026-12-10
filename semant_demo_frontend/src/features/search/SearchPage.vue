@@ -66,6 +66,8 @@
                   :aria-expanded="showFilters"
                   @click="showFilters = !showFilters"
                 />
+                <!-- Contextual Help (#875): the article on searching documents. -->
+                <HelpButton topic="documentSearch" label="Help: searching documents" color="grey-7" data-testid="search-help" />
               </div>
             </div>
 
@@ -435,6 +437,7 @@
       fill
     >
       <ScopedChatPanel
+        v-bind="chatStrategy.panel.value"
         :messages="searchChat.messages.value"
         :streaming="searchChat.streaming.value"
         :scope-label="searchChatScopeLabel"
@@ -499,6 +502,7 @@ import { documentPopulation, passagePopulation, useResultCharts, type RankedChar
 import { withChartFilter, type ChartFilter } from 'src/features/analytics/corpusOverview'
 import ExploreVisualizations from 'src/features/explore/ExploreVisualizations.vue'
 import ScopedChatPanel from 'src/features/chat/ScopedChatPanel.vue'
+import { useChatStrategy } from 'src/features/chat/chatStrategyStore'
 import { useScopedChat, type ChatSource, type SearchChatScope } from 'src/features/chat/useScopedChat'
 import { searchCoverageText } from 'src/features/chat/chatCoverage'
 import { plural } from 'src/shared/plural'
@@ -521,6 +525,7 @@ import { whileShown } from 'src/shared/whileShown'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
 import { useChunkContext } from 'src/features/documents/useChunkContext'
 import { addRestrictedWarning, nonPublicDocuments } from 'src/features/documents/documentRights'
+import HelpButton from 'src/features/help/HelpButton.vue'
 
 // The Search page is being evolved into Explore Results (#605, docs/EXPLORATION.md): it edits
 // draft search criteria, and Enter or Search applies them. The applied criteria, the search
@@ -782,7 +787,10 @@ const searchChatScopeChangedText = computed(() => {
   const next = searchChatScope.value ? `, ${searchChatScopeText.value}` : ''
   return `The results changed. Your next question starts a new conversation${next}.`
 })
-const searchChat = useScopedChat(() => searchChatScope.value, { keepOnScopeChange: true })
+const chatStrategy = useChatStrategy()
+const searchChat = useScopedChat(() => searchChatScope.value, {
+  keepOnScopeChange: true, strategy: chatStrategy.requestStrategy
+})
 const SEARCH_CHAT_QUESTIONS = [
   'What do these results have in common?',
   'Which people, places and dates appear in these results?'
