@@ -44,6 +44,8 @@ into one list. This is a *KWIC* view—“keyword in context”: each annotated 
 is aligned between its left and right context. The centre can contain a phrase
 or sentence, not just one keyword.
 
+![The Annotations tab: filters for tags, review status and words above a list of annotated words, each between its left and right context, with its tag and source.](image:annotations-workspace)
+
 Click a row to inspect the annotation and a longer passage in the **Annotation**
 sidebar. Opening a row does not check its selection box. Use **Edit boundaries**
 if the wrong words were marked, or the tag control to change its classification.

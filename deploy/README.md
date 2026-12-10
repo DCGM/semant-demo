@@ -1096,6 +1096,25 @@ job in `.github/workflows/ci-cd.yml`:
 deploy/ci/build-browser-image.sh
 ```
 
+### User manual screenshots (#877)
+
+The app image packages the manual's screenshots (`help/images/<id>.png`) of the commit it
+builds. They are not in Git: the CI job *Manual screenshots* (`manual-images`) captures every
+image `docs/user` references from the seeded synthetic test profile with fake AI providers,
+for the deployed commit (the PR head for previews), and uploads the bundle with a manifest of
+its commit and image digests. Each deployment job then replaces `manual-images/` in its
+deploy directory, the Compose build context, with that run's bundle. `deploy/Dockerfile`
+verifies it against the commit it cloned, before and after the frontend build, and fails on a
+missing, changed, extra or other-commit image; there is no fallback to older images. The
+runtime needs no browser tooling and no CI artifact. PR previews therefore wait for the
+capture (a few minutes), not for the tests; a failed capture skips the preview and fails the
+*CI result* gate.
+
+**Manual builds** (`./update.sh app-build`) need the same bundle in the deploy directory:
+download the `manual-images` artifact of the CI run for that commit, or capture it with
+`make manual-images` in a clean checkout of that commit and copy
+`semant_demo_frontend/public/help/images/` to `manual-images/`.
+
 ### Docker image build cache for deployment jobs
 
 CI production, test-main and PR-preview jobs build the app image with the Docker build
