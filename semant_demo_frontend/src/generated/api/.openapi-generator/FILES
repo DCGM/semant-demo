@@ -6,6 +6,8 @@ docs/AdjacentChunks.md
 docs/AiSuggestionRunInfo.md
 docs/AnnotatedDocument.md
 docs/AnnotationCounts.md
+docs/AnnotationCrosstab.md
+docs/AnnotationCrosstabRequest.md
 docs/AnnotationExportRequest.md
 docs/AnnotationExportScope.md
 docs/AnnotationFacets.md
@@ -58,6 +60,7 @@ docs/CorpusDistributions.md
 docs/CorpusDistributionsRequest.md
 docs/CorpusOverview.md
 docs/CreateResponse.md
+docs/CrosstabAxis.md
 docs/CsvDelimiter.md
 docs/DefaultApi.md
 docs/DeleteAutoSpansRequest.md
@@ -226,6 +229,8 @@ models/AdjacentChunks.ts
 models/AiSuggestionRunInfo.ts
 models/AnnotatedDocument.ts
 models/AnnotationCounts.ts
+models/AnnotationCrosstab.ts
+models/AnnotationCrosstabRequest.ts
 models/AnnotationExportRequest.ts
 models/AnnotationExportScope.ts
 models/AnnotationFacets.ts
@@ -277,6 +282,7 @@ models/CorpusDistributions.ts
 models/CorpusDistributionsRequest.ts
 models/CorpusOverview.ts
 models/CreateResponse.ts
+models/CrosstabAxis.ts
 models/CsvDelimiter.ts
 models/DeleteAutoSpansRequest.ts
 models/DeleteAutoSpansResponse.ts
