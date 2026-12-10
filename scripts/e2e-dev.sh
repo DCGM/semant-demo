@@ -39,8 +39,9 @@ PYTHON="${PYTHON:-$ROOT/.venv/bin/python}"
 case "$PYTHON" in /*) ;; */*) PYTHON="$(cd "$(dirname "$PYTHON")" && pwd)/$(basename "$PYTHON")" ;; esac
 
 # What the served build / the running backend were made from (tracked and untracked,
-# non-ignored files). Spec files and the Playwright config are excluded on purpose.
-FRONTEND_PATHS=(semant_demo_frontend ':(exclude)semant_demo_frontend/test' ':(exclude)semant_demo_frontend/playwright.config.ts')
+# non-ignored files). Spec files and the Playwright config are excluded on purpose; the user
+# manual (docs/user/) is bundled into the build as Help (#875).
+FRONTEND_PATHS=(semant_demo_frontend docs/user ':(exclude)semant_demo_frontend/test' ':(exclude)semant_demo_frontend/playwright.config.ts')
 BACKEND_PATHS=(semant_demo_backend/semant_demo semant_demo_backend/tests semant_demo_backend/requirements.txt
   ':(exclude,glob)semant_demo_backend/tests/**/test_*.py' ':(exclude)semant_demo_backend/tests/conftest.py')
 

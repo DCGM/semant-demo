@@ -57,6 +57,10 @@ environment (`make dev-up`, [DEVELOPMENT.md](DEVELOPMENT.md#1-quick-start-the-se
 which also covers test-owned stores. Working against a copy of real data is the separate,
 explicitly authorized [snapshot workflow](DEVELOPMENT.md#5-advanced-an-authorized-realistic-snapshot).
 
+Start each numbered step below from the repository root; its initial `cd` is relative to
+that root. Code blocks within one step continue in that step's directory. Return to the
+repository root before starting another step or following the linked ingestion runbook.
+
 ### 1. Weaviate
 
 Start a Weaviate. It starts empty, and **no supported command creates the application's

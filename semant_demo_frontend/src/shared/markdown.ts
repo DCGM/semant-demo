@@ -7,7 +7,7 @@ import { Marked, type Tokens } from 'marked'
  * runs, loads or navigates the app by itself.
  */
 
-const escapeHtml = (text: string) => text
+export const escapeHtml = (text: string) => text
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
   .replace(/>/g, '&gt;')

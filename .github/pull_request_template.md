@@ -6,7 +6,7 @@
 
 ## Changes
 
-<!-- Behavior, API/schema and generated-client changes; compatibility or migration notes; deployment/data impact. -->
+<!-- Behavior, API/schema and generated-client changes; compatibility or migration notes; deployment/data impact; documents updated for a changed contract, or "no documentation impact" (CONTRIBUTING.md section 1). -->
 
 ## Checks run
 

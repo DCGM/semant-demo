@@ -1,0 +1,16 @@
+{
+  "description": "Heading ids of the supported heading syntax of the user manual (#875): `#` headings of plain text and code spans. The Help frontend (test/unit/helpManual.spec.ts) and scripts/check_doc_links.py (tests/test_ci_changes.py) must both derive exactly these ids, in this order, from these headings.",
+  "headings": [
+    ["# The article title", "the-article-title"],
+    ["## Filter the results", "filter-the-results"],
+    ["## Co je nového? (2026)", "co-je-nového-2026"],
+    ["## `make check` and `npm test`", "make-check-and-npm-test"],
+    ["## snake_case names", "snake_case-names"],
+    ["## Step 1: open — and close", "step-1-open--and-close"],
+    ["## Find & read", "find--read"],
+    ["## Step", "step"],
+    ["### Step", "step-1"],
+    ["## Step 1", "step-1-1"],
+    ["## Ends with hashes ##", "ends-with-hashes"]
+  ]
+}
