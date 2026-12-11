@@ -21,6 +21,13 @@ export interface OnlyAnnotations {
   ids: string[]
   /** What the set is, for its filter chip (e.g. "Selected", "Only in A: Tag Citation"). */
   label: string
+  /** The filters before the list was restricted: removing the restriction restores them, and they stay
+   * the user's query (what a saved filter and a comparison's "Current filters" are). */
+  previous: ConcordanceFilters // eslint-disable-line no-use-before-define -- the two types refer to each other
+  /** The route of the comparison the set was listed from, to go back to it; null for the selection. */
+  returnTo: Record<string, string> | null
+  /** The set follows the selection (Show only selected) rather than staying as it was listed. */
+  live: boolean
 }
 
 /** What the concordance shows; every change goes back to the first page. */
@@ -69,10 +76,26 @@ export interface ConcordanceFilters {
 }
 
 /** The filter change that lists exactly the annotations `ids` (any status), whatever the other filters
- * were: the selection on its own, or a part of a subset comparison (#821). The order is kept. */
-export function onlyChange (ids: string[], label: string, f: ConcordanceFilters): Partial<ConcordanceFilters> {
+ * were: the selection on its own, or a part of a subset comparison (#821). The order is kept, and the
+ * filters before are kept in `only.previous` (the first ones, when the list was already restricted). */
+export function onlyChange (ids: string[], label: string, f: ConcordanceFilters,
+  how: { returnTo?: Record<string, string> | null, live?: boolean } = {}): Partial<ConcordanceFilters> {
   const { sort, sortAttribute, descending } = f
-  return { ...defaultFilters(), types: Object.values(SpanType), only: { ids: [...ids], label }, sort, sortAttribute, descending }
+  const only: OnlyAnnotations = {
+    ids: [...ids], label, previous: baseFilters(f), returnTo: how.returnTo ?? null, live: how.live ?? false
+  }
+  return { ...defaultFilters(), types: Object.values(SpanType), only, sort, sortAttribute, descending }
+}
+
+/** The user's own query: the filters before the list was restricted to fixed annotations, else the
+ * filters themselves. */
+export function baseFilters (f: ConcordanceFilters): ConcordanceFilters {
+  return f.only ? f.only.previous : f
+}
+
+/** The filter change that drops the fixed annotations and restores the filters before them. */
+export function withoutOnly (f: ConcordanceFilters): Partial<ConcordanceFilters> {
+  return f.only ? { ...f.only.previous, only: null } : {}
 }
 
 /** The filter change that drops the Find similar source. */

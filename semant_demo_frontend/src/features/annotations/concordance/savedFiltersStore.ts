@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import type { SavedSelection } from 'src/generated/api'
 import { apiErrorMessage, captureSession, createContextGuard, createScope, useApi } from 'src/shared/api'
-import { defaultFilters, useConcordanceStore } from './concordanceStore'
+import { baseFilters, defaultFilters, useConcordanceStore } from './concordanceStore'
 import { filtersOf, liveQueryOf, sameQuery } from './savedFilters'
 
 const byName = (a: SavedSelection, b: SavedSelection) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
@@ -30,12 +30,12 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
   const activeId = ref<string | null>(null)
 
   const active = computed(() => items.value.find(s => s.id === activeId.value) ?? null)
-  const current = computed(() => liveQueryOf(concordance.filters, concordance.shownAttributeIds))
-  /** The workspace no longer shows the active live filter as saved. */
-  /** Find similar is never saved (its source is one annotation), nor is a fixed set of annotations
-   * (#821), so either always counts as a change. */
+  /** The user's query: a fixed set of annotations listed on top of it (#821) leaves it as it was. */
+  const current = computed(() => liveQueryOf(baseFilters(concordance.filters), concordance.shownAttributeIds))
+  /** The workspace no longer shows the active live filter as saved. Find similar is never saved (its
+   * source is one annotation), so it always counts as a change. */
   const modified = computed(() => !!active.value?.query &&
-    (!!concordance.filters.similarTo || !!concordance.filters.only || !sameQuery(current.value, active.value.query)))
+    (!!concordance.filters.similarTo || !sameQuery(current.value, active.value.query)))
   /** The current filters can be saved: not while Find similar ranks by a source annotation, nor while
    * the list is restricted to a fixed set of annotations (a live filter is evaluated again, #825). */
   const savable = computed(() => !concordance.filters.similarTo && !concordance.filters.only)
@@ -43,7 +43,7 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
   const unsavableReason = computed(() => concordance.filters.similarTo
     ? 'Find similar ranks by one annotation and cannot be saved; go back to the previous view first'
     : concordance.filters.only
-      ? 'A fixed set of annotations is not a live filter and cannot be saved; remove the "Only" filter first'
+      ? 'A fixed set of annotations is not a live filter and cannot be saved; remove the "Only" filter to return to your filters first'
       : null)
 
   function keep (selection: SavedSelection) {

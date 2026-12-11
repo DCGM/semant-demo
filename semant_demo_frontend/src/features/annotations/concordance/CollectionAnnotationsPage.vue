@@ -43,6 +43,12 @@
       @back="store.returnFromSimilar"
     />
 
+    <OnlyBar
+      :filters="store.filters"
+      @back="backToComparison"
+      @restore="store.setFilters(withoutOnly(store.filters))"
+    />
+
     <!-- In both views: the selection is the workspace's, and the view toggle below stays in place. -->
     <SelectionBar
       class="q-mb-xs"
@@ -620,7 +626,8 @@ import {
   rangeBetween, rangeText, sameRange, stepBoundary, type BoundaryHandle, type BoundaryRange, type BoundaryUnit
 } from './boundaryEdit'
 import { useAnnotationReviewStore, type ReviewReport } from './annotationReviewStore'
-import { PAGE_SIZE, defaultFilters, onlyChange, useConcordanceStore } from './concordanceStore'
+import { PAGE_SIZE, baseFilters, defaultFilters, onlyChange, useConcordanceStore, withoutOnly } from './concordanceStore'
+import OnlyBar from './OnlyBar.vue'
 import { proximityLabel, rankedLabel, unsortableLabel } from './filterChips'
 import { formatWhen, personName } from './provenance'
 import { useUserStore } from 'src/features/auth/userStore'
@@ -660,8 +667,9 @@ const statisticsView = computed(() => route.query.view === 'statistics')
 // ── Subset comparison (#821): `?view=statistics&compare=<dimension>&a=<subset>&b=<subset>`, a subset
 // being `query` (the current filters), `selection` or `saved:<id>`. ──
 const comparing = computed(() => statisticsView.value && typeof route.query.compare === 'string')
+// "Current filters" are the user's query: a part listed from the comparison does not change them.
 const subsetContext = computed<SubsetContext>(() => ({
-  filters: store.filters, selectedIds: [...selection.ids], saved: savedFilters.items
+  filters: baseFilters(store.filters), selectedIds: [...selection.ids], saved: savedFilters.items
 }))
 const subsetChoiceList = computed(() => subsetChoices(subsetContext.value))
 // A defaults to the current filters; `a=` (empty) is a cleared A. Both may name the same subset.
@@ -704,7 +712,8 @@ async function drillFromComparison (part: ComparisonPart, line: ComparisonLine |
   try {
     const found = await comparisonIds(part, line ? line.value : undefined)
     const label = partLabel(part, line, dimensionLabel(compareDimension.value, attributesStore.attributes))
-    void store.setFilters(onlyChange(found.ids, label, store.filters))
+    const returnTo = Object.fromEntries(Object.entries(route.query).filter((e): e is [string, string] => typeof e[1] === 'string'))
+    void store.setFilters(onlyChange(found.ids, label, store.filters, { returnTo }))
     void router.push({ query: {} })
   } catch (e) {
     $q.notify({ type: 'warning', message: e instanceof Error ? e.message : 'The annotations could not be listed.' })
@@ -766,6 +775,13 @@ function openAttributeFromSidebar (attributeId: string) {
   openFromSidebar(attributeFacetName(attributeId))
 }
 /** Lists exactly the selected annotations (#821), whatever the other filters were; the chip removes it. */
+/** Back to the comparison a part was listed from, the filters as they were before it. */
+function backToComparison () {
+  const to = store.filters.only?.returnTo
+  if (!to) return
+  void store.setFilters(withoutOnly(store.filters))
+  void router.push({ query: to })
+}
 function showOnlySelected () {
   void store.setFilters(onlyChange([...selection.ids], 'Selected', store.filters))
 }

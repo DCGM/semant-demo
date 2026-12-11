@@ -84,12 +84,16 @@ describe('the table of a compared dimension', () => {
 })
 
 describe('the list restricted to fixed annotations', () => {
-  it('is a removable filter chip, never saved in a live filter', () => {
-    const f = { ...defaultFilters(), text: 'x', ...onlyChange(['a1', 'a2'], 'Selected', defaultFilters()) }
+  it('is a removable filter chip that restores the filters before it, never saved in a live filter', () => {
+    const before = { ...defaultFilters(), text: 'x' }
+    const f = { ...before, ...onlyChange(['a1', 'a2'], 'Selected', before) }
     expect(f.text).toBe('')
     expect(f.types).toEqual(Object.values(SpanType))
     const [chip] = concordanceChips(f, [], [], [])
-    expect(chip).toMatchObject({ key: 'only', label: 'Selected (2)', remove: { only: null } })
+    expect(chip).toMatchObject({ key: 'only', label: 'Selected (2)', remove: { ...before, only: null } })
+    // Restricted again: the first filters are the ones kept.
+    const again = { ...f, ...onlyChange(['a1'], 'In both', f) }
+    expect(again.only!.previous).toEqual(before)
     expect(liveQueryOf(f, []).filters?.annotationIds).toBeUndefined()
   })
 })
@@ -179,11 +183,18 @@ describe('the comparison in the statistics view', () => {
     const asked = requests.filter(r => r.path.endsWith('/annotations/compare/ids'))
     expect(asked.at(-1)!.body).toMatchObject({ part: 'both', facet: 'tag', value: 't1' })
     expect(router.currentRoute.value.query).toEqual({})
-    expect(store.filters.only).toEqual({ ids: ['a7'], label: 'In both · Tag: Unknown tag' })
+    expect(store.filters.only).toMatchObject({ ids: ['a7'], label: 'In both · Tag: Unknown tag', live: false })
     expect(store.filters.text).toBe('')
     const listed = requests.filter(r => r.path.endsWith('/annotations/query'))
     expect(listed.at(-1)!.body).toMatchObject({ annotation_ids: ['a7'], types: Object.values(SpanType), limit: 50 })
     expect([...useAnnotationSelectionStore().ids]).toEqual(['a1', 'a7']) // the selection is left as it is
+
+    // The way back: the comparison as it was, the user's query intact.
+    await wrapper.get('[data-testid="only-bar-back"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: 'query', b: 'selection' })
+    expect(store.filters).toMatchObject({ only: null, text: 'Karel' })
+    expect(compareReads().at(-1)!.body).toMatchObject({ a: { q: 'Karel' } })
     wrapper.unmount()
   })
 
@@ -195,12 +206,13 @@ describe('the comparison in the statistics view', () => {
     await flushPromises()
     await wrapper.get('[data-testid="show-only-selected"]').trigger('click')
     await flushPromises()
-    expect(store.filters).toMatchObject({ only: { ids: ['a1', 'a2'], label: 'Selected' }, text: '' })
+    expect(store.filters).toMatchObject({ only: { ids: ['a1', 'a2'], label: 'Selected', returnTo: null }, text: '' })
+    expect(wrapper.find('[data-testid="only-bar-back"]').exists()).toBe(false)
     expect(requests.filter(r => r.path.endsWith('/annotations/query')).at(-1)!.body).toMatchObject({ annotation_ids: ['a1', 'a2'] })
     expect(wrapper.get('[data-testid="concordance-chip-only"]').text()).toContain('Selected (2)')
     await wrapper.get('[data-testid="concordance-chip-only"] .q-chip__icon--remove').trigger('click')
     await flushPromises()
-    expect(store.filters.only).toBeNull()
+    expect(store.filters).toMatchObject({ only: null, text: 'Karel' }) // the filters before are back
     wrapper.unmount()
   })
 
