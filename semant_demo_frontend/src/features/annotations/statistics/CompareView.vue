@@ -76,7 +76,10 @@
         </ul>
       </div>
 
-      <p v-if="!facet" class="compare__state text-grey-8" data-testid="compare-facet-unavailable">
+      <p v-if="emptySubset" class="compare__state text-grey-8" data-testid="compare-empty">
+        {{ emptySubset }}
+      </p>
+      <p v-else-if="!facet" class="compare__state text-grey-8" data-testid="compare-facet-unavailable">
         {{ dimensionName }} is not available for these subsets: too many source documents to count. Narrow them to see it.
       </p>
       <template v-else-if="table">
@@ -194,6 +197,13 @@ function partTitle (part: ComparisonPart): string {
 const overlapSegments = computed(() => (props.comparison
   ? OVERLAP_PARTS.map(part => ({ part, count: partCount(props.comparison!.total, part) })).filter(s => s.count > 0)
   : []))
+/** Why there is nothing to compare: a subset without annotations; null when both have some. */
+const emptySubset = computed(() => {
+  const t = props.comparison?.total
+  if (!t || (t.a && t.b)) return null
+  const which = t.a ? 'Subset B has' : t.b ? 'Subset A has' : 'Neither subset has any'
+  return `${which}${t.a || t.b ? ' no' : ''} annotations: there is nothing to compare. Change the filters or choose another subset.`
+})
 const overlapText = computed(() => {
   const t = props.comparison?.total
   if (!t) return ''

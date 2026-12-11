@@ -13,7 +13,7 @@ import { concordanceChips } from 'src/features/annotations/concordance/filterChi
 import { liveQueryOf } from 'src/features/annotations/concordance/savedFilters'
 import { useAnnotationSelectionStore } from 'src/features/annotations/annotationSelectionStore'
 import {
-  QUERY, SELECTION, comparisonTable, defaultOther, isMultiValued, partCount, partLabel, savedSpec, subsetChoices, subsetFilters,
+  QUERY, SELECTION, comparisonTable, defaultOther, isMultiValued, partCount, partLabel, sameSubsetReason, savedSpec, subsetChoices, subsetFilters,
   type SubsetContext
 } from 'src/features/annotations/statistics/compare'
 
@@ -47,6 +47,13 @@ describe('subsets of a comparison', () => {
     expect(defaultOther(QUERY, ctx)).toBe(SELECTION)
     expect(defaultOther(QUERY, context({ selectedIds: [] }))).toBe('saved:s1')
     expect(defaultOther(QUERY, context({ selectedIds: [], saved: [] }))).toBeNull()
+  })
+
+  it('have nothing to compare when they are the same subset or have the same filters', () => {
+    const ctx = context({ filters: { ...defaultFilters(), tagIds: ['t1'] } })
+    expect(sameSubsetReason(SELECTION, SELECTION, ctx)).toContain('the same subset')
+    expect(sameSubsetReason(QUERY, savedSpec('s1'), ctx)).toContain('"Current filters" has the same filters as "1920s"')
+    expect(sameSubsetReason(QUERY, SELECTION, ctx)).toBeNull()
   })
 })
 
@@ -90,7 +97,7 @@ describe('the list restricted to fixed annotations', () => {
 describe('the comparison in the statistics view', () => {
   const originalFetch = globalThis.fetch
   let requests: { path: string, method: string, body: Record<string, unknown> | undefined }[]
-  const comparison = {
+  const fullComparison = {
     total: { a: 4, b: 2, both: 1 },
     facets: [{
       facet: 'tag',
@@ -99,9 +106,11 @@ describe('the comparison in the statistics view', () => {
       missing: { a: 0, b: 0, both: 0 }
     }]
   }
+  let comparison: unknown
 
   beforeEach(() => {
     setActivePinia(createPinia())
+    comparison = fullComparison
     requests = []
     globalThis.fetch = vi.fn(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const path = new URL(String(input)).pathname
@@ -217,12 +226,13 @@ describe('the comparison in the statistics view', () => {
     wrapper.unmount()
   })
 
-  it('compares a subset with itself and lets either subset be cleared', async () => {
+  it('does not compare a subset with itself and lets either subset be cleared', async () => {
     const store = useConcordanceStore()
     const { wrapper, router } = await mountPage('?view=statistics&compare=tag&a=query&b=query')
     await store.setFilters({ text: 'Karel' })
     await flushPromises()
-    expect(compareReads().at(-1)!.body).toMatchObject({ a: { q: 'Karel' }, b: { q: 'Karel' } })
+    expect(compareReads()).toHaveLength(0) // the same subset: nothing to compare
+    expect(wrapper.get('[data-testid="compare-unavailable"]').text()).toContain('A and B are the same subset')
 
     await wrapper.findAll('.compare__subset')[0]!.get('.q-field__focusable-action').trigger('click') // clear A
     await flushPromises()
@@ -232,6 +242,16 @@ describe('the comparison in the statistics view', () => {
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: 'query' })
     expect(wrapper.get('[data-testid="compare-choose"]').text()).toContain('Choose subset B')
+    wrapper.unmount()
+  })
+
+  it('says when a subset has no annotations instead of an empty table', async () => {
+    comparison = { total: { a: 0, b: 2, both: 0 }, facets: [{ facet: 'tag', total: { a: 0, b: 2, both: 0 }, values: [], missing: { a: 0, b: 0, both: 0 }, truncated: false }] }
+    const { wrapper } = await mountPage('?view=statistics&compare=tag&a=query&b=selection')
+    useAnnotationSelectionStore().add([['a1', 1]])
+    await flushPromises()
+    expect(wrapper.get('[data-testid="compare-empty"]').text()).toContain('Subset A has no annotations')
+    expect(wrapper.find('[data-testid="compare-table-tag"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

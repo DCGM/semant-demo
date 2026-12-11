@@ -590,7 +590,7 @@ import ConcordanceFilterChips from './ConcordanceFilterChips.vue'
 import AnnotationStatisticsPanel from '../statistics/AnnotationStatisticsPanel.vue'
 import CompareView from '../statistics/CompareView.vue'
 import {
-  QUERY, defaultOther, isSubset, partLabel, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
+  QUERY, defaultOther, isSubset, partLabel, sameSubsetReason, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
 } from '../statistics/compare'
 import { useAnnotationComparison } from '../statistics/useAnnotationComparison'
 import AnnotationStatisticsSidebar from '../statistics/AnnotationStatisticsSidebar.vue'
@@ -676,9 +676,17 @@ const compareDimension = computed<CrosstabDimension>(() => {
   return isCrosstabDimension(d, attributesStore.attributes) ? d : 'tag'
 })
 const comparedA = computed(() => (comparing.value && compareA.value ? subsetFilters(compareA.value, subsetContext.value) : null))
-const comparedB = computed(() => (comparing.value && compareB.value ? subsetFilters(compareB.value, subsetContext.value) : null))
-/** A chosen subset that cannot be compared now: the current filters rank, or the selection is empty. */
+/** Why A and B have nothing to compare (the same subset or the same filters); null when they differ. */
+const sameSubsets = computed(() => (compareA.value && compareB.value
+  ? sameSubsetReason(compareA.value, compareB.value, subsetContext.value)
+  : null))
+const comparedB = computed(() => (comparing.value && compareB.value && !sameSubsets.value
+  ? subsetFilters(compareB.value, subsetContext.value)
+  : null))
+/** A chosen subset that cannot be compared now: the current filters rank, or the selection is empty;
+ * or A and B are the same. */
 const comparisonUnavailable = computed(() => {
+  if (sameSubsets.value) return sameSubsets.value
   for (const [name, spec] of [['A', compareA.value], ['B', compareB.value]] as const) {
     const reason = spec && subsetChoiceList.value.find(c => c.value === spec)?.disabled
     if (reason) return `Subset ${name} cannot be compared now: ${reason}.`

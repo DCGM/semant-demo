@@ -76,6 +76,17 @@ export function subsetFilters (spec: SubsetSpec, ctx: SubsetContext): Annotation
   return saved ? { ...annotationFilters(filtersOf(saved.query!)), annotationIds: undefined } : null
 }
 
+/** Why subsets A and B have nothing to compare: the same subset, or two with the same filters (e.g.
+ * the current filters as the open saved filter). Null when they differ. */
+export function sameSubsetReason (a: SubsetSpec, b: SubsetSpec, ctx: SubsetContext): string | null {
+  if (a === b) return 'A and B are the same subset: choose another one to see what differs.'
+  const first = subsetFilters(a, ctx)
+  const second = subsetFilters(b, ctx)
+  if (!first || !second || JSON.stringify(first) !== JSON.stringify(second)) return null
+  return `A and B select the same annotations: "${subsetLabel(a, ctx)}" has the same filters as "${subsetLabel(b, ctx)}". ` +
+    'Choose another subset to see what differs.'
+}
+
 /** The default second subset: the selection when there is one, else the first comparable saved filter. */
 export function defaultOther (first: SubsetSpec, ctx: SubsetContext): SubsetSpec | null {
   return subsetChoices(ctx).find(c => c.value !== first && !c.disabled && c.value !== QUERY)?.value ?? null
