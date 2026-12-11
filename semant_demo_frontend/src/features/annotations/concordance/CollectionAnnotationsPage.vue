@@ -180,7 +180,7 @@
       @dimension="d => showCompare(compareA, compareB, d)"
       @drill="drillFromComparison"
       @retry="loadComparison"
-      @close="showView('statistics')"
+      @close="closeCompare"
     />
     <AnnotationStatisticsPanel
       v-else-if="statisticsView"
@@ -759,10 +759,19 @@ function saveForComparison () {
 function openCompare () {
   takeSelection()
   const a = firstSubset(subsetContext.value)
-  showCompare(a, defaultOther(a, subsetContext.value), compareDimension.value)
+  showCompare(a, defaultOther(a, subsetContext.value), statisticsDimension.value ?? compareDimension.value)
 }
 function showCompare (a: SubsetSpec | null, b: SubsetSpec | null, dimension: CrosstabDimension) {
-  void router.push({ query: { view: 'statistics', compare: dimension, a: a ?? '', ...(b ? { b } : {}) } })
+  void router.push({ query: { view: 'statistics', compare: dimension, a: a ?? '', ...(b ? { b } : {}), ...statisticsPlace() } })
+}
+/** The distribution the statistics showed (`dimension`, `by`): kept through a comparison to return to it. */
+function statisticsPlace (): Record<string, string> {
+  const dimension = statisticsDimension.value
+  return dimension ? { dimension, ...(statisticsBy.value ? { by: statisticsBy.value } : {}) } : {}
+}
+/** Back from the comparison to the statistics as they were. */
+function closeCompare () {
+  void router.push({ query: { view: 'statistics', ...statisticsPlace() } })
 }
 /** Lists exactly the annotations of one part of the comparison (and value): their ids, then the list
  * restricted to them (the *Only* filter); the selection is left as it is. */
@@ -813,7 +822,7 @@ function showDimension (dimension: CrosstabDimension | null, by: CrosstabDimensi
 }
 // A distribution broken down by a second dimension (#820): read only while shown.
 const { crosstab, loading: crosstabLoading, error: crosstabError, load: loadCrosstab } = useAnnotationCrosstab(
-  computed(() => (statisticsView.value && statisticsBy.value && collectionId.value) || null), computed(() => store.filters),
+  computed(() => (statisticsView.value && !comparing.value && statisticsBy.value && collectionId.value) || null), computed(() => store.filters),
   statisticsDimension, statisticsBy)
 /** On a narrow screen the sidebar covers the page: an action of its statistics (#680) closes it, so
  * its result (the narrowed list, the full view) is seen. Beside the page it stays open. */

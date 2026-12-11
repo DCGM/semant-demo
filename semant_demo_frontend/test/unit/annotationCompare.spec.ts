@@ -314,6 +314,20 @@ describe('the comparison in the statistics view', () => {
     wrapper.unmount()
   })
 
+  it('compares by the distribution shown and returns to it', async () => {
+    const { wrapper, router } = await mountPage('?view=statistics&dimension=type&by=tag')
+    const crosstabReads = () => requests.filter(r => r.path.endsWith('/annotations/crosstab')).length
+    const before = crosstabReads()
+    await wrapper.get('[data-testid="statistics-compare-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({ compare: 'type', dimension: 'type', by: 'tag' })
+    expect(crosstabReads()).toBe(before) // not read behind the comparison
+    await wrapper.get('[data-testid="compare-back"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', dimension: 'type', by: 'tag' })
+    wrapper.unmount()
+  })
+
   it('opens with the first subset that can be compared as A', async () => {
     const store = useConcordanceStore()
     savedList = [{ id: 's1', name: '1920s', kind: 'live', query: { filters: { tagIds: ['t1'] } }, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }]
