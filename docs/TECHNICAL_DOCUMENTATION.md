@@ -95,7 +95,8 @@ original design and implementation of the project's team:
   processed.
 - **Annotation analysis tied to the text.** The annotation workspace compares all occurrences of
   a phenomenon in keyword-in-context view, ranks them by semantic similarity (each annotation has
-  a contextual embedding), and computes statistics over exactly the annotations shown, while each occurrence stays linked to its passage and page scan.
+  a contextual embedding), and computes statistics over exactly the annotations shown, while
+  each occurrence stays linked to its passage and page scan.
 - **Text and scan side by side.** The reader aligns the OCR text with the page scan line by
   line, so the wording of any passage, citation or annotation can be checked against the
   original page.
@@ -104,18 +105,15 @@ original design and implementation of the project's team:
 
 **Research the software builds on.**
 
-- *CzechTopic* (M. Kostelník, M. Hradiš, M. Dočekal: CzechTopic: A Benchmark for Zero-Shot Topic
-  Localization in Historical Czech Documents, arXiv:2603.03884, 2026) introduced a
-  human-annotated benchmark of topic localization in historical Czech texts and showed that
-  lightweight distilled BERT-style models remain competitive with large language models. Topicer
-  uses cross-encoder models from this work for Quezio's AI annotation suggestions, and new
-  models are compared on the CzechTopic test set before they are deployed.
-- *TextBite* (M. Kostelník, K. Beneš, M. Hradiš: TextBite: A Historical Czech Document Dataset
-  for Logical Page Segmentation, ICDAR 2025 Workshops, Springer, pp. 124–140) addresses the
-  segmentation of historical Czech pages (newspapers, dictionaries, handwritten records) into
-  logical units of text. This segmentation step turns the page layout of the OCR output into
-  coherent text from which Quezio forms its passages and the line-level correspondence between
-  text and scan.
+- *CzechTopic* [1] introduced a human-annotated benchmark of topic localization in historical
+  Czech texts and showed that lightweight distilled BERT-style models remain competitive with
+  large language models. Topicer uses cross-encoder models from this work for Quezio's AI
+  annotation suggestions, and new models are compared on the CzechTopic test set before they are
+  deployed.
+- *TextBite* [2] addresses the segmentation of historical Czech pages (newspapers, dictionaries,
+  handwritten records) into logical units of text. This segmentation step turns the page layout of
+  the OCR output into coherent text from which Quezio forms its passages and the line-level
+  correspondence between text and scan.
 
 **Why it is not excluded by the definition.** Quezio is not a business application or an
 information system built from known methods and existing tools: its retrieval, AI assistance and
@@ -479,3 +477,11 @@ backend integration tests against a disposable Weaviate and SQL database, fronte
 (Vitest) and browser tests (Playwright) against a seeded test instance. AI providers are replaced
 by fakes in all of them, so the tests need no network access and make no paid calls. The testing
 contract (`CONTRIBUTING.md`) states which tests a change needs.
+
+# References
+
+1. M. Kostelník, M. Hradiš, M. Dočekal. CzechTopic: A Benchmark for Zero-Shot Topic Localization
+   in Historical Czech Documents. arXiv:2603.03884, 2026. <https://arxiv.org/abs/2603.03884>
+2. M. Kostelník, K. Beneš, M. Hradiš. TextBite: A Historical Czech Document Dataset for Logical
+   Page Segmentation. In: Document Analysis and Recognition – ICDAR 2025 Workshops, Springer,
+   2025, pp. 124–140. <https://arxiv.org/abs/2503.16664>
