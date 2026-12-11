@@ -1,9 +1,6 @@
 # Usage overview
 
 Quezio is a web application for semantic exploration of digitised Czech cultural-heritage texts.
-It is the main user-facing result of the research project semANT (*Sémantický průzkumník
-textového kulturního dědictví*, NAKI III, DH23P03OVV060), developed by Brno University of
-Technology with the Moravian Library and Masaryk University.
 
 Digitisation makes many historical sources available, but a researcher cannot read a whole
 library to find a theme, compare its treatment across publications or follow its changes over
