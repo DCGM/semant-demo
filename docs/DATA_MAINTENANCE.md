@@ -618,7 +618,7 @@ application writes, an offline copy of a migrated store with active and inactive
 dry run of step 1 gives a store's own counts and inventory time; the write itself takes longer
 and was not measured at production size.
 
-## Chunk positions (`chunk_positions`, #463)
+## Chunk positions and word counts (`chunk_positions`, #463, #756)
 
 Annotation text, context and positions are derived from the anchor chunk's stored position
 in its document (`Chunks.startChar`, `startWord`, `wordOpenAtStart`,
@@ -628,6 +628,13 @@ derived data (`derive_annotation`), so run this command on a store before deploy
 New chunks get their positions when they are inserted ([`chunk_ingest`](#chunk-import-chunk_ingest-313),
 which needs this backfill done first: it continues from the stored tail).
 
+The same command checks and fills `Chunks.wordCount` (#756), the words that start in each
+chunk, whose sum is the document's word count (#755). Nothing needs it yet, and the backend
+starts without it; on a store positioned before #756 a `--check` reports every chunk in
+`word_counts_missing` and `missing_properties: ["wordCount"]` (exit 1) until a separately
+authorized `--write` declares and fills it. Chunks inserted while the property is declared get
+it from the upload or the import; chunks inserted before are filled by the next `--write`.
+
 ```bash
 python -m semant_demo.maintenance.chunk_positions --check check.json             # read-only
 python -m semant_demo.maintenance.chunk_positions --write write.json --confirm-endpoint HOST:PORT
@@ -635,23 +642,29 @@ python -m semant_demo.maintenance.chunk_positions --check check_after.json      
 ```
 
 It goes through the documents in id order; for each one it counts the chunks and their least
-and greatest `order`, reads the chunks in windows of 200 orders (order, text and positions,
-never vectors), and computes the positions in order with the shared calculator
-(`features/documents/positions.py`, the one the import uses). Only a fully valid document is
-written, and only its chunks without positions:
+and greatest `order`, reads the chunks in windows of 200 orders (order, text, positions and word counts,
+never vectors), and computes the positions and word counts in order with the shared calculator
+(`features/documents/positions.py`, the one the import and the upload use). The word counts
+need the text: the stored `startWord` differences cannot give a document's last chunk and are
+themselves checked by this pass. Only a fully valid document is written, and only the values
+its chunks lack:
 
-- `consistent` / `missing`: every chunk stores the computed position / some store none (written);
-- `conflict`: a chunk stores a different or partial position — reported, nothing of the
-  document written, never overwritten;
+- `consistent` / `missing`: every chunk stores the computed position and word count / some
+  store no position or no word count (written; counted in `chunks_missing` and
+  `word_counts_missing`);
+- `conflict`: a chunk stores a different or partial position, or a different word count —
+  reported with the first such chunk, nothing of the document written, never overwritten;
 - `nonconsecutive`: a gap or a duplicate `order` — reported, nothing written; such a document
   violates the text model and is not renumbered or split (non-append resegmentation is
   [#354](https://github.com/DCGM/semant-demo/issues/354));
 - `no_chunks`: a document without chunks ([#281](https://github.com/DCGM/semant-demo/issues/281)).
 
 `--write` first declares the missing properties (`startChar`, `startWord` `int`;
-`wordOpenAtStart` `boolean`), an additive schema change through the alias's collection; a
-declared property of another type is refused before any write. A write is a merge of these
-three properties: text, references, vectors, memberships and annotations are not touched,
+`wordOpenAtStart` `boolean`; `wordCount` `int` without filter and range indexes, since it is
+read and summed, not filtered on), an additive schema change through the alias's collection
+that rebuilds no index; a declared property of another type is refused before any write. A
+write is a merge of these four properties: text, references, vectors, memberships and
+annotations are not touched,
 and annotations are neither rewritten nor re-embedded (on documents with consecutive orders
 their #328 positions are already the absolute ones). Written positions are read back. Both
 modes are checkpointed per page of documents and resumable (documents whose read or write
@@ -659,7 +672,14 @@ failed are planned again first); a finished checkpoint is refused. Reported docu
 `CHECKPOINT.manifest.jsonl`. A complete pass compares the chunks reached through documents
 with all chunks of the collection (`chunks_not_reached`: chunks without a valid `document`
 reference are not positioned). Exit 0 only when every chunk was reached and stores its
-computed position, nothing is left to retry and no document was reported.
+computed position and word count, nothing is left to retry and no document was reported. A
+checkpoint of a run from before #756 resumes (its counts gain `word_counts_missing`).
+
+Throughput, measured with `tests/integration/test_chunk_word_count_benchmark.py` (a local
+Weaviate 1.40.1, 200 synthetic documents of 50 chunks of 600 characters, positioned and without
+`wordCount`, default concurrency 8): `--check` about 5,500 chunks/s, `--write` about 700
+chunks/s (one merge per chunk, read back). On millions of chunks that is minutes for a check
+and hours for a write; measure on a copy of the target before scheduling it.
 
 Procedure on a shared store (authorized per task): back up, stop every writer of chunks (no
 import, no backend writing annotations during `--write`), rehearse on a copy of the
@@ -667,7 +687,7 @@ development snapshot and compare its counts with a `--check` of the target, run 
 `--write`, then `--check` again with a new checkpoint, and restart the backend: it reads the
 positions only when `Chunks` declares them at startup (`bootstrap.detect_chunk_positions`).
 Record counts, reported documents and the backup id on the issue. A development store seeded
-before #463 is completed by the same command, or by `make dev-reset`.
+before #463 or #756 is completed by the same command, or by `make dev-reset`.
 
 ## Chunk classification status (`classification_provenance_schema`, #590)
 

@@ -239,11 +239,22 @@ The core searchable collection. Each chunk is a contiguous text block (typically
   `"lo world"` have (0, 0, false) and (3, 1, true). Computed only by
   `features/documents/positions.py` and never changed: existing chunks get them from
   `python -m semant_demo.maintenance.chunk_positions`
-  ([DATA_MAINTENANCE](DATA_MAINTENANCE.md#chunk-positions-chunk_positions-463)), new chunks in
+  ([DATA_MAINTENANCE](DATA_MAINTENANCE.md#chunk-positions-and-word-counts-chunk_positions-463-756)), new chunks in
   the insert that creates them (the append-only import,
   [#313](https://github.com/DCGM/semant-demo/issues/313), which continues from the stored
   tail). Annotation positions are derived from them; they are part of the canonical schema
   of [#128](https://github.com/DCGM/semant-demo/issues/128).
+- `wordCount` (`int`, no filter or range index) — the words that start in the chunk
+  ([#756](https://github.com/DCGM/semant-demo/issues/756)): the next chunk's `startWord` minus
+  this one's, so a word split by a chunk boundary counts once, in the chunk where it starts, and
+  a chunk holding only a word's continuation (or nothing) has 0. The counts of all of a
+  document's chunks sum to the words of its whole text; a document's word count reads only
+  this property (`DocumentRepository.read_word_count`, no text), and is reported only when
+  every chunk stores one. Words, not model tokens: a tokenizer's count would be a separate,
+  named and versioned property. Computed by `features/documents/positions.py` (`word_count`)
+  with the positions and never changed: written by the text upload and the import where the
+  collection declares it, and declared and filled on existing stores by the same
+  `chunk_positions` command. Optional: nothing refuses a store without it.
 - `layoutStart` (`object`: `pageId` text, `lineId` text, `offset` int, `match` text; optional,
   not indexed) — the line of the page layout file where the chunk's first character is, and its
   UTF-16 offset in that line ([PAGE_LAYOUT](PAGE_LAYOUT.md#layoutstart), #541). `match` is

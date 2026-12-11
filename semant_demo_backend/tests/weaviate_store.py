@@ -339,6 +339,8 @@ async def create_app_schema(client: WeaviateAsyncClient, names: CollectionNames)
             Property(name="startChar", data_type=integer),
             Property(name="startWord", data_type=integer),
             Property(name="wordOpenAtStart", data_type=DataType.BOOL),
+            # the words that start in the chunk (#756), as chunk_positions.declaration declares it
+            Property(name="wordCount", data_type=integer, index_filterable=False, index_range_filters=False),
             *(Property(name=name, data_type=text_array) for name in TASK_CLASSES),
             # the classification status (#590), as classification_provenance_schema declares it
             Property(name="classification_provenance", data_type=text, tokenization=Tokenization.FIELD,

@@ -12,9 +12,9 @@ from weaviate.classes.data import DataObject
 from weaviate.classes.tenants import Tenant
 
 from semant_demo.adapters.sql.tables import create_tables
-from semant_demo.adapters.weaviate.documents import POSITION_PROPERTIES
+from semant_demo.adapters.weaviate.documents import POSITION_PROPERTIES, WORD_COUNT
 from semant_demo.adapters.weaviate.names import CollectionNames
-from semant_demo.features.documents.positions import ChunkPosition, chunk_positions
+from semant_demo.features.documents.positions import ChunkPosition, chunk_positions, word_count
 from semant_demo.users.models import User
 from tests.corpus import Corpus
 from tests.fakes import SECOND_VECTOR, fake_embedding, second_embedding
@@ -123,6 +123,7 @@ async def insert_corpus(client: WeaviateAsyncClient, names: CollectionNames, cor
                 "to_page": chunk["to_page"],
                 "end_paragraph": True,
                 **position_properties(positions[key]),
+                WORD_COUNT: word_count(positions[key], chunk["text"]),
                 **({"yearIssued": year} if year is not None else {}),
                 # derived from the document's public, failing closed (#793)
                 "documentPublic": corpus.documents[chunk["document"]]["properties"].get("public") is True,

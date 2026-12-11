@@ -121,6 +121,11 @@ python -m semant_demo.maintenance.chunk_ingest --check "$RUN_DIR/ingest-after.js
   finished run with nothing blocked is refused if repeated (exit 2). The summary gives
   `CHECKPOINT.documents.txt` and its count.
 - **Check again** with another new name: expect only `replayed` (rejected documents aside).
+- **Word counts:** where `Chunks` declares `wordCount` (#756), the import writes each new chunk's
+  count with its position. Where it does not, nothing is written and nothing refuses; the
+  counts come later from a separately authorized
+  [`chunk_positions --write`](DATA_MAINTENANCE.md#chunk-positions-and-word-counts-chunk_positions-463-756),
+  which this runbook does not run.
 
 ## 3. Document metadata (`metadata_sync`)
 

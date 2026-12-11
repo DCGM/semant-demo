@@ -11,7 +11,7 @@ import pytest
 
 from semant_demo.adapters.weaviate.text_upload import StoredUploadChunk, UploadSchema
 from semant_demo.core.errors import ServiceUnavailableError
-from semant_demo.features.documents.positions import chunk_positions
+from semant_demo.features.documents.positions import chunk_positions, word_spans
 from semant_demo.features.user_collections import language_codes
 from semant_demo.features.search.vectors import SearchVector, SearchVectors
 from semant_demo.features.user_collections import text_upload
@@ -274,6 +274,8 @@ async def test_a_vector_not_approved_for_private_text_disables_uploads():
                  {**SCHEMA.chunk_properties, "documentPublic": "text"}, SCHEMA.chunk_references, SCHEMA.chunk_vectors),
     UploadSchema(SCHEMA.document_properties, SCHEMA.document_references,
                  {**SCHEMA.chunk_properties, "haveVector": "text"}, SCHEMA.chunk_references, SCHEMA.chunk_vectors),
+    UploadSchema(SCHEMA.document_properties, SCHEMA.document_references,
+                 {**SCHEMA.chunk_properties, "wordCount": "number"}, SCHEMA.chunk_references, SCHEMA.chunk_vectors),
 ])
 async def test_a_store_that_lacks_what_the_upload_writes_is_refused_before_reading(schema):
     store = Store(schema=schema)
@@ -381,7 +383,7 @@ async def test_a_completed_upload_is_private_ordered_embedded_and_linked():
     assert all(c["collections"] == {COLLECTION} and set(c["vectors"]) == {"default", "second"} for c in chunks)
     assert all(len(batch) <= 5 for batch in main.calls + small.calls)
     assert not any(k in chunks[0]["properties"] for k in ("start_page_id", "from_page", "to_page", "yearIssued",
-                                                          "documentPublic", "haveVector"))  # not declared
+                                                          "documentPublic", "haveVector", "wordCount"))  # not declared
     assert store.calls[-1] == "link_document"  # linked only after the readback
 
 
@@ -397,6 +399,24 @@ async def test_declared_chunk_flags_mark_the_chunks_private_and_list_their_vecto
     assert file.status == "completed" and chunks
     assert all(c["properties"]["documentPublic"] is False for c in chunks)
     assert all(c["properties"]["haveVector"] == ["default", "second"] for c in chunks)
+
+
+async def test_a_declared_word_count_stores_the_words_starting_in_each_chunk():
+    """``wordCount`` (#756) sums to the words of the whole text, a word split by a chunk
+    boundary counted once, in the chunk where it starts."""
+    schema = UploadSchema(SCHEMA.document_properties, SCHEMA.document_references,
+                          {**SCHEMA.chunk_properties, "wordCount": "int"}, SCHEMA.chunk_references, SCHEMA.chunk_vectors)
+    text = "Příliš žluťoučký kůň úpěl ďábelské ódy. " * 4 + "Nejneobhospodařovávatelnějšími " * 3
+    result, store, _ = await upload([("a.txt", text.encode())], store=Store(schema=schema),
+                                    limits=UploadLimits(retry_delay=0, chunk_chars=20, max_chunk_chars=25))
+    [file] = result.files
+    chunks = store.chunks_of(file.document_id)
+    assert file.status == "completed" and len(chunks) > 3
+    counts = [c["properties"]["wordCount"] for c in chunks]
+    assert sum(counts) == len(word_spans(text)) == 27
+    assert 0 in counts  # a chunk inside the long word only continues it
+    starts = [c["properties"]["startWord"] for c in chunks] + [sum(counts)]
+    assert counts == [b - a for a, b in zip(starts, starts[1:])]
 
 
 async def test_csv_metadata_is_stored_and_the_year_copied_to_the_chunks():

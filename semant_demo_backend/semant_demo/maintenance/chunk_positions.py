@@ -1,10 +1,12 @@
-"""Check, and on explicit request write, the absolute position of every existing chunk (#463).
+"""Check, and on explicit request write, the absolute position and word count of every existing chunk (#463, #756).
 
 Each chunk stores where it starts in its document's text: ``Chunks.startChar``,
-``startWord`` and ``wordOpenAtStart``, defined and computed by the one shared calculator
-of ``features/documents/positions.py`` (new chunks get them when they are inserted, #313).
-Annotation text, context and positions are derived from them (``annotations/source.py``);
-a span on a chunk without them is not derived (``derive_annotation``).
+``startWord`` and ``wordOpenAtStart``, and how many words start in it, ``wordCount``, all
+defined and computed by the one shared calculator of ``features/documents/positions.py``
+(new chunks get them when they are inserted: the text upload, the chunk import of #313).
+Annotation text, context and positions are derived from the positions
+(``annotations/source.py``); a span on a chunk without them is not derived
+(``derive_annotation``). Document word totals are the sum of the word counts (#755).
 
 Check (read-only, the default)::
 
@@ -17,24 +19,28 @@ Write::
 
 Both go through the documents in id order (pages of ``DOCUMENT_PAGE``). For each document
 they count its chunks and their least and greatest ``order`` (one aggregation), then read
-its chunks in ``order`` windows of ``WINDOW`` (order, text and the stored position only,
-never vectors), check that the orders are consecutive without duplicates, and compute the
-positions in order from the first chunk. Only when the whole document is valid are the
-missing positions written (writing: a merge of these three properties alone; text,
-references, vectors, memberships, annotations and other properties are kept), then read
-back. Planned actions per document:
+its chunks in ``order`` windows of ``WINDOW`` (order, text, the stored position and word
+count only, never vectors), check that the orders are consecutive without duplicates, and
+compute the positions and word counts in order from the first chunk. The word counts are
+computed in the same pass as the positions, from the text: the stored ``startWord``
+differences alone cannot give the last chunk's count and are not trusted before they are
+checked. Only when the whole document is valid are the missing values written (writing: a
+merge of these four properties alone; text, references, vectors, memberships, annotations
+and other properties are kept), then read back. Planned actions per document:
 
-* ``consistent``: every chunk stores the computed position;
-* ``missing``: some chunks store none, the others the computed one (written by ``--write``);
-* ``conflict``: a chunk stores a different or partial position: reported, nothing of the
-  document is written (positions are never overwritten);
+* ``consistent``: every chunk stores the computed position and word count;
+* ``missing``: some chunks store no position or no word count, the stored ones are the
+  computed ones (the missing ones are written by ``--write``);
+* ``conflict``: a chunk stores a different or partial position, or a different word count:
+  reported, nothing of the document is written (stored values are never overwritten);
 * ``nonconsecutive``: a gap or a duplicate ``order``: reported, nothing is written (the
   document violates the text model; it is not renumbered or split);
 * ``no_chunks``: a document without chunks.
 
 Writing first declares the missing properties (``startChar``/``startWord`` ``int``,
-``wordOpenAtStart`` ``boolean``); a declared property of another type is refused (it needs
-a separate, reviewed migration). The checkpoint (JSON, replaced atomically after each page
+``wordOpenAtStart`` ``boolean``, ``wordCount`` ``int`` without filter and range indexes); a
+declared property of another type is refused (it needs a separate, reviewed migration).
+Declaring a property only adds it to the schema; no index is rebuilt. The checkpoint (JSON, replaced atomically after each page
 of documents) holds the endpoint, the resolved collections, the cursor, the counts and the
 documents whose read or write failed or did not read back; running the same command again
 resumes it, retrying those documents first (planned again from what is stored then). A finished checkpoint is
@@ -44,7 +50,7 @@ chunks examined with all chunks of the collection: chunks that no document reach
 a dangling ``document`` reference) are not positioned.
 
 Exit code 0 only for a complete pass in which every examined chunk ends with its computed
-position (a check: nothing missing) and every chunk was examined; 1 otherwise; 2 when
+position and word count (a check: nothing missing) and every chunk was examined; 1 otherwise; 2 when
 refused. Run while nothing else writes chunks (no import, #313). Backups and the
 rehearsal on a copy are described in ``docs/DATA_MAINTENANCE.md``.
 
@@ -64,8 +70,9 @@ from weaviate import WeaviateAsyncClient
 
 from semant_demo.adapters.weaviate import chunk_positions as store
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
+from semant_demo.adapters.weaviate.documents import POSITION_PROPERTIES, WORD_COUNT
 from semant_demo.adapters.weaviate.names import CollectionNames
-from semant_demo.features.documents.positions import DOCUMENT_START, ChunkPosition, next_position
+from semant_demo.features.documents.positions import DOCUMENT_START, next_position, word_count
 from semant_demo.maintenance.chunk_year import _append, _now, _retrying, _write_json, manifest_path
 
 DOCUMENT_PAGE = 100
@@ -79,15 +86,20 @@ QUERY_TIMEOUT = 600
 
 
 class Plan:
-    """What one document needs: its action, the positions to write and a reason to report."""
+    """What one document needs: its action, the values to write by chunk and a reason to report."""
 
-    def __init__(self, action: str, writes: dict[UUID, ChunkPosition] | None = None, chunks: int = 0,
+    def __init__(self, action: str, writes: dict[UUID, dict[str, Any]] | None = None, chunks: int = 0,
                  reason: str | None = None):
         self.action, self.writes, self.chunks, self.reason = action, writes or {}, chunks, reason
 
+    def missing(self, name: str) -> int:
+        """The chunks to which the property ``name`` is written."""
+        return sum(name in values for values in self.writes.values())
 
-async def plan_document(client: WeaviateAsyncClient, chunks: str, document_id: UUID, with_positions: bool) -> Plan:
-    """Read the document's chunks window by window and compute their positions in order."""
+
+async def plan_document(client: WeaviateAsyncClient, chunks: str, document_id: UUID, with_positions: bool,
+                        with_word_counts: bool = False) -> Plan:
+    """Read the document's chunks window by window and compute their positions and word counts in order."""
     stats = await _retrying(lambda: store.order_stats(client, chunks, document_id))
     if not stats.count:
         return Plan("no_chunks")
@@ -98,49 +110,59 @@ async def plan_document(client: WeaviateAsyncClient, chunks: str, document_id: U
     for first in range(stats.first, stats.last + 1, WINDOW):
         last = min(first + WINDOW - 1, stats.last)
         window = await _retrying(lambda: store.read_order_range(client, chunks, document_id, first, last,
-                                                                with_positions))
+                                                                with_positions, with_word_counts))
         if [c.order for c in window] != list(range(first, last + 1)):
             return Plan("nonconsecutive", chunks=stats.count, reason=f"orders {first}..{last} are not consecutive")
         for chunk in window:
+            values = {}
             if chunk.position is None and not chunk.partial:
-                writes[chunk.id] = position
+                values |= store.position_values(position)
             elif chunk.position != position:
-                conflicts.append(chunk.id)
+                conflicts.append(f"{chunk.id} stores another position")
+            count = word_count(position, chunk.text)
+            if chunk.word_count is None:
+                values[WORD_COUNT] = count
+            elif chunk.word_count != count:
+                conflicts.append(f"{chunk.id} stores wordCount {chunk.word_count}, not {count}")
+            if values:
+                writes[chunk.id] = values
             position = next_position(position, chunk.text)
     if conflicts:
         return Plan("conflict", chunks=stats.count,
-                    reason=f"{len(conflicts)} chunks store another position, e.g. {conflicts[0]}")
+                    reason=f"{len(conflicts)} stored values differ, e.g. chunk {conflicts[0]}")
     return Plan("missing" if writes else "consistent", writes, stats.count)
 
 
-async def _write(client: WeaviateAsyncClient, chunks: str, writes: dict[UUID, ChunkPosition]) -> str | None:
-    """Write the positions and read them back; the reason of a failure, None when verified."""
+async def _write(client: WeaviateAsyncClient, chunks: str, writes: dict[UUID, dict[str, Any]]) -> str | None:
+    """Write the values and read them back; the reason of a failure, None when verified."""
     try:
-        for chunk_id, position in writes.items():
-            await _retrying(lambda: store.write_position(client, chunks, chunk_id, position))
+        for chunk_id, values in writes.items():
+            await _retrying(lambda: store.write_values(client, chunks, chunk_id, values))
         ids = list(writes)
         for start in range(0, len(ids), WINDOW):
             part = ids[start:start + WINDOW]
-            stored = await _retrying(lambda: store.read_positions(client, chunks, part))
-            wrong = [i for i in part if stored.get(i) != writes[i]]
+            stored = await _retrying(lambda: store.read_values(client, chunks, part, list(store.PROPERTY_TYPES)))
+            wrong = [i for i in part if any(stored.get(i, {}).get(n) != v for n, v in writes[i].items())]
             if wrong:
-                return f"{len(wrong)} positions did not read back, e.g. {wrong[0]}"
+                return f"{len(wrong)} chunks did not read back, e.g. {wrong[0]}"
     except Exception as e:  # the writes may or may not have happened; a retry plans the document again
         return f"{type(e).__name__}: {e}"
     return None
 
 
 def _counts() -> dict[str, int]:
+    """``chunks_missing``: chunks without a position, ``word_counts_missing``: without a word
+    count, ``chunks_written``: chunks to which anything was written."""
     return {"documents": 0, **{action: 0 for action in ACTIONS}, "chunks": 0, "chunks_missing": 0,
-            "chunks_written": 0}
+            "word_counts_missing": 0, "chunks_written": 0}
 
 
 async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint: Path, endpoint: str,
               write: bool, limit: int | None = None, concurrency: int = CONCURRENCY,
               progress=lambda line: print(line, file=sys.stderr, flush=True)) -> dict[str, Any]:
     """One pass over the documents (see the module docstring); returns the summary. Raises
-    ``LookupError`` before writing if a collection is missing, a position property has
-    another type or the checkpoint belongs to another endpoint, collection or mode."""
+    ``LookupError`` before writing if a collection is missing, a position or word count
+    property has another type or the checkpoint belongs to another endpoint, collection or mode."""
     chunks = await resolve_collection(client, names.chunks_collection_name)
     documents = await resolve_collection(client, names.document_collection_name)
     for name in (chunks, documents):
@@ -162,6 +184,8 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint
             raise LookupError(f"The checkpoint {checkpoint} belongs to a finished run; give a new checkpoint "
                               "file name to check or write again")
         progress(f"Resuming {checkpoint}: after {state['after']}, {len(state['retry'])} to retry")
+        for key, value in _counts().items():  # a checkpoint of a run before #756
+            state["counts"].setdefault(key, value)
     else:
         state = {**identity, "started": _now(), "after": None, "done": False, "retry": {}, "counts": _counts()}
         _write_json(checkpoint, state)
@@ -172,7 +196,8 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint
         state["properties_added"] = {"names": missing, "at": _now()}
         progress(f"Declared {chunks}.{', '.join(missing)}")
         missing = []
-    with_positions = not missing
+    with_positions = not set(POSITION_PROPERTIES) & set(missing)
+    with_word_counts = WORD_COUNT not in missing
     manifest = manifest_path(checkpoint)
     counts = state["counts"]
     semaphore = asyncio.Semaphore(concurrency)
@@ -180,7 +205,7 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint
     async def one(document_id: UUID) -> tuple[UUID, Plan, str | None]:
         async with semaphore:
             try:
-                plan = await plan_document(client, chunks, document_id, with_positions)
+                plan = await plan_document(client, chunks, document_id, with_positions, with_word_counts)
             except Exception as e:
                 return document_id, Plan("failed"), f"read failed: {type(e).__name__}: {e}"
             failure = await _write(client, chunks, plan.writes) if write and plan.writes else None
@@ -196,7 +221,8 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint
                 counts["documents"] += 1
                 counts[plan.action] += 1
                 counts["chunks"] += plan.chunks
-                counts["chunks_missing"] += len(plan.writes)
+                counts["chunks_missing"] += plan.missing("startChar")
+                counts["word_counts_missing"] += plan.missing(WORD_COUNT)
             if failure is not None:
                 retry[str(document_id)] = plan.action != "failed" or counted.get(str(document_id), False)
                 lines.append({"document": str(document_id), "status": "failed", "reason": failure})
@@ -268,10 +294,11 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", type=Path, metavar="CHECKPOINT",
-                      help="compare the stored chunk positions with the computed ones (read-only); resumes a checkpoint")
+                      help="compare the stored chunk positions and word counts with the computed ones "
+                           "(read-only); resumes a checkpoint")
     mode.add_argument("--write", type=Path, metavar="CHECKPOINT",
-                      help="declare the position properties if missing and write the missing positions; "
-                           "resumes a checkpoint")
+                      help="declare the position and word count properties if missing and write the missing "
+                           "values; resumes a checkpoint")
     p.add_argument("--confirm-endpoint", metavar="HOST:PORT", help="with --write: the configured Weaviate endpoint")
     p.add_argument("--limit", type=int, help="at most this many documents in this run")
     p.add_argument("--concurrency", type=int, default=CONCURRENCY,

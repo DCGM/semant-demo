@@ -1,11 +1,12 @@
-"""Chunk positions against the real test store (#463).
+"""Chunk positions and word counts against the real test store (#463, #756).
 
-The seeded chunks store the positions the shared calculator gives them. The backfill
-command declares the properties on a store without them, writes only the missing
-positions, refuses to overwrite or to position documents whose orders are not
+The seeded chunks store the positions and word counts the shared calculator gives them.
+The backfill command declares the properties on a store without them, writes only the
+missing values, refuses to overwrite or to position documents whose orders are not
 consecutive, and a second run changes nothing. Annotations read only the chunks around
-them through narrow order ranges.
+them through narrow order ranges; a document's word count is summed from its chunks.
 """
+import json
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -18,7 +19,8 @@ from semant_demo.adapters.weaviate import chunk_positions as store
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.features.annotations import service
 from semant_demo.features.annotations.schemas import PostSpan, SpanType
-from semant_demo.features.documents.positions import ChunkPosition, chunk_positions
+from semant_demo.features.documents.schemas import DocumentWordCount
+from semant_demo.features.documents.positions import ChunkPosition, chunk_positions, word_count, word_spans
 from semant_demo.maintenance import chunk_positions as backfill
 from tests.integration.test_annotation_enrichment import make_store
 
@@ -77,6 +79,12 @@ async def stored_positions(client, document: UUID) -> list[ChunkPosition | None]
     return [positions[i] for i in ids]
 
 
+async def stored_word_counts(client, document: UUID) -> list[int | None]:
+    ids = [chunk_id(document, i) for i in range(len(TEXTS[document]))]
+    values = await store.read_values(client, CHUNKS, ids, ["wordCount"])
+    return [values[i].get("wordCount") for i in ids]
+
+
 async def test_check_write_and_check_again(position_store, tmp_path):
     client, names = position_store.client, position_store.names
     before = await client.collections.get(CHUNKS).query.fetch_object_by_id(
@@ -93,7 +101,8 @@ async def test_check_write_and_check_again(position_store, tmp_path):
                                  progress=quiet)
     assert written["properties_added"]["names"] == list(store.PROPERTY_TYPES)
     assert written["counts"] == {"documents": 5, "consistent": 0, "missing": 3, "conflict": 0, "nonconsecutive": 2,
-                                 "no_chunks": 0, "chunks": 462, "chunks_missing": 457, "chunks_written": 457}
+                                 "no_chunks": 0, "chunks": 462, "chunks_missing": 457, "word_counts_missing": 457,
+                                 "chunks_written": 457}
     assert (written["chunks_total"], written["chunks_not_reached"]) == (462, 0)
     assert backfill.exit_code(written) == 1  # the two nonconsecutive documents are reported
     reported = [line for line in (tmp_path / "write.json.manifest.jsonl").read_text().splitlines()]
@@ -104,6 +113,9 @@ async def test_check_write_and_check_again(position_store, tmp_path):
     assert await stored_positions(client, LONG) == list(chunk_positions(TEXTS[LONG]))
     assert await stored_positions(client, GAP) == [None, None]
     assert await stored_positions(client, DUPLICATE) == [None, None, None]
+    assert await stored_word_counts(client, VALID) == [1, 1, 0, 2, 0]  # "hel"+"lo", "18"+"48­": one word each
+    assert sum(await stored_word_counts(client, LONG)) == len(word_spans("".join(TEXTS[LONG]))) == 900
+    assert await stored_word_counts(client, GAP) == [None, None]
     after = await client.collections.get(CHUNKS).query.fetch_object_by_id(
         chunk_id(VALID, 1), include_vector=True, return_references=QueryReference(link_on="document"))
     assert {k: v for k, v in after.properties.items() if k not in store.PROPERTY_TYPES} == before.properties
@@ -156,6 +168,77 @@ async def test_an_interrupted_write_resumes_from_its_checkpoint(position_store, 
     assert rest["done"] and rest["counts"]["documents"] == 5 and rest["counts"]["chunks_written"] == 457
     with pytest.raises(LookupError, match="finished run"):
         await backfill.run(client, names, checkpoint=checkpoint, endpoint="test", write=True, progress=quiet)
+
+
+async def test_word_counts_are_added_to_positioned_chunks_alone(position_store, tmp_path):
+    """A store positioned before #756: only ``wordCount`` is declared and written."""
+    client, names = position_store.client, position_store.names
+    await store.add_position_properties(client, CHUNKS, ["startChar", "startWord", "wordOpenAtStart"])
+    for document in (VALID, LONG, PARTIAL):
+        for i, position in enumerate(chunk_positions(TEXTS[document])):
+            await store.write_position(client, CHUNKS, chunk_id(document, i), position)
+
+    check = await backfill.run(client, names, checkpoint=tmp_path / "check.json", endpoint="test", write=False,
+                               progress=quiet)
+    assert check["missing_properties"] == ["wordCount"] and check["counts"]["chunks_missing"] == 0
+    written = await backfill.run(client, names, checkpoint=tmp_path / "write.json", endpoint="test", write=True,
+                                 progress=quiet)
+
+    assert written["properties_added"]["names"] == ["wordCount"]
+    assert (written["counts"]["chunks_missing"], written["counts"]["word_counts_missing"],
+            written["counts"]["chunks_written"]) == (0, 457, 457)
+    assert await stored_word_counts(client, VALID) == [word_count(p, t) for p, t in
+                                                       zip(chunk_positions(TEXTS[VALID]), TEXTS[VALID])]
+    config = await client.collections.get(CHUNKS).config.get()
+    [declared] = [p for p in config.properties if p.name == "wordCount"]
+    assert (declared.index_filterable, declared.index_range_filters) == (False, False)  # read and summed only
+
+
+async def test_a_conflicting_word_count_is_reported_and_never_overwritten(position_store, tmp_path):
+    client, names = position_store.client, position_store.names
+    await store.add_position_properties(client, CHUNKS, list(store.PROPERTY_TYPES))
+    await store.write_values(client, CHUNKS, chunk_id(VALID, 1), {"wordCount": 2})  # "lo world" alone has two
+
+    written = await backfill.run(client, names, checkpoint=tmp_path / "write.json", endpoint="test", write=True,
+                                 progress=quiet)
+
+    assert written["counts"]["conflict"] == 1 and written["counts"]["missing"] == 2  # LONG and PARTIAL
+    assert await stored_word_counts(client, VALID) == [None, 2, None, None, None]
+    assert await stored_positions(client, VALID) == [None] * 5
+    [line] = [json.loads(x) for x in (tmp_path / "write.json.manifest.jsonl").read_text().splitlines()
+              if str(VALID) in x]
+    assert line["status"] == "conflict" and "stores wordCount 2, not 1" in line["reason"]
+    assert backfill.exit_code(written) == 1
+
+
+async def test_a_checkpoint_of_a_run_before_word_counts_resumes(position_store, tmp_path, monkeypatch):
+    client, names = position_store.client, position_store.names
+    monkeypatch.setattr(backfill, "DOCUMENT_PAGE", 2)
+    checkpoint = tmp_path / "check.json"
+    await backfill.run(client, names, checkpoint=checkpoint, endpoint="test", write=False, limit=2, progress=quiet)
+    state = json.loads(checkpoint.read_text())
+    del state["counts"]["word_counts_missing"]
+    checkpoint.write_text(json.dumps(state))
+
+    rest = await backfill.run(client, names, checkpoint=checkpoint, endpoint="test", write=False, progress=quiet)
+    assert rest["done"] and rest["counts"]["documents"] == 5
+
+
+async def test_a_document_word_count_is_summed_only_when_every_chunk_has_one(position_store, tmp_path):
+    client, names = position_store.client, position_store.names
+    documents = DocumentRepository(client, names)
+    assert await documents.read_word_count(VALID) == DocumentWordCount(document_id=VALID, chunks=5, counted_chunks=0,
+                                                                       words=None)  # not declared
+    await backfill.run(client, names, checkpoint=tmp_path / "write.json", endpoint="test", write=True, progress=quiet)
+    documents = DocumentRepository(client, names)  # the declared properties are cached
+
+    assert await documents.read_word_count(VALID) == DocumentWordCount(
+        document_id=VALID, chunks=5, counted_chunks=5, words=len(word_spans("".join(TEXTS[VALID]))))
+    assert (await documents.read_word_count(VALID)).words == 4  # "hello world, ſtará 1848­"
+    assert await documents.read_word_count(GAP) == DocumentWordCount(document_id=GAP, chunks=2, counted_chunks=0,
+                                                                     words=None)  # not consecutive: not counted
+    assert await documents.read_word_count(UUID(int=99)) == DocumentWordCount(
+        document_id=UUID(int=99), chunks=0, counted_chunks=0, words=0)
 
 
 # ── Annotations read only the chunks around them ─────────────────────────

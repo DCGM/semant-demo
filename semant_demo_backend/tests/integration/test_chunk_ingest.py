@@ -21,9 +21,10 @@ from weaviate.classes.data import DataObject
 from weaviate.classes.query import Filter, MetadataQuery, QueryReference
 
 from semant_demo.adapters.weaviate import chunk_ingest as store
+from semant_demo.adapters.weaviate import chunk_positions as position_store
 from semant_demo.adapters.weaviate import chunk_visibility as visibility
 from semant_demo.adapters.weaviate.classification_provenance import PROPERTY as PROVENANCE, UNPROCESSED
-from semant_demo.features.documents.positions import ChunkPosition, chunk_positions
+from semant_demo.features.documents.positions import ChunkPosition, chunk_positions, word_count
 from semant_demo.maintenance import chunk_ingest, chunk_positions as backfill, metadata_sync, page_order
 from tests.weaviate_store import claim_store, connect, delete_all_objects
 
@@ -228,8 +229,8 @@ async def test_a_check_writes_nothing_and_a_fresh_import_creates_empty_documents
     # The backfill's own check agrees with the positions the import wrote.
     checked = await backfill.run(s.client, s.names, checkpoint=tmp_path / "positions.json", endpoint="test",
                                  write=False, progress=quiet)
-    assert checked["counts"]["conflict"] == checked["counts"]["missing"] == 0
-    assert checked["counts"]["consistent"] == 2
+    assert checked["counts"]["conflict"] == checked["counts"]["chunks_missing"] == 0
+    assert checked["missing_properties"] == ["wordCount"]  # not declared here: imported without it
 
 
 async def test_repeating_a_completed_import_changes_nothing(ingest_store, tmp_path):
@@ -602,7 +603,7 @@ async def test_bulk_into_an_empty_chunk_collection_writes_what_the_single_insert
         assert [(await stored_chunk(s.client, d, i)).position for i in range(len(TEXTS))] == expected
     checked = await backfill.run(s.client, s.names, checkpoint=tmp_path / "positions.json", endpoint="test",
                                  write=False, progress=quiet)
-    assert checked["counts"]["consistent"] == 3 and checked["counts"]["conflict"] == checked["counts"]["missing"] == 0
+    assert checked["counts"]["conflict"] == checked["counts"]["chunks_missing"] == 0  # wordCount is not declared
 
 
 async def test_bulk_is_refused_when_any_chunk_is_stored(ingest_store, tmp_path):
@@ -716,3 +717,35 @@ async def test_new_chunks_are_not_public_where_the_collection_declares_the_flag(
                                                              cid(EXISTING, 0)])
     assert {i: c.public for i, c in stored.items()} == {cid(NEW, 0): False, cid(NEW, 1): False,
                                                         cid(EXISTING, 3): False, cid(EXISTING, 0): None}
+
+
+async def test_new_chunks_store_their_word_count_where_the_collection_declares_it(ingest_store, tmp_path):
+    """#756: the import computes ``wordCount`` with the position, from the stored tail on an append."""
+    s = ingest_store
+    await position_store.add_position_properties(s.client, CHUNKS, ["wordCount"])
+    inputs = jsonl(tmp_path, "new.jsonl", [line(NEW, i) for i in range(len(TEXTS))]
+                   + [line(EXISTING, i) for i in range(len(TEXTS))])
+
+    result, code = await run(s, tmp_path, inputs)
+
+    assert code == 0 and result["counts"]["chunks_inserted"] == 2 * len(TEXTS) - STORED
+    expected = [word_count(p, t) for p, t in zip(chunk_positions(TEXTS), TEXTS)]
+    assert expected == [1, 1, 0, 2, 0, 0]  # "hel"+"lo", "18"+"48­"+"konec" (a soft hyphen joins): one word each
+    new = await position_store.read_values(s.client, CHUNKS, [cid(NEW, i) for i in range(len(TEXTS))], ["wordCount"])
+    appended = await position_store.read_values(s.client, CHUNKS, [cid(EXISTING, i) for i in range(len(TEXTS))],
+                                                ["wordCount"])
+    assert [new[cid(NEW, i)].get("wordCount") for i in range(len(TEXTS))] == expected
+    assert [appended[cid(EXISTING, i)].get("wordCount") for i in range(len(TEXTS))] == [None] * STORED + expected[STORED:]
+    checked = await backfill.run(s.client, s.names, checkpoint=tmp_path / "words.json", endpoint="test",
+                                 write=False, progress=quiet)
+    assert (checked["counts"]["conflict"], checked["counts"]["word_counts_missing"]) == (0, STORED)
+
+
+async def test_a_word_count_of_another_type_is_refused_before_writing(ingest_store, tmp_path):
+    s = ingest_store
+    await s.client.collections.get(CHUNKS).config.add_property(Property(name="wordCount", data_type=DataType.TEXT))
+    before = await snapshot(s.client)
+
+    with pytest.raises(LookupError, match="wordCount is text, expected int"):
+        await chunk_ingest.preflight(s.client, s.names)
+    assert await snapshot(s.client) == before

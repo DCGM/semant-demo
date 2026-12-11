@@ -12,7 +12,7 @@ import pytest
 from weaviate.classes.query import Filter, QueryReference
 
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
-from semant_demo.features.documents.positions import chunk_positions
+from semant_demo.features.documents.positions import chunk_positions, word_spans
 from semant_demo.features.search.schemas import ChunkQuery, SearchType
 from semant_demo.features.search.vectors import SearchVector, SearchVectors
 from semant_demo.routes.dependencies import get_search_vectors
@@ -100,6 +100,7 @@ async def test_an_uploaded_document_is_private_complete_and_searchable_in_its_co
         o.properties["text"] for o in chunks)]
     assert {o.properties["classification_provenance"] for o in chunks} == {"UNPROCESSED"}
     assert {o.properties["documentPublic"] for o in chunks} == {False}  # #793, declared by the seed
+    assert sum(o.properties["wordCount"] for o in chunks) == len(word_spans(TEXT))  # #756, declared by the seed
     assert {o.properties["yearIssued"] for o in chunks} == {1925}
     assert stored.properties["language"] == "ces"  # the CSV's "cs", as the Language filter's code
     assert {o.properties["language"] for o in chunks} == {"ces"}
