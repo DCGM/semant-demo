@@ -405,7 +405,8 @@ contract (`CONTRIBUTING.md`) states which tests a change needs.
 # References
 
 1. M. Kostelník, M. Hradiš, M. Dočekal. CzechTopic: A Benchmark for Zero-Shot Topic Localization
-   in Historical Czech Documents. arXiv:2603.03884, 2026. <https://arxiv.org/abs/2603.03884>
+   in Historical Czech Documents. In: Document Analysis and Recognition – ICDAR 2026, Springer,
+   2026, pp. 452–468. <https://doi.org/10.1007/978-3-032-36033-5_27>
 2. M. Kostelník, K. Beneš, M. Hradiš. TextBite: A Historical Czech Document Dataset for Logical
    Page Segmentation. In: Document Analysis and Recognition – ICDAR 2025 Workshops, Springer,
    2025, pp. 124–140. <https://arxiv.org/abs/2503.16664>
