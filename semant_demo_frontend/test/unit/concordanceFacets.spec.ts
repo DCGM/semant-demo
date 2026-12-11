@@ -5,7 +5,7 @@ import { QSelect, Quasar } from 'quasar'
 
 import { RetrievalMode, type AnnotationFacets } from 'src/generated/api'
 import ConcordanceToolbar from 'src/features/annotations/concordance/ConcordanceToolbar.vue'
-import { MAX_FACET_ATTRIBUTES, defaultFilters, facetsRequest, useConcordanceStore, withMode } from 'src/features/annotations/concordance/concordanceStore'
+import { MAX_FACET_ATTRIBUTES, defaultFilters, facetsRequest, onlyChange, useConcordanceStore, withMode } from 'src/features/annotations/concordance/concordanceStore'
 
 // Facet counts of the annotation query (#667): the request carries the query and every menu's
 // facet, a failed read only leaves the menus without counts, and the menus show the counts.
@@ -149,6 +149,15 @@ describe('counts in the filter menus', () => {
       .find(s => s.props('label') === 'Sources')!.props('options') as { label: string }[]).map(o => o.label)
     expect(labels(mountToolbar({ facets: named(true), documents }))).toEqual(['Kronika, 1850 (2)', 'Dopisy, 1900'])
     expect(labels(mountToolbar({ facets: named(false), documents }))).toEqual(['Kronika, 1850 (2)', 'Dopisy, 1900 (0)'])
+  })
+
+  it('shows no document counts for a list of fixed annotations until they are counted', () => {
+    const documents = [{ id: 'd1', title: 'Kronika', year: 1850, count: 9, available: true }]
+    const filters = { ...defaultFilters(), ...onlyChange(['a1'], 'Selected', defaultFilters()) }
+    const labels = (toolbar: ReturnType<typeof mountToolbar>) => (toolbar.findAllComponents(QSelect)
+      .find(s => s.props('label') === 'Sources')!.props('options') as { label: string }[]).map(o => o.label)
+    expect(labels(mountToolbar({ filters, documents }))).toEqual(['Kronika, 1850'])
+    expect(labels(mountToolbar({ documents }))).toEqual(['Kronika, 1850 (9)'])
   })
 
   it('hints the years with annotations', () => {
