@@ -59,10 +59,14 @@
       Compare saved filters to share it.
     </p>
 
-    <p v-if="!a || !b" class="compare__state text-grey-8" data-testid="compare-choose">
+    <div v-if="!a || !b" class="compare__state text-grey-8" data-testid="compare-choose">
       Choose subset {{ a ? 'B' : b ? 'A' : 'A and B' }}: the current filters, the selected annotations or a saved filter.
-      Save the current filters to compare them with other filters later.
-    </p>
+      To compare two sets of filters, save the current ones, then change the filters above.
+      <q-btn
+        v-if="canSave" flat dense no-caps color="primary" icon="bookmark_add" label="Save current filters…"
+        data-testid="compare-save" @click="emit('save')"
+      />
+    </div>
     <p v-else-if="unavailable" class="compare__state text-grey-8" data-testid="compare-unavailable">
       {{ unavailable }}
     </p>
@@ -176,6 +180,8 @@ const props = defineProps<{
   selectionChanged?: string | null
   /** Why A and B may differ by status alone; null when they count the same statuses. */
   statusNote?: string | null
+  /** The current filters can be saved as a live filter from here. */
+  canSave?: boolean
   tags: Tag[]
   documents: AnnotatedDocument[]
   attributes: Attribute[]
@@ -186,6 +192,7 @@ const emit = defineEmits<{
   drill: [part: ComparisonPart, line: ComparisonLine | null]
   retry: []
   'refresh-selection': []
+  save: []
   close: []
 }>()
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { Dialog, QLayout, QPageContainer, Quasar } from 'quasar'
+import { Dialog, Notify, QLayout, QPageContainer, Quasar } from 'quasar'
 import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent, h } from 'vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
@@ -124,6 +124,9 @@ describe('the comparison in the statistics view', () => {
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       requests.push({ path, method, body })
       const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+      if (path.endsWith('/saved-selections') && method === 'POST') {
+        return json({ id: 'new', name: body?.name, kind: 'live', query: body?.query, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }, 201)
+      }
       if (path.endsWith('/saved-selections')) return json(savedList)
       if (path.endsWith('/annotations/compare')) return json(comparison)
       if (path.endsWith('/annotations/compare/ids')) {
@@ -152,7 +155,7 @@ describe('the comparison in the statistics view', () => {
     await router.isReady()
     const InLayout = defineComponent({ render: () => h(QLayout, () => [h(QPageContainer, () => h(RouterView))]) })
     const wrapper = mount(InLayout, {
-      global: { plugins: [router, [Quasar, { plugins: { Dialog } }], [VueQueryPlugin, { queryClient: new QueryClient() }]] as never },
+      global: { plugins: [router, [Quasar, { plugins: { Dialog, Notify } }], [VueQueryPlugin, { queryClient: new QueryClient() }]] as never },
       attachTo: document.body
     })
     await flushPromises()
@@ -286,6 +289,27 @@ describe('the comparison in the statistics view', () => {
     expect(wrapper.get('[data-testid="compare-unavailable"]').text()).toBe('Subset A cannot be compared now: This saved filter no longer exists.')
     expect(compareReads()).toHaveLength(0)
     expect(wrapper.text()).toContain('Deleted saved filter')
+    wrapper.unmount()
+  })
+
+  it('saves the current filters from the comparison as the missing subset', async () => {
+    const store = useConcordanceStore()
+    const { wrapper, router } = await mountPage('?view=statistics')
+    await store.setFilters({ text: 'Karel' })
+    await wrapper.get('[data-testid="statistics-compare-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: 'query' })
+    await wrapper.get('[data-testid="compare-save"]').trigger('click')
+    await flushPromises()
+    const input = document.body.querySelector<HTMLInputElement>('.q-dialog input')!
+    input.value = 'Karel'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    Array.from(document.body.querySelectorAll<HTMLButtonElement>('.q-dialog button')).find(b => b.textContent?.includes('Save'))!.click()
+    for (let i = 0; i < 5; i++) await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: 'query', b: 'saved:new' })
+    // The same filters as A until the current filters change.
+    expect(wrapper.get('[data-testid="compare-unavailable"]').text()).toContain('Change the current filters above')
     wrapper.unmount()
   })
 

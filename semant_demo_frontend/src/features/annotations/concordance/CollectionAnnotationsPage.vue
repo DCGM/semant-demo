@@ -174,7 +174,9 @@
       :selection-changed="selectionChanged"
       :status-note="comparisonStatusNote"
       @subsets="(a, b) => { takeSelection(); showCompare(a, b, compareDimension) }"
+      :can-save="savedFilters.savable"
       @refresh-selection="takeSelection"
+      @save="saveForComparison"
       @dimension="d => showCompare(compareA, compareB, d)"
       @drill="drillFromComparison"
       @retry="loadComparison"
@@ -631,6 +633,7 @@ import {
 import { useAnnotationReviewStore, type ReviewReport } from './annotationReviewStore'
 import { PAGE_SIZE, baseFilters, defaultFilters, onlyChange, useConcordanceStore, withoutOnly } from './concordanceStore'
 import OnlyBar from './OnlyBar.vue'
+import { useSavedFilterDialogs } from './useSavedFilterDialogs'
 import { proximityLabel, rankedLabel, unsortableLabel } from './filterChips'
 import { formatWhen, personName } from './provenance'
 import { useUserStore } from 'src/features/auth/userStore'
@@ -741,6 +744,17 @@ const comparisonUnavailable = computed(() => {
 })
 const { comparison, loading: comparisonLoading, error: comparisonError, load: loadComparison, ids: comparisonIds } =
   useAnnotationComparison(computed(() => (comparing.value && collectionId.value) || null), comparedA, comparedB, compareDimension)
+// Saving the current filters from the comparison: the new saved filter fills the empty subset, so the
+// current filters can then be changed and compared with it.
+const savedFilterDialogs = useSavedFilterDialogs()
+function saveForComparison () {
+  savedFilterDialogs.saveAs(id => {
+    if (!comparing.value) return
+    const spec = `saved:${id}`
+    if (!compareB.value) showCompare(compareA.value, spec, compareDimension.value)
+    else if (!compareA.value) showCompare(spec, compareB.value, compareDimension.value)
+  })
+}
 /** Opens the comparison: A the first subset that can be compared, B the selection or a saved filter. */
 function openCompare () {
   takeSelection()

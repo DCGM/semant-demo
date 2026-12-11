@@ -95,7 +95,9 @@ export function sameSubsetReason (a: SubsetSpec, b: SubsetSpec, ctx: SubsetConte
   const second = subsetFilters(b, ctx)
   if (!first || !second || JSON.stringify(first) !== JSON.stringify(second)) return null
   return `A and B select the same annotations: "${subsetLabel(a, ctx)}" has the same filters as "${subsetLabel(b, ctx)}". ` +
-    'Choose another subset to see what differs.'
+    (a === QUERY || b === QUERY
+      ? 'Change the current filters above, or choose another subset, to see what differs.'
+      : 'Choose another subset to see what differs.')
 }
 
 /** A note when A and B count different statuses (e.g. the selection, every status, against the
