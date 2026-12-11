@@ -216,4 +216,22 @@ describe('the comparison in the statistics view', () => {
     expect(wrapper.find('[data-testid="compare-choose"]').exists()).toBe(true)
     wrapper.unmount()
   })
+
+  it('compares a subset with itself and lets either subset be cleared', async () => {
+    const store = useConcordanceStore()
+    const { wrapper, router } = await mountPage('?view=statistics&compare=tag&a=query&b=query')
+    await store.setFilters({ text: 'Karel' })
+    await flushPromises()
+    expect(compareReads().at(-1)!.body).toMatchObject({ a: { q: 'Karel' }, b: { q: 'Karel' } })
+
+    await wrapper.findAll('.compare__subset')[0]!.get('.q-field__focusable-action').trigger('click') // clear A
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: '', b: 'query' })
+    expect(wrapper.get('[data-testid="compare-choose"]').text()).toContain('Choose subset A')
+    await wrapper.get('[data-testid="compare-swap"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: 'query' })
+    expect(wrapper.get('[data-testid="compare-choose"]').text()).toContain('Choose subset B')
+    wrapper.unmount()
+  })
 })

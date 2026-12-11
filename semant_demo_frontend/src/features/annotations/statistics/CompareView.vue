@@ -8,9 +8,9 @@
     <div class="compare__controls">
       <q-select
         :model-value="a" :options="choices" option-value="value" option-label="label" emit-value map-options
-        :option-disable="(c: SubsetChoice) => !!c.disabled || c.value === b"
+        :option-disable="(c: SubsetChoice) => !!c.disabled" clearable
         dense outlined options-dense label="Subset A" class="compare__subset" data-testid="compare-a"
-        @update:model-value="(v: string) => emit('subsets', v, b)"
+        @update:model-value="(v: SubsetSpec | null) => emit('subsets', v, b)"
       >
         <template #option="scope">
           <q-item v-bind="scope.itemProps">
@@ -22,16 +22,16 @@
         </template>
       </q-select>
       <q-btn
-        flat round dense icon="swap_horiz" color="primary" aria-label="Swap A and B" :disable="!b"
-        data-testid="compare-swap" @click="emit('subsets', b!, a)"
+        flat round dense icon="swap_horiz" color="primary" aria-label="Swap A and B" :disable="!a && !b"
+        data-testid="compare-swap" @click="emit('subsets', b, a)"
       >
         <q-tooltip>Swap A and B</q-tooltip>
       </q-btn>
       <q-select
         :model-value="b" :options="choices" option-value="value" option-label="label" emit-value map-options
-        :option-disable="(c: SubsetChoice) => !!c.disabled || c.value === a"
+        :option-disable="(c: SubsetChoice) => !!c.disabled" clearable
         dense outlined options-dense label="Subset B" class="compare__subset" data-testid="compare-b"
-        @update:model-value="(v: string) => emit('subsets', a, v)"
+        @update:model-value="(v: SubsetSpec | null) => emit('subsets', a, v)"
       >
         <template #option="scope">
           <q-item v-bind="scope.itemProps">
@@ -49,9 +49,9 @@
       />
     </div>
 
-    <p v-if="!b" class="compare__state text-grey-8" data-testid="compare-choose">
-      Choose subset B: the selected annotations or a saved filter. Save the current filters to compare them with
-      other filters later.
+    <p v-if="!a || !b" class="compare__state text-grey-8" data-testid="compare-choose">
+      Choose subset {{ a ? 'B' : b ? 'A' : 'A and B' }}: the current filters, the selected annotations or a saved filter.
+      Save the current filters to compare them with other filters later.
     </p>
     <p v-else-if="unavailable" class="compare__state text-grey-8" data-testid="compare-unavailable">
       {{ unavailable }}
@@ -151,7 +151,7 @@ import { formatCount, formatShare } from './statistics'
 
 const props = defineProps<{
   choices: SubsetChoice[]
-  a: SubsetSpec
+  a: SubsetSpec | null
   b: SubsetSpec | null
   dimension: CrosstabDimension
   comparison: AnnotationComparison | null
@@ -164,7 +164,7 @@ const props = defineProps<{
   attributes: Attribute[]
 }>()
 const emit = defineEmits<{
-  subsets: [a: SubsetSpec, b: SubsetSpec | null]
+  subsets: [a: SubsetSpec | null, b: SubsetSpec | null]
   dimension: [dimension: CrosstabDimension]
   drill: [part: ComparisonPart, line: ComparisonLine | null]
   retry: []

@@ -131,7 +131,7 @@
         icon="compare_arrows"
         label="Compare subsets"
         data-testid="statistics-compare-open"
-        @click="showCompare(compareA, compareB, compareDimension)"
+        @click="showCompare(compareA, compareB ?? (compareA && defaultOther(compareA, subsetContext)), compareDimension)"
       >
         <q-tooltip>Compare two subsets: the current filters, the selection or saved filters, with their overlap</q-tooltip>
       </q-btn>
@@ -664,16 +664,18 @@ const subsetContext = computed<SubsetContext>(() => ({
   filters: store.filters, selectedIds: [...selection.ids], saved: savedFilters.items
 }))
 const subsetChoiceList = computed(() => subsetChoices(subsetContext.value))
-const compareA = computed<SubsetSpec>(() => (isSubset(route.query.a, subsetContext.value) ? route.query.a : QUERY))
-const compareB = computed<SubsetSpec | null>(() => {
-  const b = route.query.b
-  return isSubset(b, subsetContext.value) && b !== compareA.value ? b : null
+// A defaults to the current filters; `a=` (empty) is a cleared A. Both may name the same subset.
+const compareA = computed<SubsetSpec | null>(() => {
+  const a = route.query.a
+  if (a === '') return null
+  return isSubset(a, subsetContext.value) ? a : QUERY
 })
+const compareB = computed<SubsetSpec | null>(() => (isSubset(route.query.b, subsetContext.value) ? route.query.b : null))
 const compareDimension = computed<CrosstabDimension>(() => {
   const d = route.query.compare
   return isCrosstabDimension(d, attributesStore.attributes) ? d : 'tag'
 })
-const comparedA = computed(() => (comparing.value ? subsetFilters(compareA.value, subsetContext.value) : null))
+const comparedA = computed(() => (comparing.value && compareA.value ? subsetFilters(compareA.value, subsetContext.value) : null))
 const comparedB = computed(() => (comparing.value && compareB.value ? subsetFilters(compareB.value, subsetContext.value) : null))
 /** A chosen subset that cannot be compared now: the current filters rank, or the selection is empty. */
 const comparisonUnavailable = computed(() => {
@@ -685,9 +687,8 @@ const comparisonUnavailable = computed(() => {
 })
 const { comparison, loading: comparisonLoading, error: comparisonError, load: loadComparison, ids: comparisonIds } =
   useAnnotationComparison(computed(() => (comparing.value && collectionId.value) || null), comparedA, comparedB, compareDimension)
-function showCompare (a: SubsetSpec, b: SubsetSpec | null, dimension: CrosstabDimension) {
-  const other = b ?? defaultOther(a, subsetContext.value)
-  void router.push({ query: { view: 'statistics', compare: dimension, a, ...(other ? { b: other } : {}) } })
+function showCompare (a: SubsetSpec | null, b: SubsetSpec | null, dimension: CrosstabDimension) {
+  void router.push({ query: { view: 'statistics', compare: dimension, a: a ?? '', ...(b ? { b } : {}) } })
 }
 /** Lists exactly the annotations of one part of the comparison (and value): their ids, then the list
  * restricted to them (the *Only* filter); the selection is left as it is. */
