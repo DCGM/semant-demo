@@ -49,12 +49,22 @@ The application offers these top-level functionalities:
 Public documents can be searched, read and discussed with the AI without an account.
 Collections, annotations and the collection-scoped AI functions require signing in.
 
-# Research result and its novelty
+# Goals and design
 
 Quezio was designed and implemented by the project's team as a standalone system. It connects
 search by meaning over a large corpus of historical Czech texts, close reading, systematic
 annotation and AI assistance in one workspace, in which every finding stays traceable to its
 source.
+
+It serves the goals of the semANT project. Word-based and semantic retrieval, combined with
+bibliographic evidence, should let researchers find both known material and less obvious sources
+at corpus scale. AI should assist throughout the research, from orientation in long texts and
+large sets of documents to questions answered from the sources. Researchers, together with their
+collaborators, should be able to define phenomena of interest, collect and review their
+occurrences and compare them systematically. None of this should require programming or
+machine-learning expertise. Finally, Quezio is where the project studies how AI functions help
+researchers in their actual work: which of them are useful, and where they fail or mislead. These
+findings guide both the application and further research on the methods.
 
 Its AI chats answer only from a scope fixed by the server (the results of a search, a document,
 a collection or the public corpus): a planning call chooses what to read within that scope, and
