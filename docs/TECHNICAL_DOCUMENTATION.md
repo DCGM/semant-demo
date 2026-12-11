@@ -227,6 +227,12 @@ the corresponding REST endpoint as an anonymous user:
 Quezio makes no model call for MCP requests; the client's own model works with the returned
 text.
 
+The read-only endpoint is a first step. The project's direction is that outside AI agents work
+with the researcher's data directly, not only read it: with the researcher's permission, an agent
+connected to Quezio would create and organize collections, tag passages and propose or review
+annotations, through the same services and access rules as the application itself. As with the
+AI annotation suggestions today, the researcher would keep the final decision over every change.
+
 # AI services and models
 
 Every language model call of the backend goes through one LLM gateway. The server defines which
@@ -409,7 +415,7 @@ contract (`CONTRIBUTING.md`) states which tests a change needs.
    2026, pp. 452–468. <https://doi.org/10.1007/978-3-032-36033-5_27>
 2. M. Kostelník, K. Beneš, M. Hradiš. TextBite: A Historical Czech Document Dataset for Logical
    Page Segmentation. In: Document Analysis and Recognition – ICDAR 2025 Workshops, Springer,
-   2025, pp. 124–140. <https://arxiv.org/abs/2503.16664>
+   2025, pp. 124–140. <https://doi.org/10.1007/978-3-032-09368-4_8>
 3. O. Kodym, M. Hradiš. Page Layout Analysis System for Unconstrained Historic Documents. In:
    Document Analysis and Recognition – ICDAR 2021, Springer, 2021.
 4. M. Kišš, K. Beneš, M. Hradiš. AT-ST: Self-Training Adaptation Strategy for OCR in Domains with
