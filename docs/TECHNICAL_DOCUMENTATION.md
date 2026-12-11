@@ -51,62 +51,22 @@ Collections, annotations and the collection-scoped AI functions require signing 
 
 # Research result and its novelty
 
-Quezio was designed and implemented by the project's team as a standalone system with its own
-data model, services and stores. Its aim is to make a large corpus of digitised historical Czech
-texts explorable by meaning for researchers without technical knowledge, and to connect
-corpus-scale discovery, close reading, systematic annotation and AI assistance in one workspace
-in which every finding stays traceable to its source. It is also the environment in which the
-project evaluates its retrieval, topic localization and AI assistance methods with real users.
+Quezio was designed and implemented by the project's team as a standalone system. It connects
+search by meaning over a large corpus of historical Czech texts, close reading, systematic
+annotation and AI assistance in one workspace, in which every finding stays traceable to its
+source.
 
-Every AI chat in the application, whether about the results of a search, a document, a
-collection, an annotation or the whole public corpus, answers only from that scope. The server
-checks the scope first; a single planning call then decides which searches to run or which parts
-of documents to read, always within it. The retrieved passages are extended with their
-neighbours and fitted into an evidence budget, and each citation in the answer is mapped back to
-the exact passage it came from. Neither the model nor the client can widen the scope, and the
-answer states how much of the scope it used. A general language model thus becomes a tool whose
-statements the researcher can check.
+Its AI chats answer only from a scope fixed by the server (the results of a search, a document,
+a collection or the public corpus): a planning call chooses what to read within that scope, and
+every citation is mapped back to its exact passage. AI annotation suggestions find occurrences of
+a researcher-defined topic as exact text spans without training data, using models from the
+project's CzechTopic research [1]; the researcher reviews every proposal. The reader aligns the
+OCR text with the page scan line by line; the segmentation of historical pages into units of
+text is studied in the project's TextBite research [2].
 
-The search behind it is hybrid retrieval over 8.3 million passages of historical text. The
-result list, its charts, its filters and the chat about the results always describe the same
-ranked set of passages, so a number in a chart and a statement in the chat refer to what the
-researcher sees. The retrieval was evaluated with a reproducible benchmark: a frozen dataset of
-corpus passages with information needs phrased in Czech, English and German.
-
-Annotation builds on the project's research on topic localization. A researcher defines a
-phenomenon as a tag with a name, a definition and examples, and the application proposes its
-occurrences in the collection's documents as exact text spans, without any training data. The
-proposals come from cross-encoder models developed in the CzechTopic research [1], a
-human-annotated benchmark of topic localization in historical Czech texts, which showed that
-lightweight distilled BERT-style models remain competitive with large language models. The
-models run in the separate service Topicer, and new models are compared on the CzechTopic test
-set before they are deployed. For large documents, an optimized mode first selects the passages
-relevant to the tag by hybrid search on its description. The researcher reviews every proposal.
-
-The annotation workspace then lets the researcher compare all occurrences of a phenomenon in a
-keyword-in-context view, rank them by semantic similarity (each annotation has its own
-contextual embedding) and compute statistics over exactly the annotations shown, while each
-occurrence stays linked to its passage and page scan.
-
-The reader shows the OCR text beside the page scan and aligns them line by line, so the wording
-of any passage, citation or annotation can be checked against the original page. Passages and
-this alignment are derived from the page layout of the OCR output; the segmentation of
-historical Czech pages (newspapers, dictionaries, handwritten records) into logical units of
-text is the subject of the project's TextBite research [2]. Finally, a read-only Model Context
-Protocol endpoint gives a researcher's own AI assistant the same retrieval over the public
-corpus.
-
-The backend and the offline data processing are written in Python. This covers the scoped
-retrieval of the AI chats with its planning, evidence assembly and citation mapping; the hybrid
-search and aggregation over the Weaviate store; the annotation model (spans with character
-offsets, revisions, provenance and contextual embeddings) and its query engine; the integration
-with Topicer, including the selection of passages for the optimized mode; the MCP server; and the
-maintenance commands that build the corpus, embed and classify passages and derive the
-line-level page layout and passage anchors from OCR PAGE XML. The browser application is
-written in TypeScript: the reader that aligns text and scan, the keyword-in-context annotation
-workspace with span editing and review, the streamed chat panels that turn citations into links
-to passages, and the charts of the search results. Its typed API client is generated from the
-backend's OpenAPI schema.
+The backend and the offline data processing (scoped retrieval and citation mapping, hybrid
+search, the annotation model, building the corpus from OCR PAGE XML) are written in Python; the
+browser application (the reader, the annotation workspace, the chat panels) in TypeScript.
 
 # Availability
 
