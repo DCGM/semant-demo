@@ -1,11 +1,3 @@
-# Quezio: technical documentation
-
-This is the body of the project's technical documentation of the software Quezio (semANT
-2026), written to be imported into the official document template (title page, project
-identification and the Czech summary are in the template) and submitted as PDF. It describes the
-software as released in v0.3.0. The detailed, maintained contracts are the guides in `docs/`;
-this document summarizes them for a reader who does not work on the code.
-
 # Usage overview
 
 Quezio is a web application for semantic exploration of digitised Czech cultural-heritage texts.
