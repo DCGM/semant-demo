@@ -1,15 +1,16 @@
-# semANT — Demo Application
+# Quezio — semANT demo application
 
-**Quezio** (working name: semANT demo) is a web application for semantic exploration of digitised
-Czech cultural-heritage texts. Researchers search a large corpus of library documents by meaning
-and by words, read the passages with their page scans, collect and annotate them, and ask AI
-models about them with citations back to the source text.
+**Quezio** (working name: semANT demo) is a web application for researching digitised Czech
+cultural-heritage texts. Historians, literary scholars and librarians use it to find relevant
+passages in a large library corpus, by meaning as well as by exact words, even when historical
+spelling, terminology or OCR errors defeat keyword search. They read each passage beside its page
+scan, gather and annotate what they find in collections they can share, and ask AI models about
+it, following each answer back to the passages it cites.
 
-> **Project ID:** DH23P03OVV060 (NAKI III programme)
-> **Consortium:** Brno University of Technology · Moravian Library · Masaryk University
-
-What the project aims for, and for whom: [VISION.md](docs/VISION.md). How the application's
-current concepts and research workflows fit together: [CONCEPTS.md](docs/CONCEPTS.md).
+A public instance runs at <https://demo.semant.cz/>. Quezio is the main user-facing outcome of
+the [semANT](https://semant.cz/) research project (see [Funding](#funding)). Why the project
+exists and whom it serves: [VISION.md](docs/VISION.md). How the application's concepts and
+research workflows fit together: [CONCEPTS.md](docs/CONCEPTS.md).
 
 ## What it offers
 
@@ -71,6 +72,14 @@ Librarians, researchers and annotators can report problems or suggest improvemen
 technical knowledge: begin the GitHub issue title with `[User draft]` and see the
 [user-feedback issue guide](docs/USER_FEEDBACK_ISSUES.md) for what helps developers understand a
 request.
+
+## Funding
+
+Quezio is an output of the project semANT – Sémantický průzkumník textového kulturního dědictví
+(Semantic Explorer of Textual Cultural Heritage; ID: DH23P03OVV060), funded by the Ministry of
+Culture of the Czech Republic from the research programme NAKI III. The project consortium is
+Brno University of Technology (coordinator), the Moravian Library in Brno and Masaryk University.
+More info at <https://semant.cz/>.
 
 ## License
 
