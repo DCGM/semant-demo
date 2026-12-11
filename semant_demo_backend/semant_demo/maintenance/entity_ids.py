@@ -64,7 +64,7 @@ from semant_demo.maintenance.chunk_year import _gather, _now, _progress, _retryi
 from semant_demo.maintenance.entity_schema import property_differences
 
 CONCURRENCY = 8
-"""Documents rebuilt in parallel, and lists of one document written in parallel."""
+"""Documents rebuilt in parallel, and lists written in parallel (of all those documents together)."""
 DOCUMENT_PAGE = 100
 """Documents between two updates of the report."""
 SCAN_PAGE = 1000
@@ -117,16 +117,18 @@ async def open_stores(client: WeaviateAsyncClient, names: CollectionNames) -> St
     return stores
 
 
-async def _write(client: WeaviateAsyncClient, collection: str, lists: dict[UUID, tuple[str, ...]]) -> str | None:
+async def _write(client: WeaviateAsyncClient, collection: str, lists: dict[UUID, tuple[str, ...]],
+                 writes: asyncio.Semaphore) -> str | None:
     """Store the lists and read them back; why some are not stored, None when all are."""
     errors: list[str] = []
 
     async def write(object_id: UUID) -> None:
         try:
-            await _retrying(lambda: store.write_listed(client, collection, object_id, lists[object_id]))
+            async with writes:
+                await _retrying(lambda: store.write_listed(client, collection, object_id, lists[object_id]))
         except Exception as e:  # may have been written all the same; the read below tells
             errors.append(f"{type(e).__name__}: {e}")
-    await _gather(list(lists), CONCURRENCY, write)
+    await asyncio.gather(*(write(i) for i in lists))
     stored = await _retrying(lambda: store.read_listed(client, collection, list(lists)))
     wrong = [i for i in lists if stored.get(i) != lists[i]]
     if not wrong:
@@ -135,7 +137,8 @@ async def _write(client: WeaviateAsyncClient, collection: str, lists: dict[UUID,
         f" ({errors[0]})" if errors else "")
 
 
-async def _rebuild_document(client: WeaviateAsyncClient, stores: Stores, document_id: UUID, write: bool) -> Outcome:
+async def _rebuild_document(client: WeaviateAsyncClient, stores: Stores, document_id: UUID, write: bool,
+                            writes: asyncio.Semaphore) -> Outcome:
     own = await _retrying(lambda: store.read_listed(client, stores.documents, [document_id]))
     if document_id not in own:
         return Outcome(document_id, MISSING)
@@ -152,8 +155,8 @@ async def _rebuild_document(client: WeaviateAsyncClient, stores: Stores, documen
         return Outcome(document_id, CONSISTENT)
     status, reason = DIFFERS, None
     if write:
-        reasons = [await _write(client, stores.chunks, of_chunks) if of_chunks else None,
-                   await _write(client, stores.documents, of_document) if of_document else None]
+        reasons = [await _write(client, stores.chunks, of_chunks, writes) if of_chunks else None,
+                   await _write(client, stores.documents, of_document, writes) if of_document else None]
         reason = "; ".join(filter(None, reasons)) or None
         status = FAILED if reason else WRITTEN
     return Outcome(document_id, status, bool(of_document), len(of_chunks), reason)
@@ -166,9 +169,11 @@ async def rebuild(client: WeaviateAsyncClient, stores: Stores, document_ids: Seq
 
     Never raises for a document: a failure is its ``failed`` outcome. An import is complete only
     when every outcome is ``complete``."""
+    writes = asyncio.Semaphore(concurrency)
+
     async def one(document_id: UUID) -> Outcome:
         try:
-            return await _rebuild_document(client, stores, document_id, write)
+            return await _rebuild_document(client, stores, document_id, write, writes)
         except Exception as e:  # some lists may have been written; a rerun continues
             return Outcome(document_id, FAILED, reason=f"{type(e).__name__}: {e}")
     return await _gather(list(dict.fromkeys(document_ids)), concurrency, one)
@@ -250,7 +255,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--confirm-endpoint", metavar="HOST:PORT", help="with --write: the configured Weaviate endpoint")
     p.add_argument("--document-ids", type=Path, metavar="FILE", help="only these documents (one UUID per line)")
     p.add_argument("--concurrency", type=int, default=CONCURRENCY,
-                   help=f"documents in parallel (default {CONCURRENCY})")
+                   help=f"documents, and list writes, in parallel (default {CONCURRENCY})")
     return p
 
 

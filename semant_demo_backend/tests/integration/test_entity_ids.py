@@ -256,6 +256,23 @@ async def test_a_failed_document_is_named_and_a_rerun_repairs_it(store, collecti
     assert await stored_lists(store, collection_names) == as_lists(IMPORTED)
 
 
+@pytest.mark.parametrize("concurrency, most", [(1, 1), (2, 2)])
+async def test_the_concurrency_bounds_the_writes_of_all_documents(store, collection_names, monkeypatch, concurrency,
+                                                                  most):
+    real, running, seen = lists.write_listed, 0, []
+
+    async def counted(*args):
+        nonlocal running
+        running += 1
+        seen.append(running)
+        await real(*args)
+        running -= 1
+    monkeypatch.setattr(lists, "write_listed", counted)
+    await entity_ids.rebuild(store, await entity_ids.open_stores(store, collection_names), [LEDGER, LETTER],
+                             write=True, concurrency=concurrency)
+    assert (len(seen), max(seen)) == (5, most)
+
+
 async def test_native_filters_select_by_identity_not_by_name(store, collection_names):
     names = collection_names
     await rebuild(store, names, LEDGER, LETTER)
