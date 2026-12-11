@@ -232,6 +232,13 @@ annotations everywhere. Filters combine with AND, values of one filter with OR.
   Annotations without current positions never match and never prove absence, and the page says
   how many there were. Work is bounded (positions of at most 10,000 annotations per side, at most
   5,000,000 comparisons); more is refused, never truncated.
+- **Fixed annotations** (`annotation_ids`, at most 5,000, #821): only these annotations, combined
+  with the other filters. Request bodies only; `POST annotations/query` is the list with a body
+  for such a query (the GET list's `annotation_id` takes at most 200). The workspace's *Only*
+  filter uses it: *Show only selected* (following the selection) and a part of a subset comparison
+  (fixed when listed) list exactly those annotations, every status. The filters before stay the
+  user's query (`only.previous`): removing *Only* restores them, and a saved filter and the
+  comparison's *Current filters* are still them. It is never saved as a live filter.
 
 **Limits are refusals, never truncation.** One Weaviate query reads at most 10,000 rows (its
 query window). Document order pages through more than that overall, document by document, but a
@@ -301,6 +308,23 @@ columns transposes the current answer without a read; counts changed by a review
 boundary edit or assignment are read again. A cell, line or total lists exactly its annotations
 where the list's filters can express them; otherwise it is not a link.
 
+**Subset comparison** (#821) compares two subsets of the collection's annotations
+(`?view=statistics&compare=<d>&a=<subset>&b=<subset>`, keeping the statistics' `dimension` and
+`by` to return to): each the current filters, the selection's ids as taken when it was chosen (a
+changed selection is named, and compared only when asked) or a saved live filter; ranked ones are
+refused. The same subset, or two with the same filters, is not compared; a deleted saved filter
+named by a link is named, not replaced. `POST annotations/compare`
+counts A, B and their overlap exactly and never assumes them disjoint: each subset becomes one
+self-contained query (its proximity matches and the documents its document filters select folded
+in), nested into the other's as a Weaviate AND (`AnnotationQuery.also`); one without the other is
+a NOT (`also_not`), so the overlap needs no id lists and has no size limit. A dimension is counted
+in A, B and both with the facet aggregations (an attribute over the attribute statistics'
+population); only-A and only-B are the differences. Shares are of each subset's own total, named
+on screen. Every count lists exactly its annotations: `annotations/compare/ids` resolves a part
+(and value) to at most 5,000 ids (a larger count is not a link), and the list shows them with the
+*Only* filter, named by the subsets, with a way back to the comparison; the selection is left as
+it is.
+
 ### Selection, review and undo
 
 - **Selection** (#459) is a fixed set of annotation ids, never a live query: *Select all
@@ -328,7 +352,8 @@ opening evaluates it again. Owner and shared users list, open and create them; t
 the owner rename, replace and delete (403 otherwise). Every request checks the collection first,
 so revoked sharing denies them at once. A stored query that no longer validates is listed as
 unreadable instead of failing the list; references to deleted tags, attributes or documents
-simply match nothing, and the workspace warns. Fixed selections are #825.
+simply match nothing, and the workspace warns. Fixed selections are #825; a query restricted to
+fixed annotations (`annotation_ids`) is refused as a live filter.
 
 ## Collection attributes
 

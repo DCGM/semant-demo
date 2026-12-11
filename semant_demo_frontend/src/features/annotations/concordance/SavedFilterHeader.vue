@@ -21,7 +21,7 @@
           :disable="!shown.canEdit || !saved.savable || busy" data-testid="saved-filter-save"
           @click="save"
         >
-          <q-tooltip v-if="!saved.savable">Find similar ranks by one annotation and cannot be saved; go back to the previous view first</q-tooltip>
+          <q-tooltip v-if="!saved.savable">{{ saved.unsavableReason }}</q-tooltip>
           <q-tooltip v-else-if="!shown.canEdit">Only its creator and the collection owner can save it; save it as a new one instead</q-tooltip>
           <q-tooltip v-else>Save the current filters, order and columns into “{{ shown.name }}” for everyone</q-tooltip>
         </q-btn>

@@ -275,6 +275,13 @@ class AnnotationQuery(BaseModel):
     shown, as for ``attribute_unassigned``)."""
     near_ids: list[UUID] | None = None
     """Proximity (#333): only these annotations (those the proximity filter matched)."""
+    in_documents: list[UUID] | None = None
+    """Only annotations of these documents: the document restriction a query nested in ``also`` or
+    ``also_not`` carries itself (#821)."""
+    also: list["AnnotationQuery"] = []
+    """Only annotations matching each of these queries too: the overlap of two subsets (#821)."""
+    also_not: list["AnnotationQuery"] = []
+    """Only annotations matching none of these queries: one subset without the other (#821)."""
 
 
 class VectorRanking(BaseModel):
@@ -622,6 +629,10 @@ class AnnotationFilters(BaseModel):
     """Only annotations without an accepted value of these attributes."""
     near: NearFilter | None = None
     """Only annotations with (or without) a neighbor annotation in a relation (#333)."""
+    annotation_ids: list[UUID] | None = Field(default=None, max_length=MAX_RESOLVED_IDS)
+    """Only these annotations (#821): a fixed set, such as a snapshot of the workspace selection or a part
+    of a subset comparison, combined with the other filters. The list's GET form has ``annotation_id``
+    instead (at most 200); ``POST annotations/query`` takes this one."""
 
 
 class AnnotationIdsRequest(AnnotationFilters):
@@ -630,6 +641,19 @@ class AnnotationIdsRequest(AnnotationFilters):
     within: list[UUID] | None = Field(default=None, max_length=MAX_RESOLVED_IDS)
     ranking: AnnotationRanking = Field(default_factory=AnnotationRanking)
     """A ranked mode resolves exactly its top ``k`` ids (#664), never every filter match."""
+
+
+class AnnotationListRequest(AnnotationFilters):
+    """One page of the annotation query as concordance rows, as a request body (#821): the GET list's
+    parameters, for a query whose ``annotation_ids`` are too many for a URL (the workspace's
+    *Only these annotations* filter)."""
+    ranking: AnnotationRanking = Field(default_factory=AnnotationRanking)
+    sort: AnnotationSort | None = None
+    """Lexical mode: the row order, default ``document``; ranked modes are in relevance order and take none."""
+    descending: bool = False
+    sort_attribute: UUID | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+    offset: int = Field(default=0, ge=0)
 
 
 class AnnotationIds(BaseModel):
@@ -787,6 +811,88 @@ class AnnotationCrosstab(BaseModel):
     """The attributes among the axes: the population is the query's confirmed annotations of tags they
     apply to (empty: the query's own annotations)."""
     cells: list[list[int | None]]
+
+
+class AnnotationComparisonRequest(BaseModel):
+    """Two subsets of one collection's annotations to compare (#821), each a lexical annotation query:
+    filters, or a fixed set (``annotation_ids``, e.g. a snapshot of the workspace selection, with every
+    status in ``types``). ``facets``: the dimensions to compare them by, named as the facets of #667."""
+    model_config = ConfigDict(extra="forbid")
+
+    a: AnnotationFilters
+    b: AnnotationFilters
+    facets: list[str] = Field(default=[], max_length=MAX_FACETS)
+
+    @field_validator("facets")
+    @classmethod
+    def _known(cls, facets: list[str]) -> list[str]:
+        return list(dict.fromkeys(_known_facet(f) for f in facets))
+
+
+class PartCounts(BaseModel):
+    """Annotations of subset ``a``, of subset ``b`` and of ``both`` (in each); ``a - both`` are only in
+    ``a``, ``b - both`` only in ``b``."""
+    a: int
+    b: int
+    both: int
+
+
+class ComparisonValue(BaseModel):
+    value: str
+    """The tag, status, document, year, library, language or attribute value id."""
+    counts: PartCounts
+
+
+class ComparisonFacet(BaseModel):
+    """One dimension of a comparison (#821), counted in each subset and in their overlap."""
+    facet: str
+    total: PartCounts
+    """The annotations each part counts: the subset's (an attribute's: of them, the confirmed annotations of
+    tags the attribute applies to, as its accepted values count, #819); the denominator of each share."""
+    values: list[ComparisonValue]
+    """Values with annotations in either subset, most (``a`` + ``b`` - ``both``) first, then by value; an
+    attribute's every active value (also with none) in its definition order, retired ones with annotations.
+    An annotation with several values of a multi-valued attribute counts under each."""
+    missing: PartCounts
+    """Annotations of ``total`` without a value (no year, ...; an attribute's: *Not assigned*)."""
+    truncated: bool = False
+    """Document facet: values with fewer annotations are not listed (at most ``MAX_FACET_VALUES``)."""
+
+
+class AnnotationComparison(BaseModel):
+    """Two subsets compared (#821): how many annotations each holds and how many both, and each dimension
+    asked for, counted in each subset and in the overlap. Subsets may overlap; nothing assumes they are
+    disjoint. A dimension that cannot be counted (annotations in more than 10,000 documents) is left out."""
+    total: PartCounts
+    facets: list[ComparisonFacet]
+
+
+class ComparisonPart(str, Enum):
+    a = "a"
+    b = "b"
+    both = "both"
+    a_only = "a_only"
+    """In ``a``, not in ``b``."""
+    b_only = "b_only"
+
+
+class AnnotationComparisonIdsRequest(AnnotationComparisonRequest):
+    """The ids of the annotations of one ``part`` of a comparison (#821), of one ``value`` of ``facet`` when
+    given (``value`` absent: the Missing line), exactly those the comparison counted there."""
+    part: ComparisonPart
+    facet: str | None = None
+    value: str | None = None
+
+    @field_validator("facet")
+    @classmethod
+    def _known_one(cls, facet: str | None) -> str | None:
+        return _known_facet(facet) if facet is not None else None
+
+    @model_validator(mode="after")
+    def _value_of_facet(self) -> "AnnotationComparisonIdsRequest":
+        if self.value is not None and self.facet is None:
+            raise ValueError("value needs a facet")
+        return self
 
 
 class ReviewAction(str, Enum):

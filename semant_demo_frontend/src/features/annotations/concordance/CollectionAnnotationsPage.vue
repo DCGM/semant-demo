@@ -43,6 +43,12 @@
       @back="store.returnFromSimilar"
     />
 
+    <OnlyBar
+      :filters="store.filters"
+      @back="backToComparison"
+      @restore="store.setFilters(withoutOnly(store.filters))"
+    />
+
     <!-- In both views: the selection is the workspace's, and the view toggle below stays in place. -->
     <SelectionBar
       class="q-mb-xs"
@@ -65,6 +71,7 @@
       :assign-attribute="assignReportAttribute"
       @select-all="selectAllMatches"
       @clear="clearSelection"
+      @show-only="showOnlySelected"
       @deselect-hidden="store.deselectHidden"
       @reload-shown="store.loadShown"
       @review="(action, tagId) => reviewSelection(action, tagId)"
@@ -112,15 +119,28 @@
         </q-btn>
       </span>
       </template>
-      <span v-else-if="statisticsSummary" data-testid="statistics-summary">
+      <span v-else-if="statisticsSummary && !comparing" data-testid="statistics-summary">
         <strong data-testid="statistics-total">{{ formatCount(statisticsSummary.total) }}</strong>
         {{ statisticsSummary.total === 1 ? 'annotation' : 'annotations' }}{{ statisticsSummary.topK ? ` in the top ${statisticsSummary.k} by similarity` : '' }}
         in <strong data-testid="statistics-documents">{{ statisticsSummary.documents == null ? '—' : formatCount(statisticsSummary.documents) }}</strong>
         {{ statisticsSummary.documents == null ? 'source documents (not available for this query)' : statisticsSummary.documents === 1 ? 'source document' : 'source documents' }}
         <span class="text-grey-8">· {{ statisticsStatuses }} · shares {{ statisticsSummary.denominator }}</span>
       </span>
-      <q-spinner v-if="statisticsView && statisticsLoading" color="primary" size="1.2em" aria-label="Loading statistics" />
+      <q-spinner v-if="statisticsView && (comparing ? comparisonLoading : statisticsLoading)" color="primary" size="1.2em" aria-label="Loading statistics" />
       <q-space />
+      <q-btn
+        v-if="statisticsView && !comparing"
+        flat
+        dense
+        no-caps
+        color="primary"
+        icon="compare_arrows"
+        label="Compare subsets"
+        data-testid="statistics-compare-open"
+        @click="openCompare"
+      >
+        <q-tooltip>Compare two subsets: the current filters, the selection or saved filters, with their overlap</q-tooltip>
+      </q-btn>
       <q-btn
         v-if="!statisticsView"
         flat
@@ -137,8 +157,33 @@
       <PagerButtons v-if="store.total > PAGE_SIZE && !statisticsView" />
     </div>
 
+    <CompareView
+      v-if="statisticsView && comparing"
+      class="q-mt-md"
+      :choices="subsetChoiceList"
+      :a="compareA"
+      :b="compareB"
+      :dimension="compareDimension"
+      :comparison="comparison"
+      :error="comparisonError"
+      :unavailable="comparisonUnavailable"
+      :stale="comparisonLoading"
+      :tags="tags"
+      :documents="store.documents"
+      :attributes="attributesStore.attributes"
+      :selection-changed="selectionChanged"
+      :status-note="comparisonStatusNote"
+      @subsets="(a, b) => { takeSelection(); showCompare(a, b, compareDimension) }"
+      :can-save="savedFilters.savable"
+      @refresh-selection="takeSelection"
+      @save="saveForComparison"
+      @dimension="d => showCompare(compareA, compareB, d)"
+      @drill="drillFromComparison"
+      @retry="loadComparison"
+      @close="closeCompare"
+    />
     <AnnotationStatisticsPanel
-      v-if="statisticsView"
+      v-else-if="statisticsView"
       class="q-mt-md"
       :filters="store.filters"
       :statistics="statistics"
@@ -537,7 +582,7 @@ import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from '
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
-  RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type Attribute, type AttributeAssignResult
+  RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type ComparisonPart, type Attribute, type AttributeAssignResult
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, errorStatus } from 'src/shared/api'
 import { spanWriteWarning } from 'src/shared/writeOutcome'
@@ -554,10 +599,15 @@ import { useTagsStore } from 'src/features/annotations/tagsStore'
 import { MAX_SELECTION, useAnnotationSelectionStore } from 'src/features/annotations/annotationSelectionStore'
 import ConcordanceFilterChips from './ConcordanceFilterChips.vue'
 import AnnotationStatisticsPanel from '../statistics/AnnotationStatisticsPanel.vue'
+import CompareView from '../statistics/CompareView.vue'
+import {
+  QUERY, SELECTION, defaultOther, firstSubset, isSubsetSpec, partLabel, sameSubsetReason, subsetLabel, statusNote, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
+} from '../statistics/compare'
+import { useAnnotationComparison } from '../statistics/useAnnotationComparison'
 import AnnotationStatisticsSidebar from '../statistics/AnnotationStatisticsSidebar.vue'
 import { STATUS_LABELS, STATUS_ORDER, attributeFacetName, countedAttributeIds, formatCount, summaryOf } from '../statistics/statistics'
 import { useAnnotationStatistics } from '../statistics/useAnnotationStatistics'
-import { isCrosstabDimension, type CrosstabDimension } from '../statistics/crosstab'
+import { dimensionLabel, isCrosstabDimension, type CrosstabDimension } from '../statistics/crosstab'
 import { useAnnotationCrosstab } from '../statistics/useAnnotationCrosstab'
 import type { ConcordanceFilters } from './concordanceStore'
 import SimilarSourceBar from './SimilarSourceBar.vue'
@@ -581,7 +631,9 @@ import {
   rangeBetween, rangeText, sameRange, stepBoundary, type BoundaryHandle, type BoundaryRange, type BoundaryUnit
 } from './boundaryEdit'
 import { useAnnotationReviewStore, type ReviewReport } from './annotationReviewStore'
-import { PAGE_SIZE, defaultFilters, useConcordanceStore } from './concordanceStore'
+import { PAGE_SIZE, baseFilters, defaultFilters, onlyChange, useConcordanceStore, withoutOnly } from './concordanceStore'
+import OnlyBar from './OnlyBar.vue'
+import { useSavedFilterDialogs } from './useSavedFilterDialogs'
 import { proximityLabel, rankedLabel, unsortableLabel } from './filterChips'
 import { formatWhen, personName } from './provenance'
 import { useUserStore } from 'src/features/auth/userStore'
@@ -618,6 +670,123 @@ const collectionId = computed(() => typeof route.params.collectionId === 'string
 // distribution in full with `&dimension=`). ──
 const router = useRouter()
 const statisticsView = computed(() => route.query.view === 'statistics')
+// ── Subset comparison (#821): `?view=statistics&compare=<dimension>&a=<subset>&b=<subset>`, a subset
+// being `query` (the current filters), `selection` or `saved:<id>`. ──
+const comparing = computed(() => statisticsView.value && typeof route.query.compare === 'string')
+// The selection as compared: taken when it is chosen as a subset, so checking rows (in the list of a
+// part, say) does not change the comparison unseen; `selectionChanged` says when it differs.
+const comparedSelection = ref<string[] | null>(null)
+function takeSelection () {
+  comparedSelection.value = [...selection.ids]
+}
+// "Current filters" are the user's query: a part listed from the comparison does not change them.
+const subsetContext = computed<SubsetContext>(() => ({
+  filters: baseFilters(store.filters),
+  selectedIds: comparing.value && comparedSelection.value ? comparedSelection.value : [...selection.ids],
+  saved: savedFilters.items
+}))
+// A defaults to the current filters; `a=` (empty) is a cleared A. Both may name the same subset. A
+// saved filter named by the link is kept while the saved filters load, and named when it is gone.
+const compareA = computed<SubsetSpec | null>(() => {
+  const a = route.query.a
+  if (a === '') return null
+  return isSubsetSpec(a) ? a : QUERY
+})
+const compareB = computed<SubsetSpec | null>(() => (isSubsetSpec(route.query.b) ? route.query.b : null))
+/** The saved filters of this collection are not read yet: a saved subset cannot be told from a deleted one. */
+const savedFiltersPending = computed(() => savedFilters.collectionId !== collectionId.value || savedFilters.loading)
+const subsetChoiceList = computed(() => {
+  const choices = subsetChoices(subsetContext.value)
+  const named = [compareA.value, compareB.value].filter((s, i, all): s is SubsetSpec =>
+    !!s && all.indexOf(s) === i && !choices.some(c => c.value === s))
+  return [...choices, ...named.map(value => (savedFiltersPending.value
+    ? { value, label: 'Saved filter (loading…)', disabled: 'The saved filters are loading' }
+    : { value, label: 'Deleted saved filter', disabled: 'This saved filter no longer exists' }))]
+})
+const compareDimension = computed<CrosstabDimension>(() => {
+  const d = route.query.compare
+  return isCrosstabDimension(d, attributesStore.attributes) ? d : 'tag'
+})
+const comparedA = computed(() => (comparing.value && compareA.value ? subsetFilters(compareA.value, subsetContext.value) : null))
+/** How the selection changed since it was taken for the comparison; null when it did not or is not compared. */
+const selectionChanged = computed(() => {
+  const then = comparedSelection.value
+  if (!comparing.value || !then || (compareA.value !== SELECTION && compareB.value !== SELECTION)) return null
+  const now = [...selection.ids]
+  if (now.length === then.length && now.every(id => then.includes(id))) return null
+  return `The selection changed since it was compared: ${plural(then.length, 'annotation')} then, ${formatCount(now.length)} now.`
+})
+// Taken on opening; an empty one (nothing to compare) is taken again once there is a selection.
+watch([comparing, () => selection.size], ([on]) => {
+  if (on && !comparedSelection.value?.length) takeSelection()
+}, { immediate: true })
+/** A note when A and B count different statuses. */
+const comparisonStatusNote = computed(() => (compareA.value && compareB.value
+  ? statusNote(compareA.value, compareB.value, subsetContext.value)
+  : null))
+/** Why A and B have nothing to compare (the same subset or the same filters); null when they differ. */
+const sameSubsets = computed(() => (compareA.value && compareB.value
+  ? sameSubsetReason(compareA.value, compareB.value, subsetContext.value)
+  : null))
+const comparedB = computed(() => (comparing.value && compareB.value && !sameSubsets.value
+  ? subsetFilters(compareB.value, subsetContext.value)
+  : null))
+/** A chosen subset that cannot be compared now: the current filters rank, or the selection is empty;
+ * or A and B are the same. */
+const comparisonUnavailable = computed(() => {
+  if (sameSubsets.value) return sameSubsets.value
+  if (savedFiltersPending.value && [compareA.value, compareB.value].some(s => s?.startsWith('saved:'))) return 'Loading the saved filters…'
+  for (const [name, spec] of [['A', compareA.value], ['B', compareB.value]] as const) {
+    const reason = spec && subsetChoiceList.value.find(c => c.value === spec)?.disabled
+    if (reason) return `Subset ${name} cannot be compared now: ${reason}.`
+  }
+  return null
+})
+const { comparison, loading: comparisonLoading, error: comparisonError, load: loadComparison, ids: comparisonIds } =
+  useAnnotationComparison(computed(() => (comparing.value && collectionId.value) || null), comparedA, comparedB, compareDimension)
+// Saving the current filters from the comparison: the new saved filter fills the empty subset, so the
+// current filters can then be changed and compared with it.
+const savedFilterDialogs = useSavedFilterDialogs()
+function saveForComparison () {
+  savedFilterDialogs.saveAs(id => {
+    if (!comparing.value) return
+    const spec = `saved:${id}`
+    if (!compareB.value) showCompare(compareA.value, spec, compareDimension.value)
+    else if (!compareA.value) showCompare(spec, compareB.value, compareDimension.value)
+  })
+}
+/** Opens the comparison: A the first subset that can be compared, B the selection or a saved filter. */
+function openCompare () {
+  takeSelection()
+  const a = firstSubset(subsetContext.value)
+  showCompare(a, defaultOther(a, subsetContext.value), statisticsDimension.value ?? compareDimension.value)
+}
+function showCompare (a: SubsetSpec | null, b: SubsetSpec | null, dimension: CrosstabDimension) {
+  void router.push({ query: { view: 'statistics', compare: dimension, a: a ?? '', ...(b ? { b } : {}), ...statisticsPlace() } })
+}
+/** The distribution the statistics showed (`dimension`, `by`): kept through a comparison to return to it. */
+function statisticsPlace (): Record<string, string> {
+  const dimension = statisticsDimension.value
+  return dimension ? { dimension, ...(statisticsBy.value ? { by: statisticsBy.value } : {}) } : {}
+}
+/** Back from the comparison to the statistics as they were. */
+function closeCompare () {
+  void router.push({ query: { view: 'statistics', ...statisticsPlace() } })
+}
+/** Lists exactly the annotations of one part of the comparison (and value): their ids, then the list
+ * restricted to them (the *Only* filter); the selection is left as it is. */
+async function drillFromComparison (part: ComparisonPart, line: ComparisonLine | null) {
+  try {
+    const found = await comparisonIds(part, line ? line.value : undefined)
+    const names = { a: subsetLabel(compareA.value!, subsetContext.value), b: subsetLabel(compareB.value!, subsetContext.value) }
+    const label = partLabel(part, line, dimensionLabel(compareDimension.value, attributesStore.attributes), names)
+    const returnTo = Object.fromEntries(Object.entries(route.query).filter((e): e is [string, string] => typeof e[1] === 'string'))
+    void store.setFilters(onlyChange(found.ids, label, store.filters, { returnTo }))
+    void router.push({ query: {} })
+  } catch (e) {
+    $q.notify({ type: 'warning', message: e instanceof Error ? e.message : 'The annotations could not be listed.' })
+  }
+}
 const statisticsDimension = computed<CrosstabDimension | null>(() => {
   const d = route.query.dimension
   return isCrosstabDimension(d, attributesStore.attributes) ? d : null
@@ -629,7 +798,7 @@ const statisticsBy = computed<CrosstabDimension | null>(() => {
 })
 // Read only while the view is shown (and again on every return to it).
 const { statistics, loading: statisticsLoading, error: statisticsError, load: loadStatistics } = useAnnotationStatistics(
-  computed(() => (statisticsView.value && collectionId.value) || null), computed(() => store.filters),
+  computed(() => (statisticsView.value && !comparing.value && collectionId.value) || null), computed(() => store.filters),
   computed(() => countedAttributeIds(attributesStore.attributes)))
 const statisticsSummary = computed(() => (statistics.value ? summaryOf(statistics.value) : null))
 /** The statuses counted, named on the summary line with the denominator. */
@@ -643,6 +812,7 @@ function countsChanged () {
   statisticsRefresh.value++
   if (statisticsView.value) void loadStatistics()
   if (statisticsView.value && statisticsBy.value) void loadCrosstab()
+  if (comparing.value) void loadComparison()
 }
 function showView (view: 'list' | 'statistics') {
   void router.push({ query: view === 'statistics' ? { view } : {} })
@@ -652,7 +822,7 @@ function showDimension (dimension: CrosstabDimension | null, by: CrosstabDimensi
 }
 // A distribution broken down by a second dimension (#820): read only while shown.
 const { crosstab, loading: crosstabLoading, error: crosstabError, load: loadCrosstab } = useAnnotationCrosstab(
-  computed(() => (statisticsView.value && statisticsBy.value && collectionId.value) || null), computed(() => store.filters),
+  computed(() => (statisticsView.value && !comparing.value && statisticsBy.value && collectionId.value) || null), computed(() => store.filters),
   statisticsDimension, statisticsBy)
 /** On a narrow screen the sidebar covers the page: an action of its statistics (#680) closes it, so
  * its result (the narrowed list, the full view) is seen. Beside the page it stays open. */
@@ -672,6 +842,26 @@ function openFromSidebar (dimension: CrosstabDimension | null) {
 function openAttributeFromSidebar (attributeId: string) {
   openFromSidebar(attributeFacetName(attributeId))
 }
+/** Lists exactly the selected annotations (#821), whatever the other filters were; the chip removes it. */
+/** Back to the comparison a part was listed from, the filters as they were before it. */
+function backToComparison () {
+  const to = store.filters.only?.returnTo
+  if (!to) return
+  void store.setFilters(withoutOnly(store.filters))
+  void router.push({ query: to })
+}
+function showOnlySelected () {
+  void store.setFilters(onlyChange([...selection.ids], 'Selected', store.filters, { live: true }))
+}
+// Show only selected follows the selection: an unchecked row leaves the list, its count stays the bar's.
+watch(() => [...selection.ids].join(), () => {
+  const only = store.filters.only
+  if (!only?.live) return
+  const ids = [...selection.ids]
+  if (ids.length !== only.ids.length || ids.some((id, i) => id !== only.ids[i])) {
+    void store.setFilters({ only: { ...only, ids } })
+  }
+})
 /** Lists exactly a category's annotations: the query narrowed to it, then the list. */
 function drillFromStatistics (change: Partial<ConcordanceFilters>) {
   void store.setFilters(change)

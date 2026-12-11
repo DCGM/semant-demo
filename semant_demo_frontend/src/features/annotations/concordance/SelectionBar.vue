@@ -24,6 +24,19 @@
         dense
         no-caps
         color="primary"
+        icon="filter_list"
+        label="Show only selected"
+        data-testid="show-only-selected"
+        @click="emit('show-only')"
+      >
+        <q-tooltip>List exactly the selected annotations (any status), without the other filters</q-tooltip>
+      </q-btn>
+      <q-btn
+        v-if="selectedCount"
+        flat
+        dense
+        no-caps
+        color="primary"
         label="Clear selection"
         data-testid="clear-selection"
         @click="emit('clear')"
@@ -251,6 +264,8 @@ const emit = defineEmits<{
   review: [action: ReviewAction, tagId?: string]
   retry: []
   'show-changed': []
+  /** List exactly the selected annotations (#821). */
+  'show-only': []
   dismiss: []
   undo: []
   assign: []

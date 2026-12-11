@@ -345,7 +345,7 @@ def _query_filter(query: AnnotationQuery, document_ids: list[UUID] | None = None
     if document_ids is not None:
         conditions.append(Filter.by_property("documentId").contains_any(list(document_ids)))
     if query.ids is not None:
-        conditions.append(Filter.by_id().contains_any(list(query.ids)))
+        conditions.append(Filter.by_id().contains_any(list(query.ids) or [_NO_ID]))
     if query.attribute_values:
         # Values stay on a rejected or retagged annotation, but are accepted classifications only on approved ones.
         conditions.append(Filter.by_property("type").equal(SpanType.pos.value))
@@ -369,6 +369,11 @@ def _query_filter(query: AnnotationQuery, document_ids: list[UUID] | None = None
         conditions.append(
             Filter.not_(Filter.by_property("attributeValues").like(codec.attribute_pattern(attribute)))
             | Filter.by_property("type").not_equal(SpanType.pos.value))
+    if query.in_documents is not None:
+        conditions.append(Filter.by_property("documentId").contains_any(list(query.in_documents) or [_NO_ID]))
+    # Subset comparison (#821): the overlap of two queries, or one without the other.
+    conditions.extend(_query_filter(other) for other in query.also)
+    conditions.extend(Filter.not_(_query_filter(other)) for other in query.also_not)
     return Filter.all_of(conditions)
 
 
