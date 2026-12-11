@@ -167,7 +167,7 @@ The AI span suggestions are provided by the separate service Topicer
 
 # License
 
-TODO: the repository has no license file yet.
+BSD 3-Clause License
 
 # Software and hardware requirements overview
 
@@ -235,10 +235,6 @@ library, language) and on passage attributes (language, text type and other clas
 are shared by the results, the charts, the chats and the MCP tools, so all of them describe the
 same population; the applied search is part of the page address. Optional AI functions are
 titles and summaries of results and the AI Chat panel.
-
-Passage embeddings and attributes are computed offline by the data tools. A reproducible
-relevance benchmark (`docs/SEARCH_BENCHMARK.md`) compares embedding models and search settings
-on a frozen dataset with queries in Czech, English and German.
 
 # Document reader
 
