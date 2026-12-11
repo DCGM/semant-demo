@@ -76,8 +76,9 @@ describe('the table of a compared dimension', () => {
 
   it('names a listed part and its value', () => {
     const table = comparisonTable(facet, { tags: [], documents: [] }, [])
-    expect(partLabel(ComparisonPart.aOnly, table.lines[0]!, 'Year')).toBe('Only in A · Year: 1920')
-    expect(partLabel(ComparisonPart.b, null, 'Year')).toBe('Subset B')
+    const names = { a: 'Current filters', b: '1920s' }
+    expect(partLabel(ComparisonPart.aOnly, table.lines[0]!, 'Year', names)).toBe('In "Current filters", not "1920s" · Year: 1920')
+    expect(partLabel(ComparisonPart.b, null, 'Year', names)).toBe('In "1920s"')
     const attribute = { id: 'r', name: 'Role', cardinality: Cardinality.multi } as Attribute
     expect(isMultiValued('attribute:r', [attribute])).toBe(true)
   })
@@ -189,7 +190,7 @@ describe('the comparison in the statistics view', () => {
     const asked = requests.filter(r => r.path.endsWith('/annotations/compare/ids'))
     expect(asked.at(-1)!.body).toMatchObject({ part: 'both', facet: 'tag', value: 't1' })
     expect(router.currentRoute.value.query).toEqual({})
-    expect(store.filters.only).toMatchObject({ ids: ['a7'], label: 'In both · Tag: Unknown tag', live: false })
+    expect(store.filters.only).toMatchObject({ ids: ['a7'], label: 'In both "Current filters" and "Selected annotations" · Tag: Unknown tag', live: false })
     expect(store.filters.text).toBe('')
     const listed = requests.filter(r => r.path.endsWith('/annotations/query'))
     expect(listed.at(-1)!.body).toMatchObject({ annotation_ids: ['a7'], types: Object.values(SpanType), limit: 50 })
@@ -324,6 +325,18 @@ describe('the comparison in the statistics view', () => {
     await flushPromises()
     expect(router.currentRoute.value.query).toMatchObject({ a: 'selection', b: 'saved:s1' })
     expect(wrapper.get('[data-testid="compare-personal"]').text()).toContain('yours alone')
+    wrapper.unmount()
+  })
+
+  it('does not offer to list more annotations than can be listed at once, and says why', async () => {
+    comparison = { total: { a: 12000, b: 6000, both: 5500 }, facets: [{ facet: 'tag', total: { a: 12000, b: 6000, both: 5500 }, values: [{ value: 't1', counts: { a: 12000, b: 6000, both: 5500 } }], missing: { a: 0, b: 0, both: 0 }, truncated: false }] }
+    const { wrapper } = await mountPage('?view=statistics&compare=tag&a=query&b=selection')
+    useAnnotationSelectionStore().add([['a1', 1]])
+    await flushPromises()
+    const both = wrapper.get('[data-testid="compare-part-both"]')
+    expect(both.find('button').exists()).toBe(false)
+    expect(both.get('.compare__too-many').attributes('title')).toContain('list one value of the table instead')
+    expect(wrapper.get('[data-testid="compare-part-b_only"] button').text()).toBe('500')
     wrapper.unmount()
   })
 

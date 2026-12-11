@@ -190,9 +190,18 @@ export function isMultiValued (dimension: CrosstabDimension, attributes: Attribu
   return attributeOf(dimension, attributes)?.cardinality === Cardinality.multi
 }
 
-/** What the "Only" filter of a listed part is called: the part, then the value when one. */
-export function partLabel (part: ComparisonPart, line: ComparisonLine | null, dimensionLabel: string): string {
-  const name = PARTS.find(p => p.part === part)!.label
-  const subset = part === ComparisonPart.a || part === ComparisonPart.b ? `Subset ${name}` : name
+/** What the "Only" filter of a listed part is called: the part by its subsets' names (the list does not
+ * show which subset was A), then the value when one. */
+export function partLabel (part: ComparisonPart, line: ComparisonLine | null, dimensionLabel: string,
+  names: { a: string, b: string }): string {
+  const a = `"${names.a}"`
+  const b = `"${names.b}"`
+  const subset = {
+    [ComparisonPart.a]: `In ${a}`,
+    [ComparisonPart.b]: `In ${b}`,
+    [ComparisonPart.aOnly]: `In ${a}, not ${b}`,
+    [ComparisonPart.both]: `In both ${a} and ${b}`,
+    [ComparisonPart.bOnly]: `In ${b}, not ${a}`
+  }[part]
   return line ? `${subset} · ${dimensionLabel}: ${line.label}` : subset
 }

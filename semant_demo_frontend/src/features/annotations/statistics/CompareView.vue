@@ -165,6 +165,7 @@ import {
 } from './compare'
 import { crosstabChoices, dimensionLabel, type CrosstabDimension } from './crosstab'
 import { formatCount, formatShare } from './statistics'
+import { MAX_SELECTION } from '../annotationSelectionStore'
 
 const props = defineProps<{
   choices: SubsetChoice[]
@@ -234,14 +235,24 @@ const overlapText = computed(() => {
   return `Only in A ${formatCount(t.a - t.both)}, in both ${formatCount(t.both)}, only in B ${formatCount(t.b - t.both)}`
 })
 
-/** A count that lists its annotations; zero is plain text. */
+/** A count that lists its annotations; zero is plain text, and so is a count above what can be listed
+ * at once, with the reason as its title. */
 const CountLink = defineComponent({
   props: { count: { type: Number, required: true }, title: { type: String, required: true }, disabled: Boolean },
   emits: ['drill'],
   setup (p, { emit: e }) {
-    return () => (p.count > 0 && !p.disabled
-      ? h('button', { type: 'button', class: 'compare__link', title: p.title, onClick: () => e('drill') }, formatCount(p.count))
-      : h('span', { class: p.count ? '' : 'text-grey-6' }, formatCount(p.count)))
+    return () => {
+      if (p.count > MAX_SELECTION) {
+        return h('span', {
+          class: 'compare__too-many',
+          title: `More than ${formatCount(MAX_SELECTION)} annotations cannot be listed at once: list one value of the table ` +
+            'instead, or narrow the subsets.'
+        }, formatCount(p.count))
+      }
+      return p.count > 0 && !p.disabled
+        ? h('button', { type: 'button', class: 'compare__link', title: p.title, onClick: () => e('drill') }, formatCount(p.count))
+        : h('span', { class: p.count ? '' : 'text-grey-6' }, formatCount(p.count))
+    }
   }
 })
 
@@ -300,6 +311,11 @@ const ShareBar = defineComponent({
   font-size: 0.85rem;
   margin: 4px 0 8px;
   max-width: 900px;
+}
+
+.compare__too-many {
+  cursor: help;
+  text-decoration: underline dotted;
 }
 
 .compare__notice {

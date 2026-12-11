@@ -601,7 +601,7 @@ import ConcordanceFilterChips from './ConcordanceFilterChips.vue'
 import AnnotationStatisticsPanel from '../statistics/AnnotationStatisticsPanel.vue'
 import CompareView from '../statistics/CompareView.vue'
 import {
-  QUERY, SELECTION, defaultOther, firstSubset, isSubsetSpec, partLabel, sameSubsetReason, statusNote, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
+  QUERY, SELECTION, defaultOther, firstSubset, isSubsetSpec, partLabel, sameSubsetReason, subsetLabel, statusNote, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
 } from '../statistics/compare'
 import { useAnnotationComparison } from '../statistics/useAnnotationComparison'
 import AnnotationStatisticsSidebar from '../statistics/AnnotationStatisticsSidebar.vue'
@@ -769,7 +769,8 @@ function showCompare (a: SubsetSpec | null, b: SubsetSpec | null, dimension: Cro
 async function drillFromComparison (part: ComparisonPart, line: ComparisonLine | null) {
   try {
     const found = await comparisonIds(part, line ? line.value : undefined)
-    const label = partLabel(part, line, dimensionLabel(compareDimension.value, attributesStore.attributes))
+    const names = { a: subsetLabel(compareA.value!, subsetContext.value), b: subsetLabel(compareB.value!, subsetContext.value) }
+    const label = partLabel(part, line, dimensionLabel(compareDimension.value, attributesStore.attributes), names)
     const returnTo = Object.fromEntries(Object.entries(route.query).filter((e): e is [string, string] => typeof e[1] === 'string'))
     void store.setFilters(onlyChange(found.ids, label, store.filters, { returnTo }))
     void router.push({ query: {} })
