@@ -1,16 +1,22 @@
 # Quezio — semANT demo application
 
-**Quezio** (working name: semANT demo) is a web application for researching digitised Czech
-cultural-heritage texts. Historians, literary scholars and librarians use it to find relevant
-passages in a large library corpus, by meaning as well as by exact words, even when historical
-spelling, terminology or OCR errors defeat keyword search. They read each passage beside its page
-scan, gather and annotate what they find in collections they can share, and ask AI models about
-it, following each answer back to the passages it cites.
+**Quezio** (working name: semANT demo) is a research application for studying how AI can
+support people who work with digitised collections and text corpora: historians, literary
+scholars, digital humanists, librarians and students. The [semANT](https://semant.cz/) project
+uses it to develop and test new ways of working with large collections of Czech cultural-heritage
+texts. The focus is on integrating AI functions into one research workspace instead of offering
+them as separate tools. These functions include retrieval by meaning as well as by wording,
+AI-assisted reading, questioning and summarisation, and AI-assisted annotation and analysis.
 
-A public instance runs at <https://demo.semant.cz/>. Quezio is the main user-facing outcome of
-the [semANT](https://semant.cz/) research project (see [Funding](#funding)). Why the project
-exists and whom it serves: [VISION.md](docs/VISION.md). How the application's concepts and
-research workflows fit together: [CONCEPTS.md](docs/CONCEPTS.md).
+Quezio is also a means of research with real users. It shows which AI functions actually help,
+where they fail or mislead, and how people check and use their results. AI output is a starting
+point for the researcher, not a finding: answers and suggestions lead back to the passages and
+page scans they rely on, and the researcher decides what to accept.
+
+A public instance runs at <https://demo.semant.cz/>. Why the project exists, whom it serves and
+where it is going: [VISION.md](docs/VISION.md). How the application's concepts and research
+workflows fit together: [CONCEPTS.md](docs/CONCEPTS.md). Who funds the project:
+[Funding](#funding).
 
 ## What it offers
 
