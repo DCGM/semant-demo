@@ -783,8 +783,17 @@ function backToComparison () {
   void router.push({ query: to })
 }
 function showOnlySelected () {
-  void store.setFilters(onlyChange([...selection.ids], 'Selected', store.filters))
+  void store.setFilters(onlyChange([...selection.ids], 'Selected', store.filters, { live: true }))
 }
+// Show only selected follows the selection: an unchecked row leaves the list, its count stays the bar's.
+watch(() => [...selection.ids].join(), () => {
+  const only = store.filters.only
+  if (!only?.live) return
+  const ids = [...selection.ids]
+  if (ids.length !== only.ids.length || ids.some((id, i) => id !== only.ids[i])) {
+    void store.setFilters({ only: { ...only, ids } })
+  }
+})
 /** Lists exactly a category's annotations: the query narrowed to it, then the list. */
 function drillFromStatistics (change: Partial<ConcordanceFilters>) {
   void store.setFilters(change)

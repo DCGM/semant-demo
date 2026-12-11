@@ -210,6 +210,11 @@ describe('the comparison in the statistics view', () => {
     expect(wrapper.find('[data-testid="only-bar-back"]').exists()).toBe(false)
     expect(requests.filter(r => r.path.endsWith('/annotations/query')).at(-1)!.body).toMatchObject({ annotation_ids: ['a1', 'a2'] })
     expect(wrapper.get('[data-testid="concordance-chip-only"]').text()).toContain('Selected (2)')
+    useAnnotationSelectionStore().remove(['a2']) // it follows the selection
+    await flushPromises()
+    expect(store.filters.only).toMatchObject({ ids: ['a1'], live: true })
+    expect(requests.filter(r => r.path.endsWith('/annotations/query')).at(-1)!.body).toMatchObject({ annotation_ids: ['a1'] })
+    expect(wrapper.get('[data-testid="only-bar-note"]').text()).toContain('1 annotation, follows the selection')
     await wrapper.get('[data-testid="concordance-chip-only"] .q-chip__icon--remove').trigger('click')
     await flushPromises()
     expect(store.filters).toMatchObject({ only: null, text: 'Karel' }) // the filters before are back
