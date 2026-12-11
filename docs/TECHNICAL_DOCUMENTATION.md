@@ -1,11 +1,32 @@
 # Usage overview
 
 Quezio is a web application for semantic exploration of digitised Czech cultural-heritage texts.
-It lets researchers (historians, literary scholars, digital humanists, librarians and students)
-search a large corpus of library documents by meaning and by words, read the passages with their
-page scans, collect and annotate them in shared workspaces, and ask AI models about them, with
-every answer citing the source text it is based on. It requires no programming or
-machine-learning knowledge from its users.
+It is the main user-facing result of the research project semANT (*Sémantický průzkumník
+textového kulturního dědictví*, NAKI III, DH23P03OVV060), developed by Brno University of
+Technology with the Moravian Library and Masaryk University.
+
+Digitisation makes many historical sources available, but a researcher cannot read a whole
+library to find a theme, compare its treatment across publications or follow its changes over
+time. Exact words are often only one clue: historical terminology, several languages, changes in
+spelling and OCR errors make word search miss relevant material. Quezio combines search by words
+and by meaning with close reading of the sources, so that researchers (historians, literary
+scholars, art historians, digital humanists, librarians and students) can both locate known
+material and discover less obvious sources, collect and annotate the passages they find, and ask
+AI models about them. It requires no programming or machine-learning knowledge from its users.
+
+The application follows these principles:
+
+- **From distant reading to close reading and back.** Search results, statistics and AI
+  suggestions are starting points; every result leads back to the passage, its document and,
+  where available, the page scan, where the researcher interprets it.
+- **Evidence stays connected to its source.** Generated text, similarity scores and
+  classifications are never presented as the source itself. Every AI answer cites the passages
+  it is based on.
+- **The scope is explicit.** A search result, a research collection and the material an AI tool
+  actually read are different things; counts, comparisons and answers state which one they
+  describe and what they cover.
+- **Meaning is defined by the researcher.** Tags in a collection express the researcher's own
+  questions. AI proposes occurrences, but the researcher decides what to accept.
 
 The deployed instance indexes about 300,000 public documents (books, periodicals and other
 digitised material) divided into about 8.3 million text passages. The text comes from OCR of the
@@ -39,6 +60,94 @@ The application offers these top-level functionalities:
 
 Public documents can be searched, read and discussed with the AI without an account.
 Collections, annotations and the collection-scoped AI functions require signing in.
+
+# Research result and its novelty
+
+Quezio is submitted as a result of the type *software* (R). This section summarizes how it meets
+the definition of that result type.
+
+**Goal of the result.** The goal is software that makes a large corpus of digitised historical
+Czech texts explorable by meaning for researchers without technical knowledge, and that connects
+corpus-scale discovery, close reading, systematic annotation and AI assistance in one workspace
+in which every finding stays traceable to its source. The software also serves the project's
+research: it is the environment in which retrieval, topic localization and AI assistance methods
+are evaluated with real users.
+
+**What is new.** Quezio is not an existing system extended with new functions; its core is
+original design and implementation of the project's team:
+
+- **Source-grounded AI over a fixed scope.** All AI chats share one retrieval design. The server
+  checks the scope first (the results of a search, a document, a collection, an annotation or
+  the public corpus), and a single planning call chooses searches or parts of documents within
+  that scope only. Retrieved passages with their neighbours are fitted into an evidence budget,
+  and every citation in the answer is mapped back to the exact passage. The scope can never be
+  widened by the model or the client, and the answer states how much of the scope it used.
+- **Semantic retrieval at corpus scale with consistent populations.** Hybrid search over
+  8.3 million passages of historical text, in which the result list, its charts, the filters and
+  the chats always describe the same ranked population. The retrieval was evaluated with a
+  reproducible benchmark on a frozen dataset of corpus passages with information needs phrased in
+  Czech, English and German.
+- **Zero-shot localization of researcher-defined topics.** A researcher defines a phenomenon as a
+  tag (name, definition, examples) without training data, and the application proposes its
+  occurrences as exact text spans, which the researcher reviews. The models come from the
+  project's CzechTopic research (below); an optimized mode first selects the relevant passages
+  of a document by hybrid search on the tag's description, so that large documents can be
+  processed.
+- **Annotation analysis tied to the text.** The annotation workspace compares all occurrences of
+  a phenomenon in keyword-in-context view, ranks them by semantic similarity (each annotation has
+  a contextual embedding), and computes statistics over exactly the annotations shown, while each occurrence stays linked to its passage and page scan.
+- **Text and scan side by side.** The reader aligns the OCR text with the page scan line by
+  line, so the wording of any passage, citation or annotation can be checked against the
+  original page.
+- **Open access for external assistants.** A read-only Model Context Protocol endpoint lets a
+  researcher's own AI assistant search and read the public corpus with the same retrieval.
+
+**Research the software builds on.**
+
+- *CzechTopic* (M. Kostelník, M. Hradiš, M. Dočekal: CzechTopic: A Benchmark for Zero-Shot Topic
+  Localization in Historical Czech Documents, arXiv:2603.03884, 2026) introduced a
+  human-annotated benchmark of topic localization in historical Czech texts and showed that
+  lightweight distilled BERT-style models remain competitive with large language models. Topicer
+  uses cross-encoder models from this work for Quezio's AI annotation suggestions, and new
+  models are compared on the CzechTopic test set before they are deployed.
+- *TextBite* (M. Kostelník, K. Beneš, M. Hradiš: TextBite: A Historical Czech Document Dataset
+  for Logical Page Segmentation, ICDAR 2025 Workshops, Springer, pp. 124–140) addresses the
+  segmentation of historical Czech pages (newspapers, dictionaries, handwritten records) into
+  logical units of text. This segmentation step turns the page layout of the OCR output into
+  coherent text from which Quezio forms its passages and the line-level correspondence between
+  text and scan.
+
+**Why it is not excluded by the definition.** Quezio is not a business application or an
+information system built from known methods and existing tools: its retrieval, AI assistance and
+annotation methods were designed, implemented and evaluated in the project, and the models it
+uses come from the project's own research. It does not add user functions to an existing
+application program: it is a standalone system with its own data model, services and stores.
+It is not a website made with existing tools: web frameworks provide only the user interface,
+while the substance of the software is in the backend algorithms and the offline data
+processing.
+
+**Use of programming languages.**
+
+- **Python** implements the backend and the offline data processing: the scoped retrieval and
+  the planning, evidence assembly and citation mapping of the AI chats; the hybrid search and
+  aggregation over the Weaviate store; the annotation model (spans with character offsets,
+  revisions, provenance and contextual embeddings) and its query engine; the integration with
+  Topicer, including the selection of passages for the optimized mode; the MCP server; and the
+  maintenance commands that build the corpus, embed and classify passages and derive the
+  line-level page layout and passage anchors from OCR PAGE XML.
+- **TypeScript** implements the browser application: the reader that aligns text and scan, the
+  keyword-in-context annotation workspace with span editing and review, the streamed chat panels
+  that turn citations into links to passages, and the charts of the search results. A typed API
+  client is generated from the backend's OpenAPI schema.
+
+The novelty lies in what is built in these languages, the methods and their combination, not in
+the use of the languages or frameworks themselves.
+
+**Requirements of the provider.** The software is available without registration at
+<https://demo.semant.cz> (the public part: search, reading and AI chats over public documents).
+The user manual is built into the application (*Help*) and is part of the repository
+(`docs/user/`). The license terms are given in the section License. This document is the
+technical documentation of the result.
 
 # Availability
 
