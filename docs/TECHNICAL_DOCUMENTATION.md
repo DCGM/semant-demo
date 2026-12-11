@@ -14,10 +14,10 @@ catalogues.
 
 The application offers these top-level functionalities:
 
-- **Search and Explore.** Hybrid search over the corpus (by keywords and by meaning), with
-  results shown as passages or as documents, filters on bibliographic metadata (year, title,
-  library, language) and on passage attributes (language, text type), and charts of what
-  matched (distribution over time, libraries, languages, types).
+- **Search and Explore.** Search over the corpus, with results shown as passages or as
+  documents, filters on bibliographic metadata (year, title, library, language) and on passage
+  attributes (language, text type), and charts of what matched (distribution over time,
+  libraries, languages, types).
 - **Document reader.** The text of a document beside its page scans, with line-level
   correspondence between the text and the scan where layout data is available; translation of a
   passage and reading it aloud.
@@ -74,12 +74,6 @@ The application runs on Linux servers with Docker; users only need a current web
 | Deployment | Docker Engine and Docker Compose; NVIDIA GPU with the NVIDIA container toolkit for the embedding service and for Topicer |
 | Language models | An API key of an OpenAI-compatible provider (the deployed instance uses OpenRouter); Google Gemini and a local Ollama server are supported alternatives |
 
-Hardware requirements depend mainly on the corpus size. The deployed instance with 8.3 million
-passages keeps the vector index in memory with rotational quantization (1,024-dimensional vectors
-compressed to 1,024 bytes each) and runs the embedding model (Qwen3-Embedding-0.6B) and Topicer on
-one shared GPU. A local development instance with the small seeded corpus needs no GPU, no
-network access to AI providers and no credentials: it uses fake AI providers.
-
 # System architecture
 
 Quezio is one FastAPI backend and one Vue/Quasar single-page frontend. The backend owns all
@@ -100,8 +94,7 @@ access to the durable stores and calls separately deployed services and external
 Requests flow as follows: the browser calls the backend REST API (`/api/*`; answers of the AI
 chats are streamed as NDJSON events), and optional MCP clients call `/mcp`. A route authenticates
 the caller and calls one service function; the service checks access to the resource and
-coordinates the work; adapters read and write the stores and call the providers. No service
-reaches a raw database or provider client: these stay inside the adapters.
+coordinates the work; adapters read and write the stores and call the providers.
 
 The main design principles are:
 
