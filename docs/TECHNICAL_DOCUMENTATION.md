@@ -12,7 +12,9 @@ spelling and OCR errors make word search miss relevant material. Quezio combines
 and by meaning with close reading of the sources, so that researchers (historians, literary
 scholars, art historians, digital humanists, librarians and students) can both locate known
 material and discover less obvious sources, collect and annotate the passages they find, and ask
-AI models about them. It requires no programming or machine-learning knowledge from its users.
+AI models about them. The AI assistants are being developed to work in the application together
+with the researcher, not only to answer questions: to search, filter, tag and manage collections.
+It requires no programming or machine-learning knowledge from its users.
 
 The application follows these principles:
 
@@ -262,6 +264,12 @@ whole. For a larger one, one planning call chooses up to three searches or a par
 document within the scope, and the found passages with their neighbours are fitted into an
 evidence budget; at most two model calls are made per question. The Chat assistant can instead
 use one of the configurable RAG pipelines (Basic, Adaptive and Agentic RAG).
+
+The chats are the first step towards an assistant that works in the application together with
+the researcher. Today the assistants search within their scope and answer from what they find.
+The direction of the project is an assistant that also acts in the interface and on collection
+data: it runs searches, applies filters, organises evidence in collections and proposes or
+revises annotations, with every change shown to the researcher and applied only after approval.
 
 # Collections and annotations
 
