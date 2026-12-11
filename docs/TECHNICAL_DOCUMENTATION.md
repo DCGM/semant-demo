@@ -60,8 +60,9 @@ Its AI chats answer only from a scope fixed by the server (the results of a sear
 a collection or the public corpus): a planning call chooses what to read within that scope, and
 every citation is mapped back to its exact passage. AI annotation suggestions find occurrences of
 a researcher-defined topic as exact text spans without training data, using models from the
-project's CzechTopic research [1]; the researcher reviews every proposal. The reader aligns the
-OCR text with the page scan line by line; the segmentation of historical pages into units of
+project's CzechTopic research [1]; the researcher reviews every proposal. The text of the documents
+is transcribed from the page scans with PERO-OCR [3–5], and the reader aligns it with the scan
+line by line; the segmentation of historical pages into units of
 text is studied in the project's TextBite research [2].
 
 The backend and the offline data processing (scoped retrieval and citation mapping, hybrid
@@ -408,3 +409,9 @@ contract (`CONTRIBUTING.md`) states which tests a change needs.
 2. M. Kostelník, K. Beneš, M. Hradiš. TextBite: A Historical Czech Document Dataset for Logical
    Page Segmentation. In: Document Analysis and Recognition – ICDAR 2025 Workshops, Springer,
    2025, pp. 124–140. <https://arxiv.org/abs/2503.16664>
+3. O. Kodym, M. Hradiš. Page Layout Analysis System for Unconstrained Historic Documents. In:
+   Document Analysis and Recognition – ICDAR 2021, Springer, 2021.
+4. M. Kišš, K. Beneš, M. Hradiš. AT-ST: Self-Training Adaptation Strategy for OCR in Domains with
+   Limited Transcriptions. In: Document Analysis and Recognition – ICDAR 2021, Springer, 2021.
+5. J. Kohút, M. Hradiš. TS-Net: OCR Trained to Switch Between Text Transcription Styles. In:
+   Document Analysis and Recognition – ICDAR 2021, Springer, 2021.
