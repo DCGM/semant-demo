@@ -137,7 +137,7 @@
         icon="compare_arrows"
         label="Compare subsets"
         data-testid="statistics-compare-open"
-        @click="takeSelection(); showCompare(compareA, compareB ?? (compareA && defaultOther(compareA, subsetContext)), compareDimension)"
+        @click="openCompare"
       >
         <q-tooltip>Compare two subsets: the current filters, the selection or saved filters, with their overlap</q-tooltip>
       </q-btn>
@@ -599,7 +599,7 @@ import ConcordanceFilterChips from './ConcordanceFilterChips.vue'
 import AnnotationStatisticsPanel from '../statistics/AnnotationStatisticsPanel.vue'
 import CompareView from '../statistics/CompareView.vue'
 import {
-  QUERY, SELECTION, defaultOther, isSubset, partLabel, sameSubsetReason, statusNote, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
+  QUERY, SELECTION, defaultOther, firstSubset, isSubsetSpec, partLabel, sameSubsetReason, statusNote, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
 } from '../statistics/compare'
 import { useAnnotationComparison } from '../statistics/useAnnotationComparison'
 import AnnotationStatisticsSidebar from '../statistics/AnnotationStatisticsSidebar.vue'
@@ -682,14 +682,24 @@ const subsetContext = computed<SubsetContext>(() => ({
   selectedIds: comparing.value && comparedSelection.value ? comparedSelection.value : [...selection.ids],
   saved: savedFilters.items
 }))
-const subsetChoiceList = computed(() => subsetChoices(subsetContext.value))
-// A defaults to the current filters; `a=` (empty) is a cleared A. Both may name the same subset.
+// A defaults to the current filters; `a=` (empty) is a cleared A. Both may name the same subset. A
+// saved filter named by the link is kept while the saved filters load, and named when it is gone.
 const compareA = computed<SubsetSpec | null>(() => {
   const a = route.query.a
   if (a === '') return null
-  return isSubset(a, subsetContext.value) ? a : QUERY
+  return isSubsetSpec(a) ? a : QUERY
 })
-const compareB = computed<SubsetSpec | null>(() => (isSubset(route.query.b, subsetContext.value) ? route.query.b : null))
+const compareB = computed<SubsetSpec | null>(() => (isSubsetSpec(route.query.b) ? route.query.b : null))
+/** The saved filters of this collection are not read yet: a saved subset cannot be told from a deleted one. */
+const savedFiltersPending = computed(() => savedFilters.collectionId !== collectionId.value || savedFilters.loading)
+const subsetChoiceList = computed(() => {
+  const choices = subsetChoices(subsetContext.value)
+  const named = [compareA.value, compareB.value].filter((s, i, all): s is SubsetSpec =>
+    !!s && all.indexOf(s) === i && !choices.some(c => c.value === s))
+  return [...choices, ...named.map(value => (savedFiltersPending.value
+    ? { value, label: 'Saved filter (loading…)', disabled: 'The saved filters are loading' }
+    : { value, label: 'Deleted saved filter', disabled: 'This saved filter no longer exists' }))]
+})
 const compareDimension = computed<CrosstabDimension>(() => {
   const d = route.query.compare
   return isCrosstabDimension(d, attributesStore.attributes) ? d : 'tag'
@@ -722,6 +732,7 @@ const comparedB = computed(() => (comparing.value && compareB.value && !sameSubs
  * or A and B are the same. */
 const comparisonUnavailable = computed(() => {
   if (sameSubsets.value) return sameSubsets.value
+  if (savedFiltersPending.value && [compareA.value, compareB.value].some(s => s?.startsWith('saved:'))) return 'Loading the saved filters…'
   for (const [name, spec] of [['A', compareA.value], ['B', compareB.value]] as const) {
     const reason = spec && subsetChoiceList.value.find(c => c.value === spec)?.disabled
     if (reason) return `Subset ${name} cannot be compared now: ${reason}.`
@@ -730,6 +741,12 @@ const comparisonUnavailable = computed(() => {
 })
 const { comparison, loading: comparisonLoading, error: comparisonError, load: loadComparison, ids: comparisonIds } =
   useAnnotationComparison(computed(() => (comparing.value && collectionId.value) || null), comparedA, comparedB, compareDimension)
+/** Opens the comparison: A the first subset that can be compared, B the selection or a saved filter. */
+function openCompare () {
+  takeSelection()
+  const a = firstSubset(subsetContext.value)
+  showCompare(a, defaultOther(a, subsetContext.value), compareDimension.value)
+}
 function showCompare (a: SubsetSpec | null, b: SubsetSpec | null, dimension: CrosstabDimension) {
   void router.push({ query: { view: 'statistics', compare: dimension, a: a ?? '', ...(b ? { b } : {}) } })
 }

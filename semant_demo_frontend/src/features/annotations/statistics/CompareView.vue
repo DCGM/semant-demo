@@ -54,6 +54,10 @@
       <q-btn flat dense no-caps color="primary" label="Compare the current selection" data-testid="compare-selection-refresh" @click="emit('refresh-selection')" />
     </p>
     <p v-if="statusNote && a && b" class="compare__note" data-testid="compare-status-note">{{ statusNote }}</p>
+    <p v-if="personal" class="compare__note" data-testid="compare-personal">
+      The current filters and the selection are yours alone: a link to this comparison shows another member their own.
+      Compare saved filters to share it.
+    </p>
 
     <p v-if="!a || !b" class="compare__state text-grey-8" data-testid="compare-choose">
       Choose subset {{ a ? 'B' : b ? 'A' : 'A and B' }}: the current filters, the selected annotations or a saved filter.
@@ -153,7 +157,7 @@ import { computed, defineComponent, h } from 'vue'
 import { QBtn, QItem, QItemLabel, QItemSection, QSelect, QTooltip } from 'quasar'
 import { ComparisonPart, type AnnotationComparison, type AnnotatedDocument, type Attribute, type Tag } from 'src/generated/api'
 import {
-  PARTS, attributeOf, comparisonTable, facetOfComparison, isMultiValued, partCount, type ComparisonLine, type SubsetChoice, type SubsetSpec
+  PARTS, QUERY, SELECTION, attributeOf, comparisonTable, facetOfComparison, isMultiValued, partCount, type ComparisonLine, type SubsetChoice, type SubsetSpec
 } from './compare'
 import { crosstabChoices, dimensionLabel, type CrosstabDimension } from './crosstab'
 import { formatCount, formatShare } from './statistics'
@@ -196,6 +200,8 @@ const table = computed(() => (facet.value
   ? comparisonTable(facet.value, { tags: props.tags, documents: props.documents }, props.attributes)
   : null))
 
+/** A subset is the user's own (the current filters or the selection): a link does not carry it. */
+const personal = computed(() => [props.a, props.b].some(s => s === QUERY || s === SELECTION))
 const subsetName = (spec: SubsetSpec | null) => props.choices.find(c => c.value === spec)?.label ?? ''
 function partTitle (part: ComparisonPart): string {
   switch (part) {

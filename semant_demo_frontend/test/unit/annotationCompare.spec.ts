@@ -111,10 +111,12 @@ describe('the comparison in the statistics view', () => {
     }]
   }
   let comparison: unknown
+  let savedList: unknown[]
 
   beforeEach(() => {
     setActivePinia(createPinia())
     comparison = fullComparison
+    savedList = []
     requests = []
     globalThis.fetch = vi.fn(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const path = new URL(String(input)).pathname
@@ -122,6 +124,7 @@ describe('the comparison in the statistics view', () => {
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       requests.push({ path, method, body })
       const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+      if (path.endsWith('/saved-selections')) return json(savedList)
       if (path.endsWith('/annotations/compare')) return json(comparison)
       if (path.endsWith('/annotations/compare/ids')) {
         if (body?.part === 'a') return json({ detail: '6000 annotations; at most 5000 can be selected at once. Narrow the subsets.' }, 400)
@@ -274,6 +277,29 @@ describe('the comparison in the statistics view', () => {
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: 'query' })
     expect(wrapper.get('[data-testid="compare-choose"]').text()).toContain('Choose subset B')
+    wrapper.unmount()
+  })
+
+  it('names a deleted saved filter of a link instead of comparing something else', async () => {
+    savedList = [{ id: 's1', name: '1920s', kind: 'live', query: { filters: { tagIds: ['t1'] } }, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }]
+    const { wrapper } = await mountPage('?view=statistics&compare=tag&a=saved:gone&b=saved:s1')
+    expect(wrapper.get('[data-testid="compare-unavailable"]').text()).toBe('Subset A cannot be compared now: This saved filter no longer exists.')
+    expect(compareReads()).toHaveLength(0)
+    expect(wrapper.text()).toContain('Deleted saved filter')
+    wrapper.unmount()
+  })
+
+  it('opens with the first subset that can be compared as A', async () => {
+    const store = useConcordanceStore()
+    savedList = [{ id: 's1', name: '1920s', kind: 'live', query: { filters: { tagIds: ['t1'] } }, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }]
+    const { wrapper, router } = await mountPage('?view=statistics')
+    await store.setFilters({ similarity: 'war', mode: RetrievalMode.hybrid })
+    useAnnotationSelectionStore().add([['a1', 1]])
+    await flushPromises()
+    await wrapper.get('[data-testid="statistics-compare-open"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({ a: 'selection', b: 'saved:s1' })
+    expect(wrapper.get('[data-testid="compare-personal"]').text()).toContain('yours alone')
     wrapper.unmount()
   })
 

@@ -56,6 +56,17 @@ export function subsetChoices (ctx: SubsetContext): SubsetChoice[] {
   ]
 }
 
+/** Whether `spec` is shaped as a subset (`query`, `selection` or `saved:<id>`), whether or not it exists. */
+export function isSubsetSpec (spec: unknown): spec is SubsetSpec {
+  return spec === QUERY || spec === SELECTION || (typeof spec === 'string' && /^saved:.+/.test(spec))
+}
+
+/** The first subset that can be compared now: the current filters unless they rank, else the selection
+ * or a saved filter. */
+export function firstSubset (ctx: SubsetContext): SubsetSpec {
+  return subsetChoices(ctx).find(c => !c.disabled)?.value ?? QUERY
+}
+
 /** Whether `spec` names a subset that exists now (a deleted saved filter does not). */
 export function isSubset (spec: unknown, ctx: SubsetContext): spec is SubsetSpec {
   return typeof spec === 'string' && subsetChoices(ctx).some(c => c.value === spec)
