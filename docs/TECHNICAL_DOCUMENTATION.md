@@ -126,37 +126,18 @@ Important decisions and their reasons are recorded as architecture decision reco
 
 # Search and Explore
 
-Explore combines search, filters and visualizations. A query can be searched in three modes:
+Explore combines search, filters and visualizations. A query is searched as **text** (BM25, for
+names and exact expressions), as a **vector** (related ideas in other words, also across
+languages) or as a **hybrid** of both (the default). Results are shown as **Passages** or as
+**Documents** ranked by their best passages. Filters on bibliographic metadata (year, title,
+library, language) and on passage attributes (language, text type and other classifications)
+are shared by the results, the charts, the chats and the MCP tools, so all of them describe the
+same population; the applied search is part of the page address. Optional AI functions are
+titles and summaries of results and the AI Chat panel.
 
-- **Text** search (BM25) finds the query's words; it suits names and exact expressions.
-- **Vector** search compares the embedding of the query with the embeddings of the passages; it
-  finds related ideas expressed in different words, also across languages.
-- **Hybrid** search (the default) fuses both rankings with a configurable weight.
-
-Results are shown either as **Passages** (relevant excerpts, each with its document) or as
-**Documents** (sources ranked by their best passages). Filters on the document's bibliographic
-metadata (publication year range, title, library, language) and on the passage's own attributes
-(language, text type and other classifications) are shared by the search, the charts, the chats
-and the MCP tools, so all of them describe the same population. The applied search is part of
-the page address, so it can be bookmarked and shared.
-
-A search with a query ranks once, up to a configured limit, and later pages read the ranked list
-by id; the charts of the Visualizations view count exactly that ranked population. Without a
-query, documents matching the filters are browsed and counted as the whole matching population.
-Counts are computed by native database aggregations with the same filter as the results.
-
-Optional AI functions on the results are titles and summaries of results, a brief or detailed
-summary of the first results, and the AI Chat panel (below).
-
-Passage embeddings are computed offline by the data tools with the same model and input as the
-queries. Passage attributes such as text type are produced offline by classifying the passages
-(`data_tools/meta_data_enrichment`: a local ModernBERT multitask classifier or a model behind an
-OpenAI-compatible API).
-
-A reproducible relevance benchmark of the passage retrieval (`docs/SEARCH_BENCHMARK.md`) measures
-nDCG@10, P@10 and Hit@10 of different embedding models and search settings on a frozen dataset of
-corpus passages, information needs phrased in Czech, English and German and graded relevance
-judgements.
+Passage embeddings and attributes are computed offline by the data tools. A reproducible
+relevance benchmark (`docs/SEARCH_BENCHMARK.md`) compares embedding models and search settings
+on a frozen dataset with queries in Czech, English and German.
 
 # Document reader
 
@@ -170,80 +151,35 @@ functions. Language tools in the right sidebar translate a selected passage and 
 
 # AI chats and summaries
 
+The application has several AI chats, each answering from a fixed scope. The **Search chat**
+answers from the selected results or all results of a search, the **document chat** from one
+document (optionally focused on a text selection or an open annotation), the **collection chat**
+from a collection's passages and facts, the **span discussion** from one annotation with its tag
+and surrounding text, and the **Chat assistant** from the public documents of the corpus.
+Summaries cover the first results of a search or the beginning of a document.
+
 All chats follow the same rules: the server reads every source itself (the browser sends only
-ids, positions and the earlier conversation, never source text), the scope never widens
-silently, and the server stores no conversation. Each answer is streamed and its citations
-(`[doc1]`, `[doc2]`, …) are mapped back to the passages they refer to, so a click on a citation
-opens the passage in its document.
+ids and the conversation), the scope never widens silently, no conversation is stored on the
+server, and every citation opens the passage it refers to. A small scope is given to the model
+whole. For a larger one, one planning call chooses up to three searches or a part of the
+document within the scope, and the found passages with their neighbours are fitted into an
+evidence budget; at most two model calls are made per question. The Chat assistant can instead
+use one of the configurable RAG pipelines (Basic, Adaptive and Agentic RAG).
 
-| Chat | Where | What it answers from |
-|---|---|---|
-| Search chat | AI Chat panel of Search | the selected results, or all results of the search (not only the loaded ones) |
-| Document chat | AI Chat panel of the document reader | the document; a text selection or an open annotation can be the focus of a question |
-| Collection chat | AI Chat panel of the collection pages | the collection's passages and its facts (statistics, tags, documents' metadata) |
-| Span discussion | an annotation's popover and the annotation workspace | one annotation, its tag and the text around it |
-| Chat assistant | the Chat Assistant page | the public documents of the corpus |
-| Summaries | Search chat and document chat | the first results of a search, or the beginning of a document |
+# Collections and annotations
 
-How a chat chooses its passages depends on the size of the scope:
+A **collection** is a research workspace. Its owner adds documents or passages from Explore,
+uploads private plain-text documents (embedded by the self-hosted embedding service) and shares
+the collection; members may read and annotate. A **tag** defines a phenomenon of interest (name,
+definition, examples), an **annotation** marks a span of a passage with a tag and keeps its
+provenance and edit history, and **attributes** are user-defined properties of annotations
+(e.g. sentiment, role).
 
-- **Whole scope.** A small scope (up to 20 search results, or a document of up to 100 passages)
-  is sent to the model whole, if it fits.
-- **Plan once.** For a larger scope, one planning call reads the question and the recent
-  conversation and returns a short JSON plan: one to three search queries within the scope, a
-  part of a document (beginning, middle or end) or, in the collection chat, which collection
-  facts to read. The application runs the plan within the scope, adds one neighbouring passage on
-  each side of every hit and the passages cited by the previous answer, and fits them into an
-  evidence budget. At most two model calls are made per question, and the answer states how its
-  passages were chosen.
-- **RAG pipelines.** The Chat assistant can also use one of the configurable retrieval-augmented
-  generation pipelines: Basic RAG, Adaptive RAG (a LangGraph state machine that rewrites
-  follow-up questions, retrieves in up to three iterations with query variants and a HyDE search,
-  grades the passages and the answer, and may fall back to web search) and Agentic RAG (a model
-  with search tools). The user chooses the strategy in the settings.
-
-Every chat retrieves through scoped retrievers bound to an already checked scope: a pipeline may
-narrow a search (e.g. by year or language) but never widen it.
-
-# Collections, annotations and AI suggestions
-
-A **collection** is a research workspace. Its owner adds whole documents or selected passages
-from Explore, uploads private plain-text documents (chunked into passages and embedded by the
-self-hosted embedding service, so private text is not sent to outside providers for embedding)
-and shares the collection with other users. Members may read and annotate; only the owner changes
-membership, documents and sharing.
-
-A **tag** defines a phenomenon of interest within a collection (a name, a definition and
-examples). An **annotation** is a span of a passage's canonical text marked with a tag, stored
-with its provenance (manual, or proposed by AI and confirmed or rejected), derived data (the
-span's text, positions, sort keys and a contextual embedding) and edit revisions that detect
-concurrent edits. **Attributes** are user-defined properties (e.g. sentiment, role) whose values
-describe annotations of chosen tags.
-
-The **annotation workspace** of a collection evaluates one annotation query for its list, ranking,
-statistics, selection, saved filters and export. It shows the annotations as aligned lines
-(keyword in context), filtered by tag, document, attribute value, provenance and text, sorted or
-ranked by semantic similarity, with statistics, bulk review, boundary editing and undo.
-
-**AI suggestions** propose new annotations of selected tags in a document using Topicer. Three
-modes are available: *thorough* (every passage of the document with all requested tags),
-*optimized* (per tag, the application first ranks the document's passages by hybrid search on
-the tag's name, definition and examples and sends Topicer only the best ones) and *selection*
-(only the user's selection). Proposals are validated, saved as pending suggestions and streamed
-to the user, who confirms or rejects them; every run is kept in a run history. Topicer receives
-only the text to process and reads no database, so one Topicer serves all instances.
-
-Annotations are stored in Weaviate in one tenant per collection, so collections are isolated and
-an annotation id is never a credential.
-
-# Export
-
-A collection can be exported as a ZIP file with a `manifest.json` and one JSON file per
-collection containing its documents, included passages, tags, attributes and every annotation
-with its text, context and provenance (format version 1, `docs/EXPORT_FORMAT.md`). The annotation
-workspace exports the currently filtered annotations as CSV or JSON, one row per annotation with
-its context. The exports are intended for annotator agreement studies, data analysis, datasets
-and backup.
+The **annotation workspace** lists a collection's annotations as aligned lines (keyword in
+context), filtered, sorted or ranked by semantic similarity, with statistics, bulk review,
+boundary editing and export. **AI suggestions** propose new annotations of chosen tags using
+Topicer, over a whole document, its most relevant passages or a selection; the user confirms or
+rejects each proposal. Each collection's annotations are stored in their own Weaviate tenant.
 
 # MCP endpoint
 
@@ -421,15 +357,6 @@ The application image installs the locked backend dependencies with hash checkin
 frontend with a pinned Node image. A reverse proxy (Traefik in the deployed instance) serves it
 under the configured domain.
 
-## Continuous integration and delivery
-
-GitHub Actions run on every pull request: linters and type checks, the fast backend tests,
-integration tests against a disposable Weaviate, frontend unit tests, browser tests, the API
-client drift check and the documentation link check. Only changes that pass may be merged into
-the protected `main` branch. Every pull request is deployed as a temporary preview instance,
-`main` is deployed to a persistent test instance and a version tag to production. The production
-databases are backed up daily (SQLite) and incrementally (Weaviate).
-
 # Data ingestion and maintenance
 
 The corpus is built and changed only by offline, reviewed maintenance commands
@@ -449,13 +376,3 @@ backend integration tests against a disposable Weaviate and SQL database, fronte
 (Vitest) and browser tests (Playwright) against a seeded test instance. AI providers are replaced
 by fakes in all of them, so the tests need no network access and make no paid calls. The testing
 contract (`CONTRIBUTING.md`) states which tests a change needs.
-
-# Contributions
-
-Contributions follow `CONTRIBUTING.md`: branch from the latest `main`, keep the change focused,
-include tests and documentation, and open a pull request; every pull request is reviewed and must
-pass CI before it is merged. Larger changes and changes to confirmed architectural decisions are
-discussed in a GitHub issue first. Librarians, researchers and annotators without technical
-knowledge can report problems or suggest improvements as GitHub issues whose title begins with
-`[User draft]` (`docs/USER_FEEDBACK_ISSUES.md`); users of the application can also send feedback
-from inside it.
