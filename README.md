@@ -71,3 +71,8 @@ Librarians, researchers and annotators can report problems or suggest improvemen
 technical knowledge: begin the GitHub issue title with `[User draft]` and see the
 [user-feedback issue guide](docs/USER_FEEDBACK_ISSUES.md) for what helps developers understand a
 request.
+
+## License
+
+Released under the [BSD 3-Clause License](LICENSE).
+Copyright (c) 2025-2026, Brno University of Technology and the semANT demo contributors.
