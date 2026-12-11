@@ -51,89 +51,62 @@ Collections, annotations and the collection-scoped AI functions require signing 
 
 # Research result and its novelty
 
-Quezio is submitted as a result of the type *software* (R). This section summarizes how it meets
-the definition of that result type.
-
-**Goal of the result.** The goal is software that makes a large corpus of digitised historical
-Czech texts explorable by meaning for researchers without technical knowledge, and that connects
+Quezio was designed and implemented by the project's team as a standalone system with its own
+data model, services and stores. Its aim is to make a large corpus of digitised historical Czech
+texts explorable by meaning for researchers without technical knowledge, and to connect
 corpus-scale discovery, close reading, systematic annotation and AI assistance in one workspace
-in which every finding stays traceable to its source. The software also serves the project's
-research: it is the environment in which retrieval, topic localization and AI assistance methods
-are evaluated with real users.
+in which every finding stays traceable to its source. It is also the environment in which the
+project evaluates its retrieval, topic localization and AI assistance methods with real users.
 
-**What is new.** Quezio is not an existing system extended with new functions; its core is
-original design and implementation of the project's team:
+Every AI chat in the application, whether about the results of a search, a document, a
+collection, an annotation or the whole public corpus, answers only from that scope. The server
+checks the scope first; a single planning call then decides which searches to run or which parts
+of documents to read, always within it. The retrieved passages are extended with their
+neighbours and fitted into an evidence budget, and each citation in the answer is mapped back to
+the exact passage it came from. Neither the model nor the client can widen the scope, and the
+answer states how much of the scope it used. A general language model thus becomes a tool whose
+statements the researcher can check.
 
-- **Source-grounded AI over a fixed scope.** All AI chats share one retrieval design. The server
-  checks the scope first (the results of a search, a document, a collection, an annotation or
-  the public corpus), and a single planning call chooses searches or parts of documents within
-  that scope only. Retrieved passages with their neighbours are fitted into an evidence budget,
-  and every citation in the answer is mapped back to the exact passage. The scope can never be
-  widened by the model or the client, and the answer states how much of the scope it used.
-- **Semantic retrieval at corpus scale with consistent populations.** Hybrid search over
-  8.3 million passages of historical text, in which the result list, its charts, the filters and
-  the chats always describe the same ranked population. The retrieval was evaluated with a
-  reproducible benchmark on a frozen dataset of corpus passages with information needs phrased in
-  Czech, English and German.
-- **Zero-shot localization of researcher-defined topics.** A researcher defines a phenomenon as a
-  tag (name, definition, examples) without training data, and the application proposes its
-  occurrences as exact text spans, which the researcher reviews. The models come from the
-  project's CzechTopic research (below); an optimized mode first selects the relevant passages
-  of a document by hybrid search on the tag's description, so that large documents can be
-  processed.
-- **Annotation analysis tied to the text.** The annotation workspace compares all occurrences of
-  a phenomenon in keyword-in-context view, ranks them by semantic similarity (each annotation has
-  a contextual embedding), and computes statistics over exactly the annotations shown, while
-  each occurrence stays linked to its passage and page scan.
-- **Text and scan side by side.** The reader aligns the OCR text with the page scan line by
-  line, so the wording of any passage, citation or annotation can be checked against the
-  original page.
-- **Open access for external assistants.** A read-only Model Context Protocol endpoint lets a
-  researcher's own AI assistant search and read the public corpus with the same retrieval.
+The search behind it is hybrid retrieval over 8.3 million passages of historical text. The
+result list, its charts, its filters and the chat about the results always describe the same
+ranked set of passages, so a number in a chart and a statement in the chat refer to what the
+researcher sees. The retrieval was evaluated with a reproducible benchmark: a frozen dataset of
+corpus passages with information needs phrased in Czech, English and German.
 
-**Research the software builds on.**
+Annotation builds on the project's research on topic localization. A researcher defines a
+phenomenon as a tag with a name, a definition and examples, and the application proposes its
+occurrences in the collection's documents as exact text spans, without any training data. The
+proposals come from cross-encoder models developed in the CzechTopic research [1], a
+human-annotated benchmark of topic localization in historical Czech texts, which showed that
+lightweight distilled BERT-style models remain competitive with large language models. The
+models run in the separate service Topicer, and new models are compared on the CzechTopic test
+set before they are deployed. For large documents, an optimized mode first selects the passages
+relevant to the tag by hybrid search on its description. The researcher reviews every proposal.
 
-- *CzechTopic* [1] introduced a human-annotated benchmark of topic localization in historical
-  Czech texts and showed that lightweight distilled BERT-style models remain competitive with
-  large language models. Topicer uses cross-encoder models from this work for Quezio's AI
-  annotation suggestions, and new models are compared on the CzechTopic test set before they are
-  deployed.
-- *TextBite* [2] addresses the segmentation of historical Czech pages (newspapers, dictionaries,
-  handwritten records) into logical units of text. This segmentation step turns the page layout of
-  the OCR output into coherent text from which Quezio forms its passages and the line-level
-  correspondence between text and scan.
+The annotation workspace then lets the researcher compare all occurrences of a phenomenon in a
+keyword-in-context view, rank them by semantic similarity (each annotation has its own
+contextual embedding) and compute statistics over exactly the annotations shown, while each
+occurrence stays linked to its passage and page scan.
 
-**Why it is not excluded by the definition.** Quezio is not a business application or an
-information system built from known methods and existing tools: its retrieval, AI assistance and
-annotation methods were designed, implemented and evaluated in the project, and the models it
-uses come from the project's own research. It does not add user functions to an existing
-application program: it is a standalone system with its own data model, services and stores.
-It is not a website made with existing tools: web frameworks provide only the user interface,
-while the substance of the software is in the backend algorithms and the offline data
-processing.
+The reader shows the OCR text beside the page scan and aligns them line by line, so the wording
+of any passage, citation or annotation can be checked against the original page. Passages and
+this alignment are derived from the page layout of the OCR output; the segmentation of
+historical Czech pages (newspapers, dictionaries, handwritten records) into logical units of
+text is the subject of the project's TextBite research [2]. Finally, a read-only Model Context
+Protocol endpoint gives a researcher's own AI assistant the same retrieval over the public
+corpus.
 
-**Use of programming languages.**
-
-- **Python** implements the backend and the offline data processing: the scoped retrieval and
-  the planning, evidence assembly and citation mapping of the AI chats; the hybrid search and
-  aggregation over the Weaviate store; the annotation model (spans with character offsets,
-  revisions, provenance and contextual embeddings) and its query engine; the integration with
-  Topicer, including the selection of passages for the optimized mode; the MCP server; and the
-  maintenance commands that build the corpus, embed and classify passages and derive the
-  line-level page layout and passage anchors from OCR PAGE XML.
-- **TypeScript** implements the browser application: the reader that aligns text and scan, the
-  keyword-in-context annotation workspace with span editing and review, the streamed chat panels
-  that turn citations into links to passages, and the charts of the search results. A typed API
-  client is generated from the backend's OpenAPI schema.
-
-The novelty lies in what is built in these languages, the methods and their combination, not in
-the use of the languages or frameworks themselves.
-
-**Requirements of the provider.** The software is available without registration at
-<https://demo.semant.cz> (the public part: search, reading and AI chats over public documents).
-The user manual is built into the application (*Help*) and is part of the repository
-(`docs/user/`). The license terms are given in the section License. This document is the
-technical documentation of the result.
+The backend and the offline data processing are written in Python. This covers the scoped
+retrieval of the AI chats with its planning, evidence assembly and citation mapping; the hybrid
+search and aggregation over the Weaviate store; the annotation model (spans with character
+offsets, revisions, provenance and contextual embeddings) and its query engine; the integration
+with Topicer, including the selection of passages for the optimized mode; the MCP server; and the
+maintenance commands that build the corpus, embed and classify passages and derive the
+line-level page layout and passage anchors from OCR PAGE XML. The browser application is
+written in TypeScript: the reader that aligns text and scan, the keyword-in-context annotation
+workspace with span editing and review, the streamed chat panels that turn citations into links
+to passages, and the charts of the search results. Its typed API client is generated from the
+backend's OpenAPI schema.
 
 # Availability
 
