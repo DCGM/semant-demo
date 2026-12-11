@@ -2,15 +2,11 @@
 
 Quezio is a web application for semantic exploration of digitised Czech cultural-heritage texts.
 
-Digitisation makes many historical sources available, but a researcher cannot read a whole
-library to find a theme, compare its treatment across publications or follow its changes over
-time. Exact words are often only one clue: historical terminology, several languages, changes in
-spelling and OCR errors make word search miss relevant material. Quezio combines search by words
-and by meaning with close reading of the sources, so that researchers (historians, literary
-scholars, art historians, digital humanists, librarians and students) can both locate known
-material and discover less obvious sources, collect and annotate the passages they find, and ask
-AI models about them. The AI assistants are being developed to work in the application together
-with the researcher, not only to answer questions: to search, filter, tag and manage collections.
+Researchers (historians, literary scholars, art historians, digital humanists, librarians and
+students) use it to search the corpus by words and by meaning, read the sources closely, collect
+and annotate the passages they find, and ask AI models about them. The AI assistants are being
+developed to work in the application together with the researcher, not only to answer questions:
+to search, filter, tag and manage collections.
 It requires no programming or machine-learning knowledge from its users.
 
 The application follows these principles:
@@ -26,11 +22,6 @@ The application follows these principles:
   describe and what they cover.
 - **Meaning is defined by the researcher.** Tags in a collection express the researcher's own
   questions. AI proposes occurrences, but the researcher decides what to accept.
-
-The deployed instance indexes about 300,000 public documents (books, periodicals and other
-digitised material) divided into about 8.3 million text passages. The text comes from OCR of the
-page scans of Czech digital libraries; bibliographic metadata comes from their Kramerius
-catalogues.
 
 The application offers these top-level functionalities:
 
