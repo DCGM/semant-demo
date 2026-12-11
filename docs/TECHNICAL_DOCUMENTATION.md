@@ -1,8 +1,6 @@
 # Usage overview
 
-Quezio is a web application for semantic exploration of digitised Czech cultural-heritage texts.
-
-Researchers (historians, literary scholars, art historians, digital humanists, librarians and
+Quezio is a web application for semantic exploration of digitised Czech cultural-heritage texts. Researchers (historians, literary scholars, art historians, digital humanists, librarians and
 students) use it to search the corpus by words and by meaning, read the sources closely, collect
 and annotate the passages they find, and ask AI models about them. The AI assistants are being
 developed to work in the application together with the researcher, not only to answer questions:
