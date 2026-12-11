@@ -14,7 +14,7 @@ catalogues.
 
 The application offers these top-level functionalities:
 
-- **Search and Explore.** Full-text, semantic (vector) or hybrid search over the corpus, with
+- **Search and Explore.** Hybrid search over the corpus (by keywords and by meaning), with
   results shown as passages or as documents, filters on bibliographic metadata (year, title,
   library, language) and on passage attributes (language, text type), and charts of what
   matched (distribution over time, libraries, languages, types).
@@ -126,9 +126,10 @@ Important decisions and their reasons are recorded as architecture decision reco
 
 # Search and Explore
 
-Explore combines search, filters and visualizations. A query is searched as **text** (BM25, for
-names and exact expressions), as a **vector** (related ideas in other words, also across
-languages) or as a **hybrid** of both (the default). Results are shown as **Passages** or as
+Explore combines search, filters and visualizations. Every query is searched with **hybrid
+search**, which fuses a text search (BM25, for names and exact expressions) with a vector search
+(related ideas in other words, also across languages); the REST API and the MCP tools also offer
+text-only and vector-only search. Results are shown as **Passages** or as
 **Documents** ranked by their best passages. Filters on bibliographic metadata (year, title,
 library, language) and on passage attributes (language, text type and other classifications)
 are shared by the results, the charts, the chats and the MCP tools, so all of them describe the
