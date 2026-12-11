@@ -49,6 +49,12 @@
       />
     </div>
 
+    <p v-if="selectionChanged" class="compare__note compare__notice" data-testid="compare-selection-changed">
+      {{ selectionChanged }}
+      <q-btn flat dense no-caps color="primary" label="Compare the current selection" data-testid="compare-selection-refresh" @click="emit('refresh-selection')" />
+    </p>
+    <p v-if="statusNote && a && b" class="compare__note" data-testid="compare-status-note">{{ statusNote }}</p>
+
     <p v-if="!a || !b" class="compare__state text-grey-8" data-testid="compare-choose">
       Choose subset {{ a ? 'B' : b ? 'A' : 'A and B' }}: the current filters, the selected annotations or a saved filter.
       Save the current filters to compare them with other filters later.
@@ -162,6 +168,10 @@ const props = defineProps<{
   /** Why a chosen subset cannot be compared now (e.g. it became ranked); null when both can. */
   unavailable: string | null
   stale?: boolean
+  /** How the selection changed since it was taken for the comparison; null when it did not. */
+  selectionChanged?: string | null
+  /** Why A and B may differ by status alone; null when they count the same statuses. */
+  statusNote?: string | null
   tags: Tag[]
   documents: AnnotatedDocument[]
   attributes: Attribute[]
@@ -171,6 +181,7 @@ const emit = defineEmits<{
   dimension: [dimension: CrosstabDimension]
   drill: [part: ComparisonPart, line: ComparisonLine | null]
   retry: []
+  'refresh-selection': []
   close: []
 }>()
 
@@ -276,6 +287,10 @@ const ShareBar = defineComponent({
   font-size: 0.85rem;
   margin: 4px 0 8px;
   max-width: 900px;
+}
+
+.compare__notice {
+  color: #7a5c00;
 }
 
 .compare__overlap {

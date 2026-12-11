@@ -195,6 +195,18 @@ describe('the comparison in the statistics view', () => {
     expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: 'query', b: 'selection' })
     expect(store.filters).toMatchObject({ only: null, text: 'Karel' })
     expect(compareReads().at(-1)!.body).toMatchObject({ a: { q: 'Karel' } })
+    expect(wrapper.get('[data-testid="compare-status-note"]').text())
+      .toContain('A confirmed, proposals; B confirmed, proposals, rejected')
+
+    // The selection as compared: changing it is said, and compared again only when asked.
+    useAnnotationSelectionStore().add([['a9', 1]])
+    await flushPromises()
+    expect(compareReads().at(-1)!.body).toMatchObject({ b: { annotation_ids: ['a1', 'a7'] } })
+    expect(wrapper.get('[data-testid="compare-selection-changed"]').text()).toContain('2 annotations then, 3 now')
+    await wrapper.get('[data-testid="compare-selection-refresh"]').trigger('click')
+    await flushPromises()
+    expect(compareReads().at(-1)!.body).toMatchObject({ b: { annotation_ids: ['a1', 'a7', 'a9'] } })
+    expect(wrapper.find('[data-testid="compare-selection-changed"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -235,6 +247,9 @@ describe('the comparison in the statistics view', () => {
     expect(router.currentRoute.value.query.view).toBe('statistics')
 
     useAnnotationSelectionStore().clearSelection()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="compare-selection-changed"]').text()).toContain('1 annotation then, 0 now')
+    await wrapper.get('[data-testid="compare-selection-refresh"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="compare-unavailable"]').text()).toContain('No annotations are selected')
     await router.push({ query: { view: 'statistics', compare: 'tag', a: 'query' } })

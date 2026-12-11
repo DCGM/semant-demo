@@ -5,7 +5,7 @@ import {
 import { annotationFilters, type ConcordanceFilters } from '../concordance/concordanceStore'
 import { filtersOf } from '../concordance/savedFilters'
 import { lineLabel, type CrosstabDimension } from './crosstab'
-import { STATUS_ORDER, type Labels } from './statistics'
+import { STATUS_LABELS, STATUS_ORDER, type Labels } from './statistics'
 
 /**
  * Comparison of two subsets of the collection's annotations (#821). A subset is the workspace's current
@@ -85,6 +85,21 @@ export function sameSubsetReason (a: SubsetSpec, b: SubsetSpec, ctx: SubsetConte
   if (!first || !second || JSON.stringify(first) !== JSON.stringify(second)) return null
   return `A and B select the same annotations: "${subsetLabel(a, ctx)}" has the same filters as "${subsetLabel(b, ctx)}". ` +
     'Choose another subset to see what differs.'
+}
+
+/** A note when A and B count different statuses (e.g. the selection, every status, against the
+ * default filters, confirmed and suggested): a part can then differ by status alone. Null otherwise. */
+export function statusNote (a: SubsetSpec, b: SubsetSpec, ctx: SubsetContext): string | null {
+  const statuses = (spec: SubsetSpec) => {
+    const types = subsetFilters(spec, ctx)?.types
+    return types ? STATUS_ORDER.filter(t => types.includes(t)) : null
+  }
+  const first = statuses(a)
+  const second = statuses(b)
+  if (!first || !second || first.join() === second.join()) return null
+  const named = (types: SpanType[]) => types.map(t => STATUS_LABELS[t].toLowerCase()).join(', ')
+  return `The subsets count different statuses: A ${named(first)}; B ${named(second)}. An annotation can be in ` +
+    'one subset only because of its status.'
 }
 
 /** The default second subset: the selection when there is one, else the first comparable saved filter. */

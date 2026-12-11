@@ -137,7 +137,7 @@
         icon="compare_arrows"
         label="Compare subsets"
         data-testid="statistics-compare-open"
-        @click="showCompare(compareA, compareB ?? (compareA && defaultOther(compareA, subsetContext)), compareDimension)"
+        @click="takeSelection(); showCompare(compareA, compareB ?? (compareA && defaultOther(compareA, subsetContext)), compareDimension)"
       >
         <q-tooltip>Compare two subsets: the current filters, the selection or saved filters, with their overlap</q-tooltip>
       </q-btn>
@@ -171,7 +171,10 @@
       :tags="tags"
       :documents="store.documents"
       :attributes="attributesStore.attributes"
-      @subsets="(a, b) => showCompare(a, b, compareDimension)"
+      :selection-changed="selectionChanged"
+      :status-note="comparisonStatusNote"
+      @subsets="(a, b) => { takeSelection(); showCompare(a, b, compareDimension) }"
+      @refresh-selection="takeSelection"
       @dimension="d => showCompare(compareA, compareB, d)"
       @drill="drillFromComparison"
       @retry="loadComparison"
@@ -596,7 +599,7 @@ import ConcordanceFilterChips from './ConcordanceFilterChips.vue'
 import AnnotationStatisticsPanel from '../statistics/AnnotationStatisticsPanel.vue'
 import CompareView from '../statistics/CompareView.vue'
 import {
-  QUERY, defaultOther, isSubset, partLabel, sameSubsetReason, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
+  QUERY, SELECTION, defaultOther, isSubset, partLabel, sameSubsetReason, statusNote, subsetChoices, subsetFilters, type ComparisonLine, type SubsetContext, type SubsetSpec
 } from '../statistics/compare'
 import { useAnnotationComparison } from '../statistics/useAnnotationComparison'
 import AnnotationStatisticsSidebar from '../statistics/AnnotationStatisticsSidebar.vue'
@@ -667,9 +670,17 @@ const statisticsView = computed(() => route.query.view === 'statistics')
 // ── Subset comparison (#821): `?view=statistics&compare=<dimension>&a=<subset>&b=<subset>`, a subset
 // being `query` (the current filters), `selection` or `saved:<id>`. ──
 const comparing = computed(() => statisticsView.value && typeof route.query.compare === 'string')
+// The selection as compared: taken when it is chosen as a subset, so checking rows (in the list of a
+// part, say) does not change the comparison unseen; `selectionChanged` says when it differs.
+const comparedSelection = ref<string[] | null>(null)
+function takeSelection () {
+  comparedSelection.value = [...selection.ids]
+}
 // "Current filters" are the user's query: a part listed from the comparison does not change them.
 const subsetContext = computed<SubsetContext>(() => ({
-  filters: baseFilters(store.filters), selectedIds: [...selection.ids], saved: savedFilters.items
+  filters: baseFilters(store.filters),
+  selectedIds: comparing.value && comparedSelection.value ? comparedSelection.value : [...selection.ids],
+  saved: savedFilters.items
 }))
 const subsetChoiceList = computed(() => subsetChoices(subsetContext.value))
 // A defaults to the current filters; `a=` (empty) is a cleared A. Both may name the same subset.
@@ -684,6 +695,22 @@ const compareDimension = computed<CrosstabDimension>(() => {
   return isCrosstabDimension(d, attributesStore.attributes) ? d : 'tag'
 })
 const comparedA = computed(() => (comparing.value && compareA.value ? subsetFilters(compareA.value, subsetContext.value) : null))
+/** How the selection changed since it was taken for the comparison; null when it did not or is not compared. */
+const selectionChanged = computed(() => {
+  const then = comparedSelection.value
+  if (!comparing.value || !then || (compareA.value !== SELECTION && compareB.value !== SELECTION)) return null
+  const now = [...selection.ids]
+  if (now.length === then.length && now.every(id => then.includes(id))) return null
+  return `The selection changed since it was compared: ${plural(then.length, 'annotation')} then, ${formatCount(now.length)} now.`
+})
+// Taken on opening; an empty one (nothing to compare) is taken again once there is a selection.
+watch([comparing, () => selection.size], ([on]) => {
+  if (on && !comparedSelection.value?.length) takeSelection()
+}, { immediate: true })
+/** A note when A and B count different statuses. */
+const comparisonStatusNote = computed(() => (compareA.value && compareB.value
+  ? statusNote(compareA.value, compareB.value, subsetContext.value)
+  : null))
 /** Why A and B have nothing to compare (the same subset or the same filters); null when they differ. */
 const sameSubsets = computed(() => (compareA.value && compareB.value
   ? sameSubsetReason(compareA.value, compareB.value, subsetContext.value)
