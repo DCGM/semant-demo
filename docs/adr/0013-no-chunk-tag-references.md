@@ -48,6 +48,21 @@ New stores (`weaviate_utils/build_db/create_schema.py`, the test stores) are cre
 the properties. Utilities that import older exports may drop the legacy properties, labeled
 as such.
 
+## Not affected: the identity lists (#995)
+
+`Chunks.entityIds` and `Documents.entityIds`
+([DATABASE](../DATABASE.md#identity-lists-entityids-995)) are also lists derived for filtering, but not
+of the kind dropped here:
+
+| | Dropped tag references | Identity lists |
+| --- | --- | --- |
+| Source | users' annotations, per collection, changed at any time | corpus-wide mentions, replaced by a controlled import |
+| Written | after every span write, by concurrent requests | by one rebuild, run by the import or an operator |
+| A wrong list | went unnoticed and needed a write pause to repair | is found by a check and repaired by rebuilding the document |
+
+They restore neither the tag properties nor any write during a request, and annotations still have
+no projection on chunks.
+
 ## Consequences
 
 - One write per span change instead of two; no partial outcome for search references and no
