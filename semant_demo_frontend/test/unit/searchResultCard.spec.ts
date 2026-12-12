@@ -4,6 +4,7 @@ import { Quasar } from 'quasar'
 
 import type { SearchResultChunk } from 'src/generated/api'
 import SearchResultCard from 'src/features/search/SearchResultCard.vue'
+import { searchTerms } from 'src/features/search/queryMatches'
 import { CONSTRAINED_RESULT_WIDTH, escapeClearsSelection, isConstrainedResultWidth } from 'src/features/search/resultLayout'
 import { LONG_PASSAGE_TEXT as longText } from '../fixtures/longPassage'
 
@@ -132,7 +133,7 @@ describe('SearchResultCard', () => {
   })
 
   it('marks the words of the text query in the passage, which stays unchanged (#925)', async () => {
-    const wrapper = mountCard({ queryTerms: ['lhota'] })
+    const wrapper = mountCard({ queryTerms: searchTerms('lhota') })
     await flushPromises()
     const text = wrapper.get('.search-result__text')
 
@@ -143,10 +144,10 @@ describe('SearchResultCard', () => {
   })
 
   it('says when the passage text has none of the query words, and nothing without a query', async () => {
-    const found = mountCard({ queryTerms: ['lhoty'] })
+    const found = mountCard({ queryTerms: searchTerms('lhoty') })
     expect(found.findAll('mark')).toHaveLength(0)
     expect(found.get('[data-testid="no-word-match"]').text()).toBe("The search words don't occur in this passage's text.")
-    expect(mountCard({ queryTerms: [] }).find('[data-testid="no-word-match"]').exists()).toBe(true) // stopwords alone
+    expect(mountCard({ queryTerms: searchTerms('the') }).find('[data-testid="no-word-match"]').exists()).toBe(true) // stopwords alone
 
     const browsing = mountCard()
     expect(browsing.findAll('mark')).toHaveLength(0)
@@ -156,14 +157,28 @@ describe('SearchResultCard', () => {
   it('marks a word split where the display text joined a line-end hyphenation, as BM25 matched it', () => {
     // Stored "Mas-\naryk": BM25 indexed "mas" and "aryk", never "masaryk".
     const joined = { ...chunk, text: 'Masaryk a Beneš', textJoins: [3] }
-    const part = mountCard({ chunk: joined, queryTerms: ['aryk'] })
+    const part = mountCard({ chunk: joined, queryTerms: searchTerms('aryk') })
     expect(part.findAll('mark').map(m => m.text())).toEqual(['aryk'])
     expect(part.get('.search-result__text').element.textContent).toBe('Masaryk a Beneš')
     expect(part.find('[data-testid="no-word-match"]').exists()).toBe(false)
 
-    const whole = mountCard({ chunk: joined, queryTerms: ['masaryk'] })
+    const whole = mountCard({ chunk: joined, queryTerms: searchTerms('masaryk') })
     expect(whole.findAll('mark')).toHaveLength(0)
     expect(whole.find('[data-testid="no-word-match"]').exists()).toBe(true)
+  })
+
+  it('marks no Czech function words, and says nothing where only they occur (#1029)', () => {
+    const passage = { ...chunk, text: 'Co se psalo o Janu Husovi po jeho úmrtí, se ví.' }
+    const question = mountCard({ chunk: passage, queryTerms: searchTerms('Co se psalo o Janu Husovi po jeho úmrtí') })
+    expect(question.findAll('mark').map(m => m.text())).toEqual(['psalo', 'Janu', 'Husovi', 'úmrtí'])
+
+    const onlyFunctionWords = mountCard({ chunk: { ...chunk, text: 'Tak se stalo.' }, queryTerms: searchTerms('Lhota SE') })
+    expect(onlyFunctionWords.findAll('mark')).toHaveLength(0)
+    expect(onlyFunctionWords.find('[data-testid="no-word-match"]').exists()).toBe(false)
+
+    const functionWordsAlone = mountCard({ chunk: { ...chunk, text: 'Milá Marie' }, queryTerms: searchTerms('co se po jeho') })
+    expect(functionWordsAlone.findAll('mark')).toHaveLength(0)
+    expect(functionWordsAlone.find('[data-testid="no-word-match"]').exists()).toBe(false)
   })
 
   it('says how many marked words a narrow card hides below its preview', async () => {
@@ -174,7 +189,7 @@ describe('SearchResultCard', () => {
       const first = this.parentElement?.querySelector('mark') === this
       return [{ top: first ? 0 : 500, bottom: first ? 24 : 524, right: 100 }] as unknown as DOMRectList
     })
-    const wrapper = mountCard({ queryTerms: ['lhota'] })
+    const wrapper = mountCard({ queryTerms: searchTerms('lhota') })
     await flushPromises()
     const hint = () => wrapper.find('[data-testid="hidden-matches"]')
 
@@ -184,7 +199,7 @@ describe('SearchResultCard', () => {
     await wrapper.get('.search-result__toggle').trigger('click')
     expect(hint().text()).toBe('1 more word match ·')
 
-    await wrapper.setProps({ queryTerms: ['roku'] }) // only on the first line
+    await wrapper.setProps({ queryTerms: searchTerms('roku') }) // only on the first line
     await flushPromises()
     expect(hint().exists()).toBe(false)
     expect(wrapper.get('.search-result__toggle').text()).toBe('Show full text')
@@ -199,7 +214,7 @@ describe('SearchResultCard', () => {
       const first = this.parentElement?.querySelector('mark') === this
       return [{ top: 96, bottom: 120, right: first ? 595 : 300 }] as unknown as DOMRectList
     })
-    const wrapper = mountCard({ queryTerms: ['lhota'] })
+    const wrapper = mountCard({ queryTerms: searchTerms('lhota') })
     await flushPromises()
 
     expect(wrapper.get('[data-testid="hidden-matches"]').text()).toBe('1 more word match ·')
@@ -211,12 +226,12 @@ describe('SearchResultCard', () => {
     vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
       return [{ top: ['Roku', 'Lhota'].includes(this.textContent ?? '') ? 0 : 500, bottom: 24, right: 100 }] as unknown as DOMRectList
     })
-    const wrapper = mountCard({ queryTerms: ['roku'] }) // "Roku" on the first line: nothing hidden
+    const wrapper = mountCard({ queryTerms: searchTerms('roku') }) // "Roku" on the first line: nothing hidden
     await flushPromises()
     expect(wrapper.find('[data-testid="hidden-matches"]').exists()).toBe(false)
 
     await wrapper.get('.search-result__toggle').trigger('click') // expanded
-    await wrapper.setProps({ queryTerms: ['lhota'] }) // "Lhota" on the first line, "lhota" of the URL below the preview
+    await wrapper.setProps({ queryTerms: searchTerms('lhota') }) // "Lhota" on the first line, "lhota" of the URL below the preview
     await wrapper.get('.search-result__toggle').trigger('click') // Show less
     await flushPromises()
     expect(wrapper.get('[data-testid="hidden-matches"]').text()).toBe('1 more word match ·')
