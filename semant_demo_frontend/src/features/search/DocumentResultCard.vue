@@ -49,7 +49,7 @@ import DocumentRightsBadge from 'src/features/documents/DocumentRightsBadge.vue'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
 import { markedParts } from 'src/shared/textMarks'
 import MarkedText from './MarkedText.vue'
-import { NO_WORD_MATCH, excerptWindow, termRanges } from './queryMatches'
+import { NO_WORD_MATCH, excerptWindow, saysNoWordMatch, termRanges, type QueryTerms } from './queryMatches'
 
 const props = defineProps<{
   hit: DocumentHit
@@ -57,9 +57,9 @@ const props = defineProps<{
   number: number
   /** The collection the results were read through (#279); links keep it. */
   collectionId?: string | null
-  /** Terms of the text query the result was found by (`searchTerms`), marked in its passage;
-   * null without a text query. */
-  queryTerms?: readonly string[] | null
+  /** Terms of the text query the result was found by (`searchTerms`); its `marked` terms are
+   * marked in its passage. Null without a text query. */
+  queryTerms?: QueryTerms | null
 }>()
 
 /** Characters of the best-matching passage shown; the reader shows all of it. */
@@ -83,12 +83,13 @@ const joins = computed(() => {
   const lead = text.length - text.trimStart().length
   return (props.hit.chunk?.textJoins ?? []).map(join => join - lead)
 })
-const matches = computed(() => (props.queryTerms ? termRanges(passage.value, props.queryTerms, joins.value) : []))
+const matches = computed(() => (props.queryTerms ? termRanges(passage.value, props.queryTerms.marked, joins.value) : []))
 const excerpt = computed(() => excerptWindow(passage.value, EXCERPT_LENGTH, matches.value[0]))
 const excerptParts = computed(() => markedParts(passage.value, matches.value, excerpt.value.start, excerpt.value.end))
 // A metadata match is explained by its label; its passage needs no caption.
 const noWordMatch = computed(() =>
-  props.queryTerms != null && !!props.hit.chunk && props.hit.match !== 'metadata' && !matches.value.length)
+  props.queryTerms != null && !!props.hit.chunk && props.hit.match !== 'metadata' &&
+  saysNoWordMatch(passage.value, props.queryTerms, joins.value, matches.value))
 </script>
 
 <style scoped>

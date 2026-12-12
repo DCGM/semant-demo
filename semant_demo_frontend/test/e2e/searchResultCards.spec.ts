@@ -154,6 +154,14 @@ test('marks the words of the applied query in passages and documents, or says th
   await expect(marks(letters)).toHaveText(['Prahy'])
   await expect(noMatch(lhoty)).toBeVisible()
 
+  // Czech function words are searched but not marked (#1029): chronicle_1 holds "se", not "Požár".
+  await field.fill('Požár se')
+  await field.press('Enter')
+  await expect(noMatch(letters)).toBeVisible()
+  await expect(noMatch(lhoty)).toHaveCount(0)
+  await expect(marks(lhoty)).toHaveCount(0)
+  await expect(marks(lhota)).toHaveText(['Požár'])
+
   // Documents: the best passage is marked; a metadata match needs no caption.
   await field.fill('Lhota')
   await field.press('Enter')
