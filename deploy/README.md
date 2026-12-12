@@ -544,14 +544,6 @@ Production Weaviate writes `backup-filesystem` backups to `/mnt/zfs1/weaviate_se
 `weaviate_backup.py` (standard library only, runs on the host's `python3`) takes them on a
 schedule and deletes old ones. Before #469 they were made and deleted by hand.
 
-The shared test Weaviate (`test-main` and every PR preview) writes its `backup-filesystem`
-backups to `/mnt/zfs1/weaviate_semant_test/backups`, mounted at the same
-`BACKUP_FILESYSTEM_PATH` by `docker-compose.database-test.yml` (#1012). That root holds only
-**manual** backups, taken before a migration or maintenance write on the test store (for example
-`pre-594-layoutstart-20261104`, `test-pr715-pre-sortkeys-2026-11-16`). No scheduled job or
-retention covers it: `weaviate_backup.py` and its cron entry act on production only, so whoever
-takes a test backup deletes it once it is no longer needed.
-
 - **Schedule.** Daily at 01:00 server time (`semant-weaviate-backup.cron`). A run takes a
   **full** backup when the newest full backup made by the script is 7 days old (`FULL_INTERVAL_DAYS`,
   less 12 h so that a daily run starts it on the 7th day), otherwise an **incremental** backup
@@ -678,6 +670,16 @@ incremental, 8.28 M chunks) in 15.5 min with a 32 GiB limit and a peak of 17.7 G
 matched, except for objects written or deleted in production after the backup.
 
 Restoring production itself: [below](#restoring-production-from-a-backup).
+
+#### Test Weaviate backups (#1012)
+
+The shared test Weaviate (`test-main` and every PR preview) writes its `backup-filesystem`
+backups to `/mnt/zfs1/weaviate_semant_test/backups`, mounted at the same
+`BACKUP_FILESYSTEM_PATH` by `docker-compose.database-test.yml`. That root holds only
+**manual** backups, taken before a migration or maintenance write on the test store (for example
+`pre-594-layoutstart-20261104`, `test-pr715-pre-sortkeys-2026-11-16`). None of the above applies
+to it: `weaviate_backup.py` and its cron entry act on production only, so there is no schedule
+or retention, and whoever takes a test backup deletes it once it is no longer needed.
 
 ### Restoring production from a backup
 
