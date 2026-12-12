@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import {
   AnnotationSort, RetrievalMode, SpanType, TextScope, type AnnotatedDocument, type AnnotationFacets, type AnnotationFilters, type AnnotationListRow, type AnnotationPage,
-  type AnnotationRanking, type AttributeAssignResult, type CollectionPerson, type DocumentFilters, type NearFilter
+  type AnnotationRanking, type AnnotationResultSet, type AttributeAssignResult, type CollectionPerson, type DocumentFilters, type NearFilter
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, createContextGuard, createScope, errorStatus, isAbortError, useApi } from 'src/shared/api'
 import { MAX_SELECTION, useAnnotationSelectionStore } from '../annotationSelectionStore'
@@ -664,6 +664,30 @@ export const useConcordanceStore = defineStore('concordance', () => {
     }
   }
 
+  /** The current query as the server resolves it: changes whenever the matching set may. */
+  const queryKey = computed(() => JSON.stringify(idsRequest(filters.value)))
+
+  /**
+   * The ids every annotation matching the current filters has now (a ranked mode: its top `k`,
+   * in relevance order, #664), without changing the selection: the fixed set of an *AI Chat*
+   * conversation (#978). Throws with the server's message when too many match.
+   */
+  async function resolveMatches (): Promise<{ ids: string[], result: AnnotationResultSet | undefined, key: string }> {
+    const id = collectionId.value
+    if (!id) throw new Error('No collection is open.')
+    const key = queryKey.value
+    try {
+      const result = await api.resolveCollectionAnnotationIdsApiUserCollectionsCollectionIdAnnotationsIdsPost({
+        collectionId: id, annotationIdsRequest: idsRequest(filters.value)
+      })
+      return { ids: result.ids, result: result.result, key }
+    } catch (e) {
+      throw new Error(errorStatus(e) === 400
+        ? await apiErrorMessage(e, 'Too many annotations match; narrow the filters.')
+        : failure(e, 'matching annotations'))
+    }
+  }
+
   /** Drops the selected annotations the current filters do not show. */
   function deselectHidden () {
     if (hiddenSelected.value === null) return
@@ -802,6 +826,8 @@ export const useConcordanceStore = defineStore('concordance', () => {
     loadFacets,
     loadShown,
     selectAllMatches,
+    queryKey,
+    resolveMatches,
     deselectHidden,
     setFilters,
     previousView,

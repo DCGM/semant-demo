@@ -5,6 +5,7 @@ apis/index.ts
 docs/AdjacentChunks.md
 docs/AiSuggestionRunInfo.md
 docs/AnnotatedDocument.md
+docs/AnnotationChatScope.md
 docs/AnnotationCounts.md
 docs/AnnotationCrosstab.md
 docs/AnnotationCrosstabRequest.md
@@ -68,6 +69,7 @@ docs/DeleteAutoSpansResponse.md
 docs/DeleteSpansForTagsRequest.md
 docs/DeleteSpansForTagsResponse.md
 docs/Detail.md
+docs/DiscussAnnotationsRequest.md
 docs/DiscussSpanRequest.md
 docs/DistanceUnit.md
 docs/Document.md
@@ -228,6 +230,7 @@ index.ts
 models/AdjacentChunks.ts
 models/AiSuggestionRunInfo.ts
 models/AnnotatedDocument.ts
+models/AnnotationChatScope.ts
 models/AnnotationCounts.ts
 models/AnnotationCrosstab.ts
 models/AnnotationCrosstabRequest.ts
@@ -289,6 +292,7 @@ models/DeleteAutoSpansResponse.ts
 models/DeleteSpansForTagsRequest.ts
 models/DeleteSpansForTagsResponse.ts
 models/Detail.ts
+models/DiscussAnnotationsRequest.ts
 models/DiscussSpanRequest.ts
 models/DistanceUnit.ts
 models/Document.ts

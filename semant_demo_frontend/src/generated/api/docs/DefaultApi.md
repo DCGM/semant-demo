@@ -34,6 +34,7 @@ All URIs are relative to *http://localhost*
 | [**deleteSpansForTagsInDocumentApiTagSpansInDocumentDeletePost**](DefaultApi.md#deletespansfortagsindocumentapitagspansindocumentdeletepost) | **POST** /api/tag_spans/in_document/delete | Delete Spans For Tags In Document |
 | [**deleteTagApiTagsTagUuidDelete**](DefaultApi.md#deletetagapitagstaguuiddelete) | **DELETE** /api/tags/{tag_uuid} | Delete Tag |
 | [**deleteTagSpanApiTagSpansSpanIdDelete**](DefaultApi.md#deletetagspanapitagspansspaniddelete) | **DELETE** /api/tag_spans/{span_id} | Delete Tag Span |
+| [**discussAnnotationsApiAiDiscussAnnotationsPost**](DefaultApi.md#discussannotationsapiaidiscussannotationspost) | **POST** /api/ai/discuss_annotations | Discuss Annotations |
 | [**discussSpanApiAiDiscussSpanPost**](DefaultApi.md#discussspanapiaidiscussspanpost) | **POST** /api/ai/discuss_span | Discuss Span |
 | [**documentMentionsApiDocumentsDocumentIdMentionsGet**](DefaultApi.md#documentmentionsapidocumentsdocumentidmentionsget) | **GET** /api/documents/{document_id}/mentions | Document Mentions |
 | [**downloadCollectionExportApiExportsCollectionsTokenGet**](DefaultApi.md#downloadcollectionexportapiexportscollectionstokenget) | **GET** /api/exports/collections/{token} | Download Collection Export |
@@ -2378,6 +2379,79 @@ example().catch(console.error);
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## discussAnnotationsApiAiDiscussAnnotationsPost
+
+> discussAnnotationsApiAiDiscussAnnotationsPost(discussAnnotationsRequest)
+
+Discuss Annotations
+
+Stream an assistant reply about a fixed set of the collection\&#39;s annotations (#978) as &#x60;&#x60;AnnotationChatEvent&#x60;&#x60; NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and &#x60;&#x60;done&#x60;&#x60;.  The set\&#39;s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { DiscussAnnotationsApiAiDiscussAnnotationsPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // DiscussAnnotationsRequest
+    discussAnnotationsRequest: ...,
+  } satisfies DiscussAnnotationsApiAiDiscussAnnotationsPostRequest;
+
+  try {
+    const data = await api.discussAnnotationsApiAiDiscussAnnotationsPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **discussAnnotationsRequest** | [DiscussAnnotationsRequest](DiscussAnnotationsRequest.md) |  | |
+
+### Return type
+
+`void` (Empty response body)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)

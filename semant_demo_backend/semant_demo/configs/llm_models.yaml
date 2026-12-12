@@ -132,6 +132,17 @@ features:
       max_calls: 1
       # About one call of the full input and output at the medium tier's list prices.
       reserve_usd: 0.04
+  annotation_chat:
+    # Questions about a set of annotations in the workspace (#978): up to
+    # ANNOTATION_CHAT_INPUT_CHARS (40000, ~10000 tokens) of evidence plus instructions and history.
+    default: medium
+    allowed: [medium]
+    limits:
+      max_output_tokens: 1536
+      max_input_tokens: 24000
+      max_calls: 1
+      # About one call of the full input and output at the medium tier's list prices.
+      reserve_usd: 0.06
   rag:
     default: medium
     allowed: [small, medium, large]

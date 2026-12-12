@@ -408,6 +408,29 @@ that cannot be read is left out. It streams its own NDJSON format, stores nothin
 last `SPAN_CHAT_HISTORY_LIMIT` messages the client sends. How it relates to the contextual chats:
 [CHAT.md](CHAT.md#the-chats).
 
+**Annotation-set discussion** (#978, `set_chat.py`, `POST /api/ai/discuss_annotations`, the
+`annotation_chat` tier) answers about a fixed set of the collection's annotations: the checked
+ones or every match of the query (a ranked query: its top k), resolved by the client when the
+conversation starts (at most 5,000 ids) and sent unchanged with every question. Before the stream
+the server checks collection read access and reads each id from the collection's tenant; only
+annotations whose chunk is still linked to the collection and whose text is current are used, the
+others are reported as `missing` / `unavailable` and never replaced (none readable: 404). An
+annotation edited since the set was fixed is read as it is now. The whole set is used if it fits
+the budget, otherwise a seeded sample spread over documents (a ranked set: its most relevant
+first); each annotation's text is clipped to `ANNOTATION_CHAT_TEXT_CHARS`, and a block that still
+does not fit is skipped (a ranked set stops there, so a less relevant one never takes its place).
+The set's description, tags and frame count towards `ANNOTATION_CHAT_INPUT_CHARS`. The server labels the annotations `A1…An`; their text is fenced as quoted
+data. Events, citations and limits: [CHAT.md](CHAT.md#events-and-citations).
+
+In the workspace the *AI Chat* panel switches between *Open annotation*, *Selected (N)* and *All
+filtered (N)* (*Top N* for a ranked query; more than 5,000 matches cannot be asked about and
+the panel says so before a question); it follows the workspace until the user picks a scope.
+One conversation per set scope is kept in memory while the page is open
+(`useAnnotationSetChat.ts`); a later change of the selection or filters offers a new
+conversation. In a set scope opening a row shows *Annotation*; a citation opens the cited
+annotation there (read by id when not on this page) without changing the selection, filters, page
+or scope.
+
 ## Frontend state
 
 Interaction contracts of the workspace:
