@@ -671,6 +671,16 @@ matched, except for objects written or deleted in production after the backup.
 
 Restoring production itself: [below](#restoring-production-from-a-backup).
 
+#### Test Weaviate backups (#1012)
+
+The shared test Weaviate (`test-main` and every PR preview) writes its `backup-filesystem`
+backups to `/mnt/zfs1/weaviate_semant_test/backups`, mounted at the same
+`BACKUP_FILESYSTEM_PATH` by `docker-compose.database-test.yml`. That root holds only
+**manual** backups, taken before a migration or maintenance write on the test store (for example
+`pre-594-layoutstart-20261104`, `test-pr715-pre-sortkeys-2026-11-16`). None of the above applies
+to it: `weaviate_backup.py` and its cron entry act on production only, so there is no schedule
+or retention, and whoever takes a test backup deletes it once it is no longer needed.
+
 ### Restoring production from a backup
 
 Recovery means restoring a backup. **Rebuilding from an empty store is not supported:** no
