@@ -457,3 +457,39 @@ its translations are not independent. `compare` pairs the queries both configura
 and bootstraps the mean delta over the same resampled intents. Latency is reported as p50 and
 p95 of `embed_ms`, `search_ms` and their sum over successful searches; it is measured on the
 benchmark's isolated store and does not predict production-scale latency.
+
+## Evidence spans (#926)
+
+The semantic-evidence spike of #740 (740b): can semANT mark the part of a result passage that is
+about or answers the query, even without the query's words? It reads a dataset of this benchmark
+(#730's frozen version, or a small sample written in the same format) and changes nothing in the
+application (`semant_demo/benchmarks/evidence_spans/`). Run from `semant_demo_backend/`:
+
+```bash
+python -m semant_demo.benchmarks.evidence_spans pairs ~/search-benchmark/v1 --out ~/evidence-spike/pairs.jsonl --limit 100
+python -m semant_demo.benchmarks.evidence_spans label-template ~/evidence-spike/pairs.jsonl --out ~/evidence-spike/labels.jsonl
+# fill in labels.jsonl by hand: status "evidence" with verbatim quotes, or "document_level"
+python -m semant_demo.benchmarks.evidence_spans predict ~/evidence-spike/pairs.jsonl --method lexical-words --out ~/evidence-spike/predictions
+python -m semant_demo.benchmarks.evidence_spans report ~/evidence-spike/pairs.jsonl ~/evidence-spike/labels.jsonl \
+    ~/evidence-spike/predictions --out ~/evidence-spike/report.md
+```
+
+- **Pairs:** a query of an intent and a chunk graded relevant (2) to it, drawn round-robin over
+  (query language, passage language). The passage is its display text, as Search shows it
+  (`display_text`), with the offsets where a hyphenated line break was joined.
+- **Labels:** for each pair, `evidence` with the evidence copied verbatim from the passage
+  (`quotes`), or `document_level` when no part of the passage is the evidence. A quote that is not
+  found exactly is refused, naming the pair.
+- **Methods:** `lexical-words` (740a's word marks, the baseline), `lexical-sentence` (the sentence
+  with the most query words), `sentence-similarity` (candidate 1: the sentence closest to the
+  query by the search vector, marked when it leads the passage's other sentences by `margin`) and
+  `verbatim-quotes` (candidate 2: a model's quotes, kept only where they occur verbatim). The two
+  candidates call models: they need `--config semant_demo/configs/evidence_spike.yaml` and
+  `--allow-model-calls`, and run only as #926's open decisions allow.
+- **Measures:** per method, the hit rate (a mark overlaps the evidence), misses, evidence left
+  unmarked, document-level passages marked, the share of misleading marks (overlapping no
+  evidence), rejected quotes, failed calls, and p50/p95 latency and mean cost per page of 20
+  results; by language pair and OCR quality; for `sentence-similarity` also by margin, recomputed
+  from the stored scores. `--examples N` adds examples, which quote corpus text.
+- **Corpus text:** pairs, labels, predictions and reports are written outside the repository
+  only (the commands refuse a path inside it) and nothing is overwritten.
