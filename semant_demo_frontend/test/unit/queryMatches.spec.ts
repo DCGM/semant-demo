@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
-import { BM25_STOPWORDS, bm25Lower, excerptWindow, searchTerms, termRanges } from 'src/features/search/queryMatches'
+import {
+  BM25_STOPWORDS, CZECH_FUNCTION_WORDS, bm25Lower, excerptWindow, saysNoWordMatch, searchTerms, termRanges
+} from 'src/features/search/queryMatches'
 import { markedParts } from 'src/shared/textMarks'
 
 // The words of a search query marked in a result's text the way BM25 matched them (#925): whole
 // words, lowercased letter by letter, without the `en` stopwords, diacritics folding or morphology. The store's
 // agreement with these cases is checked by semant_demo_backend/tests/integration/test_search_highlighting.py.
+// Common Czech function words, which BM25 does match, are not marked (#1029).
 
 /** The marked words of `text` for `query`; `joins` as `SearchResultChunk.textJoins`. */
 const marked = (query: string, text: string, joins: number[] = []) =>
-  termRanges(text, searchTerms(query) ?? [], joins).map(r => text.slice(r.start, r.end))
+  termRanges(text, searchTerms(query)?.marked ?? [], joins).map(r => text.slice(r.start, r.end))
 
 describe('words of a search query in a result text', () => {
   it.each([
@@ -41,7 +44,7 @@ describe('words of a search query in a result text', () => {
 
   it('keeps words with surrogate pairs whole and offsets in UTF-16 units', () => {
     const text = '😀 𝐀𝐁 Karel 😀'
-    expect(termRanges(text, searchTerms('karel 𝐀𝐁') ?? [])).toEqual([{ start: 3, end: 7 }, { start: 8, end: 13 }])
+    expect(termRanges(text, searchTerms('karel 𝐀𝐁')?.marked ?? [])).toEqual([{ start: 3, end: 7 }, { start: 8, end: 13 }])
   })
 
   it('lowercases letter by letter, as Weaviate does', () => {
@@ -69,15 +72,86 @@ describe('words of a search query in a result text', () => {
   it('has no terms without a query, and none for stopwords alone', () => {
     expect(searchTerms(null)).toBeNull()
     expect(searchTerms('   ')).toBeNull()
-    expect(searchTerms('The AND of')).toEqual([])
-    expect(searchTerms('Brno brno BRNO, Praha')).toEqual(['brno', 'praha'])
+    expect(searchTerms('The AND of')).toEqual({ searched: [], marked: [] })
+    expect(searchTerms('Brno brno BRNO, Praha')).toEqual({ searched: ['brno', 'praha'], marked: ['brno', 'praha'] })
     expect(termRanges('', ['brno'])).toEqual([])
     expect(termRanges('Brno', [])).toEqual([])
   })
 
   it('leaves out exactly the 33 stopwords of the store preset, in any case', () => {
     expect(BM25_STOPWORDS.size).toBe(33)
-    expect(searchTerms('THE With about')).toEqual(['about'])
+    expect(searchTerms('THE With about')).toEqual({ searched: ['about'], marked: ['about'] })
+  })
+})
+
+describe('Czech function words in a search query (#1029)', () => {
+  const question = 'Co se psalo o Janu Husovi po jeho úmrtí'
+
+  it('searches them, as BM25 does, but does not mark them', () => {
+    expect(searchTerms(question)).toEqual({
+      searched: ['co', 'se', 'psalo', 'o', 'janu', 'husovi', 'po', 'jeho', 'úmrtí'],
+      marked: ['psalo', 'janu', 'husovi', 'úmrtí']
+    })
+    const text = 'Co se po jeho úmrtí psalo o Janu Husovi, to se ví.'
+    expect(marked(question, text)).toEqual(['úmrtí', 'psalo', 'Janu', 'Husovi'])
+  })
+
+  it('leaves keyword queries and English stopwords as they were', () => {
+    expect(marked('Jan Hus', 'Mistr Jan Hus a jan HUS')).toEqual(['Jan', 'Hus', 'jan', 'HUS'])
+    expect(searchTerms('Jan Hus')).toEqual({ searched: ['jan', 'hus'], marked: ['jan', 'hus'] })
+    expect(searchTerms('THE With about')).toEqual({ searched: ['about'], marked: ['about'] })
+    expect(marked('the end', 'the end')).toEqual(['end'])
+  })
+
+  it('recognises them in any case, and only as whole words', () => {
+    expect(searchTerms('Co CO cO Se SE')?.marked).toEqual([])
+    expect(searchTerms('Coufal sebe jejichž')?.marked).toEqual(['coufal', 'sebe', 'jejichž'])
+    expect(marked('CO SE Coufal', 'co se Coufal, Cosel')).toEqual(['Coufal'])
+  })
+
+  it('marks nothing for a query of function words alone', () => {
+    expect(searchTerms('co se po jeho')).toEqual({ searched: ['co', 'se', 'po', 'jeho'], marked: [] })
+    expect(marked('co se po jeho', 'Co se po jeho smrti stalo')).toEqual([])
+  })
+
+  it('is lowercase and composed, as the terms it is compared with', () => {
+    for (const word of CZECH_FUNCTION_WORDS) {
+      expect(bm25Lower(word)).toBe(word)
+      expect(word.normalize('NFC')).toBe(word)
+      expect(word).toMatch(/^\p{L}+$/u) // one word of the `word` tokenization
+    }
+  })
+
+  it('holds no content words that occur as names or are searched for', () => {
+    for (const word of ['dnes', 'nový', 'nové', 'první', 'strana', 'zprávy', 'zpět', 'pravé', 'téma', 'jan', 'hus', 'den']) {
+      expect(CZECH_FUNCTION_WORDS.has(word)).toBe(false)
+    }
+  })
+})
+
+describe('the note that the query words do not occur in a passage', () => {
+  const says = (query: string, text: string, joins: number[] = []) => {
+    const terms = searchTerms(query)
+    if (!terms) throw new Error('no text query')
+    return saysNoWordMatch(text, terms, joins, termRanges(text, terms.marked, joins))
+  }
+
+  it('is said where none of the searched words occurs', () => {
+    expect(says('Lhota', 'v obci Lhoty')).toBe(true)
+    expect(says('Lhota se', 'v obci Lhoty')).toBe(true)
+    expect(says('Lhota', 'v obci Lhota')).toBe(false)
+    expect(says('the', 'the end')).toBe(true) // stopwords alone: BM25 matched nothing, as before
+    expect(says('masaryk', 'Masaryk', [3])).toBe(true) // only parts of a joined word
+  })
+
+  it('is not said where BM25 matched only function words', () => {
+    expect(says('Lhota se', 'tak se stalo')).toBe(false)
+    expect(says('Lhota SE', 'Tak SE stalo')).toBe(false)
+  })
+
+  it('is not said for a query of function words alone', () => {
+    expect(says('co se', 'tak se stalo')).toBe(false)
+    expect(says('co se', 'Milá Marie')).toBe(false)
   })
 })
 
