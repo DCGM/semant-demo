@@ -18,7 +18,8 @@
  * @export
  */
 export const SavedSelectionKind = {
-    live: 'live'
+    live: 'live',
+    fixed: 'fixed'
 } as const;
 export type SavedSelectionKind = typeof SavedSelectionKind[keyof typeof SavedSelectionKind];
 

@@ -480,8 +480,8 @@ dislikes of RAG answers, `adapters/sql/feedback.py`), the LLM quota ledger (belo
 `adapters/sql/quota.py`), `ai_suggestion_run` (below), `annotation_tenant_activity` (below), the
 collection attributes (`annotation_attribute`, `annotation_attribute_value`,
 `annotation_attribute_change`, below), `tts_segment_event` (speech telemetry, #350,
-`adapters/sql/tts_events.py`; [AI_SERVICES](AI_SERVICES.md#speech-read-aloud)) and `saved_selection` (saved live filters of the annotation
-workspace, #824, `adapters/sql/saved_selections.py`; [COLLECTIONS_AND_ANNOTATIONS.md](COLLECTIONS_AND_ANNOTATIONS.md#saved-live-filters-824)).
+`adapters/sql/tts_events.py`; [AI_SERVICES](AI_SERVICES.md#speech-read-aloud)) and `saved_selection` (saved live filters and fixed selections of the annotation
+workspace, #824, #825, `adapters/sql/saved_selections.py`; [COLLECTIONS_AND_ANNOTATIONS.md](COLLECTIONS_AND_ANNOTATIONS.md#saved-live-filters-824)).
 The registry is `adapters/sql/tables.py`. The Kramerius metadata mirror (`meta_records`,
 `adapters/sql/kramerius_metadata.py`) is a separate, external, read-only PostgreSQL database,
 not one of these tables.

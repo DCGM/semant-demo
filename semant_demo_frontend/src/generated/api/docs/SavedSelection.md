@@ -12,6 +12,7 @@ Name | Type
 `kind` | [SavedSelectionKind](SavedSelectionKind.md)
 `name` | string
 `query` | [LiveQuery](LiveQuery.md)
+`memberCount` | number
 `unreadable` | boolean
 `createdBy` | string
 `createdAt` | Date
@@ -31,6 +32,7 @@ const example = {
   "kind": null,
   "name": null,
   "query": null,
+  "memberCount": null,
   "unreadable": null,
   "createdBy": null,
   "createdAt": null,

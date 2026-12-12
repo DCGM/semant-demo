@@ -328,7 +328,29 @@ opening evaluates it again. Owner and shared users list, open and create them; t
 the owner rename, replace and delete (403 otherwise). Every request checks the collection first,
 so revoked sharing denies them at once. A stored query that no longer validates is listed as
 unreadable instead of failing the list; references to deleted tags, attributes or documents
-simply match nothing, and the workspace warns. Fixed selections are #825.
+simply match nothing, and the workspace warns.
+
+### Fixed selections (#825)
+
+A fixed selection saves the workspace selection as annotation **identities**: each id with the
+`editVersion` and `attributeVersion` it had when it was **selected** (at most 5,000), in the same
+`saved_selection` table (`kind` `fixed`, members as JSON in `query`). It is not a snapshot of
+annotation fields: only an export (#826) keeps values. Its members are never replaced; rename,
+delete, access and names are those of saved filters.
+
+- `GET .../saved-selections/{id}/annotations` pages through its members that still exist, as they
+  are now (every status, the concordance's sorts), never another annotation.
+- `GET .../saved-selections/{id}/members` reports each member `unchanged`, `changed` (another
+  edit or attribute version than when it was selected: edited, reviewed, retagged, reassigned,
+  also by someone else before the selection was saved) or `deleted`. There is no per-annotation
+  access state: losing access to the collection denies the whole selection.
+- In the workspace, *Save N selected annotations as fixed…* saves without changing the view.
+  Opening one switches to the list, resets the filters and lists only its members; the order
+  can change, a filter change (or Find similar) leaves it. While it is open, collection-wide
+  statistics (view and sidebar) and saving a live filter are not offered. The header shows a
+  *Fixed* label, *M of N annotations · K changed since selected* and the deleted ones by id;
+  changed rows are marked *Changed*. Member states are read again after every review, boundary
+  edit or assignment made in the workspace, and *Select all* takes their current versions.
 
 ## Collection attributes
 

@@ -94,7 +94,7 @@
         data-testid="annotations-view"
         :options="[
           { value: 'list', label: 'List', icon: 'view_list', attrs: { 'data-testid': 'annotations-view-list' } },
-          { value: 'statistics', label: 'Statistics', icon: 'bar_chart', attrs: { 'data-testid': 'annotations-view-statistics' } }
+          { value: 'statistics', label: 'Statistics', icon: 'bar_chart', disable: !!store.fixed, attrs: { 'data-testid': 'annotations-view-statistics', title: store.fixed ? FIXED_NO_STATISTICS : undefined } }
         ]"
         @update:model-value="showView"
       />
@@ -185,6 +185,7 @@
       :pending="assignWaiting"
       :saving="savingIds"
       :unmatched="store.unmatched"
+      :changed="changedIds"
       :query="store.filters.text"
       :query-scope="store.filters.textScope"
       :rank-start="ranked ? store.offset + 1 : null"
@@ -505,7 +506,8 @@
       <AnnotationStatisticsSidebar
         :collection-id="collectionId"
         :filters="store.filters"
-        :active="visible && !sidebarSettling"
+        :active="visible && !sidebarSettling && !store.fixed"
+        :unavailable="store.fixed ? FIXED_NO_STATISTICS : null"
         :refresh="statisticsRefresh"
         :tags="tags"
         :documents="store.documents"
@@ -537,7 +539,7 @@ import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from '
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
-  RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type Attribute, type AttributeAssignResult
+  MemberState, RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type Attribute, type AttributeAssignResult
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, errorStatus } from 'src/shared/api'
 import { spanWriteWarning } from 'src/shared/writeOutcome'
@@ -617,7 +619,8 @@ const collectionId = computed(() => typeof route.params.collectionId === 'string
 // ── Statistics view (#818): the same query, counted instead of listed (`?view=statistics`, one
 // distribution in full with `&dimension=`). ──
 const router = useRouter()
-const statisticsView = computed(() => route.query.view === 'statistics')
+/** Never while a fixed selection is open: statistics would count the whole collection (#825). */
+const statisticsView = computed(() => route.query.view === 'statistics' && !store.fixed)
 const statisticsDimension = computed<CrosstabDimension | null>(() => {
   const d = route.query.dimension
   return isCrosstabDimension(d, attributesStore.attributes) ? d : null
@@ -639,11 +642,26 @@ const statisticsRefresh = ref(0)
 /** Annotations changed here (a review, undo, boundary edit or attribute assignment): the menus'
  * counts and, when shown, the statistics are read again. */
 function countsChanged () {
+  // What became of the open fixed selection's annotations, and their versions, changed too (#825).
+  if (store.fixed) void store.loadFixedMembers()
   void store.loadFacets()
   statisticsRefresh.value++
   if (statisticsView.value) void loadStatistics()
   if (statisticsView.value && statisticsBy.value) void loadCrosstab()
 }
+/** Statistics count the whole collection's filter matches, never a fixed selection (#825). */
+const FIXED_NO_STATISTICS = 'Statistics count the whole collection, not a fixed selection; close it to see them'
+// A fixed selection shows its list, also when Back or a link asks for the statistics view: replace
+// the address, so that Back does not lead to the statistics again (#825 review).
+watch(() => !!store.fixed && route.query.view === 'statistics', both => {
+  if (both) void router.replace({ query: {} })
+}, { immediate: true })
+// The open fixed selection was deleted meanwhile: say so once (#825 review).
+watch(() => store.fixedGone, message => {
+  if (!message) return
+  $q.notify({ type: 'warning', message })
+  store.fixedGone = null
+})
 function showView (view: 'list' | 'statistics') {
   void router.push({ query: view === 'statistics' ? { view } : {} })
 }
@@ -682,10 +700,11 @@ const ranked = computed(() => store.filters.mode !== RetrievalMode.lexical)
 
 const rangeLabel = computed(() => {
   if (!store.page) return ''
-  if (!store.total) return ranked.value ? 'No ranked annotations' : 'No matching annotations'
+  const kind = store.fixed ? 'existing' : ranked.value ? 'ranked' : 'matching'
+  if (!store.total) return `No ${kind} annotations`
   const first = store.offset + 1
   const last = store.offset + store.rows.length
-  return `Rows ${first}–${last} of ${store.total} ${ranked.value ? 'ranked' : 'matching'} annotations`
+  return `Rows ${first}–${last} of ${store.total} ${kind} annotations`
 })
 
 // ── CSV export (#719) ──
@@ -710,7 +729,13 @@ const unsortableText = computed(() => unsortableLabel(store.page?.unsortable, st
 /** Proximity (#333): what could not be compared for lack of current positions. */
 const proximityText = computed(() => proximityLabel(store.page?.proximity))
 
+/** Rows of the open fixed selection changed since they were selected (#825). */
+const changedIds = computed(() => new Set(store.fixed
+  ? (store.fixedMembers?.members ?? []).filter(m => m.state === MemberState.changed).map(m => m.id)
+  : []))
+
 const emptyText = computed(() => {
+  if (store.fixed) return 'None of the annotations of this fixed selection exists any more.'
   if (ranked.value) return 'No annotation matching these filters has a current vector to rank by.'
   return JSON.stringify(store.filters) === JSON.stringify(defaultFilters())
     ? 'This collection has no confirmed or proposed annotations yet.'
