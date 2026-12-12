@@ -34,6 +34,7 @@ from weaviate.classes.tenants import TenantActivityStatus
 from semant_demo.features.search.filters import TASK_CLASSES
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.adapters.weaviate.entities import create_entity_collections
+from semant_demo.adapters.weaviate.entity_lists import entity_ids_property
 from semant_demo.adapters.weaviate.spans import create_annotation_collection
 from tests.fakes import SECOND_VECTOR
 from tests.fixture_profile import phase
@@ -270,6 +271,7 @@ async def create_documents_collection(client: WeaviateAsyncClient, names: Collec
             Property(name="illustrators", data_type=text_array),
             Property(name="translators", data_type=text_array),
             Property(name="redaktors", data_type=text_array),
+            *([] if legacy else [entity_ids_property()]),  # the identities mentioned (#995), as entity_schema declares it
         ],
         references=[ReferenceProperty(name="collection", target_collection=names.user_collection_name)],
     )
@@ -346,6 +348,7 @@ async def create_app_schema(client: WeaviateAsyncClient, names: CollectionNames)
             # the stored named vectors (#805, #816), as chunk_have_vector declares it (have_vector.EXPECTED)
             Property(name="haveVector", data_type=text_array, tokenization=Tokenization.FIELD,
                      index_filterable=True, index_searchable=False),
+            entity_ids_property(),  # the identities mentioned (#995), as entity_schema declares it
         ],
         references=[
             ReferenceProperty(name="document", target_collection=names.document_collection_name),
