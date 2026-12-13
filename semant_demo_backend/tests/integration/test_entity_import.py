@@ -374,3 +374,15 @@ async def test_an_unfinished_import_keeps_its_provisional_record(world, monkeypa
         await world.run(BLANK, write=True, manifest=world.manifest(instance="instance B"))
     monkeypatch.undo()
     assert statuses(await world.run(BLANK, write=True)) == {BLANK: "imported"}
+
+
+async def test_an_unfinished_re_import_on_a_changed_text_can_be_cleared(world):
+    await world.run(LETTER, write=True)
+    chunks = build_chunks(layouts_of(LETTER, [(LETTER_PAGE, letter_page("Psal Jan Nowak."))]), [LETTER_PAGE], [], 0xE100)
+    await world.replace_chunks(LETTER, chunks)
+    # A re-import that wrote its provisional record and stopped: the old mentions are still there.
+    await world.collection("entity_import_collection_name").data.update(
+        uuid=importer.record_uuid(SOURCE, LETTER),
+        properties={"status": "importing", "textFingerprint": importer.text_fingerprint(chunks)})
+    cleared = await world.run(LETTER, write=True, clear=True)
+    assert statuses(cleared) == {LETTER: "cleared"} and await world.mentions(LETTER) == {}

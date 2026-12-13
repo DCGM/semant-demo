@@ -255,6 +255,18 @@ async def _other_sources_problem(client: WeaviateAsyncClient, stores: Stores, do
     return None
 
 
+async def _fit(client: WeaviateAsyncClient, stores: Stores, document_id: UUID, chunks: Sequence[store.StoredChunk],
+               ids: set[UUID]) -> bool:
+    """Whether the document's mentions with these ids fit its current text."""
+    own = [m for m in await _retrying(lambda: entity_lists.read_mentions(client, stores.mentions, document_id))
+           if m.id in ids]
+    try:
+        derive_lists(own, [ChunkText(c.id, c.start_char, c.text) for c in chunks])
+    except StaleMentions:
+        return False
+    return True
+
+
 async def plan_document(client: WeaviateAsyncClient, stores: Stores, assets: PageAssetStore, snapshot: Snapshot,
                         document_id: UUID) -> Plan:
     """Read what importing the document needs and compare the result with the store."""
@@ -422,11 +434,14 @@ async def clear_stale(client: WeaviateAsyncClient, stores: Stores, source: str, 
     try:
         document = await _retrying(lambda: store.read_document(client, stores.documents, document_id))
         chunks = await _retrying(lambda: store.read_chunks(client, stores.chunks, document_id, False))
-        if document is not None and text_fingerprint(chunks) == record.get("textFingerprint"):
+        mentions = await _retrying(lambda: store.read_source_mentions(client, stores.mentions, document_id, source))
+        # An unfinished import records the new text's fingerprint before it replaces the mentions,
+        # so for it only the mentions themselves tell whether they fit.
+        if document is not None and text_fingerprint(chunks) == record.get("textFingerprint") and (
+                record.get("status") != IMPORTING or await _fit(client, stores, document_id, chunks, set(mentions))):
             return line | {"status": NOT_STALE, "reason": "the text is unchanged" + (
                 "; an unfinished import is finished by running its write again"
                 if record.get("status") == IMPORTING else "")}
-        mentions = await _retrying(lambda: store.read_source_mentions(client, stores.mentions, document_id, source))
         if document is not None and (
                 problem := await _other_sources_problem(client, stores, document_id, chunks, set(mentions))):
             return line | {"status": BLOCKED, "reason": problem}
