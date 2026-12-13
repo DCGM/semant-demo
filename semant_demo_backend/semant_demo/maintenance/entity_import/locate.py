@@ -65,7 +65,7 @@ class LineMap:
     pages: frozenset[str] = frozenset()
     """The pages of the page manifest."""
     unplaced_chunks: int = 0
-    """Chunks with an ``exact`` anchor whose walk did not give their text."""
+    """Chunks with an ``exact`` anchor that is malformed or whose walk did not give their text."""
 
 
 def _walk(pages: Mapping[str, Mapping[str, Any]], page_order: Sequence[str], anchor: Mapping[str, Any],
@@ -115,6 +115,10 @@ def line_map(pages: Mapping[str, Mapping[str, Any]], page_order: Sequence[str], 
     for chunk in chunks:
         anchor = chunk.layout_start
         if not anchor or anchor.get("match") != "exact" or not chunk.text:
+            continue
+        if not (isinstance(anchor.get("pageId"), str) and isinstance(anchor.get("lineId"), str)
+                and type(anchor.get("offset")) is int and anchor["offset"] >= 0):
+            result.unplaced_chunks += 1  # a malformed anchor places nothing
             continue
         walked = _walk(pages, page_order, anchor, text_length(chunk.text), chunk.start_char)
         if walked is None or walked[0] != chunk.text:

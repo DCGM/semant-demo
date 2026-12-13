@@ -422,9 +422,10 @@ async def clear_stale(client: WeaviateAsyncClient, stores: Stores, source: str, 
     try:
         document = await _retrying(lambda: store.read_document(client, stores.documents, document_id))
         chunks = await _retrying(lambda: store.read_chunks(client, stores.chunks, document_id, False))
-        if document is not None and text_fingerprint(chunks) == record.get("textFingerprint") \
-                and record.get("status") == COMPLETE:
-            return line | {"status": NOT_STALE, "reason": "the text is unchanged"}
+        if document is not None and text_fingerprint(chunks) == record.get("textFingerprint"):
+            return line | {"status": NOT_STALE, "reason": "the text is unchanged" + (
+                "; an unfinished import is finished by running its write again"
+                if record.get("status") == IMPORTING else "")}
         mentions = await _retrying(lambda: store.read_source_mentions(client, stores.mentions, document_id, source))
         if document is not None and (
                 problem := await _other_sources_problem(client, stores, document_id, chunks, set(mentions))):

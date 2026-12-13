@@ -86,6 +86,12 @@ def test_only_exact_anchors_place_lines():
     lines = L.line_map(layouts, [REAL_PAGE], wrong)
     assert lines.unplaced_chunks == 1 and not lines.segments  # its walk does not give its text
 
+    for broken in ({"match": "exact", "pageId": REAL_PAGE, "lineId": "r010-l015"},
+                   {**chunks[0].layout_start, "offset": None}, {**chunks[0].layout_start, "lineId": 3}):
+        malformed = [chunks[0].__class__(**{**chunks[0].__dict__, "layout_start": broken})]
+        lines = L.line_map(layouts, [REAL_PAGE], malformed)
+        assert lines.unplaced_chunks == 1 and not lines.segments  # skipped, not raised
+
 
 def test_a_page_outside_the_manifest_places_nothing():
     _, skipped, _ = located_texts(real_page(), REAL_PAGE, page_order=["another-page"])

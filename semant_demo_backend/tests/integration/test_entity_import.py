@@ -366,6 +366,8 @@ async def test_an_unfinished_import_keeps_its_provisional_record(world, monkeypa
     monkeypatch.setattr(importer, "_rebuild", failing)
     assert statuses(await world.run(BLANK, write=True)) == {BLANK: "failed"}
     assert (await world.records())[str(BLANK)]["status"] == "importing"
+    cleared = await world.run(BLANK, write=True, clear=True)  # the text is unchanged: nothing to clear
+    assert statuses(cleared) == {BLANK: "not_stale"} and "write again" in line_of(cleared, BLANK)["reason"]
     check = await world.run(audit_only=True)
     assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(BLANK), "incomplete")]
     with pytest.raises(importer.Refused, match="instance A"):  # already known: the record names it
