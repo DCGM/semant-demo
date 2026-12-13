@@ -300,6 +300,7 @@ describe('the comparison in the statistics view', () => {
     await wrapper.get('[data-testid="statistics-compare-open"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ view: 'statistics', compare: 'tag', a: 'query' })
+    expect(wrapper.get('[data-testid="compare-choose"]').text()).toContain('save them, then change the filters above')
     await wrapper.get('[data-testid="compare-save"]').trigger('click')
     await flushPromises()
     const input = document.body.querySelector<HTMLInputElement>('.q-dialog input')!
@@ -325,6 +326,14 @@ describe('the comparison in the statistics view', () => {
     await wrapper.get('[data-testid="compare-back"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ view: 'statistics', dimension: 'type', by: 'tag' })
+    wrapper.unmount()
+  })
+
+  it('offers no saving when a saved filter is chosen: the current filters are a choice then', async () => {
+    savedList = [{ id: 's1', name: '1920s', kind: 'live', query: { filters: { tagIds: ['t1'] } }, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }]
+    const { wrapper } = await mountPage('?view=statistics&compare=tag&a=saved:s1')
+    expect(wrapper.get('[data-testid="compare-choose"]').text()).not.toContain('save them')
+    expect(wrapper.find('[data-testid="compare-save"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

@@ -61,9 +61,11 @@
 
     <div v-if="!a || !b" class="compare__state text-grey-8" data-testid="compare-choose">
       Choose subset {{ a ? 'B' : b ? 'A' : 'A and B' }}: the current filters, the selected annotations or a saved filter.
-      To compare two sets of filters, save the current ones, then change the filters above.
+      <template v-if="offerSave">
+        To compare the current filters with other filters, save them, then change the filters above.
+      </template>
       <q-btn
-        v-if="canSave" flat dense no-caps color="primary" icon="bookmark_add" label="Save current filters…"
+        v-if="offerSave" flat dense no-caps color="primary" icon="bookmark_add" label="Save current filters…"
         data-testid="compare-save" @click="emit('save')"
       />
     </div>
@@ -208,6 +210,9 @@ const table = computed(() => (facet.value
   ? comparisonTable(facet.value, { tags: props.tags, documents: props.documents }, props.attributes)
   : null))
 
+/** Saving is offered only where it helps: the chosen subset is the current filters (or none is chosen),
+ * so the other one cannot be them; with a saved filter chosen, the current filters are a choice. */
+const offerSave = computed(() => !!props.canSave && (props.a ?? props.b ?? QUERY) === QUERY)
 /** A subset is the user's own (the current filters or the selection): a link does not carry it. */
 const personal = computed(() => [props.a, props.b].some(s => s === QUERY || s === SELECTION))
 const subsetName = (spec: SubsetSpec | null) => props.choices.find(c => c.value === spec)?.label ?? ''
