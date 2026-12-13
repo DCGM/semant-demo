@@ -160,3 +160,6 @@ def test_a_line_break_at_a_chunk_boundary_joins_without_a_separator():
         mention("m1", 0, 5, "Anton Huber", None, 0, 2), mention("m1", 8, 13, "Anton Huber", None, 1, 2)])])])
     _, skipped, _ = located_texts(other, "p")
     assert skipped == {"m1": L.UNSUPPORTED_SPAN}  # " - " inside a line is no hyphenation join
+    start = document_text({"p": layout_of(other, "p")}, ["p"])[0].index("Huber")
+    _, skipped, _ = located_texts(other, "p", cuts=[start])
+    assert skipped == {"m1": L.UNSUPPORTED_SPAN}  # not even where a chunk starts inside the line

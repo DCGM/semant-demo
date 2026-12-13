@@ -165,7 +165,12 @@ def _segment(segments: list[Segment], unit: int, *, end: bool) -> Segment | None
     return segment if (segment.start < unit <= segment.end if end else segment.start <= unit < segment.end) else None
 
 
-def _place(page: SourcePage, fragment, lines: LineMap, document: Document) -> tuple[int, int] | Skipped:
+def _line_start(lines: LineMap, key: tuple[str, str]) -> int | None:
+    """Where the line's text begins in the document, None when its start is placed nowhere."""
+    return next((s.document for s in lines.segments.get(key, []) if s.start == 0), None)
+
+
+def _place(page: SourcePage, fragment, lines: LineMap, document: Document) -> tuple[int, int] | tuple[str, str]:
     key = (page.page_id, fragment.line_id)
     if key not in lines.layout_lines:
         return LINE_NOT_IN_LAYOUT, f"line {fragment.line_id}"
@@ -195,10 +200,15 @@ def locate(page: SourcePage, mention: SourceMention, lines: LineMap, document: D
         if isinstance(placed[0], str):
             return Skipped(mention, *placed)
         spans.append(placed)
-    for (_, end), (start, _) in zip(spans, spans[1:]):
+    for i, ((_, end), (start, _)) in enumerate(zip(spans, spans[1:])):
         gap = document.text(end, start) if start >= end else None
-        if gap is None or not (_JOIN.fullmatch(gap) or (start in document.chunk_starts
-                                                        and _BOUNDARY_JOIN.fullmatch(gap))):
+        line = mention.fragments[i + 1].line_id
+        # At a chunk boundary the separator before a line is not in the text: a join there needs
+        # another line that begins exactly where a chunk does, within the gap.
+        at_boundary = line != mention.fragments[i].line_id and (
+            (begins := _line_start(lines, (page.page_id, line))) is not None
+            and begins in document.chunk_starts and end <= begins <= start)
+        if gap is None or not (_JOIN.fullmatch(gap) or (at_boundary and _BOUNDARY_JOIN.fullmatch(gap))):
             return Skipped(mention, UNSUPPORTED_SPAN, f"{len(spans)} fragments")
     return Located(mention, spans[0][0], spans[-1][1])
 
