@@ -2,9 +2,10 @@
 (one located occurrence in a document, linked to at most one identity).
 
 Both collections are single-tenant, without vectors and without references: ids are ``uuid``
-properties filtered by value. This module defines them (``create_entity_collections``, used by the
-schema command ``maintenance/entity_schema.py`` and the test stores) and reads them; the
-application never creates or changes them and writes nothing here (the import is #945).
+properties filtered by value. This module defines them and the import record ``EntityImport``
+(``create_entity_collections``, used by the schema command ``maintenance/entity_schema.py`` and the
+test stores) and reads them; the application never creates or changes them and writes nothing here
+(the import, #945, writes through ``adapters/weaviate/entity_import.py``).
 
 Access: identities are public, so reads of ``Entity`` and the statistics of an entity's mentions
 (``stats``, ``name_variants``) select nothing by document. Reads that return mentions or their
@@ -103,14 +104,38 @@ MENTION_PROPERTIES = (
 )
 
 
+ENTITY_IMPORT_PROPERTIES = (
+    _keyword("source"),
+    _keyword("identityInstance"),
+    Property(name="documentId", data_type=DataType.UUID),
+    _keyword("runId"),
+    _keyword("producerCommit"),
+    _keyword("producerModel"),
+    _keyword("producerConfiguration"),
+    _keyword("runTime"),
+    _keyword("inputFingerprint"),
+    _keyword("textFingerprint"),
+    _keyword("status"),
+    _keyword("importedAt"),
+    Property(name="mentions", data_type=DataType.INT),
+    Property(name="linked", data_type=DataType.INT),
+    Property(name="unresolved", data_type=DataType.INT),
+    Property(name="skipped", data_type=DataType.INT),
+    Property(name="identities", data_type=DataType.INT),
+)
+"""One import of one document from one source (#945, ``maintenance/entity_import``): what was
+imported and from what text; never read by the application."""
+
+
 def collection_properties(names: CollectionNames) -> dict[str, tuple[Property, ...]]:
     """The properties of each collection, by its configured name."""
-    return {names.entity_collection_name: ENTITY_PROPERTIES, names.mention_collection_name: MENTION_PROPERTIES}
+    return {names.entity_collection_name: ENTITY_PROPERTIES, names.mention_collection_name: MENTION_PROPERTIES,
+            names.entity_import_collection_name: ENTITY_IMPORT_PROPERTIES}
 
 
 async def create_entity_collections(client: WeaviateAsyncClient, names: CollectionNames,
                                     only: Sequence[str] | None = None) -> None:
-    """Create the empty ``Entity`` and ``Mention`` collections (or those named in ``only``), without
+    """Create the empty ``Entity``, ``Mention`` and ``EntityImport`` collections (or those named in ``only``), without
     vectors: an explicit self-provided vector (flat index) that nothing writes, so the server's
     default vectorizer module never applies."""
     for name, properties in collection_properties(names).items():
