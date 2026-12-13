@@ -116,6 +116,8 @@ class SourcePage:
     """The text (``TextEquiv/Unicode``) of every line with an id."""
     mentions: tuple[SourceMention, ...]
     """In ``mention_id`` order."""
+    duplicate_lines: frozenset[str] = frozenset()
+    """Line ids that occur more than once on the page (their text and place are ambiguous)."""
 
 
 def _custom(text: str | None) -> dict[str, Any]:
@@ -141,13 +143,14 @@ def _problem(raw: list[dict[str, Any]], lines: dict[str, str]) -> str | None:
         if line is not None and end > len(line):
             return INVALID_FRAGMENTS
     parts = [f.get("part") for f in raw]
-    counts = {f.get("part_count") for f in raw}
-    if parts == [None] and counts == {None}:
+    counts = [f.get("part_count") for f in raw]
+    if parts == [None] and counts == [None]:
         return None
-    if None in parts or len(counts) != 1:
+    if any(v is not None and type(v) is not int for v in parts + counts):
+        return INVALID_FRAGMENTS
+    if None in parts or None in counts or len(set(counts)) != 1:
         return INCOMPLETE_FRAGMENTS
-    count = counts.pop()
-    if type(count) is not int or count < 2 or sorted(parts) != list(range(count)):
+    if counts[0] < 2 or sorted(parts) != list(range(counts[0])):
         return INCOMPLETE_FRAGMENTS
     return None
 
@@ -164,11 +167,14 @@ def parse_page(data: bytes, page_id: str) -> SourcePage:
         raise PageXmlError(f"not PAGE XML: root element {root.tag}")
     ns = f"{{{namespace}}}"
     lines: dict[str, str] = {}
+    duplicates: set[str] = set()
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for line in root.iter(ns + "TextLine"):
         line_id = line.get("id")
         unicode = line.find(f"{ns}TextEquiv/{ns}Unicode")
         if line_id:
+            if line_id in lines:
+                duplicates.add(line_id)
             lines[line_id] = (unicode.text if unicode is not None else None) or ""
         entities = _custom(line.get("custom")).get("text_entities")
         for entity in entities if isinstance(entities, list) else []:
@@ -181,13 +187,15 @@ def parse_page(data: bytes, page_id: str) -> SourcePage:
         problem = INVALID_FRAGMENTS if any(not f["_line"] for f in raw) else _problem(raw, lines)
         ordered = raw if problem else sorted(raw, key=lambda f: f.get("part") or 0)
         wrapper = raw[0].get("page_identity")
+        entity_type, name = raw[0].get("type"), raw[0].get("name")
         mentions.append(SourceMention(
-            page_id=page_id, mention_id=mention_id, entity_type=raw[0].get("type"), name=raw[0].get("name"),
+            page_id=page_id, mention_id=mention_id, entity_type=entity_type if isinstance(entity_type, str) else None,
+            name=name if isinstance(name, str) else None,
             fragments=tuple(Fragment(f["_line"] or "", f.get("start") if type(f.get("start")) is int else -1,
                                      f.get("end") if type(f.get("end")) is int else -1,
                                      f.get("part"), f.get("part_count")) for f in ordered),
             wrapper=wrapper if isinstance(wrapper, dict) else None, problem=problem))
-    return SourcePage(page_id=page_id, lines=lines, mentions=tuple(mentions))
+    return SourcePage(page_id=page_id, lines=lines, mentions=tuple(mentions), duplicate_lines=frozenset(duplicates))
 
 
 # --- identity values ---

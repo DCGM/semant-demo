@@ -99,6 +99,9 @@ def test_a_page_outside_the_manifest_places_nothing():
 
 
 @pytest.mark.parametrize("entities, problem", [
+    ([mention("m", 0, 3, "Jan", None, 0, 2), {**mention("m", 4, 7, "Jan", None, 0, 2), "part": "1"}],
+     INVALID_FRAGMENTS),
+    ([mention("m", 0, 3, "Jan", None, 0, [2]), mention("m", 4, 7, "Jan", None, 1, [2])], INVALID_FRAGMENTS),
     ([mention("m", 0, 3, "Jan", None, 0, 2), mention("m", 4, 7, "Jan", None, 0, 2)], INCOMPLETE_FRAGMENTS),
     ([mention("m", 0, 3, "Jan", None, 0, 3), mention("m", 4, 7, "Jan", None, 1, 3)], INCOMPLETE_FRAGMENTS),
     ([mention("m", 0, 3, "Jan", None), mention("m", 4, 7, "Jan", None)], INCOMPLETE_FRAGMENTS),
@@ -169,3 +172,17 @@ def test_a_line_break_at_a_chunk_boundary_joins_without_a_separator():
     start = document_text({"p": layout_of(other, "p")}, ["p"])[0].index("Huber")
     _, skipped, _ = located_texts(other, "p", cuts=[start])
     assert skipped == {"m1": L.UNSUPPORTED_SPAN}  # not even where a chunk starts inside the line
+
+
+def test_a_name_that_is_not_text_is_ignored():
+    page = parse_page(page_xml("p", [("r", [("l1", "Jan", [{**mention("m", 0, 3, "x", wrapper("a", None)), "name": 42,
+                                                            "type": ["person"]}])])]), "p")
+    assert (page.mentions[0].name, page.mentions[0].entity_type) == (None, None)
+    assert "a" not in identities(page.mentions).values  # no value to take; imported as a bare person
+
+
+def test_lines_with_a_duplicate_id_place_nothing():
+    data = page_xml("p", [("r", [("l1", "Jan Novák", [mention("m1", 4, 9, "Novák", None)]),
+                                 ("l1", "Josef Novák a syn", [])])])
+    texts, skipped, _ = located_texts(data, "p")
+    assert (texts, skipped) == ({}, {"m1": L.DUPLICATE_LINE_ID})

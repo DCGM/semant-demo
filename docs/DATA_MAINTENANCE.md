@@ -834,7 +834,7 @@ manifest of the snapshot; never the run's Pickle checkpoints.
   spaces or a hyphenation mark (at a chunk boundary, where chunks are joined without the separator, by
   spaces or a hyphenation mark alone). Everything else is **skipped, never placed approximately**, with
   one of these reasons in the report: `page_not_in_manifest`, `line_not_in_layout` (e.g. a line
-  dropped for low OCR confidence), `no_exact_anchor`, `fragment_text_mismatch`, `unsupported_span`,
+  dropped for low OCR confidence), `duplicate_line_id` (the line's id occurs twice on its page), `no_exact_anchor`, `fragment_text_mismatch`, `unsupported_span`,
   `incomplete_fragments`, `invalid_fragments`, `duplicate_span` (the same span as an earlier
   occurrence; the first is kept). A line break at a chunk boundary has no separator in the
   canonical text, so such a mention's text reads e.g. `vonPichler`.

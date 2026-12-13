@@ -12,6 +12,7 @@ cannot be placed exactly makes its whole mention skipped, with a reason:
 ``page_not_in_manifest``   the PAGE file's page is not in the document's page manifest
 ``line_not_in_layout``     the line is not in semANT's page file (or the page has none), e.g. a
                            line dropped for low OCR confidence
+``duplicate_line_id``      the line's id occurs more than once on the page (PAGE file or semANT's)
 ``no_exact_anchor``        the line, or the fragment's part of it, is in no chunk placed exactly
 ``fragment_text_mismatch`` the line's text in the PAGE file differs from semANT's, or the text at
                            the place found is not the fragment's
@@ -35,6 +36,7 @@ from semant_demo.maintenance.entity_import.source import SourceMention, SourcePa
 
 PAGE_NOT_IN_MANIFEST = "page_not_in_manifest"
 LINE_NOT_IN_LAYOUT = "line_not_in_layout"
+DUPLICATE_LINE_ID = "duplicate_line_id"
 NO_EXACT_ANCHOR = "no_exact_anchor"
 FRAGMENT_TEXT_MISMATCH = "fragment_text_mismatch"
 UNSUPPORTED_SPAN = "unsupported_span"
@@ -64,6 +66,8 @@ class LineMap:
     """The text of every line in semANT's page files."""
     pages: frozenset[str] = frozenset()
     """The pages of the page manifest."""
+    duplicate_lines: set[tuple[str, str]] = field(default_factory=set)
+    """Lines whose id occurs more than once on their page."""
     unplaced_chunks: int = 0
     """Chunks with an ``exact`` anchor that is malformed or whose walk did not give their text."""
 
@@ -111,6 +115,8 @@ def line_map(pages: Mapping[str, Mapping[str, Any]], page_order: Sequence[str], 
     for page_id in page_order:
         for region in (pages.get(page_id) or {}).get("regions", []):
             for line in region["lines"]:
+                if (page_id, line["id"]) in result.layout_lines:
+                    result.duplicate_lines.add((page_id, line["id"]))
                 result.layout_lines[(page_id, line["id"])] = line["text"] or ""
     for chunk in chunks:
         anchor = chunk.layout_start
@@ -178,6 +184,8 @@ def _place(page: SourcePage, fragment, lines: LineMap, document: Document) -> tu
     key = (page.page_id, fragment.line_id)
     if key not in lines.layout_lines:
         return LINE_NOT_IN_LAYOUT, f"line {fragment.line_id}"
+    if fragment.line_id in page.duplicate_lines or key in lines.duplicate_lines:
+        return DUPLICATE_LINE_ID, f"line {fragment.line_id}"
     source = page.lines.get(fragment.line_id, "")
     if source != lines.layout_lines[key]:  # offsets of one text are no positions in another
         return FRAGMENT_TEXT_MISMATCH, f"line {fragment.line_id} differs from semANT's"
