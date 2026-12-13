@@ -469,7 +469,7 @@ identity's mentions are paged up to 10,000.
 #### Import records: `EntityImport` (#945)
 
 One object per imported document and source (id uuid5 of `<source>:import:<documentId>`), written
-last by `entity_import`; never read by the application. It tells a document imported with no
+by `entity_import`; never read by the application. It tells a document imported with no
 mentions from one never imported, records which identity database minted the source's ids (an
 import from another one is refused) and fingerprints the text the mentions were located in:
 - `source`, `identityInstance`, `runId`, `producerCommit`, `producerModel`, `producerConfiguration`,
@@ -477,7 +477,8 @@ import from another one is refused) and fingerprints the text the mentions were 
 - `documentId` (`UUID`)
 - `textFingerprint` (`TEXT`, field) — SHA-256 over the document's chunks in order as chunk id,
   `startChar` and text at the import: a later text or chunking change shows as a difference
-- `status` (`TEXT`, field) — `complete`, or `stale` after the mentions of a changed text were cleared
+- `status` (`TEXT`, field) — `importing` (written first; left by an import that did not finish),
+  `complete` (written last), or `stale` after the mentions of a changed text were cleared
 - `importedAt` (`TEXT`, ISO time); `mentions`, `linked`, `unresolved`, `skipped`, `identities` (`INT`)
 
 #### Identity lists: `entityIds` (#995)

@@ -28,7 +28,9 @@ with a reason, never placed approximately), then writes in this order: its ident
 their values are taken over the whole snapshot, so a partial import gives the same values as a
 full one), its mentions (upserted, then this source's other mentions of the document deleted), its
 identity lists (``entity_ids.rebuild``) and last its import record (``EntityImport``: source,
-identity instance, run, producer, input and canonical-text fingerprints, counts, ``status``).
+identity instance, run, producer, input and canonical-text fingerprints, counts, ``status``
+``complete``). A provisional record (``importing``) is written before anything else, so the identity
+instance is known at once and an unfinished import is reported.
 Identities are never deleted. Ids are deterministic (uuid5 of ``<source>:<peoplegator_id>`` for an
 identity, of ``<source>:<documentId>:<documentStartChar>:<documentEndChar>`` for a mention), so the
 same snapshot imported again converges to the same objects, and a changed link updates the same

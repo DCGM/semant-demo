@@ -41,6 +41,9 @@ DONE = (PLANNED, IMPORTED, CLEARED)
 
 # Import record states and audit findings.
 COMPLETE, STALE, INCOMPLETE, OUTDATED_COPIES = "complete", "stale", "incomplete", "outdated_copies"
+IMPORTING = "importing"
+"""A record written before anything else of an import: it names the identity instance at once, and
+a document whose import did not finish keeps it."""
 
 
 QUERY_TIMEOUT = 600
@@ -336,10 +339,12 @@ async def _rebuild(client: WeaviateAsyncClient, stores: Stores, document_id: UUI
 
 
 async def apply(client: WeaviateAsyncClient, stores: Stores, manifest: ImportManifest, plan: Plan) -> Plan:
-    """Write the plan: identities, then the mentions (stored, then the obsolete deleted), then the
-    identity lists, and the import record last. A failure leaves the record as it was, so a check
-    reports the document and the same write repeats every step."""
+    """Write the plan: a provisional ``importing`` record, the identities, the mentions (stored, then
+    the obsolete deleted), the identity lists, and the ``complete`` record last. A failure leaves the
+    provisional record, so the audit reports the document and the same write repeats every step."""
+    record = record_uuid(manifest.source, plan.document_id)
     try:
+        await _retrying(lambda: store.upsert(client, stores.imports, {record: _record(manifest, plan, IMPORTING)}))
         if changed := plan.changed_entities():
             await _retrying(lambda: store.upsert(client, stores.entities, changed))
         if changed := plan.changed_mentions():
@@ -349,8 +354,7 @@ async def apply(client: WeaviateAsyncClient, stores: Stores, manifest: ImportMan
         if reason := await _rebuild(client, stores, plan.document_id):
             plan.status, plan.reason = FAILED, reason
             return plan
-        await _retrying(lambda: store.upsert(client, stores.imports, {
-            record_uuid(manifest.source, plan.document_id): _record(manifest, plan, COMPLETE)}))
+        await _retrying(lambda: store.upsert(client, stores.imports, {record: _record(manifest, plan, COMPLETE)}))
         plan.status = IMPORTED
     except Exception as e:  # what was written stays; the same write continues
         plan.status, plan.reason = FAILED, f"{type(e).__name__}: {e}"
@@ -373,6 +377,9 @@ async def audit(client: WeaviateAsyncClient, stores: Stores, source: str, record
         line = {"document": str(document_id), "run": record.get("runId") if record else None}
         document = await _retrying(lambda: store.read_document(client, stores.documents, document_id))
         if record is not None:
+            if record.get("status") == IMPORTING:
+                found.append(line | {"status": INCOMPLETE, "reason": "an import did not finish"})
+                continue
             if record.get("status") == STALE:
                 found.append(line | {"status": CLEARED})
                 continue
@@ -419,7 +426,7 @@ async def clear_stale(client: WeaviateAsyncClient, stores: Stores, source: str, 
                 and record.get("status") == COMPLETE:
             return line | {"status": NOT_STALE, "reason": "the text is unchanged"}
         mentions = await _retrying(lambda: store.read_source_mentions(client, stores.mentions, document_id, source))
-        if document is not None and not _chunk_problem(chunks) and (
+        if document is not None and (
                 problem := await _other_sources_problem(client, stores, document_id, chunks, set(mentions))):
             return line | {"status": BLOCKED, "reason": problem}
         if mentions:

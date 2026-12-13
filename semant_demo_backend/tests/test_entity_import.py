@@ -135,3 +135,28 @@ def test_the_text_fingerprint_changes_with_text_and_chunking():
     assert text_fingerprint(one) != text_fingerprint(build_chunks(layouts, [REAL_PAGE], [100], 50))  # new ids
     assert text_fingerprint(one) != text_fingerprint(build_chunks(layouts, [REAL_PAGE], [120], 1))  # new cuts
     assert isinstance(one[0].id, UUID)
+
+
+def test_a_line_whose_text_differs_from_semants_places_nothing():
+    data = page_xml("p", [("r", [("l1", "Jan a Jan", [mention("m1", 6, 9, "Jan", None)])])])
+    texts, skipped, _ = located_texts(data, "p", change={"l1": "Jan a Jan x"})
+    assert (texts, skipped) == ({}, {"m1": L.FRAGMENT_TEXT_MISMATCH})  # "Jan" is there, but in another line
+
+
+def test_a_line_break_at_a_chunk_boundary_joins_without_a_separator():
+    data = synthetic_page()
+    layouts = {SYNTHETIC_PAGE: layout_of(data, SYNTHETIC_PAGE)}
+    _, lines = document_text(layouts, [SYNTHETIC_PAGE])
+    cut = next(start for _, line_id, start, _ in lines if line_id == "r1-l3")
+    chunks = build_chunks(layouts, [SYNTHETIC_PAGE], [cut], 1, joined=True)
+    assert chunks[0].text.endswith("Hav-") and chunks[1].text.startswith("líček")
+    document = L.Document(chunks)
+    located, _ = L.locate_all([parse_page(data, SYNTHETIC_PAGE)], L.line_map(layouts, [SYNTHETIC_PAGE], chunks),
+                              document)
+    karel = next(x for x in located if x.mention.mention_id == "m003")
+    assert document.text(karel.start, karel.end) == "Karel Hav-líček"
+
+    other = page_xml("p", [("r", [("l1", "Ein Mann namens", []), ("l2", "Anton - Huber", [
+        mention("m1", 0, 5, "Anton Huber", None, 0, 2), mention("m1", 8, 13, "Anton Huber", None, 1, 2)])])])
+    _, skipped, _ = located_texts(other, "p")
+    assert skipped == {"m1": L.UNSUPPORTED_SPAN}  # " - " inside a line is no hyphenation join

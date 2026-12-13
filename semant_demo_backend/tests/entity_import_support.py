@@ -102,13 +102,16 @@ def document_text(layouts: dict[str, dict[str, Any]], page_order: list[str]) -> 
 
 
 def build_chunks(layouts: dict[str, dict[str, Any]], page_order: list[str], cuts: list[int], first_id: int,
-                 anchors: bool = True) -> list[BuiltChunk]:
+                 anchors: bool = True, joined: bool = False) -> list[BuiltChunk]:
     """The document text cut into chunks at these UTF-16 positions, each anchored exactly where it
-    starts (a chunk starting on a separator is anchored at the next line)."""
+    starts (a chunk starting on a separator is anchored at the next line). ``joined``: a cut at the
+    start of a line drops the separator before it, as semANT's chunks are joined."""
     text, lines = document_text(layouts, page_order)
     units = text.encode("utf-16-le")
     bounds = [0, *cuts, len(units) // 2]
     texts = [units[2 * a:2 * b].decode("utf-16-le") for a, b in zip(bounds, bounds[1:])]
+    if joined:
+        texts = [t.rstrip("\n") if i + 1 < len(texts) else t for i, t in enumerate(texts)]
     chunks = []
     for order, (start, chunk_text, position) in enumerate(zip(bounds, texts, chunk_positions(texts))):
         page_id, line_id, line_start, _ = next(line for line in lines if line[2] + text_length(line[3]) > start)

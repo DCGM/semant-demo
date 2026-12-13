@@ -13,9 +13,12 @@ cannot be placed exactly makes its whole mention skipped, with a reason:
 ``line_not_in_layout``     the line is not in semANT's page file (or the page has none), e.g. a
                            line dropped for low OCR confidence
 ``no_exact_anchor``        the line, or the fragment's part of it, is in no chunk placed exactly
-``fragment_text_mismatch`` the text at the place found is not the fragment's
+``fragment_text_mismatch`` the line's text in the PAGE file differs from semANT's, or the text at
+                           the place found is not the fragment's
 ``unsupported_span``       the fragments of a multipart mention are not consecutive in the text,
-                           separated only by line or region separators or a hyphenation join
+                           separated only by line or region separators or a hyphenation join (at a
+                           chunk boundary, where chunks are joined without the separator, only by
+                           spaces or a hyphenation mark)
 ``incomplete_fragments`` / ``invalid_fragments``  from the source (``source.py``)
 ``duplicate_span``         another mention of the document has the same span (the first is kept)
 """
@@ -40,6 +43,8 @@ DUPLICATE_SPAN = "duplicate_span"
 _JOIN = re.compile(r"[ \t]*(?:[-­‐‑¬⸗=][ \t]*)?\n{1,2}[ \t]*")
 """What may separate the fragments of one mention: a line or region separator, with spaces and
 one hyphenation mark (hyphen, soft hyphen, ¬, ⸗, =) before it."""
+_BOUNDARY_JOIN = re.compile(r"[ \t]*(?:[-\u00ad\u2010\u2011\u00ac\u2e17=][ \t]*)?")
+"""The same at a chunk boundary, where the line separator is not in the text."""
 
 
 @dataclass(frozen=True)
@@ -142,6 +147,7 @@ class Document:
 
     def __init__(self, chunks: Sequence):
         self.units = b"".join(c.text.encode("utf-16-le") for c in chunks)
+        self.chunk_starts = frozenset(c.start_char for c in chunks)
 
     def text(self, start: int, end: int) -> str:
         return self.units[2 * start:2 * end].decode("utf-16-le", errors="replace")
@@ -164,6 +170,8 @@ def _place(page: SourcePage, fragment, lines: LineMap, document: Document) -> tu
     if key not in lines.layout_lines:
         return LINE_NOT_IN_LAYOUT, f"line {fragment.line_id}"
     source = page.lines.get(fragment.line_id, "")
+    if source != lines.layout_lines[key]:  # offsets of one text are no positions in another
+        return FRAGMENT_TEXT_MISMATCH, f"line {fragment.line_id} differs from semANT's"
     start, end = utf16_offset(source, fragment.start), utf16_offset(source, fragment.end)
     segments = lines.segments.get(key, [])
     first, last = _segment(segments, start, end=False), _segment(segments, end, end=True)
@@ -188,7 +196,9 @@ def locate(page: SourcePage, mention: SourceMention, lines: LineMap, document: D
             return Skipped(mention, *placed)
         spans.append(placed)
     for (_, end), (start, _) in zip(spans, spans[1:]):
-        if start < end or not (start == end or _JOIN.fullmatch(document.text(end, start))):
+        gap = document.text(end, start) if start >= end else None
+        if gap is None or not (_JOIN.fullmatch(gap) or (start in document.chunk_starts
+                                                        and _BOUNDARY_JOIN.fullmatch(gap))):
             return Skipped(mention, UNSUPPORTED_SPAN, f"{len(spans)} fragments")
     return Located(mention, spans[0][0], spans[-1][1])
 

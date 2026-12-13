@@ -829,17 +829,19 @@ manifest of the snapshot; never the run's Pickle checkpoints.
   occurrence: it is an export ordinal, different in another export.
 - **Exact locations.** A fragment (page, line, code points of the line's text) is placed through
   the chunks whose `layoutStart` is `exact`, by the walk the frontend does from an anchor, and its
-  text must equal the canonical text there. The fragments of a multipart occurrence become one
+  text must equal the canonical text there (and the line's text must be semANT's). The fragments of a multipart occurrence become one
   mention when they follow each other in the text, separated only by a line or region separator,
-  spaces or a hyphenation mark. Everything else is **skipped, never placed approximately**, with
+  spaces or a hyphenation mark (at a chunk boundary, where chunks are joined without the separator, by
+  spaces or a hyphenation mark alone). Everything else is **skipped, never placed approximately**, with
   one of these reasons in the report: `page_not_in_manifest`, `line_not_in_layout` (e.g. a line
   dropped for low OCR confidence), `no_exact_anchor`, `fragment_text_mismatch`, `unsupported_span`,
   `incomplete_fragments`, `invalid_fragments`, `duplicate_span` (the same span as an earlier
   occurrence; the first is kept). A line break at a chunk boundary has no separator in the
   canonical text, so such a mention's text reads e.g. `vonPichler`.
-- **Writing** (per document, in this order): its identities (only those that differ), its
-  mentions (those that differ; then this source's other mentions of the document are deleted),
-  its identity lists (`entity_ids`), and last its `EntityImport` record: source, identity instance,
+- **Writing** (per document, in this order): a provisional `EntityImport` record (status
+  `importing`, so the identity instance is known from the start), its identities (only those that
+  differ), its mentions (those that differ; then this source's other mentions of the document are
+  deleted), its identity lists (`entity_ids`), and last the `complete` record: source, identity instance,
   run and producer, input fingerprint, the **canonical-text fingerprint** (SHA-256 over its chunks
   in order as chunk id, `startChar`, text), `status` and the counts. A document with no mentions
   gets a record too, which tells it apart from one never imported. The same snapshot imported again
@@ -866,7 +868,8 @@ manifest of the snapshot; never the run's Pickle checkpoints.
   record marked `stale`.
 - **Interruptions.** Nothing is swapped atomically across documents. A write that stops leaves the
   documents it finished complete and the current one without a new record; the audit reports it
-  (`incomplete`: mentions without a record, of another run, or lists not as derived). Run the same
+  (`incomplete`: a record still `importing`, mentions without a record or of another run, or lists
+  not as derived). Run the same
   write again: each step is repeated and converges.
 - **Report** (a new file name for each run): endpoint, manifest, counts, per document its mention
   and identity additions, changes and removals, the skipped mentions with page, `mention_id`,

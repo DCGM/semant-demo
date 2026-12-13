@@ -122,10 +122,10 @@ class World:
             for c in chunks])
         assert not result.errors
 
-    async def replace_chunks(self, document: UUID, chunks) -> None:
+    async def replace_chunks(self, document: UUID, chunks, positions: bool = True) -> None:
         await self.collection("chunks_collection_name").data.delete_many(
             where=Filter.by_ref("document").by_id().equal(document))
-        await self.store_chunks(document, chunks)
+        await self.store_chunks(document, chunks, positions=positions)
 
 
 @pytest.fixture
@@ -333,6 +333,14 @@ async def test_without_exact_anchors_or_with_stale_mentions_of_another_source_no
     assert statuses(result) == {GAZETTE: "blocked"} and "another source" in line_of(result, GAZETTE)["reason"]
     assert [p["source"] for p in (await world.mentions(GAZETTE)).values()] == ["peoplegator:other"]
 
+    await world.run(BLANK, write=True)  # --clear-stale is blocked too, also without chunk positions
+    await world.collection("mention_collection_name").data.insert({
+        "documentId": BLANK, "chunkId": UUID(int=0xC200), "start": 0, "end": 4, "documentStartChar": 0,
+        "documentEndChar": 4, "text": "Nope", "source": "peoplegator:other"})
+    await world.replace_chunks(BLANK, build_chunks(layouts_of(BLANK), [BLANK_PAGE], [], 0xC280), positions=False)
+    assert statuses(await world.run(BLANK, write=True, clear=True)) == {BLANK: "blocked"}
+    assert (await world.records())[str(BLANK)]["status"] == "complete"
+
     async def undeclared(client, collection):
         return "missing"
     monkeypatch.setattr(importer, "layout_start_state", undeclared)
@@ -350,3 +358,17 @@ async def test_refusals_write_nothing(world):
     with pytest.raises(importer.Refused, match="source"):
         await world.run(GAZETTE, write=True, manifest=other)
     assert await world.mentions(GAZETTE) == {} and set(await world.records()) == {str(BLANK)}
+
+
+async def test_an_unfinished_import_keeps_its_provisional_record(world, monkeypatch):
+    async def failing(client, stores, document_id):
+        return "identity lists failed: test"
+    monkeypatch.setattr(importer, "_rebuild", failing)
+    assert statuses(await world.run(BLANK, write=True)) == {BLANK: "failed"}
+    assert (await world.records())[str(BLANK)]["status"] == "importing"
+    check = await world.run(audit_only=True)
+    assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(BLANK), "incomplete")]
+    with pytest.raises(importer.Refused, match="instance A"):  # already known: the record names it
+        await world.run(BLANK, write=True, manifest=world.manifest(instance="instance B"))
+    monkeypatch.undo()
+    assert statuses(await world.run(BLANK, write=True)) == {BLANK: "imported"}
