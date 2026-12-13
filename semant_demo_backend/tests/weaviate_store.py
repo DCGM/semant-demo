@@ -236,10 +236,11 @@ async def delete_all_objects(collection) -> None:
         raise RuntimeError(f"Resetting {collection.name} left {remaining} objects.")
 
 
-# Weaviate 1.40.x can refuse an object of a concurrent batch while its HNSW index holds only
-# tombstones (the reset above deletes every object): "pick entrypoint ... global entrypoint
-# repair: no usable entrypoint" (#1038). Fixed upstream in weaviate/weaviate#13748, not yet
-# released; the object is accepted on a retry.
+# Weaviate 1.40.1-1.40.3 can refuse an object of a concurrent batch while its HNSW index holds
+# only tombstones (the reset above deletes every object): "pick entrypoint ... global entrypoint
+# repair: no usable entrypoint" (#1038). By the retry, the rest of the batch is in the index and
+# gives it an entrypoint. Fixed in Weaviate 1.40.4 (weaviate/weaviate#13748); drop the retry
+# once the pinned version includes the fix.
 _TRANSIENT_VECTOR_INDEX_ERROR = "no usable entrypoint"
 _INSERT_ATTEMPTS = 3
 
