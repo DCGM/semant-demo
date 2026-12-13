@@ -118,7 +118,8 @@ async def read_order_range(client: WeaviateAsyncClient, collection: str, documen
 
 async def read_positions(client: WeaviateAsyncClient, collection: str,
                          ids: list[UUID]) -> dict[UUID, ChunkPosition | None]:
-    """The stored positions of the chunks with these ids that exist."""
+    """The stored positions of the chunks with these ids that exist (for tests; the backfill
+    reads back with ``read_values``)."""
     if not ids:
         return {}
     response = await client.collections.get(collection).query.fetch_objects(
@@ -155,7 +156,8 @@ async def write_values(client: WeaviateAsyncClient, collection: str, chunk_id: U
 
 async def write_position(client: WeaviateAsyncClient, collection: str, chunk_id: UUID,
                          position: ChunkPosition) -> None:
-    """Store the chunk's position; text, other properties, references and vectors are kept (a merge)."""
+    """Store the chunk's position; text, other properties, references and vectors are kept (a
+    merge). For tests, which store positions of their own; the backfill writes with ``write_values``."""
     await write_values(client, collection, chunk_id, position_values(position))
 
 

@@ -211,17 +211,27 @@ async def test_a_conflicting_word_count_is_reported_and_never_overwritten(positi
     assert backfill.exit_code(written) == 1
 
 
-async def test_a_checkpoint_of_a_run_before_word_counts_resumes(position_store, tmp_path, monkeypatch):
+@pytest.mark.parametrize("write", [False, True])
+async def test_a_checkpoint_of_a_run_before_word_counts_is_refused(position_store, tmp_path, monkeypatch, write):
+    """Its documents before the cursor were never checked for ``wordCount``: resuming could
+    finish with exit 0 while they lack it."""
     client, names = position_store.client, position_store.names
     monkeypatch.setattr(backfill, "DOCUMENT_PAGE", 2)
-    checkpoint = tmp_path / "check.json"
-    await backfill.run(client, names, checkpoint=checkpoint, endpoint="test", write=False, limit=2, progress=quiet)
+    checkpoint = tmp_path / "run.json"
+    first = await backfill.run(client, names, checkpoint=checkpoint, endpoint="test", write=write, limit=2,
+                               progress=quiet)
+    assert not first["done"]
     state = json.loads(checkpoint.read_text())
-    del state["counts"]["word_counts_missing"]
+    del state["counts"]["word_counts_missing"]  # as a run before #756 left it
     checkpoint.write_text(json.dumps(state))
+    declared = list(await store.declared_types(client, CHUNKS))
+    stored = await store.read_values(client, CHUNKS, [chunk_id(d, 0) for d in TEXTS], declared)
 
-    rest = await backfill.run(client, names, checkpoint=checkpoint, endpoint="test", write=False, progress=quiet)
-    assert rest["done"] and rest["counts"]["documents"] == 5
+    with pytest.raises(LookupError, match="before word counts"):
+        await backfill.run(client, names, checkpoint=checkpoint, endpoint="test", write=write, progress=quiet)
+    assert json.loads(checkpoint.read_text()) == state  # neither resumed nor rewritten
+    assert list(await store.declared_types(client, CHUNKS)) == declared  # nothing declared either
+    assert await store.read_values(client, CHUNKS, [chunk_id(d, 0) for d in TEXTS], declared) == stored
 
 
 async def test_a_document_word_count_is_summed_only_when_every_chunk_has_one(position_store, tmp_path):

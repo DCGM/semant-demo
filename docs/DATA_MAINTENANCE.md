@@ -673,7 +673,9 @@ failed are planned again first); a finished checkpoint is refused. Reported docu
 with all chunks of the collection (`chunks_not_reached`: chunks without a valid `document`
 reference are not positioned). Exit 0 only when every chunk was reached and stores its
 computed position and word count, nothing is left to retry and no document was reported. A
-checkpoint of a run from before #756 resumes (its counts gain `word_counts_missing`).
+checkpoint of a run from before #756 is refused, even unfinished: that run did not check the
+word counts of the documents before its cursor, so resuming it could end with exit 0 while
+those chunks lack `wordCount`. Start a new checkpoint instead.
 
 Throughput, measured with `tests/integration/test_chunk_word_count_benchmark.py` (a local
 Weaviate 1.40.1, 200 synthetic documents of 50 chunks of 600 characters, positioned and without

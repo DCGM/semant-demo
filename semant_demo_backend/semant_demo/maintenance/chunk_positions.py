@@ -44,7 +44,8 @@ Declaring a property only adds it to the schema; no index is rebuilt. The checkp
 of documents) holds the endpoint, the resolved collections, the cursor, the counts and the
 documents whose read or write failed or did not read back; running the same command again
 resumes it, retrying those documents first (planned again from what is stored then). A finished checkpoint is
-refused: a new check or write needs a new file name. Every reported document gets a line
+refused, as is one of a run from before #756 (it did not check the word counts of the
+documents before its cursor): a new check or write needs a new file name. Every reported document gets a line
 in ``CHECKPOINT.manifest.jsonl``. When the pass is complete, the summary compares the
 chunks examined with all chunks of the collection: chunks that no document reaches (no or
 a dangling ``document`` reference) are not positioned.
@@ -183,9 +184,11 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, checkpoint
         if state["done"] and not state["retry"]:
             raise LookupError(f"The checkpoint {checkpoint} belongs to a finished run; give a new checkpoint "
                               "file name to check or write again")
+        if "word_counts_missing" not in state["counts"]:
+            raise LookupError(f"The checkpoint {checkpoint} belongs to a run from before word counts (#756): the "
+                              "documents before its cursor were not checked for wordCount. Give a new checkpoint "
+                              "file name; nothing was written")
         progress(f"Resuming {checkpoint}: after {state['after']}, {len(state['retry'])} to retry")
-        for key, value in _counts().items():  # a checkpoint of a run before #756
-            state["counts"].setdefault(key, value)
     else:
         state = {**identity, "started": _now(), "after": None, "done": False, "retry": {}, "counts": _counts()}
         _write_json(checkpoint, state)
