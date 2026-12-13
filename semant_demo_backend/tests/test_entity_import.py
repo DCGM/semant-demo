@@ -5,9 +5,9 @@ from uuid import UUID
 import pytest
 
 from semant_demo.maintenance.entity_import import locate as L
-from semant_demo.maintenance.entity_import.run import text_fingerprint
+from semant_demo.maintenance.entity_import.run import read_snapshot, text_fingerprint
 from semant_demo.maintenance.entity_import.source import (
-    INCOMPLETE_FRAGMENTS, INVALID_FRAGMENTS, identities, parse_page, year_of,
+    INCOMPLETE_FRAGMENTS, INVALID_FRAGMENTS, ImportManifest, identities, parse_page, year_of,
 )
 from tests.entity_import_support import (
     CHANGED, DROPPED, REAL_PAGE, SYNTHETIC_PAGE, build_chunks, document_text, layout_of, mention, page_xml,
@@ -186,3 +186,17 @@ def test_lines_with_a_duplicate_id_place_nothing():
                                  ("l1", "Josef Novák a syn", [])])])
     texts, skipped, _ = located_texts(data, "p")
     assert (texts, skipped) == ({}, {"m1": L.DUPLICATE_LINE_ID})
+
+
+def test_an_unreadable_page_file_marks_only_its_document(tmp_path):
+    good, bad = UUID(int=1), UUID(int=2)
+    for document, data in ((good, real_page()), (bad, b'<?xml version="1.0" encoding="bogus"?><PcGts/>')):
+        (tmp_path / str(document) / "page_xml").mkdir(parents=True)
+        (tmp_path / str(document) / "page_xml" / f"{REAL_PAGE}.xml").write_bytes(data)
+    manifest = ImportManifest.model_validate({
+        "schema": "semant.entity-import-manifest", "version": 1, "source": "s", "identityInstance": "i", "runId": "r",
+        "producer": {"commit": "c", "model": "m", "configuration": "x", "runTime": "t"},
+        "documents": [{"documentId": str(d), "inputFingerprint": "f"} for d in (good, bad)]})
+    snapshot = read_snapshot(tmp_path, manifest)
+    assert list(snapshot.unreadable) == [bad] and "LookupError" in snapshot.unreadable[bad][0]
+    assert len(snapshot.pages[good][0].mentions) == 13

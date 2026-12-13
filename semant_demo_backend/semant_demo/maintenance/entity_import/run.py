@@ -29,7 +29,6 @@ from semant_demo.maintenance.entity_import.locate import Document, Located, Skip
 from semant_demo.maintenance.entity_import.source import (
     ImportManifest, Identities, SourceMention, SourcePage, identities, parse_page,
 )
-from semant_demo.maintenance.page_layout.parse import PageXmlError
 
 # Document outcomes.
 PLANNED, IMPORTED, CLEARED = "planned", "imported", "cleared"
@@ -140,8 +139,8 @@ def read_snapshot(folder: Path, manifest: ImportManifest) -> Snapshot:
         for path in sorted(directory.glob("*.xml")):
             try:
                 pages.append(parse_page(path.read_bytes(), path.stem))
-            except (OSError, PageXmlError) as e:
-                snapshot.unreadable.setdefault(document_id, []).append(f"{path.name}: {e}")
+            except Exception as e:  # e.g. not XML, an unknown encoding: this document only
+                snapshot.unreadable.setdefault(document_id, []).append(f"{path.name}: {type(e).__name__}: {e}")
         snapshot.pages[document_id] = pages
     snapshot.identities = identities(m for pages in snapshot.pages.values() for page in pages or () for m in page.mentions)
     return snapshot
