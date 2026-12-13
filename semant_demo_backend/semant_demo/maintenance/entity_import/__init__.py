@@ -37,20 +37,24 @@ mention.
 A document ends as ``planned`` (check) / ``imported`` (write), or is not imported:
 ``missing_input`` (the snapshot does not cover it), ``incomplete_input`` (a page with a layout has
 no PAGE file, or one is unreadable), ``missing_document``, ``no_pages`` (no page manifest),
-``no_chunk_positions`` or ``failed`` (run the same write again). With ``--clear-stale``:
-``cleared``, ``not_stale``, ``not_imported`` or ``failed``.
+``no_chunk_positions``, ``no_exact_anchors`` (mentions, but no chunk anchored exactly),
+``blocked`` (another source's mentions do not fit the text, so the identity lists cannot be
+rebuilt) or ``failed`` (run the same write again; the other documents go on). With
+``--clear-stale``: ``cleared``, ``not_stale``, ``not_imported``, ``blocked`` or ``failed``.
 
-The audit lists recorded documents whose canonical text (chunk ids, positions and text) changed
-since their import (``stale``: re-import them, or ``--clear-stale`` them) or that were cleared
-(``cleared``), and of the selected documents those whose last import did not finish
-(``incomplete``: run the write again).
+The audit covers the listed documents or, without a list, the snapshot's, the recorded ones and
+those with mentions of the source: ``stale`` (the canonical text, i.e. chunk ids, positions and
+text, changed since the import, or the document is gone: re-import or ``--clear-stale`` it),
+``cleared``, ``incomplete`` (the last import did not finish: run the write again) and
+``outdated_copies`` (the document's visibility or year changed: import it again).
 
 ``REPORT`` (a new JSON file, replaced after each document) holds the endpoint, the manifest, the
 counts, every document with its mention and identity changes and its skipped mentions, and the
-audit. Exit code 0 when every document was imported (or would be) and the audit found nothing, 1
-otherwise, 2 when refused before anything is written: a missing collection (``entity_schema``
-creates them), ``--source`` other than the manifest's, a snapshot from another identity instance
-than this source's earlier imports, another ``--confirm-endpoint``, a write without
-``--document-ids`` or an existing ``REPORT``. Run while nothing else writes these documents'
+audit. Exit code 0 when every document was imported (or would be) and the audit found nothing but
+cleared documents, 1 otherwise, 2 when refused before anything is written: a missing collection or
+an undeclared ``Chunks.layoutStart`` (a write; ``entity_schema`` creates the collections),
+``--source`` other than the manifest's, a snapshot from another identity instance than this
+source's earlier imports, another ``--confirm-endpoint``, a write without ``--document-ids`` or an
+existing ``REPORT``. Run while nothing else writes these documents'
 chunks or mentions.
 """

@@ -848,13 +848,22 @@ manifest of the snapshot; never the run's Pickle checkpoints.
 - **Document outcomes.** `planned` (check) or `imported`, else not imported: `missing_input` (the
   snapshot does not cover it: never an empty replacement), `incomplete_input` (a page with a layout
   has no PAGE file, or one is unreadable), `missing_document`, `no_pages` (no page manifest),
-  `no_chunk_positions` (run `chunk_positions`) or `failed`.
-- **Changed text.** Mentions are only valid for the text they were located in. The audit of
-  `--check` compares each recorded fingerprint with the current chunks and lists the documents
-  whose text or chunking changed (`stale`); the application keeps returning their mentions until
-  a write. Import a snapshot for them again (each fragment is checked against the new text), or,
-  without a fitting snapshot, `--clear-stale` them: their mentions of this source are deleted,
-  their lists rebuilt and their record marked `stale` (listed as `cleared` by later audits).
+  `no_chunk_positions` (run `chunk_positions`), `no_exact_anchors` (it has mentions but no chunk is
+  anchored exactly: never an empty replacement), `blocked` (mentions of **another** source do not
+  fit its current text, so its identity lists cannot be rebuilt; import or clear those first) or
+  `failed` (a read or write failed; the other documents go on). A write is refused when `Chunks`
+  does not declare `layoutStart`.
+- **Audit** (`--check`): the listed documents or, without `--document-ids`, the snapshot's, every
+  recorded one and every one with mentions of this source. It reports `stale` (the text or
+  chunking changed since the recorded import, or the document no longer exists), `cleared`
+  (stale and already cleared; reported only), `incomplete` (see below) and `outdated_copies` (the
+  document's `public` or `yearIssued` changed after the import, so the mentions' copies differ:
+  import it again, which rewrites them; visibility is not synchronized otherwise, #994).
+- **Changed text.** Mentions are only valid for the text they were located in, and the application
+  keeps returning a stale document's mentions until a write. Import a snapshot for it again (each
+  fragment is checked against the new text), or, without a fitting snapshot, `--clear-stale` it:
+  its mentions of this source are deleted, its lists rebuilt (unless the document is gone) and its
+  record marked `stale`.
 - **Interruptions.** Nothing is swapped atomically across documents. A write that stops leaves the
   documents it finished complete and the current one without a new record; the audit reports it
   (`incomplete`: mentions without a record, of another run, or lists not as derived). Run the same

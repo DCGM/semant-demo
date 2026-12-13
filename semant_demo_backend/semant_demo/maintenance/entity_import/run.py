@@ -13,6 +13,7 @@ from weaviate import WeaviateAsyncClient
 
 from semant_demo.adapters.filesystem.page_assets import InvalidManifest, PageAssetStore
 from semant_demo.adapters.weaviate import entity_import as store
+from semant_demo.adapters.weaviate import entity_lists
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
 from semant_demo.adapters.weaviate.entities import ENTITY_IMPORT_PROPERTIES
 from semant_demo.adapters.weaviate.layout_anchors import layout_start_state
@@ -20,6 +21,8 @@ from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.features.annotations.derivation import (
     CONTEXT_CHARS, MissingChunkPositions, SpanSource, check_positions, derive,
 )
+from semant_demo.features.entities.membership import ChunkText, StaleMentions
+from semant_demo.features.entities.membership import derive as derive_lists
 from semant_demo.maintenance import entity_ids
 from semant_demo.maintenance.chunk_year import _now, _progress, _retrying, _write_json
 from semant_demo.maintenance.entity_import.locate import Document, Located, Skipped, line_map, locate_all
@@ -33,10 +36,11 @@ PLANNED, IMPORTED, CLEARED = "planned", "imported", "cleared"
 MISSING_DOCUMENT, MISSING_INPUT, INCOMPLETE_INPUT = "missing_document", "missing_input", "incomplete_input"
 NO_PAGES, NO_CHUNK_POSITIONS, FAILED = "no_pages", "no_chunk_positions", "failed"
 NOT_IMPORTED, NOT_STALE = "not_imported", "not_stale"
+NO_EXACT_ANCHORS, BLOCKED = "no_exact_anchors", "blocked"
 DONE = (PLANNED, IMPORTED, CLEARED)
 
 # Import record states and audit findings.
-COMPLETE, STALE, INCOMPLETE = "complete", "stale", "incomplete"
+COMPLETE, STALE, INCOMPLETE, OUTDATED_COPIES = "complete", "stale", "incomplete", "outdated_copies"
 
 
 QUERY_TIMEOUT = 600
@@ -101,6 +105,9 @@ async def open_stores(client: WeaviateAsyncClient, names: CollectionNames, *, wr
         raise Refused(f"Collection {missing[0]} does not exist; python -m semant_demo.maintenance.entity_schema "
                       "--apply creates the entity collections. Nothing was written")
     with_anchor = await layout_start_state(client, resolved[1]) == "declared"
+    if write and not with_anchor:
+        raise Refused(f"{resolved[1]} does not declare layoutStart, so no mention can be located exactly "
+                      "(page_import adds the anchors). Nothing was written")
     return Stores(*resolved, lists=lists, with_anchor=with_anchor, missing=missing)
 
 
@@ -232,6 +239,19 @@ def _chunk_problem(chunks: Sequence[store.StoredChunk]) -> str | None:
     return None
 
 
+async def _other_sources_problem(client: WeaviateAsyncClient, stores: Stores, document_id: UUID,
+                                 chunks: Sequence[store.StoredChunk], own: set[UUID]) -> str | None:
+    """Why the document's identity lists cannot be rebuilt whatever this source writes: mentions of
+    other sources that do not fit its current text. None when they fit."""
+    others = [m for m in await _retrying(lambda: entity_lists.read_mentions(client, stores.mentions, document_id))
+              if m.id not in own]
+    try:
+        derive_lists(others, [ChunkText(c.id, c.start_char, c.text) for c in chunks])
+    except StaleMentions as e:
+        return f"mentions of another source do not fit the current text ({e}); import or clear them first"
+    return None
+
+
 async def plan_document(client: WeaviateAsyncClient, stores: Stores, assets: PageAssetStore, snapshot: Snapshot,
                         document_id: UUID) -> Plan:
     """Read what importing the document needs and compare the result with the store."""
@@ -267,6 +287,9 @@ async def plan_document(client: WeaviateAsyncClient, stores: Stores, assets: Pag
         return Plan(document_id, NO_CHUNK_POSITIONS, problem)
 
     lines = line_map(layouts, page_order, chunks)
+    if not lines.segments and any(page.mentions for page in source_pages):
+        return Plan(document_id, NO_EXACT_ANCHORS, "no chunk is anchored exactly in the page layouts, so no "
+                    "mention can be located (page_import adds the anchors)")
     rank = {page_id: i for i, page_id in enumerate(page_order)}
     ordered = sorted(source_pages, key=lambda p: (rank.get(p.page_id, len(rank)), p.page_id))
     located, skipped = locate_all(ordered, lines, Document(chunks))
@@ -281,10 +304,12 @@ async def plan_document(client: WeaviateAsyncClient, stores: Stores, assets: Pag
     values = snapshot.identities.values if snapshot.identities else {}
     for peoplegator_id in sorted({i.mention.peoplegator_id for i in located if i.mention.peoplegator_id}):
         plan.entities[entity_uuid(manifest.source, peoplegator_id)] = _entity(
-            peoplegator_id, values[peoplegator_id], manifest.source, manifest.runId)
+            peoplegator_id, values.get(peoplegator_id, {}), manifest.source, manifest.runId)
     if stores.mentions not in stores.missing:
         plan.existing_mentions = await _retrying(
             lambda: store.read_source_mentions(client, stores.mentions, document_id, manifest.source))
+        if problem := await _other_sources_problem(client, stores, document_id, chunks, set(plan.existing_mentions)):
+            return Plan(document_id, BLOCKED, problem, fingerprint=plan.fingerprint)
     if stores.entities not in stores.missing:
         plan.existing_entities = await _retrying(
             lambda: store.read_entities(client, stores.entities, list(plan.entities)))
@@ -337,58 +362,76 @@ async def apply(client: WeaviateAsyncClient, stores: Stores, manifest: ImportMan
 
 async def audit(client: WeaviateAsyncClient, stores: Stores, source: str, records: dict[UUID, dict[str, Any]],
                 document_ids: Sequence[UUID]) -> list[dict[str, Any]]:
-    """Recorded documents whose text changed since their import (``stale``, or ``cleared`` when
-    their mentions were already removed), and of ``document_ids`` those whose import did not finish
-    (``incomplete``: mentions without a record, of another run, or identity lists not as derived)."""
+    """What is wrong with these documents' imports from ``source``: ``stale`` (recorded, but the text
+    or its chunks changed since, or the document is gone), ``cleared`` (stale and already cleared),
+    ``incomplete`` (the last import did not finish: mentions without a record, of another run, or
+    identity lists not as derived) or ``outdated_copies`` (the document's visibility or year
+    changed after the import: the mentions' copies differ; import it again)."""
     found = []
-    for document_id, record in sorted(records.items()):
-        chunks = await _retrying(lambda: store.read_chunks(client, stores.chunks, document_id, False))
-        if text_fingerprint(chunks) != record.get("textFingerprint") or record.get("status") == STALE:
-            found.append({"document": str(document_id), "status": CLEARED if record.get("status") == STALE else STALE,
-                          "run": record.get("runId")})
-    if stores.missing:
-        return found
-    reported = {line["document"] for line in found}
     for document_id in document_ids:
-        if str(document_id) in reported:  # stale: its mentions cannot fit its text
+        record = records.get(document_id)
+        line = {"document": str(document_id), "run": record.get("runId") if record else None}
+        document = await _retrying(lambda: store.read_document(client, stores.documents, document_id))
+        if record is not None:
+            if record.get("status") == STALE:
+                found.append(line | {"status": CLEARED})
+                continue
+            if document is None:
+                found.append(line | {"status": STALE, "reason": "the document no longer exists"})
+                continue
+            chunks = await _retrying(lambda: store.read_chunks(client, stores.chunks, document_id, False))
+            if text_fingerprint(chunks) != record.get("textFingerprint"):
+                found.append(line | {"status": STALE, "reason": "the text or its chunks changed"})
+                continue
+        if stores.mentions in stores.missing:
             continue
         mentions = await _retrying(lambda: store.read_source_mentions(client, stores.mentions, document_id, source))
-        record = records.get(document_id)
         runs = {m.get("runId") for m in mentions.values()}
-        reason = None
+        status, reason = INCOMPLETE, None
         if mentions and record is None:
             reason = "mentions without an import record"
         elif record is not None and runs - {record.get("runId")}:
             reason = f"mentions of another run than the record's ({sorted(map(str, runs))})"
-        elif record is not None and record.get("status") == COMPLETE and stores.lists is not None:
+        elif record is not None and stores.lists is not None:
             outcome = (await entity_ids.rebuild(client, stores.lists, [document_id], write=False))[0]
             if outcome.status != entity_ids.CONSISTENT:
                 reason = f"identity lists {outcome.status}"
+        if reason is None and document is not None and any(
+                m.get("documentPublic") is not document.public or m.get("yearIssued") != document.year_issued
+                for m in mentions.values()):
+            status, reason = OUTDATED_COPIES, "documentPublic or yearIssued of mentions differ from the document's"
         if reason:
-            found.append({"document": str(document_id), "status": INCOMPLETE, "reason": reason})
+            found.append(line | {"status": status, "reason": reason})
     return found
 
 
 async def clear_stale(client: WeaviateAsyncClient, stores: Stores, source: str, record: dict[str, Any] | None,
                       document_id: UUID) -> dict[str, Any]:
-    """Remove the source's mentions from a document whose text changed since its import, rebuild its
-    lists and mark its record ``stale``."""
+    """Remove the source's mentions from a document whose text changed since its import (or that no
+    longer exists), rebuild its lists and mark its record ``stale``."""
+    line = {"document": str(document_id)}
     if record is None:
-        return {"document": str(document_id), "status": NOT_IMPORTED, "reason": f"no import record of {source}"}
+        return line | {"status": NOT_IMPORTED, "reason": f"no import record of {source}"}
     try:
+        document = await _retrying(lambda: store.read_document(client, stores.documents, document_id))
         chunks = await _retrying(lambda: store.read_chunks(client, stores.chunks, document_id, False))
-        if text_fingerprint(chunks) == record.get("textFingerprint") and record.get("status") == COMPLETE:
-            return {"document": str(document_id), "status": NOT_STALE, "reason": "the text is unchanged"}
+        if document is not None and text_fingerprint(chunks) == record.get("textFingerprint") \
+                and record.get("status") == COMPLETE:
+            return line | {"status": NOT_STALE, "reason": "the text is unchanged"}
         mentions = await _retrying(lambda: store.read_source_mentions(client, stores.mentions, document_id, source))
+        if document is not None and not _chunk_problem(chunks) and (
+                problem := await _other_sources_problem(client, stores, document_id, chunks, set(mentions))):
+            return line | {"status": BLOCKED, "reason": problem}
         if mentions:
             await _retrying(lambda: store.delete(client, stores.mentions, list(mentions)))
-        if reason := await _rebuild(client, stores, document_id):
-            return {"document": str(document_id), "status": FAILED, "reason": reason}
+        if document is not None and (reason := await _rebuild(client, stores, document_id)):
+            return line | {"status": FAILED, "reason": reason}
         cleared = {**record, "status": STALE, "mentions": 0, "linked": 0, "unresolved": 0, "importedAt": _now()}
         await _retrying(lambda: store.upsert(client, stores.imports, {record_uuid(source, document_id): cleared}))
-        return {"document": str(document_id), "status": CLEARED, "removed": len(mentions)}
+        return line | {"status": CLEARED, "removed": len(mentions)} | (
+            {} if document is not None else {"reason": "the document no longer exists"})
     except Exception as e:
-        return {"document": str(document_id), "status": FAILED, "reason": f"{type(e).__name__}: {e}"}
+        return line | {"status": FAILED, "reason": f"{type(e).__name__}: {e}"}
 
 
 # --- a run ---
@@ -446,7 +489,10 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, assets: PageA
         state["identity_value_conflicts"] = dict(conflicts)
         selected = list(dict.fromkeys(document_ids or manifest.document_ids()))
         for number, document_id in enumerate(selected, 1):
-            plan = await plan_document(client, stores, assets, snapshot, document_id)
+            try:
+                plan = await plan_document(client, stores, assets, snapshot, document_id)
+            except Exception as e:  # one document's failure does not stop the others
+                plan = Plan(document_id, FAILED, f"{type(e).__name__}: {e}")
             if write and plan.status == PLANNED:
                 plan = await apply(client, stores, manifest, plan)
             state["documents"].append(plan.summary() | ({"fingerprint": plan.fingerprint} if plan.fingerprint else {}))
@@ -454,8 +500,12 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, assets: PageA
             _write_json(report, state)
             progress(f"document {number} of {len(selected)}: {document_id} {plan.status}")
     if not write:
-        audited = list(dict.fromkeys(document_ids or (manifest.document_ids() if manifest else ())))
-        state["audit"] = await audit(client, stores, source, records, audited)
+        audited = list(document_ids or ())
+        if not audited:  # the snapshot's documents, every recorded one and every one with this source's mentions
+            mentioned = [] if stores.mentions in stores.missing else await _retrying(
+                lambda: store.source_documents(client, stores.mentions, source))
+            audited = [*(manifest.document_ids() if manifest else ()), *sorted({*records, *mentioned})]
+        state["audit"] = await audit(client, stores, source, records, list(dict.fromkeys(audited)))
     state["finished"] = _now()
     _write_json(report, state)
     return state

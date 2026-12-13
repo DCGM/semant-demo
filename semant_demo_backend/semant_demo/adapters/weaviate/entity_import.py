@@ -12,6 +12,7 @@ from typing import Any
 from uuid import UUID
 
 from weaviate import WeaviateAsyncClient
+from weaviate.classes.aggregate import GroupByAggregate
 from weaviate.classes.data import DataObject
 from weaviate.classes.query import Filter
 
@@ -19,6 +20,7 @@ from semant_demo.adapters.weaviate.documents import LAYOUT_START
 from semant_demo.adapters.weaviate.paging import fetch_all_excluding
 
 PAGE_SIZE = 500
+GROUP_LIMIT = 10_000
 WRITE_BATCH = 200
 
 MENTION_FIELDS = ("entityId", "entityType", "documentId", "chunkId", "start", "end", "documentStartChar",
@@ -107,6 +109,17 @@ async def read_imports(client: WeaviateAsyncClient, imports: str, source: str) -
                                         filters=Filter.by_property("source").equal(source))
     return {UUID(str(o.properties["documentId"])): {**o.properties, "documentId": str(o.properties["documentId"])}
             for o in objects if o.properties.get("documentId") is not None}
+
+
+async def source_documents(client: WeaviateAsyncClient, mentions: str, source: str) -> list[UUID]:
+    """The documents that have mentions of ``source``."""
+    response = await client.collections.get(mentions).aggregate.over_all(
+        filters=Filter.by_property("source").equal(source),
+        group_by=GroupByAggregate(prop="documentId", limit=GROUP_LIMIT), total_count=True)
+    found = [UUID(str(g.grouped_by.value)) for g in response.groups]
+    if len(found) >= GROUP_LIMIT:
+        raise RuntimeError(f"more than {GROUP_LIMIT} documents have mentions of {source}; give --document-ids")
+    return found
 
 
 async def upsert(client: WeaviateAsyncClient, collection: str, objects: dict[UUID, dict[str, Any]]) -> None:

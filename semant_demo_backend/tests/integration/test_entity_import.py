@@ -88,12 +88,13 @@ class World:
         return folder
 
     async def run(self, *ids: UUID, write: bool = False, snapshot: Path | None = None, manifest=None,
-                  clear: bool = False) -> dict:
-        manifest = None if clear else (manifest or self.manifest())
+                  clear: bool = False, audit_only: bool = False) -> dict:
+        without = clear or audit_only
         return await importer.run(
             self.client, self.names, self.assets, report=self.tmp / f"{uuid4()}.json", endpoint="test",
-            source=SOURCE, write=write, snapshot_folder=None if clear else (snapshot or self.snapshot()),
-            manifest=manifest, document_ids=list(ids) or None, clear=clear, progress=quiet)
+            source=SOURCE, write=write, snapshot_folder=None if without else (snapshot or self.snapshot()),
+            manifest=None if without else (manifest or self.manifest()), document_ids=list(ids) or None,
+            clear=clear, progress=quiet)
 
     def collection(self, name: str):
         return self.client.collections.get(getattr(self.names, name))
@@ -269,7 +270,7 @@ async def test_a_changed_text_is_reported_stale_then_re_imported_or_cleared(worl
     assert statuses(cleared) == {LETTER: "cleared", BLANK: "not_stale", ABSENT: "not_imported"}
     assert await world.mentions(LETTER) == {} and await world.lists(LETTER) == set()
     assert (await world.records())[str(LETTER)]["status"] == "stale"
-    after = await world.run(GAZETTE, LETTER, BLANK)
+    after = await world.run(audit_only=True)  # the letter's text no longer fits its layout: no new plan
     assert ([(a["document"], a["status"]) for a in after["audit"]], importer.exit_code(after)) == (
         [(str(LETTER), "cleared")], 0)
 
@@ -277,9 +278,66 @@ async def test_a_changed_text_is_reported_stale_then_re_imported_or_cleared(worl
 async def test_an_interrupted_import_is_reported_incomplete(world):
     await world.run(GAZETTE, write=True)
     await world.collection("entity_import_collection_name").data.delete_by_id(importer.record_uuid(SOURCE, GAZETTE))
-    check = await world.run(GAZETTE)
-    assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(GAZETTE), "incomplete")]
-    assert importer.exit_code(check) == 1
+    for check in (await world.run(GAZETTE), await world.run(audit_only=True)):  # also found without a list
+        assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(GAZETTE), "incomplete")]
+        assert importer.exit_code(check) == 1
+
+
+async def test_changed_visibility_and_deleted_documents_are_found_and_cleared(world):
+    await world.run(LETTER, BLANK, write=True)
+    await world.collection("document_collection_name").data.update(uuid=LETTER, properties={"public": True})
+    await world.collection("chunks_collection_name").data.delete_many(where=Filter.by_ref("document").by_id().equal(BLANK))
+    await world.collection("document_collection_name").data.delete_by_id(BLANK)
+    check = await world.run(audit_only=True)
+    assert {(a["document"], a["status"]) for a in check["audit"]} == {(str(LETTER), "outdated_copies"),
+                                                                     (str(BLANK), "stale")}
+    cleared = await world.run(BLANK, write=True, clear=True)
+    assert statuses(cleared) == {BLANK: "cleared"}
+    reimported = await world.run(LETTER, write=True)
+    assert line_of(reimported, LETTER)["mentions"]["changed"] == 1
+    assert {p["documentPublic"] for p in (await world.mentions(LETTER)).values()} == {True}
+    after = await world.run(audit_only=True)
+    assert ([(a["document"], a["status"]) for a in after["audit"]], importer.exit_code(after)) == (
+        [(str(BLANK), "cleared")], 0)
+
+
+async def test_one_failing_document_does_not_stop_the_others(world):
+    world.assets.write_asset(BLANK, UUID(BLANK_PAGE), "layout", b"{not json")
+    result = await world.run(GAZETTE, BLANK, LETTER, write=True)
+    assert statuses(result) == {GAZETTE: "imported", BLANK: "failed", LETTER: "imported"}
+    assert "JSONDecodeError" in line_of(result, BLANK)["reason"] and result["finished"]
+
+
+async def test_an_identity_without_any_value_is_imported_as_a_person(world):
+    bare = {"mention_id": "m001", "start": 0, "end": 7, "page_identity": {"identity": {"peoplegator_id": "pg-bare"}}}
+    snapshot = world.snapshot({BLANK_PAGE: page_xml(BLANK_PAGE, [("r1", [("r1-l1", "Prázdná strana.", [bare])])])})
+    result = await world.run(BLANK, write=True, snapshot=snapshot)
+    assert statuses(result) == {BLANK: "imported"}
+    entity = await world.collection("entity_collection_name").query.fetch_object_by_id(
+        importer.entity_uuid(SOURCE, "pg-bare"))
+    assert (entity.properties["type"], entity.properties["peoplegatorId"]) == ("person", "pg-bare")
+
+
+async def test_without_exact_anchors_or_with_stale_mentions_of_another_source_nothing_is_written(world, monkeypatch):
+    await world.run(LETTER, write=True)
+    before = await world.mentions(LETTER)
+    layouts = layouts_of(LETTER)
+    await world.replace_chunks(LETTER, build_chunks(layouts, [LETTER_PAGE], [], 0xC100, anchors=False))
+    assert statuses(await world.run(LETTER, write=True)) == {LETTER: "no_exact_anchors"}
+    assert await world.mentions(LETTER) == before  # not an empty replacement
+
+    await world.collection("mention_collection_name").data.insert({
+        "documentId": GAZETTE, "chunkId": UUID(int=0xC000), "start": 0, "end": 4, "documentStartChar": 0,
+        "documentEndChar": 4, "text": "Nope", "source": "peoplegator:other"})
+    result = await world.run(GAZETTE, write=True)
+    assert statuses(result) == {GAZETTE: "blocked"} and "another source" in line_of(result, GAZETTE)["reason"]
+    assert [p["source"] for p in (await world.mentions(GAZETTE)).values()] == ["peoplegator:other"]
+
+    async def undeclared(client, collection):
+        return "missing"
+    monkeypatch.setattr(importer, "layout_start_state", undeclared)
+    with pytest.raises(importer.Refused, match="layoutStart"):
+        await world.run(GAZETTE, write=True)
 
 
 async def test_refusals_write_nothing(world):
