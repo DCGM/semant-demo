@@ -116,17 +116,6 @@ async def read_order_range(client: WeaviateAsyncClient, collection: str, documen
     return sorted(chunks, key=lambda c: c.order)
 
 
-async def read_positions(client: WeaviateAsyncClient, collection: str,
-                         ids: list[UUID]) -> dict[UUID, ChunkPosition | None]:
-    """The stored positions of the chunks with these ids that exist (for tests; the backfill
-    reads back with ``read_values``)."""
-    if not ids:
-        return {}
-    response = await client.collections.get(collection).query.fetch_objects(
-        filters=Filter.by_id().contains_any(ids), limit=len(ids), return_properties=list(POSITION_PROPERTIES))
-    return {o.uuid: _position(o.properties)[0] for o in response.objects}
-
-
 def stored_values(properties: dict[str, Any]) -> dict[str, Any]:
     """The values of ``PROPERTY_TYPES`` a chunk stores (absent ones left out)."""
     return {name: properties[name] for name in PROPERTY_TYPES if properties.get(name) is not None}
@@ -152,13 +141,6 @@ async def write_values(client: WeaviateAsyncClient, collection: str, chunk_id: U
     """Store these properties (of ``PROPERTY_TYPES``) of the chunk; text, other properties,
     references and vectors are kept (a merge)."""
     await client.collections.get(collection).data.update(uuid=chunk_id, properties=values)
-
-
-async def write_position(client: WeaviateAsyncClient, collection: str, chunk_id: UUID,
-                         position: ChunkPosition) -> None:
-    """Store the chunk's position; text, other properties, references and vectors are kept (a
-    merge). For tests, which store positions of their own; the backfill writes with ``write_values``."""
-    await write_values(client, collection, chunk_id, position_values(position))
 
 
 async def count_chunks(client: WeaviateAsyncClient, collection: str) -> int:

@@ -126,7 +126,9 @@ class DocumentWordCount(BaseModel):
     its chunks, whatever collections they belong to. ``words`` only when every chunk stores
     one; a sum over some of them is never the document's count (``counted_chunks`` <
     ``chunks``: the backfill of ``maintenance/chunk_positions.py`` has not reached them, or
-    ``Chunks`` does not declare ``wordCount``). A document without chunks has 0 words."""
+    ``Chunks`` does not declare ``wordCount``). ``chunks == 0`` gives 0 words and does not tell
+    an empty document from one that does not exist: the caller checks existence and access, and
+    shows no count when ``words`` is None."""
     document_id: UUID
     chunks: int
     counted_chunks: int

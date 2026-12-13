@@ -16,7 +16,7 @@ from weaviate.classes.data import DataObject
 from weaviate.classes.query import QueryReference
 
 from semant_demo.adapters.weaviate import chunk_positions as store
-from semant_demo.adapters.weaviate.documents import DocumentRepository
+from semant_demo.adapters.weaviate.documents import POSITION_PROPERTIES, DocumentRepository
 from semant_demo.features.annotations import service
 from semant_demo.features.annotations.schemas import PostSpan, SpanType
 from semant_demo.features.documents.schemas import DocumentWordCount
@@ -75,8 +75,13 @@ async def position_store(weaviate_client, collection_names):
 
 async def stored_positions(client, document: UUID) -> list[ChunkPosition | None]:
     ids = [chunk_id(document, i) for i in range(len(TEXTS[document]))]
-    positions = await store.read_positions(client, CHUNKS, ids)
-    return [positions[i] for i in ids]
+    values = await store.read_values(client, CHUNKS, ids, list(POSITION_PROPERTIES))
+    return [ChunkPosition(*(values[i][n] for n in POSITION_PROPERTIES))
+            if all(n in values[i] for n in POSITION_PROPERTIES) else None for i in ids]  # partial: None
+
+
+async def write_position(client, chunk: UUID, position: ChunkPosition) -> None:
+    await store.write_values(client, CHUNKS, chunk, store.position_values(position))
 
 
 async def stored_word_counts(client, document: UUID) -> list[int | None]:
@@ -132,7 +137,7 @@ async def test_a_conflicting_position_is_reported_and_never_overwritten(position
     await store.add_position_properties(client, CHUNKS, list(store.PROPERTY_TYPES))
     await client.collections.get(CHUNKS).data.update(uuid=chunk_id(PARTIAL, 1), properties={"startChar": 7})
     wrong = ChunkPosition(0, 0, True)
-    await store.write_position(client, CHUNKS, chunk_id(VALID, 0), wrong)
+    await write_position(client, chunk_id(VALID, 0), wrong)
 
     written = await backfill.run(client, names, checkpoint=tmp_path / "write.json", endpoint="test", write=True,
                                  progress=quiet)
@@ -176,7 +181,7 @@ async def test_word_counts_are_added_to_positioned_chunks_alone(position_store, 
     await store.add_position_properties(client, CHUNKS, ["startChar", "startWord", "wordOpenAtStart"])
     for document in (VALID, LONG, PARTIAL):
         for i, position in enumerate(chunk_positions(TEXTS[document])):
-            await store.write_position(client, CHUNKS, chunk_id(document, i), position)
+            await write_position(client, chunk_id(document, i), position)
 
     check = await backfill.run(client, names, checkpoint=tmp_path / "check.json", endpoint="test", write=False,
                                progress=quiet)
@@ -249,6 +254,17 @@ async def test_a_document_word_count_is_summed_only_when_every_chunk_has_one(pos
                                                                      words=None)  # not consecutive: not counted
     assert await documents.read_word_count(UUID(int=99)) == DocumentWordCount(
         document_id=UUID(int=99), chunks=0, counted_chunks=0, words=0)
+
+
+async def test_a_partly_counted_document_has_no_word_count(position_store, tmp_path):
+    """Some chunks counted (e.g. appended after the property was declared): no partial sum."""
+    client, names = position_store.client, position_store.names
+    await store.add_position_properties(client, CHUNKS, ["wordCount"])
+    for i in (3, 4):
+        await store.write_values(client, CHUNKS, chunk_id(VALID, i), {"wordCount": 1})
+
+    assert await DocumentRepository(client, names).read_word_count(VALID) == DocumentWordCount(
+        document_id=VALID, chunks=5, counted_chunks=2, words=None)
 
 
 # ── Annotations read only the chunks around them ─────────────────────────
