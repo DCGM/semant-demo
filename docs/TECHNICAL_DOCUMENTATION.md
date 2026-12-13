@@ -51,10 +51,14 @@ Collections, annotations and the collection-scoped AI functions require signing 
 
 # Goals and design
 
-Quezio was designed and implemented by the project's team as a standalone system. It connects
-search by meaning over a large corpus of historical Czech texts, close reading, systematic
-annotation and AI assistance in one workspace, in which every finding stays traceable to its
-source.
+Quezio was designed and implemented by the project's team as a standalone system with its own
+data model and services; it does not extend an existing application. It connects search by
+meaning over a large corpus of historical Czech texts, close reading, systematic annotation and AI
+assistance in one workspace, in which every finding stays traceable to its source. Existing tools
+cover single parts of this work: library systems such as Kramerius search and display digitised
+documents, and annotation tools such as CATMA or Atlas.ti support coding of texts, but none of
+them combines search by meaning over a historical corpus, annotation of researcher-defined
+phenomena and AI answers bound to an explicit scope and traceable to their sources.
 
 It serves the goals of the semANT project. Word-based and semantic retrieval, combined with
 bibliographic evidence, should let researchers find both known material and less obvious sources
@@ -66,7 +70,8 @@ machine-learning expertise. Finally, Quezio is where the project studies how AI 
 researchers in their actual work: which of them are useful, and where they fail or mislead. These
 findings guide both the application and further research on the methods.
 
-Its AI chats answer only from a scope fixed by the server (the results of a search, a document,
+Its core methods come from the project's own research. The AI chats answer only from a scope
+fixed by the server (the results of a search, a document,
 a collection or the public corpus): a planning call chooses what to read within that scope, and
 every citation is mapped back to its exact passage. AI annotation suggestions find occurrences of
 a researcher-defined topic as exact text spans without training data, using models from the
@@ -77,7 +82,9 @@ text is studied in the project's TextBite research [2].
 
 The backend and the offline data processing (scoped retrieval and citation mapping, hybrid
 search, the annotation model, building the corpus from OCR PAGE XML) are written in Python; the
-browser application (the reader, the annotation workspace, the chat panels) in TypeScript.
+browser application (the reader, the annotation workspace, the chat panels) in TypeScript. The
+languages and frameworks are standard; what is new are the methods implemented in them and their
+combination in one system.
 
 # Availability
 
