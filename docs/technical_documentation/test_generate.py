@@ -6,7 +6,7 @@ from pathlib import Path
 
 from docx import Document
 
-from publish_technical_documentation import COVER, SOURCE, build_document
+from generate import COVER, SOURCE, build_document
 
 
 class TechnicalDocumentationTest(unittest.TestCase):

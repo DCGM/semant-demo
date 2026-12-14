@@ -21,7 +21,7 @@ The application follows these principles:
 - **Meaning is defined by the researcher.** Tags in a collection express the researcher's own
   questions. AI proposes occurrences, but the researcher decides what to accept.
 
-![Search results](assets/technical_documentation/01-search-results.png)
+![Search results](assets/01-search-results.png)
 
 Figure 1. Search results for the query “Letadlo” shown as passages. Each result shows its document’s metadata, a link to the digital library and the passage’s classifications; the AI Chat panel on the right answers questions about the 1,000 best-ranked results.
 
@@ -179,7 +179,7 @@ are shared by the results, the charts, the chats and the MCP tools, so all of th
 same population; the applied search is part of the page address. Optional AI functions are
 titles and summaries of results and the AI Chat panel.
 
-![Search visualizations](assets/technical_documentation/02-search-visualizations.png)
+![Search visualizations](assets/02-search-visualizations.png)
 
 Figure 2. Visualizations of the same search: the 1,000 ranked passages by publication year. The AI Chat panel shows a brief summary of the results whose citations [S1]–[S8] lead to the cited passages.
 
@@ -193,7 +193,7 @@ documents) and the collection view, which adds the collection's annotations, tag
 functions. Language tools in the right sidebar translate a selected passage and read text aloud
 (speech synthesis by a hosted model, with a choice of model and voice).
 
-![Document reader](assets/technical_documentation/03-document-reader.png)
+![Document reader](assets/03-document-reader.png)
 
 Figure 3. The document reader in the Text and scan view: the passage selected in the text is highlighted line by line on the page scan, and the right panel shows the document’s bibliographic metadata.
 
@@ -214,7 +214,7 @@ document within the scope, and the found passages with their neighbours are fitt
 evidence budget; at most two model calls are made per question. The Chat assistant can instead
 use one of the configurable RAG pipelines (Basic, Adaptive and Agentic RAG).
 
-![Chat assistant](assets/technical_documentation/04-chat-assistant.png)
+![Chat assistant](assets/04-chat-assistant.png)
 
 Figure 4. The Chat assistant answering a question about petrol prices at the beginning of the twentieth century from the public corpus (Agentic RAG configuration); each statement cites the passage it comes from.
 
@@ -233,7 +233,7 @@ definition, examples), an **annotation** marks a span of a passage with a tag an
 provenance and edit history, and **attributes** are user-defined properties of annotations
 (e.g. sentiment, role).
 
-![Tags and attributes](assets/technical_documentation/05-tags-attributes.png)
+![Tags and attributes](assets/05-tags-attributes.png)
 
 Figure 5. The tags of a collection on its Tags & Attributes tab, each with a shorthand, colour, pictogram, definition and examples.
 
@@ -243,7 +243,7 @@ boundary editing and export. **AI suggestions** propose new annotations of chose
 Topicer, over a whole document, its most relevant passages or a selection; the user confirms or
 rejects each proposal. Each collection's annotations are stored in their own Weaviate tenant.
 
-![Annotation workspace](assets/technical_documentation/06-annotation-workspace.png)
+![Annotation workspace](assets/06-annotation-workspace.png)
 
 Figure 6. The annotation workspace of a collection: annotations in keyword-in-context view with their review status, tag, source and year, filtered by tag, status, words or similar meaning.
 

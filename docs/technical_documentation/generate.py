@@ -16,9 +16,9 @@ from docx.shared import Inches, Pt, RGBColor
 from markdown_it import MarkdownIt
 from markdown_it.tree import SyntaxTreeNode
 
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "docs/TECHNICAL_DOCUMENTATION.md"
-COVER = ROOT / "docs/assets/technical_documentation/cover-template.docx"
+ROOT = Path(__file__).resolve().parent
+SOURCE = ROOT / "TECHNICAL_DOCUMENTATION.md"
+COVER = ROOT / "cover-template.docx"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 GDOC = "application/vnd.google-apps.document"
 
