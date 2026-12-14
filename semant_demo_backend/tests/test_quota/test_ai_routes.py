@@ -233,6 +233,41 @@ def discuss_body(store: FakeStore) -> dict:
             "messages": [{"role": "user", "content": "Fits?"}]}
 
 
+def set_store(user_id: str):
+    """One readable annotation of SPAN_COLLECTION, owned by ``user_id`` (#978)."""
+    from tests.test_set_chat import FakeStore as SetStore, row
+    store = SetStore([row("Jan Novák")], attributes=False)
+
+    async def access(collection_id):
+        return UUID(user_id), set()
+
+    store.collections = SimpleNamespace(read_access_record=access, chunk_ids_in_collection=store._linked)
+    return store
+
+
+def set_body(store) -> dict:
+    from tests.test_set_chat import COLLECTION
+    return {"collection_id": str(COLLECTION), "scope": "selection", "annotation_ids": [str(i) for i in store.rows],
+            "messages": [{"role": "user", "content": "Themes?"}]}
+
+
+async def test_set_chat_is_refused_before_streaming_and_settled_once_streamed(ai):
+    account, headers = await ai.account()
+    store = set_store(account.id)
+    ai.app.dependency_overrides[get_annotation_store] = lambda: store
+
+    response = await ai.client.post("/api/ai/discuss_annotations", json=set_body(store), headers=headers)
+
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert response.status_code == 200 and events[0]["coverage"]["used"] == 1 and events[-1] == {"done": True}
+    assert ai.rows("SELECT feature, status FROM llm_quota_operation") == [("annotation_chat", "settled")]
+
+    await ai.exhaust(account)
+    refused = await ai.client.post("/api/ai/discuss_annotations", json=set_body(store), headers=headers)
+    assert_refused(refused, "account")
+    assert len(ai.provider.paths) == 1
+
+
 async def test_span_chat_is_refused_before_streaming_for_an_exhausted_account(ai):
     account, headers = await ai.account()
     store = span_store(account.id)
@@ -674,7 +709,7 @@ def test_ai_routes_declare_the_429_and_search_does_not(openapi_schema):
     paths = openapi_schema["paths"]
 
     for path in ("/api/rag/chat", "/api/rag/explain", "/api/question",
-                 "/api/ai/discuss_span", "/api/ai/suggest_spans/thorough", "/api/ai/suggest_spans/optimized",
+                 "/api/ai/discuss_span", "/api/ai/discuss_annotations", "/api/ai/suggest_spans/thorough", "/api/ai/suggest_spans/optimized",
                  "/api/ai/suggest_spans/selection",
                  "/api/user_collections/{collection_id}/documents/{document_id}/chat",
                  "/api/documents/{document_id}/chat", "/api/search/chat"):
