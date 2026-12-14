@@ -103,7 +103,8 @@ selection before execution. The commands, input format and safety rules are in
 [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#chunk-import-chunk_ingest-313). The import never
 creates the schema: it refuses a missing collection, property or type before any write.
 
-The supported schema commands only add properties to existing collections:
+The supported schema commands only add properties to existing collections (`entity_schema --apply`
+also creates the `Entity` and `Mention` collections):
 `classification_provenance_schema --apply` (before the first import),
 `chunk_summary_schema --apply` and `metadata_sync --add-library-property`; `chunk_year --write`,
 `chunk_document_public --write` and `chunk_have_vector --write` declare their own property when
