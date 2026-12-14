@@ -238,7 +238,11 @@ const onSubmit = async () => {
   const text = draft.value.trim()
   if (!text || isStreaming.value) return
   draft.value = ''
+  const before = props.discussion.messages.value.length
   await props.discussion.send(text)
+  // Not sent (an annotation set that could not be resolved, or Stop while it was): the question
+  // goes back into the input rather than being lost, unless the user typed something since.
+  if (props.discussion.messages.value.length === before && !draft.value) draft.value = text
 }
 
 const onSuggestionClick = async (prompt: string) => {

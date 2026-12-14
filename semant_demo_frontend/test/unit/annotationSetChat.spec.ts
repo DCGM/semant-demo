@@ -81,10 +81,12 @@ describe('the AI Chat about an annotation set', () => {
   let resolved: Record<string, unknown>[]
   let rowReads: string[]
   let matches: string[]
+  let resolveFails = false
 
   beforeEach(() => {
     setActivePinia(createPinia())
     chats = []
+    resolveFails = false
     resolved = []
     rowReads = []
     matches = ['r1', 'r2']
@@ -101,6 +103,7 @@ describe('the AI Chat about an annotation set', () => {
       if (path.endsWith('/annotations/ids')) {
         const request = JSON.parse(String(init?.body))
         if (!request.within) resolved.push(request)
+        if (!request.within && resolveFails) return new Response(JSON.stringify({ detail: 'Too many annotations match; narrow the filters.' }), { status: 400, headers: { 'Content-Type': 'application/json' } })
         return json({ ids: request.within ?? matches, versions: {}, result: { kind: 'complete', mode: 'lexical' } })
       }
       if (path.endsWith('/c1/tags')) return json([{ id: 't1', name: 'Person', color: '#ff0000', examples: [] }])
@@ -214,6 +217,17 @@ describe('the AI Chat about an annotation set', () => {
     await chooseScope('Selected')
     expect(find('annotation-set-empty')?.textContent).toContain('No annotations are selected')
     expect(panel().querySelector('textarea')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('keeps the question in the input when its set cannot be resolved', async () => {
+    const { wrapper } = await mountPage()
+    resolveFails = true
+    await ask('A long question about the filtered annotations')
+    expect(find('annotation-set-error')?.textContent).toContain('narrow the filters')
+    expect(panel().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('A long question about the filtered annotations')
+    expect(chats).toHaveLength(0)
+    resolveFails = false
     wrapper.unmount()
   })
 

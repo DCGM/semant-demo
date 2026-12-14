@@ -283,12 +283,14 @@ announced once to screen readers, and the streamed answer's Markdown is rendered
 
 The annotation-set discussion (#978, `AnnotationChatEvent`) sends first `coverage` (`requested`,
 `used`, `method`: `all`, `stratified` or `ranked`, `seed`, `missing`, `unavailable`, `clipped`) with `sources`,
-the labels the model may cite (`A1`, `A2`… → annotation ids), then `delta`s, then `citations`
+the labels the model may cite (`A1`, `A2`… → annotation ids; a label is the annotation's place in the
+conversation's fixed set, so it means the same annotation in every turn and one not given leaves a gap), then `delta`s, then `citations`
 (the labels the finished answer cited and how many citations named labels it was not given) and
 `done`. Citations are read the same way on both sides: every `A<n>` inside a bracketed group
 (`[A3]`, `[A3, A7]`, `[see A3]`). The panel links only labels of the answer's own `sources`
-(`annotationCitations.ts`); others stay text, with a note how many (the server's count). The evidence fences each annotation's text and the block's
-delimiters cannot be written inside it; the instructions say the annotations are quoted data, so
+(`annotationCitations.ts`); others stay text, with a note how many (the server's count). The evidence fences each annotation's text; every `<` and `>` of quoted text
+(texts, contexts, names, titles, tag definitions) is replaced, so no part of the block's delimiters can be
+written inside it. The tag definitions are inside the block, and the instructions say all of it is quoted data, so
 text in an annotation does not change the scope, the labels or the events.
 
 ## Conversations
