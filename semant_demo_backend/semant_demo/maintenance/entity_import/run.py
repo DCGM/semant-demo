@@ -293,9 +293,12 @@ async def plan_document(client: WeaviateAsyncClient, stores: Stores, assets: Pag
                     f"{len(absent)} pages with a layout have no PAGE file, e.g. {absent[0].pageId}")
     layouts = {}
     for page in page_manifest.pages:
-        path = assets.asset_file(document_id, page.pageId, "layout") if page.layout else None
-        if path is not None:
-            layouts[str(page.pageId)] = json.loads(path.read_bytes())
+        if not page.layout:
+            continue
+        path = assets.asset_file(document_id, page.pageId, "layout")
+        if path is None:  # its mentions would be skipped and the earlier ones removed
+            return Plan(document_id, INCOMPLETE_INPUT, f"page {page.pageId} has no layout file in the page asset store")
+        layouts[str(page.pageId)] = json.loads(path.read_bytes())
     chunks = await _retrying(lambda: store.read_chunks(client, stores.chunks, document_id, stores.with_anchor))
     if problem := _chunk_problem(chunks):
         return Plan(document_id, NO_CHUNK_POSITIONS, problem)
@@ -375,6 +378,41 @@ async def apply(client: WeaviateAsyncClient, stores: Stores, manifest: ImportMan
 # --- stale documents ---
 
 
+async def _audit_document(client: WeaviateAsyncClient, stores: Stores, source: str, record: dict[str, Any] | None,
+                          document_id: UUID) -> dict[str, Any] | None:
+    """The audit's finding for one document (see ``audit``), None when there is none."""
+    line = {"document": str(document_id), "run": record.get("runId") if record else None}
+    document = await _retrying(lambda: store.read_document(client, stores.documents, document_id))
+    if record is not None:
+        if record.get("status") == IMPORTING:
+            return line | {"status": INCOMPLETE, "reason": "an import did not finish"}
+        if record.get("status") == STALE:
+            return line | {"status": CLEARED}
+        if document is None:
+            return line | {"status": STALE, "reason": "the document no longer exists"}
+        chunks = await _retrying(lambda: store.read_chunks(client, stores.chunks, document_id, False))
+        if text_fingerprint(chunks) != record.get("textFingerprint"):
+            return line | {"status": STALE, "reason": "the text or its chunks changed"}
+    if stores.mentions in stores.missing:
+        return None
+    mentions = await _retrying(lambda: store.read_source_mentions(client, stores.mentions, document_id, source))
+    runs = {m.get("runId") for m in mentions.values()}
+    if mentions and record is None:
+        return line | {"status": INCOMPLETE, "reason": "mentions without an import record"}
+    if record is not None and runs - {record.get("runId")}:
+        return line | {"status": INCOMPLETE, "reason": f"mentions of another run than the record's "
+                                                       f"({sorted(map(str, runs))})"}
+    if record is not None and stores.lists is not None:
+        outcome = (await entity_ids.rebuild(client, stores.lists, [document_id], write=False))[0]
+        if outcome.status != entity_ids.CONSISTENT:
+            return line | {"status": INCOMPLETE, "reason": f"identity lists {outcome.status}"}
+    if document is not None and any(m.get("documentPublic") is not document.public
+                                    or m.get("yearIssued") != document.year_issued for m in mentions.values()):
+        return line | {"status": OUTDATED_COPIES,
+                       "reason": "documentPublic or yearIssued of mentions differ from the document's"}
+    return None
+
+
 async def audit(client: WeaviateAsyncClient, stores: Stores, source: str, records: dict[UUID, dict[str, Any]],
                 document_ids: Sequence[UUID]) -> list[dict[str, Any]]:
     """What is wrong with these documents' imports from ``source``: ``stale`` (recorded, but the text
@@ -384,42 +422,11 @@ async def audit(client: WeaviateAsyncClient, stores: Stores, source: str, record
     changed after the import: the mentions' copies differ; import it again)."""
     found = []
     for document_id in document_ids:
-        record = records.get(document_id)
-        line = {"document": str(document_id), "run": record.get("runId") if record else None}
-        document = await _retrying(lambda: store.read_document(client, stores.documents, document_id))
-        if record is not None:
-            if record.get("status") == IMPORTING:
-                found.append(line | {"status": INCOMPLETE, "reason": "an import did not finish"})
-                continue
-            if record.get("status") == STALE:
-                found.append(line | {"status": CLEARED})
-                continue
-            if document is None:
-                found.append(line | {"status": STALE, "reason": "the document no longer exists"})
-                continue
-            chunks = await _retrying(lambda: store.read_chunks(client, stores.chunks, document_id, False))
-            if text_fingerprint(chunks) != record.get("textFingerprint"):
-                found.append(line | {"status": STALE, "reason": "the text or its chunks changed"})
-                continue
-        if stores.mentions in stores.missing:
-            continue
-        mentions = await _retrying(lambda: store.read_source_mentions(client, stores.mentions, document_id, source))
-        runs = {m.get("runId") for m in mentions.values()}
-        status, reason = INCOMPLETE, None
-        if mentions and record is None:
-            reason = "mentions without an import record"
-        elif record is not None and runs - {record.get("runId")}:
-            reason = f"mentions of another run than the record's ({sorted(map(str, runs))})"
-        elif record is not None and stores.lists is not None:
-            outcome = (await entity_ids.rebuild(client, stores.lists, [document_id], write=False))[0]
-            if outcome.status != entity_ids.CONSISTENT:
-                reason = f"identity lists {outcome.status}"
-        if reason is None and document is not None and any(
-                m.get("documentPublic") is not document.public or m.get("yearIssued") != document.year_issued
-                for m in mentions.values()):
-            status, reason = OUTDATED_COPIES, "documentPublic or yearIssued of mentions differ from the document's"
-        if reason:
-            found.append(line | {"status": status, "reason": reason})
+        try:
+            if line := await _audit_document(client, stores, source, records.get(document_id), document_id):
+                found.append(line)
+        except Exception as e:  # one document's failure does not stop the audit
+            found.append({"document": str(document_id), "status": FAILED, "reason": f"{type(e).__name__}: {e}"})
     return found
 
 
@@ -436,8 +443,10 @@ async def clear_stale(client: WeaviateAsyncClient, stores: Stores, source: str, 
         mentions = await _retrying(lambda: store.read_source_mentions(client, stores.mentions, document_id, source))
         # An unfinished import records the new text's fingerprint before it replaces the mentions,
         # so for it only the mentions themselves tell whether they fit.
+        # With none left, an unfinished clear (or import) is finished here.
         if document is not None and text_fingerprint(chunks) == record.get("textFingerprint") and (
-                record.get("status") != IMPORTING or await _fit(client, stores, document_id, chunks, set(mentions))):
+                record.get("status") != IMPORTING
+                or (mentions and await _fit(client, stores, document_id, chunks, set(mentions)))):
             return line | {"status": NOT_STALE, "reason": "the text is unchanged" + (
                 "; an unfinished import is finished by running its write again"
                 if record.get("status") == IMPORTING else "")}

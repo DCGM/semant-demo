@@ -849,7 +849,7 @@ manifest of the snapshot; never the run's Pickle checkpoints.
   clears stale list entries. Other documents and other sources are untouched.
 - **Document outcomes.** `planned` (check) or `imported`, else not imported: `missing_input` (the
   snapshot does not cover it: never an empty replacement), `incomplete_input` (a page with a layout
-  has no PAGE file, or one is unreadable), `missing_document`, `no_pages` (no page manifest),
+  has no PAGE file or no layout file, or a PAGE file is unreadable), `missing_document`, `no_pages` (no page manifest),
   `no_chunk_positions` (run `chunk_positions`), `no_exact_anchors` (it has mentions but no chunk is
   anchored exactly: never an empty replacement), `blocked` (mentions of **another** source do not
   fit its current text, so its identity lists cannot be rebuilt; import or clear those first) or

@@ -364,16 +364,16 @@ async def test_an_unfinished_import_keeps_its_provisional_record(world, monkeypa
     async def failing(client, stores, document_id):
         return "identity lists failed: test"
     monkeypatch.setattr(importer, "_rebuild", failing)
-    assert statuses(await world.run(BLANK, write=True)) == {BLANK: "failed"}
-    assert (await world.records())[str(BLANK)]["status"] == "importing"
-    cleared = await world.run(BLANK, write=True, clear=True)  # the text is unchanged: nothing to clear
-    assert statuses(cleared) == {BLANK: "not_stale"} and "write again" in line_of(cleared, BLANK)["reason"]
+    assert statuses(await world.run(GAZETTE, write=True)) == {GAZETTE: "failed"}
+    assert (await world.records())[str(GAZETTE)]["status"] == "importing"
     check = await world.run(audit_only=True)
-    assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(BLANK), "incomplete")]
+    assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(GAZETTE), "incomplete")]
     with pytest.raises(importer.Refused, match="instance A"):  # already known: the record names it
-        await world.run(BLANK, write=True, manifest=world.manifest(instance="instance B"))
+        await world.run(GAZETTE, write=True, manifest=world.manifest(instance="instance B"))
     monkeypatch.undo()
-    assert statuses(await world.run(BLANK, write=True)) == {BLANK: "imported"}
+    cleared = await world.run(GAZETTE, write=True, clear=True)  # its mentions fit the text: nothing to clear
+    assert statuses(cleared) == {GAZETTE: "not_stale"} and "write again" in line_of(cleared, GAZETTE)["reason"]
+    assert statuses(await world.run(GAZETTE, write=True)) == {GAZETTE: "imported"}
 
 
 async def test_an_unfinished_re_import_on_a_changed_text_can_be_cleared(world):
@@ -386,3 +386,39 @@ async def test_an_unfinished_re_import_on_a_changed_text_can_be_cleared(world):
         properties={"status": "importing", "textFingerprint": importer.text_fingerprint(chunks)})
     cleared = await world.run(LETTER, write=True, clear=True)
     assert statuses(cleared) == {LETTER: "cleared"} and await world.mentions(LETTER) == {}
+
+
+async def test_a_missing_layout_file_keeps_the_earlier_mentions(world):
+    await world.run(GAZETTE, write=True)
+    before = await world.mentions(GAZETTE)
+    world.assets.asset_path(GAZETTE, UUID(SYNTHETIC_PAGE), "layout").unlink()
+    result = await world.run(GAZETTE, write=True)
+    assert statuses(result) == {GAZETTE: "incomplete_input"} and "no layout file" in line_of(result, GAZETTE)["reason"]
+    assert await world.mentions(GAZETTE) == before
+
+
+async def test_an_audit_reports_a_failing_document_and_goes_on(world, monkeypatch):
+    await world.run(GAZETTE, LETTER, write=True)
+    read = importer.store.read_chunks
+
+    async def failing(client, collection, document_id, with_anchor):
+        if document_id == LETTER:
+            raise RuntimeError("timeout")
+        return await read(client, collection, document_id, with_anchor)
+    monkeypatch.setattr(importer.store, "read_chunks", failing)
+    monkeypatch.setattr(importer, "_retrying", lambda call: call())
+    check = await world.run(audit_only=True)
+    assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(LETTER), "failed")]
+    assert check["finished"] and importer.exit_code(check) == 1
+
+
+async def test_an_unfinished_clear_is_finished_by_clearing_again(world):
+    await world.run(LETTER, write=True)
+    # A clear that deleted the mentions and stopped before its record: still "importing", lists not rebuilt.
+    await world.collection("entity_import_collection_name").data.update(
+        uuid=importer.record_uuid(SOURCE, LETTER), properties={"status": "importing"})
+    await world.collection("mention_collection_name").data.delete_many(
+        where=Filter.by_property("documentId").equal(LETTER))
+    cleared = await world.run(LETTER, write=True, clear=True)
+    assert statuses(cleared) == {LETTER: "cleared"} and await world.lists(LETTER) == set()
+    assert (await world.records())[str(LETTER)]["status"] == "stale"

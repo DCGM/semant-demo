@@ -38,7 +38,7 @@ mention.
 
 A document ends as ``planned`` (check) / ``imported`` (write), or is not imported:
 ``missing_input`` (the snapshot does not cover it), ``incomplete_input`` (a page with a layout has
-no PAGE file, or one is unreadable), ``missing_document``, ``no_pages`` (no page manifest),
+no PAGE file or no layout file, or a PAGE file is unreadable), ``missing_document``, ``no_pages`` (no page manifest),
 ``no_chunk_positions``, ``no_exact_anchors`` (mentions, but no chunk anchored exactly),
 ``blocked`` (another source's mentions do not fit the text, so the identity lists cannot be
 rebuilt) or ``failed`` (run the same write again; the other documents go on). With
