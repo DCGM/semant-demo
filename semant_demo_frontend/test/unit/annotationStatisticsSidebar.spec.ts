@@ -207,15 +207,11 @@ describe('the statistics panel of the annotations sidebar', () => {
     await router.push({ query: {} }) // back to the list: All values opens the full view
     await flushPromises()
     expect(q('statistics-sidebar-attribute-a1-all')?.textContent).toContain('All 7 values')
-    const scrolled: Element[] = []
-    const original = Element.prototype.scrollIntoView
-    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
     q('statistics-sidebar-attribute-a1-all')!.click()
     await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ view: 'statistics' })
-    // ...scrolled to that attribute's card, which would otherwise be below the distributions.
-    expect(scrolled.map(e => e.getAttribute('data-testid'))).toEqual(['statistics-attribute-a1'])
-    Element.prototype.scrollIntoView = original
+    // ...the attribute's distribution in full (#820), not the overview where its card is below the others.
+    expect(router.currentRoute.value.query).toEqual({ view: 'statistics', dimension: 'attribute:a1' })
+    expect(q('statistics-detail-attribute:a1')).not.toBeNull()
     wrapper.unmount()
   })
 
@@ -270,6 +266,57 @@ describe('the statistics panel of the annotations sidebar', () => {
     await flushPromises()
     expect(q('statistics-sidebar-document-unavailable')).not.toBeNull()
     expect(q('statistics-sidebar-documents')?.textContent).toBe('—')
+    wrapper.unmount()
+  })
+
+  it('counts nothing while a fixed selection is open and leaves the Statistics view for the list (#825)', async () => {
+    const { wrapper, router, sidebar } = await mountPage('?view=statistics')
+    const store = useConcordanceStore()
+    const before = reads().length // the Statistics view's own read
+    store.fixed = 'f1' // what opening a fixed selection sets
+    sidebar.open = true
+    await flushPromises()
+    expect(router.currentRoute.value.query.view).toBeUndefined()
+    expect(q('statistics-sidebar-unavailable')?.textContent).toContain('not a fixed selection')
+    expect(q('statistics-sidebar-total')).toBeNull()
+    expect(reads()).toHaveLength(before)
+    expect(q('annotations-view-statistics')?.getAttribute('title')).toContain('close it to see them')
+    store.fixed = null
+    await flushPromises()
+    expect(q('statistics-sidebar-unavailable')).toBeNull()
+    expect(reads()).toHaveLength(before + 1)
+    wrapper.unmount()
+  })
+
+  it('shows the list when Back asks for the Statistics view while a fixed selection is open (#825 review)', async () => {
+    const { wrapper, router } = await mountPage('?view=statistics')
+    const store = useConcordanceStore()
+    store.fixed = 'f1'
+    await flushPromises()
+    expect(router.currentRoute.value.query.view).toBeUndefined()
+    const before = reads().length
+    await router.push('/collections/c1/annotations?view=statistics') // what Back returns to
+    await flushPromises()
+    expect(router.currentRoute.value.query.view).toBeUndefined()
+    expect(q('annotation-statistics')).toBeNull()
+    expect(reads()).toHaveLength(before)
+    wrapper.unmount()
+  })
+
+  it('reads what became of a fixed selection again after a review (#825 review)', async () => {
+    const store = useConcordanceStore()
+    const { wrapper } = await mountPage()
+    store.fixed = 'f1'
+    useAnnotationSelectionStore().add([['a1', 1]])
+    await flushPromises()
+    const before = requests.filter(r => r.path.endsWith('/f1/members')).length
+    document.body.querySelector<HTMLElement>('[data-testid="review-reject"]')?.click()
+    await flushPromises()
+    const ok = Array.from(document.body.querySelectorAll('.q-dialog button')).find(b => b.textContent?.includes('Reject'))
+    ;(ok as HTMLButtonElement | undefined)?.click()
+    await flushPromises()
+    expect(requests.some(r => r.path.endsWith('/annotations/review'))).toBe(true)
+    expect(requests.filter(r => r.path.endsWith('/f1/members')).length).toBe(before + 1)
     wrapper.unmount()
   })
 

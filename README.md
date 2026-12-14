@@ -1,15 +1,22 @@
-# semANT — Demo Application
+# Quezio — semANT demo application
 
-**Quezio** (working name: semANT demo) is a web application for semantic exploration of digitised
-Czech cultural-heritage texts. Researchers search a large corpus of library documents by meaning
-and by words, read the passages with their page scans, collect and annotate them, and ask AI
-models about them with citations back to the source text.
+**Quezio** (working name: semANT demo) is a research application for studying how AI can
+support people who work with digitised collections and text corpora: historians, literary
+scholars, digital humanists, librarians and students. The [semANT](https://semant.cz/) project
+uses it to develop and test new ways of working with large collections of Czech cultural-heritage
+texts. The focus is on integrating AI functions into one research workspace instead of offering
+them as separate tools. These functions include retrieval by meaning as well as by wording,
+AI-assisted reading, questioning and summarisation, and AI-assisted annotation and analysis.
 
-> **Project ID:** DH23P03OVV060 (NAKI III programme)
-> **Consortium:** Brno University of Technology · Moravian Library · Masaryk University
+Quezio is also a means of research with real users. It shows which AI functions actually help,
+where they fail or mislead, and how people check and use their results. AI output is a starting
+point for the researcher, not a finding: answers and suggestions lead back to the passages and
+page scans they rely on, and the researcher decides what to accept.
 
-What the project aims for, and for whom: [VISION.md](docs/VISION.md). How the application's
-current concepts and research workflows fit together: [CONCEPTS.md](docs/CONCEPTS.md).
+A public instance runs at <https://demo.semant.cz/>. Why the project exists, whom it serves and
+where it is going: [VISION.md](docs/VISION.md). How the application's concepts and research
+workflows fit together: [CONCEPTS.md](docs/CONCEPTS.md). Who funds the project:
+[Funding](#funding).
 
 ## What it offers
 
@@ -72,3 +79,16 @@ Librarians, researchers and annotators can report problems or suggest improvemen
 technical knowledge: begin the GitHub issue title with `[User draft]` and see the
 [user-feedback issue guide](docs/USER_FEEDBACK_ISSUES.md) for what helps developers understand a
 request.
+
+## Funding
+
+Quezio is an output of the project semANT – Sémantický průzkumník textového kulturního dědictví
+(Semantic Explorer of Textual Cultural Heritage; ID: DH23P03OVV060), funded by the Ministry of
+Culture of the Czech Republic from the research programme NAKI III. The project consortium is
+Brno University of Technology (coordinator), the Moravian Library in Brno and Masaryk University.
+More info at <https://semant.cz/>.
+
+## License
+
+Released under the [BSD 3-Clause License](LICENSE).
+Copyright (c) 2025-2026, Brno University of Technology and the semANT demo contributors.

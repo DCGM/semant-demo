@@ -17,13 +17,16 @@
           :test-id="`statistics-${dimension}`"
           @drill="change => emit('drill', change)"
         />
-        <q-btn
-          v-if="hidden > 0"
-          flat dense no-caps color="primary" icon-right="chevron_right" class="distribution__all"
-          :label="`All ${rows.length} rows`"
-          :data-testid="`statistics-${dimension}-all`"
-          @click="emit('open')"
-        />
+        <div v-if="hidden > 0 || breakdown" class="distribution__actions">
+          <q-btn
+            v-if="hidden > 0"
+            flat dense no-caps color="primary" icon-right="chevron_right" class="distribution__all"
+            :label="`All ${rows.length} rows`"
+            :data-testid="`statistics-${dimension}-all`"
+            @click="emit('open')"
+          />
+          <BreakdownMenu v-if="breakdown" :dimension="dimension" :attributes="attributes ?? []" @select="by => emit('breakdown', by)" />
+        </div>
       </template>
     </q-card-section>
   </q-card>
@@ -37,7 +40,8 @@
  */
 import { computed } from 'vue'
 import { QBtn, QCard, QCardSection } from 'quasar'
-import type { Facet } from 'src/generated/api'
+import type { Attribute, Facet } from 'src/generated/api'
+import BreakdownMenu from './BreakdownMenu.vue'
 import type { ConcordanceFilters } from '../concordance/concordanceStore'
 import DistributionTable from './DistributionTable.vue'
 import { CARD_ROWS, DIMENSION_LABELS, defaultOrder, distributionRows, orderedRows, type Dimension, type Labels } from './statistics'
@@ -50,8 +54,11 @@ const props = defineProps<{
   labels: Labels
   denominator: string
   drillable: boolean
+  /** Offer *Break down* by a second dimension (#820): not for a ranked top k. */
+  breakdown?: boolean
+  attributes?: Attribute[]
 }>()
-const emit = defineEmits<{ drill: [change: Partial<ConcordanceFilters>], open: [] }>()
+const emit = defineEmits<{ drill: [change: Partial<ConcordanceFilters>], open: [], breakdown: [by: string] }>()
 
 const title = computed(() => DIMENSION_LABELS[props.dimension])
 const rows = computed(() => (props.facet
@@ -92,8 +99,14 @@ const valueCount = computed(() => {
   margin: 0;
 }
 
-.distribution__all {
+.distribution__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   margin-top: 4px;
+}
+
+.distribution__all {
   margin-left: -6px;
 }
 </style>

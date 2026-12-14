@@ -287,6 +287,20 @@ query's own restrictions plus confirmed status, the attribute's applicable tags 
 whose current tag the attribute applies to; values kept after the attribute stopped applying
 (#500) are a different population, shown only on request and without shares.
 
+A **cross-tabulation** (#820) is a distribution broken down by a second dimension: every
+statistics card has *Break down…*, and a distribution's detail
+(`?view=statistics&dimension=<d>`, also `attribute:<id>`) has *Break down by* (`&by=<d>`).
+`POST annotations/crosstab` counts the lexical query (ranked queries are refused) by both values
+at once, with each axis's Missing line, margins and total. With an attribute among the
+dimensions the population is the attribute statistics' one above. A tag, status or attribute
+dimension is the outer one, and the other is counted over the query narrowed to each of its
+values, so every cell is exact, also for multi-valued attributes. Each axis shows at most 50
+values with most annotations (the rest reported as `truncated`), and an inner attribute counts
+only its shown values, so one request makes at most about 50 × 51 counts. Swapping rows and
+columns transposes the current answer without a read; counts changed by a review, undo,
+boundary edit or assignment are read again. A cell, line or total lists exactly its annotations
+where the list's filters can express them; otherwise it is not a link.
+
 ### Selection, review and undo
 
 - **Selection** (#459) is a fixed set of annotation ids, never a live query: *Select all
@@ -314,7 +328,29 @@ opening evaluates it again. Owner and shared users list, open and create them; t
 the owner rename, replace and delete (403 otherwise). Every request checks the collection first,
 so revoked sharing denies them at once. A stored query that no longer validates is listed as
 unreadable instead of failing the list; references to deleted tags, attributes or documents
-simply match nothing, and the workspace warns. Fixed selections are #825.
+simply match nothing, and the workspace warns.
+
+### Fixed selections (#825)
+
+A fixed selection saves the workspace selection as annotation **identities**: each id with the
+`editVersion` and `attributeVersion` it had when it was **selected** (at most 5,000), in the same
+`saved_selection` table (`kind` `fixed`, members as JSON in `query`). It is not a snapshot of
+annotation fields: only an export (#826) keeps values. Its members are never replaced; rename,
+delete, access and names are those of saved filters.
+
+- `GET .../saved-selections/{id}/annotations` pages through its members that still exist, as they
+  are now (every status, the concordance's sorts), never another annotation.
+- `GET .../saved-selections/{id}/members` reports each member `unchanged`, `changed` (another
+  edit or attribute version than when it was selected: edited, reviewed, retagged, reassigned,
+  also by someone else before the selection was saved) or `deleted`. There is no per-annotation
+  access state: losing access to the collection denies the whole selection.
+- In the workspace, *Save N selected annotations as fixed…* saves without changing the view.
+  Opening one switches to the list, resets the filters and lists only its members; the order
+  can change, a filter change (or Find similar) leaves it. While it is open, collection-wide
+  statistics (view and sidebar) and saving a live filter are not offered. The header shows a
+  *Fixed* label, *M of N annotations · K changed since selected* and the deleted ones by id;
+  changed rows are marked *Changed*. Member states are read again after every review, boundary
+  edit or assignment made in the workspace, and *Select all* takes their current versions.
 
 ## Collection attributes
 

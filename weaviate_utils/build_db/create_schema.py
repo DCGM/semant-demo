@@ -167,6 +167,7 @@ def main() -> None:
         for name in reversed(COLLECTIONS_IN_DROP_ORDER[1:]):
             print(f"  - {name}")
         print("Create the Annotation collection with semant_demo.maintenance.annotation_migration.")
+        print("Create the Entity and Mention collections with semant_demo.maintenance.entity_schema.")
     finally:
         client.close()
 

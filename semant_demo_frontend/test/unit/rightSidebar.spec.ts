@@ -92,6 +92,83 @@ describe('rightSidebarStore', () => {
     expect(sidebar.activePanelId).toBe('b')
   })
 
+  it('marks no rail icon while collapsed with nothing chosen (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('stats', 0))
+    sidebar.register(panel('export', 1))
+    sidebar.open = true
+    sidebar.miniState = true // e.g. the annotation workspace starts collapsed
+    await nextTick()
+    // the default is what an expanded sidebar would show, but it is not marked
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', null])
+
+    sidebar.activate('export') // a click on a rail icon
+    expect([sidebar.miniState, sidebar.activePanelId, sidebar.markedPanelId]).toEqual([false, 'export', 'export'])
+    sidebar.miniState = true
+    expect(sidebar.markedPanelId).toBe('export')
+  })
+
+  it('marks the default panel once the expanded sidebar has shown it (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    const stats = reactive({ ...panel('stats', 0), busy: false })
+    sidebar.register(stats)
+    sidebar.register(panel('export', 1))
+    sidebar.open = true
+    sidebar.miniState = true
+    await nextTick()
+    sidebar.toggleMiniState() // the double chevron
+    expect(sidebar.markedPanelId).toBe('stats')
+    await nextTick()
+    sidebar.toggleMiniState()
+    stats.busy = true // other panel changes keep the mark
+    await nextTick()
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', 'stats'])
+  })
+
+  it('keeps the seen default marked when a later panel registers, also after the header toggle (#898)', () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('stats', 0))
+    sidebar.toggleOpen() // the header's toggle (phones)
+    expect(sidebar.markedPanelId).toBe('stats')
+    sidebar.toggleOpen()
+    sidebar.register(panel('export', 1)) // the default stays, so does its mark
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', 'stats'])
+    sidebar.register(panel('first', -1)) // a new default the user has not seen is not marked
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['first', null])
+  })
+
+  it('does not mark the default when the page collapses a sidebar that started expanded (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('stats', 0))
+    sidebar.open = true // the shell opens it on a wide screen
+    await nextTick()
+    expect(sidebar.markedPanelId).toBe('stats') // shown, so marked
+    sidebar.miniState = true // then the page starts it collapsed
+    await nextTick()
+    expect(sidebar.markedPanelId).toBe(null)
+  })
+
+  it('keeps the default marked when the user collapses a sidebar that started expanded (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('chat', 0))
+    sidebar.register(panel('detail', 1))
+    sidebar.open = true // Search, RAG: open and expanded from the start
+    await nextTick()
+    sidebar.toggleMiniState() // the user collapses it with the double chevron
+    expect([sidebar.miniState, sidebar.markedPanelId]).toEqual([true, 'chat'])
+  })
+
+  it('unmarks when a chosen panel gives way to an unseen default while collapsed (#898)', async () => {
+    const sidebar = useRightSidebarStore()
+    sidebar.register(panel('stats', 0))
+    const removeDetail = sidebar.register(panel('detail', 1))
+    sidebar.activate('detail')
+    sidebar.miniState = true
+    await nextTick()
+    removeDetail()
+    expect([sidebar.activePanelId, sidebar.markedPanelId]).toEqual(['stats', null])
+  })
+
   it('forgets the mini state when the last panel goes', () => {
     const sidebar = useRightSidebarStore()
     const remove = sidebar.register(panel('a'))

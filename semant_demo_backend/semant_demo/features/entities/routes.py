@@ -1,0 +1,68 @@
+"""HTTP routes of identities and their located mentions (#944); the rules live in ``service.py``."""
+from fastapi import APIRouter, Depends, Query
+
+from semant_demo.adapters.weaviate.documents import DocumentRepository
+from semant_demo.adapters.weaviate.entities import EntityFilter, EntityRepository
+from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
+from semant_demo.features.entities import service
+from semant_demo.features.entities.schemas import EntityDetail, EntityList, MentionOrder, MentionPage
+from semant_demo.routes.dependencies import get_documents, get_entities, get_user_collections
+
+exp_router = APIRouter()
+
+
+@exp_router.get("/api/entities", response_model=EntityList)
+async def list_entities(q: str = Query(default="", max_length=200,
+                                       description="words of the name, an alias or the description"),
+                        type: str | None = Query(default=None, description="e.g. person; all types without it"),
+                        birth_year_min: int | None = None, birth_year_max: int | None = None,
+                        death_year_min: int | None = None, death_year_max: int | None = None,
+                        limit: int = Query(default=50, ge=1, le=200),
+                        offset: int = Query(default=0, ge=0),
+                        entities: EntityRepository = Depends(get_entities)) -> EntityList:
+    """
+    Identities, also those without mentions, by name. With ``q``, those with every word of it in
+    the name, an alias or the description (whole words, ignoring case and diacritics), most
+    relevant first; its first 1,000 results can be paged through. The year ranges are inclusive;
+    an identity whose year is not known matches none.
+    """
+    selected = EntityFilter(
+        type=type, words=service.search_words(q), birth_year_min=birth_year_min, birth_year_max=birth_year_max,
+        death_year_min=death_year_min, death_year_max=death_year_max)
+    return await service.list_entities(entities, selected, offset, limit)
+
+
+@exp_router.get("/api/entities/{entity_id}", response_model=EntityDetail)
+async def read_entity(entity_id: str, entities: EntityRepository = Depends(get_entities),
+                      documents: DocumentRepository = Depends(get_documents)) -> EntityDetail:
+    """
+    The identity and a summary of its mentions: counts, first and last year and name variants
+    over all documents, and the public documents with most mentions. 404 for an unknown identity.
+    """
+    return await service.read_entity(entities, documents, entity_id)
+
+
+@exp_router.get("/api/entities/{entity_id}/mentions", response_model=MentionPage)
+async def entity_mentions(entity_id: str, order: MentionOrder = Query(default="year_asc"),
+                          limit: int = Query(default=50, ge=1, le=200),
+                          offset: int = Query(default=0, ge=0),
+                          entities: EntityRepository = Depends(get_entities),
+                          documents: DocumentRepository = Depends(get_documents)) -> MentionPage:
+    """
+    The identity's mentions in public documents with their document, date and context, by the
+    document's year; empty when there are none. 404 for an unknown identity.
+    """
+    return await service.entity_mentions(entities, documents, entity_id, order, offset, limit)
+
+
+@exp_router.get("/api/documents/{document_id}/mentions", response_model=MentionPage)
+async def document_mentions(document_id: str, limit: int = Query(default=500, ge=1, le=1000),
+                            offset: int = Query(default=0, ge=0),
+                            entities: EntityRepository = Depends(get_entities),
+                            documents: DocumentRepository = Depends(get_documents),
+                            collections: UserCollectionRepository = Depends(get_user_collections)) -> MentionPage:
+    """
+    The mentions of one public document by position, linked or not, for the reader. 404 for a
+    document that is not public or does not exist.
+    """
+    return await service.document_mentions(entities, documents, collections, document_id, offset, limit)

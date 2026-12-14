@@ -1104,9 +1104,13 @@ test('the Statistics panel fits its 420 px sidebar beside a usable list on a 144
   await expect(page.locator('.q-drawer--right.q-drawer--mini')).toBeVisible()
   await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-disabled', 'true')
   await expect(statistics).toBeHidden()
+  // Nothing is chosen yet, so no rail icon is marked active (#898).
+  await expect(drawer.locator('[aria-current="true"]')).toHaveCount(0)
+  await expect(drawer.locator('.rail-item--active')).toHaveCount(0)
 
   await sidebarPanelButton(page, 'Statistics').click()
   await expect(page.locator('.q-drawer--right:not(.q-drawer--mini)')).toBeVisible()
+  await expect(sidebarPanelButton(page, 'Statistics')).toHaveAttribute('aria-current', 'true')
   await expect(page.getByTestId('statistics-sidebar-total')).toBeVisible()
   await expect.poll(() => drawer.evaluate(e => Math.round(e.getBoundingClientRect().width))).toBe(420)
   expect(await fitsWidth(statistics), 'panel content fits the sidebar').toBe(true)
@@ -1130,6 +1134,8 @@ test('the Statistics panel fits its 420 px sidebar beside a usable list on a 144
   await rows(page).first().click()
   await expect(panel(page).getByTestId('annotation-context')).toBeVisible()
   await expect(statistics).toBeHidden()
+  await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-current', 'true')
+  await expect(sidebarPanelButton(page, 'Statistics')).not.toHaveAttribute('aria-current', 'true')
 })
 
 test('the Statistics panel fits the phone overlay and closing it returns to the list (#680)', async ({ page }) => {
