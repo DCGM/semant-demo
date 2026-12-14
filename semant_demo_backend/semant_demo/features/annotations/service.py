@@ -950,7 +950,11 @@ def _filters_query(filters: AnnotationFilters, ids: list[UUID] | None = None) ->
     ``annotation_ids`` (#821) both restrict it: only annotations in both."""
     if filters.annotation_ids is not None:
         fixed = list(dict.fromkeys(filters.annotation_ids))
-        ids = fixed if ids is None else [i for i in ids if i in set(fixed)]
+        if ids is None:
+            ids = fixed
+        else:
+            kept = set(fixed)  # built once: both lists can hold 5,000 ids
+            ids = [i for i in ids if i in kept]
     return _concordance_query(filters.tag_ids, filters.types, filters.q, ids, filters.attribute_values,
                               filters.attribute_unassigned, filters.text_scope)
 
