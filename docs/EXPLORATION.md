@@ -177,6 +177,13 @@ and it is the population that charts of the same search count.
   default; an unknown id is 400 before any embedding or query, also for text search. A vector
   marked `private_text` may embed uploaded private text; uploads need every configured vector
   marked ([TEXT_UPLOAD](TEXT_UPLOAD.md)).
+- **Hybrid weighting** (#892): hybrid Passages, the chunk ranking of Documents and the MCP
+  search tools weight the vector by `SEARCH_HYBRID_ALPHA` (0.75 unless configured; 1 vector
+  only, 0 BM25 only) when a request gives no `hybrid_search_alpha` (MCP `alpha`); an explicit
+  value, 0 and 1 included, is used as given. 0.75 is from the search relevance benchmark
+  preview (#883: better across languages than 0.5, no worse within one), pending its frozen
+  dataset (#730). Legacy `POST /api/search` (0.5), RAG configurations, the chats' retrieval
+  and annotation search keep their own weights.
 - **No tag filter** ([ADR 0013](adr/0013-no-chunk-tag-references.md)): an active tag filter
   from an older client is refused with 422 rather than answered unfiltered.
 

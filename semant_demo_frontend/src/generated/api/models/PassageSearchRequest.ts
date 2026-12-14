@@ -62,7 +62,7 @@ export interface PassageSearchRequest {
      * @type {number}
      * @memberof PassageSearchRequest
      */
-    hybridSearchAlpha?: number;
+    hybridSearchAlpha?: number | null;
     /**
      * 
      * @type {string}

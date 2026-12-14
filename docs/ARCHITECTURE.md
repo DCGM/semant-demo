@@ -152,7 +152,9 @@ A search with a text query ranks once, within a configured limit, and later page
 ranked ids; that ranking is the population its charts count. Without a text query, documents
 are browsed and counted as the whole matching population
 ([EXPLORATION.md](EXPLORATION.md#visualizations-and-counts)). Queries are embedded
-with a configured search vector. Chats and RAG retrieve only through the scoped retrievers of
+with a configured search vector; hybrid passage and document search and the MCP search tools
+weight it by `SEARCH_HYBRID_ALPHA` unless a request gives its own alpha
+([EXPLORATION.md](EXPLORATION.md#rank-once-then-read-by-id)). Chats and RAG retrieve only through the scoped retrievers of
 `features/search/scoped.py`, bound to a checked scope (a document in a collection, a
 collection, a search's results or the public corpus): a pipeline may narrow a search but never
 widen it. Bounded neighbouring context of a result, read under the same access, is the one

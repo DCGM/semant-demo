@@ -392,7 +392,7 @@ DEFAULT_TOP_K = 100
 MAX_TOP_K = 500
 HYBRID_ALPHA = 0.5
 """Weight of the vector in hybrid annotation retrieval (BM25: ``1 - HYBRID_ALPHA``); Weaviate's
-relative-score fusion. The default of passage search."""
+relative-score fusion. Independent of passage search's ``SEARCH_HYBRID_ALPHA`` (#892)."""
 
 
 class AnnotationRanking(BaseModel):
