@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import {
-  AnnotationSort, RetrievalMode, SpanType, TextScope, type AnnotatedDocument, type AnnotationFacets, type AnnotationFilters, type AnnotationListRow, type AnnotationPage,
-  type AnnotationRanking, type AttributeAssignResult, type CollectionPerson, type DocumentFilters, type NearFilter
+  AnnotationSort, MemberState, RetrievalMode, SpanType, TextScope, type AnnotatedDocument, type AnnotationFacets, type AnnotationFilters, type AnnotationListRow, type AnnotationPage,
+  type AnnotationRanking, type AttributeAssignResult, type CollectionPerson, type DocumentFilters, type FixedSelectionMembers, type NearFilter
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, createContextGuard, createScope, errorStatus, isAbortError, useApi } from 'src/shared/api'
 import { MAX_SELECTION, useAnnotationSelectionStore } from '../annotationSelectionStore'
@@ -191,6 +191,10 @@ function idsRequest (f: ConcordanceFilters, within?: string[]) {
  *
  * Each query is a context: a newer query, another collection or a sign-out aborts it and
  * drops its late answer. A failed read is reported as an error, never as an empty result.
+ *
+ * With a fixed selection open (`fixed`, #825) the list is exactly its annotations that still exist,
+ * as they are now, in the chosen order; no filter applies. Changing a filter (or Find similar)
+ * leaves it for the filters' matches in the whole collection.
  */
 export const useConcordanceStore = defineStore('concordance', () => {
   const api = useApi().default
@@ -204,6 +208,7 @@ export const useConcordanceStore = defineStore('concordance', () => {
   let documentAbort: AbortController | null = null
   let facetAbort: AbortController | null = null
   const facetRequests = createContextGuard()
+  const fixedRequests = createContextGuard()
 
   const collectionId = ref<string | null>(null)
   const filters = ref<ConcordanceFilters>(defaultFilters())
@@ -236,6 +241,13 @@ export const useConcordanceStore = defineStore('concordance', () => {
   /** The attributes whose values the rows show in columns of their own (none by default),
    * in any order (they are shown in the collection's order); a view setting, not a filter. */
   const shownAttributeIds = ref<string[]>([])
+  /** The fixed selection the list shows (#825) instead of the filters' matches; null otherwise. */
+  const fixed = ref<string | null>(null)
+  /** Its annotations and what became of each since it was selected; null until read. */
+  const fixedMembers = shallowRef<FixedSelectionMembers | null>(null)
+  const fixedMembersError = ref<string | null>(null)
+  /** Why the open fixed selection was left on its own (deleted meanwhile); the page tells it once. */
+  const fixedGone = ref<string | null>(null)
   /** Listed rows that a review made here took out of the filters (#690): they stay where they
    * are, at their new state, until the query is read again (filters, page, sort, Refresh). */
   const unmatched = ref<Set<string>>(new Set())
@@ -251,6 +263,8 @@ export const useConcordanceStore = defineStore('concordance', () => {
   const nextOffset = computed(() => offset.value + rows.value.length -
     rows.value.filter(r => unmatched.value.has(r.id)).length)
   const hasNextPage = computed(() => offset.value + rows.value.length < total.value)
+  /** The fixed selection's annotations that still exist, at their current versions; null until read. */
+  const fixedExisting = computed(() => fixedMembers.value?.members.filter(m => m.state !== MemberState.deleted) ?? null)
   /** Selected annotations the current filters do not show (or that no longer exist);
    * null while that is not known for the current selection. */
   const hiddenSelected = computed<number | null>(() => {
@@ -270,6 +284,7 @@ export const useConcordanceStore = defineStore('concordance', () => {
     shownRequests.enter()
     loading.value = false
     stopResolving()
+    fixedRequests.enter()
   }
 
   /** Drops a running "select all matches" (its filters are no longer the current ones). */
@@ -297,6 +312,7 @@ export const useConcordanceStore = defineStore('concordance', () => {
     pageKey = null
     scrollY.value = 0
     previousView.value = null
+    leaveFixed()
   }
 
   /** Brings the focused row up to date with a newly read page of the query `key`. */
@@ -357,7 +373,7 @@ export const useConcordanceStore = defineStore('concordance', () => {
     void loadPeople()
     // The counts only label the filter menus: the list does not wait for them.
     void loadFacets()
-    await Promise.all([load(), loadDocuments(), loadShown()])
+    await Promise.all([load(), loadDocuments(), fixed.value ? loadFixedMembers() : loadShown()])
   }
 
   /** The collection's owner and members; without them actors show as "a former member". */
@@ -379,6 +395,19 @@ export const useConcordanceStore = defineStore('concordance', () => {
     return read(false)
   }
 
+  /** One page of the fixed selection `selectionId` in the order of `f` (#825). */
+  function readFixed (id: string, selectionId: string, f: ConcordanceFilters, signal: AbortSignal) {
+    return api.listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet({
+      collectionId: id,
+      selectionId,
+      sort: f.sort,
+      sortAttribute: f.sort === AnnotationSort.attribute ? f.sortAttribute ?? undefined : undefined,
+      descending: f.descending || undefined,
+      limit: PAGE_SIZE,
+      offset: offset.value
+    }, { signal })
+  }
+
   /** `refresh`: the page is read again at another offset because rows were removed. */
   async function read (refresh: boolean) {
     const id = collectionId.value
@@ -393,12 +422,14 @@ export const useConcordanceStore = defineStore('concordance', () => {
     const controller = new AbortController()
     rowAbort = controller
     const f = filters.value
-    const key = JSON.stringify([f, offset.value])
+    const key = JSON.stringify([fixed.value, f, offset.value])
     error.value = null
-    const ranked = ranking(f)
+    const ranked = fixed.value ? undefined : ranking(f)
     loading.value = true
     try {
-      const result = await api.listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet({
+      // A fixed selection lists its annotations (#825); otherwise the filters' matches.
+      const fixedPage = fixed.value ? readFixed(id, fixed.value, f, controller.signal) : null
+      const result = await (fixedPage ?? api.listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet({
         collectionId: id,
         tagId: f.tagIds.length ? f.tagIds : undefined,
         type: f.types,
@@ -423,7 +454,7 @@ export const useConcordanceStore = defineStore('concordance', () => {
         includeSource: ranked?.includeSource || undefined,
         limit: PAGE_SIZE,
         offset: offset.value
-      }, { signal: controller.signal })
+      }, { signal: controller.signal }))
       if (!applies()) return
       // Rows removed meanwhile (e.g. deleted in the document view) leave the page empty.
       if (!result.rows.length && result.total > 0 && offset.value > 0) {
@@ -441,6 +472,9 @@ export const useConcordanceStore = defineStore('concordance', () => {
       if (!applies() || isAbortError(e)) return
       page.value = null
       const status = errorStatus(e)
+      // Gone or unreadable meanwhile (or the sort attribute was deleted): the members' read tells
+      // which, and leaves a fixed selection that is no longer there.
+      if (fixed.value && (status === 404 || status === 400)) void loadFixedMembers()
       // A ranked query is refused with a message of its own: no vector of the source (400), no
       // embedding service (503); so is a sort this store cannot give (503: no sort keys or
       // attributes, #666; 404: the sort attribute was deleted).
@@ -481,12 +515,15 @@ export const useConcordanceStore = defineStore('concordance', () => {
         api.listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet({
           collectionId: id, annotationId: listed, type: Object.values(SpanType), limit: listed.length
         }),
-        api.resolveCollectionAnnotationIdsApiUserCollectionsCollectionIdAnnotationsIdsPost({
-          collectionId: id, annotationIdsRequest: idsRequest(filters.value, listed)
-        }),
+        // A fixed selection lists its annotations whatever their state: none leaves it but deleted ones.
+        fixed.value
+          ? Promise.resolve({ ids: listed })
+          : api.resolveCollectionAnnotationIdsApiUserCollectionsCollectionIdAnnotationsIdsPost({
+            collectionId: id, annotationIdsRequest: idsRequest(filters.value, listed)
+          }),
         // The neighbors that explain a row (#333) come only with the proximity filter: read them
         // again for the rows it still matches, as they are now (boundaries may have moved).
-        near
+        near && !fixed.value
           ? api.listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet({
             collectionId: id, annotationId: listed, type: Object.values(SpanType), limit: listed.length, ...nearParameters(near)
           })
@@ -521,6 +558,8 @@ export const useConcordanceStore = defineStore('concordance', () => {
         if (row) selection.focus(row)
         else selection.focusedGone = true
       }
+      // What became of the fixed selection's annotations changed with the review.
+      if (fixed.value) void loadFixedMembers()
     } catch (e) {
       if (!applies()) return
       console.error('Reading the reviewed annotations failed', e)
@@ -609,6 +648,15 @@ export const useConcordanceStore = defineStore('concordance', () => {
     const inSession = captureSession()
     const applies = () => isCurrent() && inScope() && inSession()
     known.value = new Set()
+    if (fixed.value) {
+      // The list is the fixed selection's existing annotations: known once they are read.
+      const existing = fixedExisting.value
+      if (!existing) return
+      const members = new Set(existing.map(m => m.id))
+      shown.value = new Set(ids.filter(i => members.has(i)))
+      known.value = new Set(ids)
+      return
+    }
     try {
       const result = await api.resolveCollectionAnnotationIdsApiUserCollectionsCollectionIdAnnotationsIdsPost({
         collectionId: id, annotationIdsRequest: idsRequest(filters.value, ids)
@@ -633,6 +681,7 @@ export const useConcordanceStore = defineStore('concordance', () => {
   async function selectAllMatches (): Promise<string | null> {
     const id = collectionId.value
     if (!id) return null
+    if (fixed.value) return selectFixed()
     resolveRequests.enter()
     const isCurrent = resolveRequests.capture()
     const inScope = scope.capture()
@@ -664,6 +713,77 @@ export const useConcordanceStore = defineStore('concordance', () => {
     }
   }
 
+  /** Selects the fixed selection's annotations that still exist, at their current versions. */
+  function selectFixed (): string | null {
+    const existing = fixedExisting.value
+    if (!existing) return null
+    if (!selection.add(existing.map(m => [m.id, m.editVersion ?? 0] as const),
+      Object.fromEntries(existing.map(m => [m.id, m.attributeVersion ?? 0])))) {
+      return `The selection can hold at most ${MAX_SELECTION} annotations; clear it first.`
+    }
+    void loadShown()
+    return null
+  }
+
+  /** Reads which annotations of the open fixed selection still exist and which changed since it
+   * was saved; then which selected annotations its list shows. */
+  async function loadFixedMembers () {
+    const id = collectionId.value
+    const selectionId = fixed.value
+    if (!id || !selectionId) return
+    fixedRequests.enter()
+    const isCurrent = fixedRequests.capture()
+    const inScope = scope.capture()
+    const inSession = captureSession()
+    const applies = () => isCurrent() && inScope() && inSession() && fixed.value === selectionId
+    fixedMembersError.value = null
+    try {
+      const result = await api.listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet({
+        collectionId: id, selectionId
+      })
+      if (!applies()) return
+      fixedMembers.value = result
+      await loadShown()
+    } catch (e) {
+      if (!applies()) return
+      const status = errorStatus(e)
+      if (status === 404 || status === 400) {
+        // Deleted by someone else, or no longer readable: back to the collection's filters.
+        fixedGone.value = status === 404
+          ? 'The fixed selection was deleted (or is no longer available to you); the list shows the collection again.'
+          : await apiErrorMessage(e, 'The fixed selection cannot be opened; the list shows the collection again.')
+        leaveFixed()
+        await Promise.all([load(), loadShown()])
+        return
+      }
+      fixedMembersError.value = await apiErrorMessage(e, 'Failed to read the annotations of the fixed selection.')
+    }
+  }
+
+  /** Lists the fixed selection `selectionId` (#825): exactly its annotations, as they are now, in
+   * document order; the filters are reset (they do not apply to it). */
+  async function openFixed (selectionId: string) {
+    stop()
+    fixed.value = selectionId
+    fixedMembers.value = null
+    fixedMembersError.value = null
+    filters.value = defaultFilters()
+    previousView.value = null
+    offset.value = 0
+    scrollY.value = 0
+    shown.value = new Set()
+    known.value = new Set()
+    await Promise.all([load(), loadFixedMembers()])
+  }
+
+  /** Stops listing the fixed selection; the caller reads the list again. */
+  function leaveFixed () {
+    fixedRequests.enter()
+    fixed.value = null
+    fixedMembers.value = null
+    fixedMembersError.value = null
+  }
+
   /** Drops the selected annotations the current filters do not show. */
   function deselectHidden () {
     if (hiddenSelected.value === null) return
@@ -672,6 +792,8 @@ export const useConcordanceStore = defineStore('concordance', () => {
 
   /** Changes the query and shows its first page. */
   async function setFilters (change: Partial<ConcordanceFilters>) {
+    // A filter does not narrow a fixed selection: it lists the filters' matches again. Its order does.
+    if (fixed.value && Object.keys(change).some(k => !['sort', 'sortAttribute', 'descending'].includes(k))) leaveFixed()
     const before = filters.value
     // A new similarity text replaces a Find similar source; the mode follows from what is set.
     filters.value = withMode({ ...before, ...change, ...(change.similarity?.trim() ? clearSimilar() : {}) })
@@ -706,6 +828,7 @@ export const useConcordanceStore = defineStore('concordance', () => {
   }
 
   async function resetFilters () {
+    leaveFixed()
     // The order of the rows is a display setting, not a filter: it stays.
     filters.value = { ...defaultFilters(), sort: filters.value.sort, descending: filters.value.descending }
     previousView.value = null
@@ -793,6 +916,14 @@ export const useConcordanceStore = defineStore('concordance', () => {
     people,
     scrollY,
     shownAttributeIds,
+    fixed,
+    fixedMembers,
+    fixedMembersError,
+    fixedGone,
+    fixedExisting,
+    openFixed,
+    leaveFixed,
+    loadFixedMembers,
     open,
     load,
     refreshRows,
