@@ -628,31 +628,36 @@ derived data (`derive_annotation`), so run this command on a store before deploy
 New chunks get their positions when they are inserted ([`chunk_ingest`](#chunk-import-chunk_ingest-313),
 which needs this backfill done first: it continues from the stored tail).
 
-The same command checks and fills `Chunks.wordCount` (#756), the words that start in each
-chunk, whose sum is the document's word count (#755). Nothing needs it yet, and the backend
-starts without it; on a store positioned before #756 a `--check` reports every chunk in
-`word_counts_missing` and `missing_properties: ["wordCount"]` (exit 1) until a separately
-authorized `--write` declares and fills it. Chunks inserted while the property is declared get
-it from the upload or the import; chunks inserted before are filled by the next `--write`.
+With `--word-counts` the same command also checks and fills `Chunks.wordCount` (#756), the
+words that start in each chunk, whose sum is the document's word count (#755). Without it, it
+handles the positions alone, as before #756: it neither reads, declares nor writes `wordCount`,
+and an undeclared `wordCount` does not affect the exit code, so a positions repair (e.g. before
+an import) never turns into a corpus-wide migration. Filling the word counts is a migration of
+its own that needs separate operator approval. Nothing needs them yet, and the backend starts
+without them. Chunks inserted while the property is declared get it from the upload or the
+import; chunks inserted before are filled by the next `--write --word-counts`.
 
 ```bash
 python -m semant_demo.maintenance.chunk_positions --check check.json             # read-only
 python -m semant_demo.maintenance.chunk_positions --write write.json --confirm-endpoint HOST:PORT
 python -m semant_demo.maintenance.chunk_positions --check check_after.json       # expect exit 0
+# the word counts, separately approved:
+python -m semant_demo.maintenance.chunk_positions --check words.json --word-counts
+python -m semant_demo.maintenance.chunk_positions --write words_write.json --word-counts --confirm-endpoint HOST:PORT
 ```
 
 It goes through the documents in id order; for each one it counts the chunks and their least
-and greatest `order`, reads the chunks in windows of 200 orders (order, text, positions and word counts,
-never vectors), and computes the positions and word counts in order with the shared calculator
+and greatest `order`, reads the chunks in windows of 200 orders (order, text, positions and, with `--word-counts`,
+word counts; never vectors), and computes them in order with the shared calculator
 (`features/documents/positions.py`, the one the import and the upload use). The word counts
 need the text: the stored `startWord` differences cannot give a document's last chunk and are
 themselves checked by this pass. Only a fully valid document is written, and only the values
 its chunks lack:
 
-- `consistent` / `missing`: every chunk stores the computed position and word count / some
-  store no position or no word count (written; counted in `chunks_missing` and
+- `consistent` / `missing`: every chunk stores the computed position (and word count) / some
+  store no position (or no word count) (written; counted in `chunks_missing` and
   `word_counts_missing`);
-- `conflict`: a chunk stores a different or partial position, or a different word count —
+- `conflict`: a chunk stores a different or partial position (or a different word count) —
   reported with the first such chunk, nothing of the document written, never overwritten;
 - `nonconsecutive`: a gap or a duplicate `order` — reported, nothing written; such a document
   violates the text model and is not renumbered or split (non-append resegmentation is
@@ -660,10 +665,10 @@ its chunks lack:
 - `no_chunks`: a document without chunks ([#281](https://github.com/DCGM/semant-demo/issues/281)).
 
 `--write` first declares the missing properties (`startChar`, `startWord` `int`;
-`wordOpenAtStart` `boolean`; `wordCount` `int` without filter and range indexes, since it is
-read and summed, not filtered on), an additive schema change through the alias's collection
-that rebuilds no index; a declared property of another type is refused before any write. A
-write is a merge of these four properties: text, references, vectors, memberships and
+`wordOpenAtStart` `boolean`; with `--word-counts` `wordCount` `int` without filter and range
+indexes, since it is read and summed, not filtered on), an additive schema change through the
+alias's collection that rebuilds no index; a handled property declared with another type is
+refused before any write. A write is a merge of these properties alone: text, references, vectors, memberships and
 annotations are not touched,
 and annotations are neither rewritten nor re-embedded (on documents with consecutive orders
 their #328 positions are already the absolute ones). Written positions are read back. Both
@@ -672,16 +677,20 @@ failed are planned again first); a finished checkpoint is refused. Reported docu
 `CHECKPOINT.manifest.jsonl`. A complete pass compares the chunks reached through documents
 with all chunks of the collection (`chunks_not_reached`: chunks without a valid `document`
 reference are not positioned). Exit 0 only when every chunk was reached and stores its
-computed position and word count, nothing is left to retry and no document was reported. A
-checkpoint of a run from before #756 is refused, even unfinished: that run did not check the
-word counts of the documents before its cursor, so resuming it could end with exit 0 while
-those chunks lack `wordCount`. Start a new checkpoint instead.
+computed position (and word count), nothing is left to retry and no document was reported.
+A checkpoint records whether the run handles word counts; resuming it with the other setting
+is refused. A checkpoint of a run from before #756 resumes without `--word-counts` only (it did
+not check the word counts of the documents before its cursor).
 
 Throughput, measured with `tests/integration/test_chunk_word_count_benchmark.py` (a local
 Weaviate 1.40.1, 200 synthetic documents of 50 chunks of 600 characters, positioned and without
-`wordCount`, default concurrency 8): `--check` about 5,500 chunks/s, `--write` about 700
-chunks/s (one merge per chunk, read back). On millions of chunks that is minutes for a check
-and hours for a write; measure on a copy of the target before scheduling it.
+`wordCount`, `--word-counts`, default concurrency 8): `--check` about 5,500 chunks/s, `--write`
+about 700 chunks/s (one merge per chunk, read back). These are lower bounds on the time, not
+estimates: the benchmark collection has no vectors and none of the indexed properties of the
+production `Chunks`, while a merge rewrites the whole stored object, vectors included, so a
+production write is slower and grows the store's disk temporarily. On millions of chunks a
+check takes minutes and a write hours or more; measure time and disk use on a copy of the
+target before scheduling it.
 
 Procedure on a shared store (authorized per task): back up, stop every writer of chunks (no
 import, no backend writing annotations during `--write`), rehearse on a copy of the

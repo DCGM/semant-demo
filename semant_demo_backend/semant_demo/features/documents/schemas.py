@@ -121,20 +121,6 @@ class DocumentStats(BaseModel):
     for workload warnings; thorough suggestions evaluate ``chunks_in_collection``."""
 
 
-class DocumentWordCount(BaseModel):
-    """The words of a whole document, the sum of its chunks' stored ``wordCount`` (#756): all
-    its chunks, whatever collections they belong to. ``words`` only when every chunk stores
-    one; a sum over some of them is never the document's count (``counted_chunks`` <
-    ``chunks``: the backfill of ``maintenance/chunk_positions.py`` has not reached them, or
-    ``Chunks`` does not declare ``wordCount``). ``chunks == 0`` gives 0 words and does not tell
-    an empty document from one that does not exist: the caller checks existence and access, and
-    shows no count when ``words`` is None."""
-    document_id: UUID
-    chunks: int
-    counted_chunks: int
-    words: int | None
-
-
 class DocumentViewChunk(DocumentChunk):
     """A chunk of the document view. ``text`` is the canonical stored text that span
     offsets refer to (never display-normalized)."""

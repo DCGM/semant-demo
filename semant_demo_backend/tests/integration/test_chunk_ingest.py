@@ -229,8 +229,8 @@ async def test_a_check_writes_nothing_and_a_fresh_import_creates_empty_documents
     # The backfill's own check agrees with the positions the import wrote.
     checked = await backfill.run(s.client, s.names, checkpoint=tmp_path / "positions.json", endpoint="test",
                                  write=False, progress=quiet)
-    assert checked["counts"]["conflict"] == checked["counts"]["chunks_missing"] == 0
-    assert checked["missing_properties"] == ["wordCount"]  # not declared here: imported without it
+    assert checked["counts"]["conflict"] == checked["counts"]["missing"] == 0
+    assert checked["counts"]["consistent"] == 2 and checked["missing_properties"] == []
 
 
 async def test_repeating_a_completed_import_changes_nothing(ingest_store, tmp_path):
@@ -603,7 +603,7 @@ async def test_bulk_into_an_empty_chunk_collection_writes_what_the_single_insert
         assert [(await stored_chunk(s.client, d, i)).position for i in range(len(TEXTS))] == expected
     checked = await backfill.run(s.client, s.names, checkpoint=tmp_path / "positions.json", endpoint="test",
                                  write=False, progress=quiet)
-    assert checked["counts"]["conflict"] == checked["counts"]["chunks_missing"] == 0  # wordCount is not declared
+    assert checked["counts"]["consistent"] == 3 and checked["counts"]["conflict"] == checked["counts"]["missing"] == 0
 
 
 async def test_bulk_is_refused_when_any_chunk_is_stored(ingest_store, tmp_path):
@@ -737,7 +737,7 @@ async def test_new_chunks_store_their_word_count_where_the_collection_declares_i
     assert [new[cid(NEW, i)].get("wordCount") for i in range(len(TEXTS))] == expected
     assert [appended[cid(EXISTING, i)].get("wordCount") for i in range(len(TEXTS))] == [None] * STORED + expected[STORED:]
     checked = await backfill.run(s.client, s.names, checkpoint=tmp_path / "words.json", endpoint="test",
-                                 write=False, progress=quiet)
+                                 write=False, word_counts=True, progress=quiet)
     assert (checked["counts"]["conflict"], checked["counts"]["word_counts_missing"]) == (0, STORED)
 
 

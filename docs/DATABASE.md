@@ -250,13 +250,12 @@ The core searchable collection. Each chunk is a contiguous text block (typically
   ([#756](https://github.com/DCGM/semant-demo/issues/756)): the next chunk's `startWord` minus
   this one's, so a word split by a chunk boundary counts once, in the chunk where it starts, and
   a chunk holding only a word's continuation (or nothing) has 0. The counts of all of a
-  document's chunks sum to the words of its whole text; a document's word count reads only
-  this property (`DocumentRepository.read_word_count`, no text), and is reported only when
-  every chunk stores one. Words, not model tokens: a tokenizer's count would be a separate,
+  document's chunks sum to the words of its whole text (the per-document read is defined by
+  [#757](https://github.com/DCGM/semant-demo/issues/757)). Words, not model tokens: a tokenizer's count would be a separate,
   named and versioned property. Computed by `features/documents/positions.py` (`word_count`)
   with the positions and never changed: written by the text upload and the import where the
-  collection declares it, and declared and filled on existing stores by the same
-  `chunk_positions` command. Optional: nothing refuses a store without it.
+  collection declares it, and declared and filled on existing stores only by
+  `chunk_positions --word-counts`. Optional: nothing refuses a store without it.
 - `entityIds` (`text[]`, `field` tokenization, filterable, not searchable) — the identities
   mentioned in the chunk ([below](#identity-lists-entityids-995))
 - `layoutStart` (`object`: `pageId` text, `lineId` text, `offset` int, `match` text; optional,

@@ -124,8 +124,9 @@ python -m semant_demo.maintenance.chunk_ingest --check "$RUN_DIR/ingest-after.js
 - **Word counts:** where `Chunks` declares `wordCount` (#756), the import writes each new chunk's
   count with its position. Where it does not, nothing is written and nothing refuses; the
   counts come later from a separately authorized
-  [`chunk_positions --write`](DATA_MAINTENANCE.md#chunk-positions-and-word-counts-chunk_positions-463-756),
-  which this runbook does not run.
+  [`chunk_positions --write --word-counts`](DATA_MAINTENANCE.md#chunk-positions-and-word-counts-chunk_positions-463-756),
+  which this runbook does not run. A `chunk_positions --write` without `--word-counts` (for
+  `positions_missing`) leaves them alone.
 
 ## 3. Document metadata (`metadata_sync`)
 

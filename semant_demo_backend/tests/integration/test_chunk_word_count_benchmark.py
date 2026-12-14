@@ -78,7 +78,7 @@ async def benchmark_store(weaviate_client, collection_names):
 async def _timed(store, tmp_path, name: str, write: bool) -> tuple[dict, dict]:
     start = time.perf_counter()
     result = await backfill.run(store.client, store.names, checkpoint=tmp_path / f"{name}.json", endpoint="test",
-                                write=write, progress=quiet)
+                                write=write, word_counts=True, progress=quiet)
     seconds = time.perf_counter() - start
     chunks = result["counts"]["chunks"]
     return result, {"pass": name, "seconds": round(seconds, 2), "documents_per_second": round(DOCUMENTS / seconds, 1),

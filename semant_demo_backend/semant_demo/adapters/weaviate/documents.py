@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from weaviate import WeaviateAsyncClient
-from weaviate.classes.query import BM25Operator, Filter, Metrics, QueryReference, Sort
+from weaviate.classes.query import BM25Operator, Filter, QueryReference, Sort
 
 from semant_demo.adapters.weaviate import criteria
 from semant_demo.config import MAX_QUERY_RESULTS
@@ -18,7 +18,7 @@ from semant_demo.adapters.weaviate.paging import fetch_all_excluding
 from semant_demo.features.annotations.schemas import AnnotationChunk
 from semant_demo.features.documents.criteria import Condition
 from semant_demo.features.documents.schemas import (
-    DocumentChunk, Document, DocumentBrowse, DocumentDetail, DocumentViewChunk, DocumentWordCount, LayoutStart)
+    DocumentChunk, Document, DocumentBrowse, DocumentDetail, DocumentViewChunk, LayoutStart)
 
 logger = logging.getLogger(__name__)
 
@@ -465,22 +465,6 @@ class DocumentRepository:
             config = await self._chunks().config.get()
             self._chunk_properties = {p.name for p in config.properties}
         return self._chunk_properties
-
-    async def read_word_count(self, document_id: UUID) -> DocumentWordCount:
-        """The document's word count from its chunks' ``wordCount`` (one aggregation, no text
-        or vectors read); see ``DocumentWordCount``. Does not check that the document exists
-        or that the caller may read it: the caller's service does."""
-        declared = WORD_COUNT in await self._declared_chunk_properties()
-        response = await self._chunks().aggregate.over_all(
-            filters=Filter.by_ref("document").by_id().equal(document_id), total_count=True,
-            return_metrics=[Metrics(WORD_COUNT).integer(count=True, sum_=True)] if declared else None)
-        chunks = response.total_count or 0
-        counted, words = 0, 0
-        if declared:
-            metric = response.properties[WORD_COUNT]
-            counted, words = metric.count or 0, metric.sum_ or 0
-        return DocumentWordCount(document_id=document_id, chunks=chunks, counted_chunks=counted,
-                                 words=words if counted == chunks else None)
 
     async def read_chunk_metadata(self, chunk_ids: Sequence[UUID], properties: Sequence[str]
                                   ) -> dict[UUID, dict[str, Any]]:
