@@ -697,29 +697,70 @@ python -m semant_demo.maintenance.classification_provenance_schema --apply --con
 ## Entity and mention collections (`entity_schema`, #944)
 
 Creates the corpus-wide `Entity` and `Mention` collections
-([DATABASE.md](DATABASE.md#collections-entity-and-mention-944)) in an existing store. Additive
-only: it creates whichever of the two is missing, empty, and changes no other collection,
-property or object, so it needs no backup. Until it has run, the application starts normally
-and the entity endpoints answer as for a store without entities (startup logs a warning).
+([DATABASE.md](DATABASE.md#collections-entity-and-mention-944)) in an existing store and declares the
+[identity lists](DATABASE.md#identity-lists-entityids-995) `Documents.entityIds` and
+`Chunks.entityIds` (#995). Additive only: it creates whichever of them is missing, empty, and
+changes no other collection, property or object, so it needs no backup. Until it has run, the
+application starts normally and the entity endpoints answer as for a store without entities
+(startup logs a warning). Restart the application afterwards: it caches the schema.
 
 ```bash
 python -m semant_demo.maintenance.entity_schema           # read-only check
 python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:PORT
 ```
 
-- Repeatable: applying again creates nothing. An existing collection is refused before anything is
-  created when it lacks one of the properties, declares one differently (type, tokenization,
-  indexes, text analysis), is multi-tenant or has a vectorizer module; it needs a separate,
-  reviewed migration.
+- Repeatable: applying again creates nothing. An existing `Entity` or `Mention` is refused before
+  anything is created when it lacks one of the properties, declares one differently (type,
+  tokenization, indexes, text analysis), is multi-tenant or has a vectorizer module; so is an
+  `entityIds` declared differently. Each needs a separate, reviewed migration.
 - A development store that got the collections from a draft of #988 (with `mergedInto` or
   `linkState`) is refused too. Nothing has filled them yet, so check that they are empty, delete the
   two and apply again.
-- Exit code 0 when both collections exist as expected, 1 when the check finds one missing, 2
+- Exit code 0 when everything exists as expected, 1 when the check finds something missing, 2
   when refused.
-- Rollback: delete the two collections (nothing else depends on them), then restart the
-  application: it keeps them as present once it has seen them.
+- Rollback: delete the two collections, then restart the application: it keeps them as present
+  once it has seen them. `entityIds` cannot be removed from a collection. Empty it first if it
+  was filled: delete all mentions, run `entity_ids --write`, then delete the collections.
 - New test stores create them with the rest of the schema (`tests/weaviate_store.py`); the legacy
   `weaviate_utils/build_db/create_schema.py` does not and points here.
+
+## Identity lists (`entity_ids`, #995)
+
+`Documents.entityIds` and `Chunks.entityIds` list the identities mentioned in a document and in a
+chunk, for filtering; they are derived from `Mention` alone
+([rules](DATABASE.md#identity-lists-entityids-995)). The PeopleGator import (#945) rebuilds the lists of
+the documents it replaces; this command checks them and rebuilds them by hand: for existing
+data and to recover from an interrupted import.
+
+```bash
+python -m semant_demo.maintenance.entity_ids --check check.json                 # read-only
+python -m semant_demo.maintenance.entity_ids --write write.json --confirm-endpoint HOST:PORT
+python -m semant_demo.maintenance.entity_ids --check check_after.json           # expect exit 0
+# only some documents (one UUID per line)
+python -m semant_demo.maintenance.entity_ids --write docs.json --confirm-endpoint HOST:PORT --document-ids ids.txt
+```
+
+- **Schema.** Declare the properties with `entity_schema --apply` first; without them both modes
+  are refused (exit 2) before anything is written.
+- **Scope.** The listed documents, or every document that has a mention or a nonempty list. Finding
+  the latter passes once over all documents and chunks (ids and lists, no text): on a large store
+  prefer `--document-ids`.
+- **Writing.** Replaces only the lists that differ, also emptying one that should be, and reads them
+  back. A merge of the one property: text, vectors, references and other properties are kept. Run
+  it while nothing else writes mentions or chunks.
+- **Report** (a new file name for each run): the counts and every document that did not end
+  `consistent`, with the reason:
+  - `differs` (check), `written` (write);
+  - `needs_import`: a mention does not match the document's current text, or a position is
+    missing. The lists are **left as they are**, because old offsets would name the wrong chunks:
+    import the document's mentions again (`chunk_positions` for missing chunk positions), then rebuild;
+  - `missing_document`: mentions of, or a listed id of, a document that does not exist;
+  - `failed`: a read or write failed. Run the same again (with a new report): it writes only what is
+    still missing.
+
+  `chunks_without_document` counts the chunks with a list but no existing document; left alone.
+- Exit code 0 when every list is as derived, 1 when something differs, failed or was reported, 2
+  when refused.
 
 ## Stored named vectors on chunks (`chunk_have_vector`, #805)
 

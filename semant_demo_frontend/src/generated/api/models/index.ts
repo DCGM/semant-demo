@@ -3,6 +3,7 @@
 export * from './AdjacentChunks';
 export * from './AiSuggestionRunInfo';
 export * from './AnnotatedDocument';
+export * from './AnnotationChatScope';
 export * from './AnnotationComparison';
 export * from './AnnotationComparisonIdsRequest';
 export * from './AnnotationComparisonRequest';
@@ -71,6 +72,7 @@ export * from './DeleteAutoSpansResponse';
 export * from './DeleteSpansForTagsRequest';
 export * from './DeleteSpansForTagsResponse';
 export * from './Detail';
+export * from './DiscussAnnotationsRequest';
 export * from './DiscussSpanRequest';
 export * from './DistanceUnit';
 export * from './Document';

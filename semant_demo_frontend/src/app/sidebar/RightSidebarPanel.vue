@@ -26,6 +26,9 @@ import { useRightSidebarStore } from './rightSidebarStore'
  * `disabled` keeps the panel's icon on the rail, greyed and not selectable, and its content
  * is not shown until the page has something to show in it.
  *
+ * `notDefault` keeps an enabled panel from being the default one (shown while none was chosen) as
+ * long as another enabled panel can be: it is shown when chosen.
+ *
  * `fill` gives the content exactly the height of the sidebar instead of letting the
  * sidebar scroll it, for a tool that scrolls parts of itself.
  *
@@ -45,7 +48,8 @@ const props = withDefaults(defineProps<{
   busy?: boolean
   fill?: boolean
   disabled?: boolean
-}>(), { order: 0, busy: false, fill: false, disabled: false })
+  notDefault?: boolean
+}>(), { order: 0, busy: false, fill: false, disabled: false, notDefault: false })
 
 const sidebar = useRightSidebarStore()
 let unregister: (() => void) | null = null
@@ -64,7 +68,8 @@ function add () {
     icon: toRef(props, 'icon'),
     order: toRef(props, 'order'),
     busy: toRef(props, 'busy'),
-    disabled: toRef(props, 'disabled')
+    disabled: toRef(props, 'disabled'),
+    notDefault: toRef(props, 'notDefault')
   }))
 }
 
