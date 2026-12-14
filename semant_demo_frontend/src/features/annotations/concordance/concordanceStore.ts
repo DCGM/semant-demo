@@ -873,6 +873,16 @@ export const useConcordanceStore = defineStore('concordance', () => {
     await Promise.all([load(), facetsChanged ? loadDocuments() : Promise.resolve(), loadShown()])
   }
 
+  /** The list restricted to fixed annotations takes other ids (Show only selected follows the selection,
+   * #821): the current page is read again, not the first one, and no filter changes. */
+  async function setOnlyIds (ids: string[]) {
+    const only = filters.value.only
+    if (!only) return
+    filters.value = { ...filters.value, only: { ...only, ids: [...ids] } }
+    void loadFacets()
+    await Promise.all([load(), loadShown()])
+  }
+
   /** Lists the annotations most similar to `row`, within the current filters (#664). */
   async function findSimilar (row: AnnotationListRow) {
     // Remember the view the session started from; switching the source keeps the first one.
@@ -998,6 +1008,7 @@ export const useConcordanceStore = defineStore('concordance', () => {
     selectAllMatches,
     deselectHidden,
     setFilters,
+    setOnlyIds,
     previousView,
     findSimilar,
     returnFromSimilar,

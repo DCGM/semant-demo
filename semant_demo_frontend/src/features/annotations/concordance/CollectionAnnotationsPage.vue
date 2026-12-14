@@ -173,7 +173,7 @@
       :attributes="attributesStore.attributes"
       :selection-changed="selectionChanged"
       :status-note="comparisonStatusNote"
-      @subsets="(a, b) => { takeSelection(); showCompare(a, b, compareDimension) }"
+      @subsets="chooseSubsets"
       :can-save="savedFilters.savable"
       @refresh-selection="takeSelection"
       @save="saveForComparison"
@@ -758,6 +758,13 @@ function saveForComparison () {
     else if (!compareA.value) showCompare(spec, compareB.value, compareDimension.value)
   })
 }
+/** New subsets: the selection is taken again only when it is newly chosen, so Swap or another subset
+ * leaves the compared selection (and its change notice) as it was. */
+function chooseSubsets (a: SubsetSpec | null, b: SubsetSpec | null) {
+  const before = [compareA.value, compareB.value]
+  if ([a, b].includes(SELECTION) && !before.includes(SELECTION)) takeSelection()
+  showCompare(a, b, compareDimension.value)
+}
 /** Opens the comparison: A the first subset that can be compared, B the selection or a saved filter. */
 function openCompare () {
   takeSelection()
@@ -876,9 +883,7 @@ watch(() => [...selection.ids].join(), () => {
   const only = store.filters.only
   if (!only?.live) return
   const ids = [...selection.ids]
-  if (ids.length !== only.ids.length || ids.some((id, i) => id !== only.ids[i])) {
-    void store.setFilters({ only: { ...only, ids } })
-  }
+  if (ids.length !== only.ids.length || ids.some((id, i) => id !== only.ids[i])) void store.setOnlyIds(ids)
 })
 /** Lists exactly a category's annotations: the query narrowed to it, then the list. */
 function drillFromStatistics (change: Partial<ConcordanceFilters>) {
