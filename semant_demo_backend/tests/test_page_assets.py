@@ -10,6 +10,7 @@ before touching any file and gives a text-only document (no manifest) an explici
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -17,7 +18,7 @@ from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from semant_demo.adapters.filesystem.page_assets import (
-    InvalidManifest, ManifestPage, PageAssetStore, PageManifest)
+    ASSET_KINDS, InvalidManifest, ManifestPage, PageAssetStore, PageManifest, file_revision)
 from semant_demo.adapters.weaviate.documents import chunk_properties
 from semant_demo.core.errors import InvalidRequestError, NotFoundError
 from semant_demo.features.documents import pages
@@ -167,6 +168,10 @@ class RecordingStore(PageAssetStore):
         self.touched = True
         return super().asset_file(document_id, page_id, kind)
 
+    def asset_revisions(self, document_id):
+        self.touched = True
+        return super().asset_revisions(document_id)
+
 
 def _chunk(order, from_page, to_page, anchor=None) -> DocumentChunk:
     return DocumentChunk(id=uuid4(), text=f"chunk {order}", start_page_id=PAGE_1, from_page=from_page,
@@ -179,10 +184,82 @@ async def test_manifest_lists_every_page_with_urls_of_available_assets(store):
     assert result.available
     first, second, blank = result.pages
     assert (first.order, first.label, first.page_type, first.width, first.height) == (0, "[1]", "FrontCover", 1378, 2000)
-    assert first.image_url == f"/api/documents/{DOC}/pages/{PAGE_1}/image"
-    assert first.thumbnail_url == f"/api/documents/{DOC}/pages/{PAGE_1}/thumbnail"
-    assert (second.image_url, second.layout_url) == (None, f"/api/documents/{DOC}/pages/{PAGE_2}/layout")
+    assert first.image_url == f"/api/documents/{DOC}/pages/{PAGE_1}/image?v={_rev(store, PAGE_1, 'image')}"
+    assert first.thumbnail_url == f"/api/documents/{DOC}/pages/{PAGE_1}/thumbnail?v={_rev(store, PAGE_1, 'thumbnail')}"
+    assert (second.image_url, second.layout_url) == (
+        None, f"/api/documents/{DOC}/pages/{PAGE_2}/layout?v={_rev(store, PAGE_2, 'layout')}")
     assert (blank.page_id, blank.image_url, blank.layout_url, blank.thumbnail_url) == (PAGE_3, None, None, None)
+
+
+def _rev(store, page_id, kind, document_id=DOC) -> str:
+    revision = store.asset_revisions(document_id).get((page_id, kind))
+    assert revision
+    return revision
+
+
+def _replace_later(store, page_id, kind, data, document_id=DOC) -> None:
+    """Re-imports one asset with a modification time surely after the current one's (a fast
+    filesystem may give two writes in a row the same time)."""
+    before = store.asset_file(document_id, page_id, kind).stat().st_mtime_ns
+    store.write_asset(document_id, page_id, kind, data)
+    path = store.asset_path(document_id, page_id, kind)
+    os.utime(path, ns=(before + 1_000_000_000, before + 1_000_000_000))
+
+
+async def test_a_reimported_asset_gets_a_new_url_and_unchanged_ones_keep_theirs(store):
+    """#595: a browser that cached the old scan under a stable URL would pair it with the new
+    layout; the manifest read after the import names the replaced files by new URLs."""
+    before = (await pages.read_pages(FakeDocuments(), FakeCollections(), store, None, DOC)).pages[0]
+    again = (await pages.read_pages(FakeDocuments(), FakeCollections(), store, None, DOC)).pages[0]
+    _replace_later(store, PAGE_1, "image", JPEG + b"\x00")
+    _replace_later(store, PAGE_1, "layout", json.dumps({**LAYOUT, "regions": [{}]}).encode())
+    after = (await pages.read_pages(FakeDocuments(), FakeCollections(), store, None, DOC)).pages[0]
+
+    assert again == before  # unchanged assets keep their URLs, and the caches' copies
+    assert after.image_url != before.image_url and after.layout_url != before.layout_url
+    assert after.thumbnail_url == before.thumbnail_url
+    assert after.image_url.split("?")[0] == before.image_url.split("?")[0]  # the same route
+
+
+def test_revisions_follow_the_files_of_the_store_rule(store, tmp_path):
+    """One directory scan gives each asset the revision of its file (as the ETag does), and
+    leaves out what ``asset_file`` treats as absent."""
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(JPEG)
+    folder = store.document_dir(DOC)
+    os.symlink(outside, store.asset_path(DOC, PAGE_2, "image"))                 # a link out of the root
+    os.symlink(store.asset_path(DOC, PAGE_1, "image"), store.asset_path(DOC, PAGE_3, "image"))  # inside it
+    (folder / f"{PAGE_2}.thumb.jpg").mkdir()                                     # not a file
+    (folder / "notes.jpg").write_bytes(b"x")                                     # not an asset name
+
+    revisions = store.asset_revisions(DOC)
+
+    expected = {(page, kind): file_revision(path.stat()) for page in (PAGE_1, PAGE_2, PAGE_3) for kind in ASSET_KINDS
+                if (path := store.asset_file(DOC, page, kind)) is not None}
+    assert revisions == expected
+    assert set(revisions) == {(PAGE_1, "image"), (PAGE_1, "thumbnail"), (PAGE_1, "layout"), (PAGE_2, "layout"),
+                              (PAGE_3, "image")}
+    assert store.asset_revisions(uuid4()) == {} and PageAssetStore(None).asset_revisions(DOC) == {}
+
+
+async def test_a_large_manifest_is_read_with_one_scan_not_a_lookup_per_file(tmp_path, monkeypatch):
+    """#595 review: resolving and statting each of a 528-page document's 1,584 files on every
+    manifest read made it ~50 times slower. The paths resolved stay a handful."""
+    store = PageAssetStore(tmp_path / "assets")
+    page_ids = [uuid4() for _ in range(528)]
+    for page_id in page_ids:
+        for kind in ASSET_KINDS:
+            store.write_asset(DOC, page_id, kind, b"x")
+    store.write_manifest(PageManifest(documentId=DOC, pages=[
+        ManifestPage(pageId=p, order=i, image=True, layout=True, thumbnail=True) for i, p in enumerate(page_ids)]))
+    resolved = []
+    real_resolve = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda self, *a, **k: resolved.append(self) or real_resolve(self, *a, **k))
+
+    result = await pages.read_pages(FakeDocuments(), FakeCollections(), store, None, DOC)
+
+    assert all("?v=" in (p.image_url or "") + (p.layout_url or "") for p in result.pages)
+    assert len(result.pages) == 528 and len(resolved) < 10
 
 
 async def test_a_text_only_document_has_no_pages(store):
@@ -289,6 +366,47 @@ async def test_assets_answer_conditional_requests(client, store):
 
     assert (again.status_code, again.content, again.headers["etag"]) == (304, b"", first.headers["etag"])
     assert (changed.status_code, changed.json()) == (200, {"replaced": True})
+
+
+async def test_a_reimported_asset_is_fetched_at_its_new_url_and_an_unchanged_one_revalidated(client, store):
+    """#595 over HTTP: the manifest's URL is the asset's ETag; after a re-import the manifest
+    names the new file, and a request with the old ETag gets it, not a 304."""
+    async def manifest_page():
+        response = await client.get(f"/api/documents/{DOC}/pages")
+        assert response.status_code == 200
+        return response.json()["pages"][0]
+
+    old = await manifest_page()
+    image = await client.get(old["image_url"])
+    thumbnail = await client.get(old["thumbnail_url"])
+    assert image.headers["etag"] == '"' + old["image_url"].split("?v=")[1] + '"'
+    _replace_later(store, PAGE_1, "image", JPEG + b"\x00")
+    new = await manifest_page()
+    unchanged = await client.get(new["thumbnail_url"], headers={"If-None-Match": thumbnail.headers["etag"]})
+    fresh = await client.get(new["image_url"], headers={"If-None-Match": image.headers["etag"]})
+    stale_url = await client.get(old["image_url"], headers={"If-None-Match": image.headers["etag"]})
+
+    assert new["image_url"] != old["image_url"] and new["thumbnail_url"] == old["thumbnail_url"]
+    assert (unchanged.status_code, unchanged.headers["etag"]) == (304, thumbnail.headers["etag"])
+    assert (fresh.status_code, fresh.content) == (200, JPEG + b"\x00")
+    assert fresh.headers["etag"] == '"' + new["image_url"].split("?v=")[1] + '"'
+    assert fresh.headers["cache-control"] == "public, no-cache"
+    # An old manifest's URL still works: it gets the current file.
+    assert (stale_url.status_code, stale_url.content) == (200, JPEG + b"\x00")
+
+
+@pytest.mark.parametrize("header", ['W/"{etag}"', '"other", W/"{etag}"', "*"])
+async def test_weak_etags_and_any_answer_not_modified(client, header):
+    """A proxy that compresses the layout file (nginx gzip) weakens its ETag; the browser then
+    revalidates with ``W/"..."``, which matches by the weak comparison (RFC 9110)."""
+    path = f"/api/documents/{DOC}/pages/{PAGE_1}/layout"
+    etag = (await client.get(path)).headers["etag"]
+
+    again = await client.get(path, headers={"If-None-Match": header.format(etag=etag.strip('"'))})
+    other = await client.get(path, headers={"If-None-Match": 'W/"other"'})
+
+    assert (again.status_code, again.content, again.headers["etag"]) == (304, b"", etag)
+    assert other.status_code == 200
 
 
 @pytest.mark.parametrize("path", [
@@ -407,7 +525,7 @@ async def test_a_public_document_read_through_a_collection_keeps_plain_urls(stor
     result = await pages.read_pages(FakeDocuments(), collections, store, User(OWNER), DOC, COLLECTION,
                                     AssetSigner(SECRET))
 
-    assert result.pages[0].image_url == f"/api/documents/{DOC}/pages/{PAGE_1}/image"
+    assert result.pages[0].image_url == f"/api/documents/{DOC}/pages/{PAGE_1}/image?v={_rev(store, PAGE_1, 'image')}"
     assert result.access_expires_at is None
 
 
@@ -424,13 +542,13 @@ async def _restricted_image_url(client, signed_in, user=OWNER) -> str:
 
 
 @pytest.mark.parametrize("user", [OWNER, SHARED])
-async def test_a_restricted_document_scan_is_served_through_its_collection_only(client, signed_in, user):
+async def test_a_restricted_document_scan_is_served_through_its_collection_only(client, store, signed_in, user):
     plain = f"/api/documents/{RESTRICTED}/pages/{PAGE_1}/image"
     url = await _restricted_image_url(client, signed_in, user)
 
     image = await client.get(url)
 
-    assert url.startswith(plain + "?access=")
+    assert url.startswith(f"{plain}?v={_rev(store, PAGE_1, 'image', RESTRICTED)}&access=")
     assert (image.status_code, image.content) == (200, JPEG)
     assert image.headers["cache-control"] == "private, no-store"
     assert (await client.get(plain)).status_code == 404

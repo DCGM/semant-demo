@@ -114,7 +114,7 @@ import { apiErrorMessage, isAbortError } from 'src/shared/api'
 import ScanPageView, { type LineHighlight } from './ScanPageView.vue'
 import PageThumbnailStrip from './PageThumbnailStrip.vue'
 import {
-  URL_REFRESH_MARGIN_MS, assetUrl, createLayoutCache, readDocumentPages, replaceAssetUrls, type LayoutCache
+  URL_REFRESH_MARGIN_MS, assetUrl, createLayoutCache, layoutRevision, readDocumentPages, replaceAssetUrls, type LayoutCache
 } from './pageAssets'
 import { adjacentLine, findPage, pageName } from './pageNavigation'
 import type { PageLayout } from './pageLayout'
@@ -261,7 +261,16 @@ function refreshUrls (): Promise<void> {
     try {
       const result = await readDocumentPages(documentId, collectionId)
       if (documentId !== props.documentId || collectionId !== props.collectionId) return
+      const shown = currentPage.value
+      const before = shown ? layoutRevision(shown) : null
       replaceAssetUrls(pages.value, result.pages)
+      // A re-import replaced the layout of the page shown (#595): its new scan loads by its new
+      // URL, so its lines are read again, never the old ones drawn over the new scan.
+      if (shown && shown === currentPage.value && layoutRevision(shown) !== before) {
+        focusGeneration++ // a focus request waiting for the old layout gives up: its lines are gone
+        activeLineId.value = null
+        layoutLoad = loadLayout(shown)
+      }
       scheduleRefresh(result.accessExpiresAt ?? null)
     } catch (e) {
       // The URLs stay; a scan that cannot load says so itself. Tried again on the next failure.

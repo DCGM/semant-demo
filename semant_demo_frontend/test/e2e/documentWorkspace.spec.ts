@@ -350,7 +350,7 @@ test.describe('the public document view', () => {
     const layouts: string[] = []
     const pageReads: string[] = []
     page.on('request', r => {
-      if (r.url().endsWith('/layout')) layouts.push(r.url())
+      if (new URL(r.url()).pathname.endsWith('/layout')) layouts.push(r.url())
       if (r.url().includes('/chunks/by_page')) pageReads.push(new URL(r.url()).searchParams.get('page')!)
     })
     await open(page, chronicle.id, `?page=${PAGE_2}`)

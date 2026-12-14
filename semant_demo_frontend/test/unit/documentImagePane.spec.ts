@@ -342,6 +342,109 @@ describe('DocumentImagePane', () => {
       expect(w.emitted('navigate')).toBeUndefined()
     })
 
+    it('reads the shown page\'s lines again when a refresh names a re-imported layout (#595)', async () => {
+      const revised = (token: string, v: string, size: number) => {
+        const manifest = signed(token, 30 * MINUTE)
+        return {
+          ...manifest,
+          pages: manifest.pages.map(p => ({
+            ...p,
+            width: size,
+            height: size * 1.4,
+            image_url: p.image_url && p.image_url.replace('?', `?v=${v}&`),
+            layout_url: p.layout_url && p.layout_url.replace('?', `?v=${v}&`)
+          }))
+        }
+      }
+      wrapper = mount(DocumentImagePane, {
+        props: { documentId: DOC, collectionId: 'col-1', pageId: 'p1' },
+        global: { plugins: [[Quasar, {}]] },
+        attachTo: document.body
+      })
+      await flushPromises()
+      manifestReads()[0].answer(revised('t1', 'r1', 1000))
+      await flushPromises()
+      await answerLayout('p1', 3)
+      loadImage(wrapper)
+      await flushPromises()
+      const layoutReads = () => calls.filter(c => c.url.pathname === `/api/documents/${DOC}/pages/p1/layout`)
+      expect(wrapper.findAll('polygon.scan-line')).toHaveLength(3)
+
+      vi.advanceTimersByTime(28 * MINUTE + 1)
+      await flushPromises()
+      manifestReads()[1].answer(revised('t2', 'r2', 500))
+      await flushPromises()
+
+      expect(imageSrc(wrapper)).toContain('p1/image?v=r2&access=t2')
+      expect(layoutReads()).toHaveLength(2)
+      expect(layoutReads()[1].url.searchParams.get('v')).toBe('r2')
+      // The old lines are gone while the new layout loads, then the new ones are drawn.
+      expect(wrapper.findAll('polygon.scan-line')).toHaveLength(0)
+      await answerLayout('p1', 2)
+      loadImage(wrapper)
+      await flushPromises()
+      expect(wrapper.findAll('polygon.scan-line')).toHaveLength(2)
+    })
+
+    it('a focus request waiting for the old layout gives up when a refresh replaces it (#595)', async () => {
+      const revisedManifest = (token: string, v: string) => {
+        const manifest = signed(token, 30 * MINUTE)
+        return {
+          ...manifest,
+          pages: manifest.pages.map(p => ({
+            ...p,
+            image_url: p.image_url && p.image_url.replace('?', `?v=${v}&`),
+            layout_url: p.layout_url && p.layout_url.replace('?', `?v=${v}&`)
+          }))
+        }
+      }
+      const base = layoutFile('p1', 2)
+      // The re-imported layout has other lines.
+      const renamed = { ...base, regions: base.regions.map(r => ({ ...r, lines: r.lines.map(l => ({ ...l, id: l.id.replace('p1-', 'p1-new-') })) })) }
+      for (let ticks = 0; ticks <= 20; ticks++) {
+        wrapper?.unmount()
+        calls.length = 0
+        wrapper = mount(DocumentImagePane, {
+          props: { documentId: DOC, collectionId: 'col-1', pageId: 'p1' },
+          global: { plugins: [[Quasar, {}]] },
+          attachTo: document.body
+        })
+        await flushPromises()
+        manifestReads()[0].answer(revisedManifest('t1', 'r1'))
+        await flushPromises()
+        await answerLayout('p1', 3)
+        loadImage(wrapper)
+        await flushPromises()
+        vi.advanceTimersByTime(28 * MINUTE + 1)
+        await flushPromises()
+        const refresh = manifestReads()[1]
+        const pane = wrapper.vm as unknown as { focus: (r: { pageId: string, lineIds: string[] }) => Promise<boolean> }
+        refresh.answer(revisedManifest('t2', 'r2'))
+        for (let i = 0; i < ticks; i++) await Promise.resolve()
+        const focusing = pane.focus({ pageId: 'p1', lineIds: ['p1-l1'] }) // around when the refresh lands
+        await flushPromises()
+        callTo(`/api/documents/${DOC}/pages/p1/layout`)!.answer(renamed)
+        await flushPromises()
+        await focusing
+        expect(wrapper.findComponent(ScanPageView).props('activeLineId'), `after ${ticks} ticks`).not.toBe('p1-l1')
+      }
+    }, 30000) // one pane per interleaving: slow when the whole suite runs at once
+
+    it('keeps the shown page\'s lines when a refresh only re-signs its URLs', async () => {
+      const w = await openSigned()
+      await answerLayout('p1', 3)
+      loadImage(w)
+      await flushPromises()
+      vi.advanceTimersByTime(28 * MINUTE + 1)
+      await flushPromises()
+      manifestReads()[1].answer(signed('t2', 30 * MINUTE))
+      await flushPromises()
+      loadImage(w)
+      await flushPromises()
+      expect(calls.filter(c => c.url.pathname === `/api/documents/${DOC}/pages/p1/layout`)).toHaveLength(1)
+      expect(w.findAll('polygon.scan-line')).toHaveLength(3)
+    })
+
     it('reads the URLs again when a signed scan fails near their expiry, not otherwise', async () => {
       const w = await openSigned()
       w.find('img.scan-view__image').element.dispatchEvent(new Event('error'))
