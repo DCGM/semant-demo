@@ -44,7 +44,9 @@ write or provider call; an anonymous request is 401:
 Users who cannot read a collection get "not found", so ids of other users' collections are not
 confirmed. There is no administrator bypass; the one admin-only action is changing a
 collection's owner (`PATCH …/owner`). A tag belongs to exactly one collection; a tag linked to
-none or several is treated as inaccessible, not guessed. The frontend hides owner-only controls
+none or several is treated as inaccessible, not guessed. Carrying tags over
+to another collection is not implemented; it is proposed in draft
+[#1045](https://github.com/DCGM/semant-demo/issues/1045). The frontend hides owner-only controls
 for shared users (`permissions.ts`) as a convenience only.
 
 ### Membership
