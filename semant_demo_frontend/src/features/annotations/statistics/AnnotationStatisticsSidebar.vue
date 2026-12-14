@@ -1,6 +1,8 @@
 <template>
   <section class="statistics-sidebar" :class="{ 'statistics-sidebar--stale': loading }" aria-label="Statistics" data-testid="statistics-sidebar" :aria-busy="loading ? 'true' : 'false'">
-    <div v-if="error" class="statistics-sidebar__state text-negative" role="alert" data-testid="statistics-sidebar-error">
+    <p v-if="unavailable" class="statistics-sidebar__state text-grey-8" data-testid="statistics-sidebar-unavailable">{{ unavailable }}</p>
+
+    <div v-else-if="error" class="statistics-sidebar__state text-negative" role="alert" data-testid="statistics-sidebar-error">
       {{ error }}
       <q-btn flat dense no-caps color="primary" label="Retry" data-testid="statistics-sidebar-retry" @click="load" />
     </div>
@@ -125,6 +127,8 @@ const props = defineProps<{
   active: boolean
   /** Changes whenever annotations changed (review, undo, boundary edit, assignment). */
   refresh: number
+  /** Why nothing is counted now (e.g. a fixed selection is open, #825); null counts as usual. */
+  unavailable?: string | null
   tags: Tag[]
   documents: AnnotatedDocument[]
   /** The collection's attributes, whose accepted values are counted as in the view (#819). */

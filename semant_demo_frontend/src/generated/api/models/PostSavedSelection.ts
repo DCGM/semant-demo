@@ -13,6 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
+import type { FixedMember } from './FixedMember';
+import {
+    FixedMemberFromJSON,
+    FixedMemberFromJSONTyped,
+    FixedMemberToJSON,
+    FixedMemberToJSONTyped,
+} from './FixedMember';
 import type { LiveQuery } from './LiveQuery';
 import {
     LiveQueryFromJSON,
@@ -22,7 +29,7 @@ import {
 } from './LiveQuery';
 
 /**
- * 
+ * A live filter (``query``) or a fixed selection (``members``): exactly one of them.
  * @export
  * @interface PostSavedSelection
  */
@@ -38,7 +45,13 @@ export interface PostSavedSelection {
      * @type {LiveQuery}
      * @memberof PostSavedSelection
      */
-    query: LiveQuery;
+    query?: LiveQuery | null;
+    /**
+     * 
+     * @type {Array<FixedMember>}
+     * @memberof PostSavedSelection
+     */
+    members?: Array<FixedMember> | null;
 }
 
 /**
@@ -46,7 +59,6 @@ export interface PostSavedSelection {
  */
 export function instanceOfPostSavedSelection(value: object): value is PostSavedSelection {
     if (!('name' in value) || value['name'] === undefined) return false;
-    if (!('query' in value) || value['query'] === undefined) return false;
     return true;
 }
 
@@ -61,7 +73,8 @@ export function PostSavedSelectionFromJSONTyped(json: any, ignoreDiscriminator: 
     return {
         
         'name': json['name'],
-        'query': LiveQueryFromJSON(json['query']),
+        'query': json['query'] == null ? undefined : LiveQueryFromJSON(json['query']),
+        'members': json['members'] == null ? undefined : ((json['members'] as Array<any>).map(FixedMemberFromJSON)),
     };
 }
 
@@ -78,6 +91,7 @@ export function PostSavedSelectionToJSONTyped(value?: PostSavedSelection | null,
         
         'name': value['name'],
         'query': LiveQueryToJSON(value['query']),
+        'members': value['members'] == null ? undefined : ((value['members'] as Array<any>).map(FixedMemberToJSON)),
     };
 }
 
