@@ -143,6 +143,12 @@ async def test_a_part_larger_than_a_selection_is_refused(populated, monkeypatch)
                                ComparisonPart.both)).ids) == 2
 
 
+@pytest.mark.parametrize("facet", ["tag", "type", f"attribute:{SIZE}"])
+async def test_a_malformed_value_is_refused_as_invalid(populated, facet):
+    with pytest.raises(InvalidRequestError):
+        await parts_of(populated, AnnotationFilters(), AnnotationFilters(), ComparisonPart.a, facet, "x")
+
+
 async def test_denied_and_invalid_requests_read_nothing(populated):
     request = AnnotationComparisonRequest(a=AnnotationFilters(), b=AnnotationFilters(), facets=["tag"])
     with pytest.raises(ResourceNotFound):

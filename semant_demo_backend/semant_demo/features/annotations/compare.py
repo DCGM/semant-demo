@@ -174,6 +174,14 @@ async def annotation_comparison(store: service.AnnotationStore, user: Principal 
     return AnnotationComparison(total=PartCounts(**totals), facets=[f for f in found if f is not None])
 
 
+def _parsed(parse, value: str, facet: str):
+    """A requested value of `facet` as the facet names it; a malformed one is a 400, not a 500."""
+    try:
+        return parse(value)
+    except ValueError as e:
+        raise InvalidRequestError(f"{value!r} is not a value of {facet}.") from e
+
+
 async def _narrowed(store: service.AnnotationStore, cid: UUID, query: AnnotationQuery, facet: str, value: str | None,
                     attribute) -> AnnotationQuery | None:
     """``query`` narrowed to the annotations the comparison counted under ``value`` of ``facet`` (None: its
@@ -182,11 +190,11 @@ async def _narrowed(store: service.AnnotationStore, cid: UUID, query: Annotation
     if facet == "tag":
         if value is None:
             return None  # every annotation has a tag
-        return query.model_copy(update={"also": [*query.also, AnnotationQuery(types=every, tag_ids=[UUID(value)])]})
+        return query.model_copy(update={"also": [*query.also, AnnotationQuery(types=every, tag_ids=[_parsed(UUID, value, facet)])]})
     if facet == "type":
         if value is None:
             return None
-        return query.model_copy(update={"also": [*query.also, AnnotationQuery(types=[SpanType(value)])]})
+        return query.model_copy(update={"also": [*query.also, AnnotationQuery(types=[_parsed(SpanType, value, facet)])]})
     if attribute is not None:
         # The accepted-value population of #819: confirmed annotations of tags the attribute applies to.
         tags = _applicable(attribute, query)
@@ -196,7 +204,7 @@ async def _narrowed(store: service.AnnotationStore, cid: UUID, query: Annotation
             held = AnnotationQuery(types=[SpanType.pos], tag_ids=tags, attribute_unassigned=[attribute.id])
         else:
             held = AnnotationQuery(types=[SpanType.pos], tag_ids=tags,
-                                   holds_value=codec.encode(attribute.id, UUID(value)))
+                                   holds_value=codec.encode(attribute.id, _parsed(UUID, value, facet)))
         return query.model_copy(update={"also": [*query.also, held]})
     found = await service._annotated_documents(store, cid, query, AnnotationSort.document, None, [])
     if value is None:
