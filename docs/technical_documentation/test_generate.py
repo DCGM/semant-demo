@@ -27,7 +27,7 @@ class TechnicalDocumentationTest(unittest.TestCase):
             for i, caption in enumerate(captions, 1):
                 self.assertTrue(caption.startswith(f"Figure {i}."))
             headings = [p.text for p in document.paragraphs if p.style.name.startswith("Heading")]
-            self.assertEqual(headings[0], "Usage overview")
+            self.assertEqual(headings[0], "Purpose and research context")
             self.assertEqual(headings[-1], "References")
 
     def test_missing_image_fails(self):

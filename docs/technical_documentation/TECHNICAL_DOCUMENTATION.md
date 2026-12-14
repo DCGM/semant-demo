@@ -1,94 +1,136 @@
+# Purpose and research context
+
+Quezio is a software environment developed within the semANT project for investigating and
+supporting AI-assisted research on historical document collections. Historians, literary
+scholars, art historians, digital humanists, librarians and students use it to discover
+sources, read and interpret documents, create annotations and analyse collected evidence.
+These activities are available through a web application without requiring programming or
+machine-learning expertise.
+
+The project investigates how information retrieval, automatically derived metadata,
+document viewing, qualitative annotation and AI assistance can be combined into effective
+research workflows. Historical material presents particular challenges: OCR inaccuracies,
+historical and multilingual language, heterogeneous document structures, and research
+questions whose relevant concepts may be expressed through many different words.
+Researchers also need to inspect the original sources and distinguish their interpretations
+from automatically generated information.
+
+Quezio serves both as a functioning research application and as an environment for
+developing, testing and refining approaches to these problems. It enables the project to
+examine how AI methods behave on historical material, how their results support concrete
+research tasks, and how researchers can inspect, correct and reuse those results.
+
+# Research contribution and design
+
+The innovation of Quezio lies in the design and implementation of interconnected methods of
+working with historical sources. Its architecture and user interactions connect exploration
+of a large corpus with close reading, researcher-defined annotation and AI assistance.
+Material found during one activity becomes available for subsequent interpretation,
+annotation and analysis within the same research environment.
+
+The software develops this approach in four principal areas.
+
+**Corpus exploration through retrieval and derived information.** Quezio combines lexical
+and semantic retrieval with bibliographic metadata, automatically derived passage
+attributes, filtering and visual exploration. Researchers can investigate material through
+both its wording and its meaning, then refine their investigation using information such
+as publication period, language and text type. The design supports investigation of how
+retrieval methods and derived information can work together to help researchers discover
+relevant sources and compare selected material.
+
+**Source-oriented reading with integrated AI assistance.** The document reader brings
+together OCR text, page scans and their correspondence where layout information is
+available. Translation, speech synthesis, summaries and contextual questions support
+interpretation within this reading environment. Researchers can move between an
+AI-assisted interpretation and the source text or scan they need to examine. The research
+concerns how these forms of assistance should interact with source inspection and support
+reading historical material.
+
+**Researcher-defined annotation and analysis.** Collections provide a workspace in which
+researchers define the phenomena they want to study, gather relevant material and mark
+occurrences as text spans. AI proposes further annotations, which researchers can inspect,
+revise, accept or reject. Annotation attributes, filtering, statistics and a
+keyword-in-context (KWIC) view support comparison across documents. In this setting,
+concordance analysis operates over occurrences of a researcher-defined concept expressed
+in different words. The resulting annotations constitute structured research data that
+can be reviewed, analysed and exported.
+
+**Contextual AI assistance and interoperability.** AI assistance is integrated into
+different research contexts, including search results, documents, collections and
+individual annotations. The application uses the selected context to determine what
+material is available to the assistant and reports the evidence used for an answer.
+Its read-only Model Context Protocol (MCP) endpoint also makes public-corpus retrieval
+and document access available to external AI clients. These mechanisms support work
+with historical sources and research contexts through both the application interface
+and external tools.
+
+Together, these capabilities let researchers discover material, examine its sources,
+formulate categories, obtain and review annotation proposals, compare occurrences and
+use the resulting evidence to guide further investigation. The original software design
+concerns the relationships between these activities, the representations they share and
+the interaction between computational assistance and researcher judgement.
+
+## Why the excluded categories do not apply
+
+Quezio addresses research questions about how AI-assisted exploration, source inspection
+and qualitative annotation can work together on historical material. The project develops
+and tests a particular solution through its representation of sources and research data,
+the selection of evidence for AI operations, and the interactions through which researchers
+review and reuse annotation proposals. The contribution includes the design and
+implementation of these mechanisms and their connections across the research workflow.
+
+Established frameworks, retrieval methods and AI models provide components for this work.
+The submitted result is the software design developed through this research and its
+implementation in a functioning research environment. Its development therefore extends
+beyond routine website construction, adding isolated functions to an existing application,
+or applying an unchanged tool to a different dataset. This is the basis for distinguishing
+Quezio from the excluded categories in the Ministry of Culture's definition of a software
+result (R).
+
+# Implementation approach
+
+Quezio implements its own application data model and services for documents, passages,
+collections, tags and annotation spans. These connect corpus retrieval and source inspection
+with researcher-created data and AI operations. The architecture and implementation chapters
+explain the mechanisms and design decisions through which these activities work together.
+
+Python is used for the backend services and offline data-processing tools, including
+retrieval, evidence selection, citation mapping, annotation management and preparation of
+corpus data. TypeScript is used for the browser application, including search and exploration,
+the document reader, annotation analysis and contextual AI panels. Separately deployed
+services provide capabilities such as embeddings and annotation proposals.
+
+The system builds on complementary research and software. Topicer provides annotation
+proposals; the project's CzechTopic research [1] studies topic localization in historical
+Czech documents. The corpus uses text transcribed from page scans with PERO-OCR [3–5].
+The reader connects that text with page-layout information, while the project's TextBite
+research [2] studies the segmentation of historical pages into units of text. These
+components and research foundations support the research environment implemented in Quezio.
+
+# Scope and related documentation
+
+This document describes Quezio's research purpose, original software design, architecture
+and implementation, together with instructions for deployment and operation. Instructions
+for using the application are provided by its built-in **Help**, available through the
+application navigation and at the [user manual](https://demo.semant.cz/#/help/getting-started).
+The manual covers finding and reading sources, collections, annotations, AI assistance
+and export. Planned capabilities are described separately under Further development.
+
 # Usage overview
 
-Quezio is a web application for semantic exploration of digitised Czech cultural-heritage texts. Researchers (historians, literary scholars, art historians, digital humanists, librarians and
-students) use it to search the corpus by words and by meaning, read the sources closely, collect
-and annotate the passages they find, and ask AI models about them. The AI assistants are being
-developed to work in the application together with the researcher, not only to answer questions:
-to search, filter, tag and manage collections.
-It requires no programming or machine-learning knowledge from its users.
-
-The application follows these principles:
-
-- **From distant reading to close reading and back.** Search results, statistics and AI
-  suggestions are starting points; every result leads back to the passage, its document and,
-  where available, the page scan, where the researcher interprets it.
-- **Evidence stays connected to its source.** Generated text, similarity scores and
-  classifications are never presented as the source itself. Every AI answer cites the passages
-  it is based on.
-- **The scope is explicit.** A search result, a research collection and the material an AI tool
-  actually read are different things; counts, comparisons and answers state which one they
-  describe and what they cover.
-- **Meaning is defined by the researcher.** Tags in a collection express the researcher's own
-  questions. AI proposes occurrences, but the researcher decides what to accept.
+The interface provides Search and Explore, a document reader, research collections with an
+annotation workspace, and AI chats and summaries. Collections can contain whole documents,
+selected passages and privately uploaded text, and can be shared with collaborators.
+A collection's passages, annotations and provenance can be exported as a ZIP of JSON files;
+filtered annotations can also be exported as CSV or JSON. Corpus statistics and an in-app
+feedback form complement the research tools.
 
 ![Search results](assets/01-search-results.png)
 
-Figure 1. Search results for the query “Letadlo” shown as passages. Each result shows its document’s metadata, a link to the digital library and the passage’s classifications; the AI Chat panel on the right answers questions about the 1,000 best-ranked results.
-
-The application offers these top-level functionalities:
-
-- **Search and Explore.** Search over the corpus, with results shown as passages or as
-  documents, filters on bibliographic metadata (year, title, library, language) and on passage
-  attributes (language, text type), and charts of what matched (distribution over time,
-  libraries, languages, types).
-- **Document reader.** The text of a document beside its page scans, with line-level
-  correspondence between the text and the scan where layout data is available; translation of a
-  passage and reading it aloud.
-- **AI chats and summaries.** Questions about a search's results, a document, a collection or
-  the whole public corpus, answered by a large language model from passages the application
-  retrieves within that scope; every citation leads back to its passage.
-- **Collections.** A research workspace built from whole documents or selected passages,
-  optionally with privately uploaded text documents, shared with collaborators.
-- **Annotations.** Marking text spans with a collection's tags, describing them with
-  attributes, reviewing all occurrences of a tag across the collection in the annotation
-  workspace (keyword-in-context view, filters, statistics), and AI suggestions of new
-  annotations.
-- **Export.** A collection with its annotations, provenance and passages as a ZIP of JSON files,
-  or filtered annotations as CSV or JSON.
-- **MCP endpoint.** A read-only Model Context Protocol server that lets a personal AI client
-  search and read the public corpus.
-- **Help, corpus overview and feedback.** A built-in user manual, statistics of the public corpus
-  and an in-app feedback form.
+Figure 1. Search results for the query “Letadlo” shown as passages. Each result shows its document’s metadata, a link to the digital library and the passage’s classifications; the AI Chat panel on the right is scoped to the 1,000 best-ranked results.
 
 Public documents can be searched, read and discussed with the AI without an account.
 Collections, annotations and the collection-scoped AI functions require signing in.
-
-# Goals and design
-
-Quezio was designed and implemented by the project's team as a standalone system with its own
-data model and services; it does not extend an existing application. It connects search by
-meaning over a large corpus of historical Czech texts, close reading, systematic annotation and AI
-assistance in one workspace, in which every finding stays traceable to its source. Existing tools
-cover single parts of this work: library systems such as Kramerius search and display digitised
-documents, and annotation tools such as CATMA or Atlas.ti support coding of texts, but none of
-them combines search by meaning over a historical corpus, annotation of researcher-defined
-phenomena and AI answers bound to an explicit scope and traceable to their sources.
-
-It serves the goals of the semANT project. Word-based and semantic retrieval, combined with
-bibliographic evidence, should let researchers find both known material and less obvious sources
-at corpus scale. AI should assist throughout the research, from orientation in long texts and
-large sets of documents to questions answered from the sources. Researchers, together with their
-collaborators, should be able to define phenomena of interest, collect and review their
-occurrences and compare them systematically. None of this should require programming or
-machine-learning expertise. Finally, Quezio is where the project studies how AI functions help
-researchers in their actual work: which of them are useful, and where they fail or mislead. These
-findings guide both the application and further research on the methods.
-
-Its core methods come from the project's own research. The AI chats answer only from a scope
-fixed by the server (the results of a search, a document,
-a collection or the public corpus): a planning call chooses what to read within that scope, and
-every citation is mapped back to its exact passage. AI annotation suggestions find occurrences of
-a researcher-defined topic as exact text spans without training data, using models from the
-project's CzechTopic research [1]; the researcher reviews every proposal. The text of the documents
-is transcribed from the page scans with PERO-OCR [3–5], and the reader aligns it with the scan
-line by line; the segmentation of historical pages into units of
-text is studied in the project's TextBite research [2].
-
-The backend and the offline data processing (scoped retrieval and citation mapping, hybrid
-search, the annotation model, building the corpus from OCR PAGE XML) are written in Python; the
-browser application (the reader, the annotation workspace, the chat panels) in TypeScript. The
-languages and frameworks are standard; what is new are the methods implemented in them and their
-combination in one system.
 
 # Availability
 
@@ -148,6 +190,12 @@ coordinates the work; adapters read and write the stores and call the providers.
 
 The main design principles are:
 
+- **Researcher control and source inspection.** Tags express the researcher's questions.
+  AI proposes annotations that the researcher can review and revise. Search results,
+  annotations and cited passages lead back to the source text and, where available, its scan.
+- **Explicit research context.** A search result set, a collection and the evidence used
+  for one AI answer have different scopes. The interface identifies the context of a request
+  and reports how its evidence was selected and how much was used.
 - **One feature-oriented application.** The code of both backend and frontend is organized by
   feature (search, documents, chat, user collections, annotations, …); storage and provider
   clients live in adapters.
@@ -218,12 +266,6 @@ use one of the configurable RAG pipelines (Basic, Adaptive and Agentic RAG).
 
 Figure 4. The Chat assistant answering a question about petrol prices at the beginning of the twentieth century from the public corpus (Agentic RAG configuration); each statement cites the passage it comes from.
 
-The chats are the first step towards an assistant that works in the application together with
-the researcher. Today the assistants search within their scope and answer from what they find.
-The direction of the project is an assistant that also acts in the interface and on collection
-data: it runs searches, applies filters, organises evidence in collections and proposes or
-revises annotations, with every change shown to the researcher and applied only after approval.
-
 # Collections and annotations
 
 A **collection** is a research workspace. Its owner adds documents or passages from Explore,
@@ -267,12 +309,6 @@ the corresponding REST endpoint as an anonymous user:
 
 Quezio makes no model call for MCP requests; the client's own model works with the returned
 text.
-
-The read-only endpoint is a first step. The project's direction is that outside AI agents work
-with the researcher's data directly, not only read it: with the researcher's permission, an agent
-connected to Quezio would create and organize collections, tag passages and propose or review
-annotations, through the same services and access rules as the application itself. As with the
-AI annotation suggestions today, the researcher would keep the final decision over every change.
 
 # AI services and models
 
@@ -448,6 +484,19 @@ backend integration tests against a disposable Weaviate and SQL database, fronte
 (Vitest) and browser tests (Playwright) against a seeded test instance. AI providers are replaced
 by fakes in all of them, so the tests need no network access and make no paid calls. The testing
 contract (`CONTRIBUTING.md`) states which tests a change needs.
+
+# Further development
+
+Further research and development investigates linked named entities and knowledge graphs
+to connect people, places and other entities across historical sources and researcher-created
+data. It also concerns AI assistants that participate in research tasks: running searches,
+applying filters, organizing evidence in collections and proposing or revising annotations,
+with changes shown to the researcher and applied after approval.
+
+The same direction extends to external AI agents connected through MCP. The current endpoint
+provides read-only access to the public corpus; future work concerns access to the researcher's
+collections and annotations under the application's permission rules. These capabilities are
+planned extensions of the implemented research environment.
 
 # References
 
