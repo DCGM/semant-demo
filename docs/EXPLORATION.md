@@ -229,9 +229,9 @@ the corpus is stored composed, and a decomposed query (pasted text) would otherw
 by BM25 (#925, checked on 1.40.1).
 
 Explore marks the query's words in Passages and in a document's best passage
-(`features/search/queryMatches.ts`). The browser computes the marks with BM25's rule on
-`Chunks.text`, so a mark means "a query word BM25 matched, excluding common Czech function
-words":
+(`features/search/queryMatches.ts`) in bold, without a background colour. The browser
+computes the marks with BM25's rule on `Chunks.text`, so a mark means "a query word BM25
+matched, excluding common Czech function words":
 
 - whole words of the `word` tokenization;
 - lowercased letter by letter as Weaviate's tokenizer does (Go's simple case mapping: a final
@@ -241,9 +241,12 @@ words":
 - not marked: common Czech function words (`CZECH_FUNCTION_WORDS`, #1029), whole query words
   in any case. `Chunks` has only the `en` stopwords, so BM25 searches and matches "co", "se",
   "po"; marking them would flood a natural-language query's results with noise. The list is
-  Apache Lucene's Czech stop list (Apache License 2.0) without its content words ("strana",
-  "první", "nový", ...). Only marks change; retrieval and ranking do not, so marks stay a
-  subset of BM25's matches.
+  based on Apache Lucene's Czech stop list (Apache License 2.0), without its content words
+  ("strana", "první", "nový", ...) and completed by word class (all forms of the pronouns, of
+  "být", the prepositions, conjunctions, particles and a few abbreviations such as "r." for
+  "roku"), as Lucene's misses frequent forms ("že", "jsi", "této") and older ones ("jest",
+  "jenž"). Only marks change; retrieval and ranking do not, so marks stay a subset of BM25's
+  matches.
 
 The browser shows display text, in which a hyphenated line break is joined ("Mas-\naryk"
 shows "Masaryk") while the store holds two words. Each hit therefore reports the joins
@@ -252,8 +255,10 @@ query that found the shown results, not the draft (`searchTerms`, the one place 
 lexical search expands its terms, #880). A passage with none of the words (found by meaning, or
 by its title or classifications) says so; a passage BM25 matched only through function words,
 and every result of a query of function words alone, shows neither marks nor that note
-(`searchTerms` keeps the searched and the marked terms apart). `tests/integration/test_search_highlighting.py`
-checks that the store agrees with the rule.
+(`searchTerms` keeps the searched and the marked terms apart). Almost every Czech passage holds
+some function word ("v", "se", "na"), so for a natural-language query most passages found by
+meaning show neither marks nor the note: the note says only that no searched word occurs.
+`tests/integration/test_search_highlighting.py` checks that the store agrees with the rule.
 
 ## Visualizations and counts
 

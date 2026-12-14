@@ -105,8 +105,15 @@ describe('Czech function words in a search query (#1029)', () => {
 
   it('recognises them in any case, and only as whole words', () => {
     expect(searchTerms('Co CO cO Se SE')?.marked).toEqual([])
-    expect(searchTerms('Coufal sebe jejichž')?.marked).toEqual(['coufal', 'sebe', 'jejichž'])
+    expect(searchTerms('Coufal Sebestián Tomáš')?.marked).toEqual(['coufal', 'sebestián', 'tomáš'])
     expect(marked('CO SE Coufal', 'co se Coufal, Cosel')).toEqual(['Coufal'])
+  })
+
+  it('covers frequent and older forms missing from the Lucene list', () => {
+    const query = 'Kdy byly postaveny kostely v této obci'
+    expect(searchTerms(query)?.marked).toEqual(['postaveny', 'kostely', 'obci'])
+    expect(marked(query, 'Kdy byly v této obci postaveny kostely?')).toEqual(['obci', 'postaveny', 'kostely'])
+    expect(searchTerms('že ne jsi mu jest jenž týž r')?.marked).toEqual([])
   })
 
   it('marks nothing for a query of function words alone', () => {
@@ -123,7 +130,9 @@ describe('Czech function words in a search query (#1029)', () => {
   })
 
   it('holds no content words that occur as names or are searched for', () => {
-    for (const word of ['dnes', 'nový', 'nové', 'první', 'strana', 'zprávy', 'zpět', 'pravé', 'téma', 'jan', 'hus', 'den']) {
+    const words = ['dnes', 'nový', 'nové', 'první', 'strana', 'zprávy', 'zpět', 'pravé', 'téma', 'jan', 'hus', 'den',
+      'tito', 'ano', 'díky', 'ob', 'teto', 'mít', 'tři']
+    for (const word of words) {
       expect(CZECH_FUNCTION_WORDS.has(word)).toBe(false)
     }
   })

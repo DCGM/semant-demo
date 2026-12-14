@@ -49,27 +49,76 @@ export function bm25Lower (word: string): string {
  * which BM25 searches but results do not mark (#1029). Applied after `bm25Lower`, to whole
  * query words: "Co" and "CO" are left unmarked, "Coufal" is marked.
  *
- * Source: Apache Lucene's Czech analyzer stop list,
+ * Based on Apache Lucene's Czech analyzer stop list,
  * `lucene/analysis/common/src/resources/org/apache/lucene/analysis/cz/stopwords.txt`
- * (Apache License 2.0), in its order. Left out, as content words that occur as names or are
- * searched for: "dnes", "nový", "nové", "první", "strana", "zprávy", "zpět", "pravé", "téma",
- * and the web-site words "článku", "články", "napište", "tipy", "cz", "re", "neg", "pta".
+ * (Apache License 2.0), completed by word class: Lucene's list misses frequent forms ("že",
+ * "ne", "jsi", "mu", "této") and the older ones of the chronicles ("jest", "jenž", "týž"), so
+ * each class below holds all its forms. Left out of Lucene's list: content words that occur as
+ * names or are searched for ("dnes", "nový", "nové", "první", "strana", "zprávy", "zpět",
+ * "pravé", "téma"), the web-site words ("článku", "články", "napište", "tipy", "cz", "re",
+ * "neg", "pta"), the verbs "mít", "máte", "může" and "teto" ("aunt", Lucene's "této" without
+ * its accent). Not added, though function words, as they are also names or content words:
+ * "tito", "ano", "díky", "ob" (the river). Numerals are not function words here ("tři králové").
  * Czech only: other languages' lists collide with Czech words (German "den").
  */
 export const CZECH_FUNCTION_WORDS: ReadonlySet<string> = new Set([
-  'a', 's', 'k', 'o', 'i', 'u', 'v', 'z', 'tímto', 'budeš', 'budem', 'byli', 'jseš', 'můj', 'svým',
-  'ta', 'tomto', 'tohle', 'tuto', 'tyto', 'jej', 'zda', 'proč', 'máte', 'tato', 'kam', 'tohoto',
-  'kdo', 'kteří', 'mi', 'nám', 'tom', 'tomuto', 'mít', 'nic', 'proto', 'kterou', 'byla', 'toho',
-  'protože', 'asi', 'ho', 'naši', 'což', 'tím', 'takže', 'svých', 'její', 'svými', 'jste', 'aj',
-  'tu', 'tedy', 'teto', 'bylo', 'kde', 'ke', 'ji', 'nad', 'nejsou', 'či', 'pod', 'mezi', 'přes',
-  'ty', 'pak', 'vám', 'ani', 'když', 'však', 'jsem', 'tento', 'aby', 'jsme', 'před', 'jejich',
-  'byl', 'ještě', 'až', 'bez', 'také', 'pouze', 'vaše', 'která', 'nás', 'pokud', 'může', 'jeho',
-  'své', 'jiné', 'není', 'vás', 'jen', 'podle', 'zde', 'už', 'být', 'více', 'bude', 'již', 'než',
-  'který', 'by', 'které', 'co', 'nebo', 'ten', 'tak', 'má', 'při', 'od', 'po', 'jsou', 'jak',
-  'další', 'ale', 'si', 'se', 've', 'to', 'jako', 'za', 'ze', 'do', 'pro', 'je', 'na', 'atd',
-  'atp', 'jakmile', 'přičemž', 'já', 'on', 'ona', 'ono', 'oni', 'ony', 'my', 'vy', 'jí', 'mě',
-  'mne', 'jemu', 'tomu', 'těm', 'těmu', 'němu', 'němuž', 'jehož', 'jíž', 'jelikož', 'jež', 'jakož',
-  'načež'
+  // personal and reflexive pronouns
+  'já', 'mě', 'mne', 'mi', 'mně', 'mnou', 'ty', 'tebe', 'tě', 'tobě', 'ti', 'tebou', 'on', 'jeho',
+  'jej', 'ho', 'něho', 'něj', 'jemu', 'mu', 'němu', 'něm', 'jím', 'ním', 'ona', 'jí', 'ní', 'ji',
+  'ni', 'ono', 'my', 'nás', 'nám', 'námi', 'vy', 'vás', 'vám', 'vámi', 'oni', 'ony', 'jich', 'nich',
+  'jim', 'nim', 'je', 'ně', 'jimi', 'nimi', 'sebe', 'se', 'sobě', 'si', 'sebou',
+  // possessive pronouns
+  'můj', 'má', 'mé', 'moje', 'mého', 'mému', 'mém', 'mým', 'mou', 'mojí', 'mí', 'moji', 'mých',
+  'mými', 'tvůj', 'tvá', 'tvé', 'tvoje', 'tvého', 'tvému', 'tvém', 'tvým', 'tvou', 'tvojí', 'tví',
+  'tvoji', 'tvých', 'tvými', 'svůj', 'svá', 'své', 'svoje', 'svého', 'svému', 'svém', 'svým',
+  'svou', 'svojí', 'sví', 'svoji', 'svých', 'svými', 'náš', 'naše', 'našeho', 'našemu', 'našem',
+  'naším', 'naši', 'naší', 'našich', 'našim', 'našimi', 'váš', 'vaše', 'vašeho', 'vašemu', 'vašem',
+  'vaším', 'vaši', 'vaší', 'vašich', 'vašim', 'vašimi', 'její', 'jejího', 'jejímu', 'jejím',
+  'jejích', 'jejími', 'jejich',
+  // demonstrative pronouns ("tito" left out: Josip Broz Tito)
+  'ten', 'ta', 'to', 'toho', 'tomu', 'tom', 'tím', 'té', 'tu', 'tou', 'těch', 'těm', 'těmi', 'těmu',
+  'tento', 'tato', 'toto', 'tohoto', 'tomuto', 'tomto', 'tímto', 'této', 'tuto', 'touto', 'tyto',
+  'těchto', 'těmto', 'těmito', 'tenhle', 'tahle', 'tohle', 'tohohle', 'tomhle', 'tuhle', 'tyhle',
+  'těchhle', 'týž', 'táž', 'též', 'téhož', 'témuž', 'témž', 'tutéž', 'tentýž', 'tatáž', 'totéž',
+  'onen', 'oné', 'onoho', 'onomu', 'onom', 'oním', 'onu', 'onou', 'oněch', 'oněm', 'oněmi',
+  'takový', 'taková', 'takové', 'takového', 'takovému', 'takovém', 'takovým', 'takovou', 'takoví',
+  'takových',
+  // interrogative and relative pronouns
+  'kdo', 'koho', 'komu', 'kom', 'kým', 'co', 'čeho', 'čemu', 'čem', 'čím', 'čí', 'který', 'která',
+  'které', 'kterého', 'kterému', 'kterém', 'kterým', 'kterou', 'kteří', 'kterých', 'kterými',
+  'jenž', 'jež', 'jehož', 'jemuž', 'němuž', 'němž', 'jímž', 'jíž', 'již', 'jejž', 'jichž', 'nichž',
+  'jimž', 'nimž', 'jimiž', 'nimiž', 'jejíž', 'jejichž', 'což', 'jaký', 'jaká', 'jaké', 'jakého',
+  'jakému', 'jakém', 'jakým', 'jakou', 'jací', 'jakých', 'jakými',
+  // indefinite and negative pronouns
+  'něco', 'někdo', 'nic', 'nikdo', 'nějaký', 'nějaká', 'nějaké', 'nějakého', 'nějakým', 'nějakou',
+  'žádný', 'žádná', 'žádné', 'žádného', 'žádnou', 'nikoho', 'ničeho', 'ničím', 'něčeho', 'něčem',
+  'někoho', 'někomu', 'všechen', 'všechna', 'všechno', 'vše', 'všeho', 'všemu', 'všem', 'vším',
+  'všichni', 'všechny', 'všech', 'všemi', 'sám', 'sama', 'samo', 'sami', 'samy',
+  // forms of "být"
+  'být', 'jsem', 'jsi', 'jseš', 'jest', 'jsme', 'jste', 'jsou', 'byl', 'byla', 'bylo', 'byli',
+  'byly', 'budu', 'budeš', 'bude', 'budem', 'budeme', 'budete', 'budou', 'bych', 'bys', 'by',
+  'bychom', 'byste', 'abych', 'abys', 'aby', 'abychom', 'abyste', 'kdybych', 'kdybys', 'kdyby',
+  'kdybychom', 'kdybyste', 'není', 'nejsem', 'nejsi', 'nejsme', 'nejste', 'nejsou', 'nebyl',
+  'nebyla', 'nebylo', 'nebyli', 'nebyly', 'nebude', 'nebudou', 'buď', 'buďte', 'ses', 'sis',
+  // prepositions ("díky" left out: also "thanks")
+  'bez', 'beze', 'do', 'k', 'ke', 'ku', 'mezi', 'na', 'nad', 'nade', 'o', 'od', 'ode', 'po',
+  'pod', 'pode', 'pro', 'před', 'přede', 'přes', 'přese', 'při', 's', 'skrz', 'skrze', 'u', 'v',
+  've', 'z', 'ze', 'za', 'kromě', 'krom', 'mimo', 'naproti', 'proti', 'podle', 'podél', 'okolo',
+  'kolem', 'vedle', 'během', 'kvůli', 'vůči', 'dle', 'vyjma', 'včetně', 'ohledně',
+  // conjunctions
+  'a', 'i', 'ani', 'nebo', 'anebo', 'neb', 'či', 'ale', 'avšak', 'však', 'nýbrž', 'leč', 'ač',
+  'ačkoli', 'ačkoliv', 'třebaže', 'přestože', 'že', 'když', 'jestli', 'jestliže', 'li', 'pokud',
+  'zda', 'protože', 'poněvadž', 'neboť', 'tudíž', 'proto', 'tedy', 'totiž', 'jak', 'jako', 'jakoby',
+  'než', 'nežli', 'až', 'zatímco', 'jelikož', 'takže', 'tak', 'sice', 'ať', 'aniž', 'jakmile',
+  'přičemž', 'načež', 'jakož',
+  // particles and pronominal adverbs ("ano" left out: also a party's name)
+  'ne', 'už', 'ještě', 'také', 'taky', 'jen', 'jenom', 'pouze', 'snad', 'prý', 'asi', 'vždyť',
+  'přece', 'tam', 'zde', 'tady', 'teď', 'nyní', 'kde', 'kam', 'kdy', 'odkud', 'kudy', 'proč', 'pak',
+  'potom', 'tehdy', 'jinak', 'velmi',
+  // other common words of Lucene's list
+  'další', 'jiné', 'více',
+  // abbreviations ("r." for "roku", "č." for "číslo")
+  'atd', 'atp', 'aj', 'tj', 'tzv', 'např', 'resp', 'r', 'č'
 ])
 
 /**
