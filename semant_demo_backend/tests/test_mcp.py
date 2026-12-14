@@ -7,6 +7,7 @@ transport's Origin/Host checks, and that no LLM provider is contacted. Parity wi
 a real store: ``tests/integration/test_mcp.py``.
 """
 import asyncio
+import json
 import re
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -197,6 +198,7 @@ async def test_collection_tag_and_annotation_scope_is_refused(call, monkeypatch,
     ({"query": "x", "limit": 26}, "limit"),
     ({"query": "x", "limit": 0}, "limit"),
     ({"query": "x", "alpha": 1.5}, "alpha"),
+    ({"query": "x", "alpha": -0.1}, "alpha"),
     ({"query": ""}, "query"),
     ({"query": "x" * 1001}, "query"),
     ({"query": "x", "mode": "sql"}, "mode"),
@@ -636,6 +638,28 @@ def test_semant_links_need_an_http_origin(tmp_path):
 #############################
 # Hybrid weighting (#892)   #
 #############################
+
+@pytest.mark.parametrize("tool", ["search_passages", "search_documents", "search_document_passages"])
+async def test_alpha_is_optional_and_its_default_is_the_servers(app, tool):
+    async with mcp_session(app) as session:
+        tools = {t.name: t for t in (await session.list_tools()).tools}
+    schema = tools[tool].inputSchema
+    alpha = schema["properties"]["alpha"]
+
+    assert "alpha" not in schema.get("required", []) and alpha.get("default") is None
+    assert "configured default" in json.dumps(alpha)
+
+
+@pytest.mark.parametrize("tool, arguments", [("search_documents", {}),
+                                             ("search_document_passages", {"document_id": str(DOC_ID)})])
+@pytest.mark.parametrize("alpha", [-0.1, 1.5])
+async def test_alpha_outside_0_to_1_is_refused(call, monkeypatch, tool, arguments, alpha):
+    calls = record(monkeypatch, search_service, tool, RuntimeError("must not be called"))
+
+    result = await call(tool, {"query": "x", "alpha": alpha, **arguments})
+
+    assert result.isError and calls == [] and "alpha" in error_text(result)
+
 
 def record_with_options(monkeypatch, name, answer):
     """As ``record``, keeping the keyword arguments: (args, kwargs) of each call."""

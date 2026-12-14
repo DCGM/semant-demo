@@ -121,6 +121,11 @@ def test_search_hybrid_alpha_is_read_or_defaults(environ, expected):
     assert Config(environ=environ).SEARCH_HYBRID_ALPHA == expected
 
 
+def test_the_hybrid_alpha_default_is_the_benchmark_choice():
+    # 0.75 from the search relevance benchmark (#883, #892); a change needs new evidence.
+    assert DEFAULT_SEARCH_HYBRID_ALPHA == 0.75
+
+
 @pytest.mark.parametrize("value", ["many", "0,5", "nan", "inf", "-inf", "-0.1", "1.01"])
 def test_an_invalid_search_hybrid_alpha_stops_the_configuration(value):
     # A mistyped weight must not silently change every ranking (#892).

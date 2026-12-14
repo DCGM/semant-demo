@@ -13,8 +13,7 @@ from httpx import ASGITransport, AsyncClient
 
 from semant_demo.config import MAX_PASSAGES_LIMIT, MAX_QUERY_RESULTS
 from semant_demo.features.documents.criteria import NumberRange
-from semant_demo.features.search.schemas import (
-    DocumentSearchRequest, PassageSearchRequest, SearchRequest, SearchResponse, SearchResultChunk)
+from semant_demo.features.search.schemas import SearchRequest, SearchResponse, SearchResultChunk
 from semant_demo.features.summarization.schemas import QuestionRequest
 from semant_demo.main import create_app
 from semant_demo.features.search.service import SearchBackends
@@ -750,9 +749,11 @@ async def test_document_chunks_rank_with_the_configured_or_the_requested_alpha(t
     assert query.alpha == ranked_with
 
 
+@pytest.mark.parametrize("alpha", [-0.1, 1.5])
 @pytest.mark.parametrize("search", [_passages, _documents])
-async def test_an_alpha_outside_0_to_1_is_refused(tmp_path, search):
-    response = await search(tmp_path, {"criteria": {"text_query": "Marie"}, "type": "text", "hybrid_search_alpha": 1.5})
+async def test_an_alpha_outside_0_to_1_is_refused(tmp_path, search, alpha):
+    response = await search(tmp_path, {"criteria": {"text_query": "Marie"}, "type": "text",
+                                       "hybrid_search_alpha": alpha})
 
     assert response.status_code == 422, response.text
 
@@ -766,9 +767,10 @@ async def test_legacy_search_keeps_its_own_alpha(tmp_path):
     assert query.alpha == 0.5
 
 
-def test_the_alpha_default_is_not_published_in_the_schema():
+def test_the_alpha_default_is_not_published_in_the_schema(tmp_path):
     # The configured value is the server's; the static schema only says that it may be omitted.
-    for model in (PassageSearchRequest, DocumentSearchRequest):
-        alpha = model.model_json_schema()["properties"]["hybrid_search_alpha"]
-        assert alpha["default"] is None
+    schemas = create_app(make_test_config(tmp_path), weaviate_connector=offline_weaviate).openapi()["components"]["schemas"]
+    for model in ("PassageSearchRequest", "DocumentSearchRequest"):
+        alpha = schemas[model]["properties"]["hybrid_search_alpha"]
+        assert alpha.get("default") is None and "hybrid_search_alpha" not in schemas[model].get("required", [])
         assert "configured default" in alpha["description"]

@@ -24,19 +24,19 @@ def _list(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-def _unit_float(env: Mapping[str, str], name: str, default: float) -> float:
-    """The finite number from 0 to 1 in ``env[name]``; unset or blank: ``default``. Anything else
-    stops the configuration, so a mistyped value cannot silently change rankings."""
-    raw = env.get(name, "").strip()
+def _unit_float(value: str, name: str, default: float) -> float:
+    """The finite number from 0 to 1 in ``value`` (of the setting ``name``); blank: ``default``.
+    Anything else stops the configuration, so a mistyped value cannot silently change rankings."""
+    raw = value.strip()
     if not raw:
         return default
     try:
-        value = float(raw)
+        number = float(raw)
     except ValueError:
-        value = math.nan
-    if not 0 <= value <= 1:  # also false for nan
+        number = math.nan
+    if not 0 <= number <= 1:  # also false for nan
         raise ValueError(f"{name} must be a number from 0 to 1, not {raw!r}.")
-    return value
+    return number
 
 class Config:
     """Application settings.
@@ -100,7 +100,8 @@ class Config:
         # Hybrid weighting (#892; 1: vector only, 0: BM25 only) of passage search, the chunk ranking
         # of document search and the MCP search tools when a request gives none. Not used by
         # legacy POST /api/search, RAG, the chats or annotation search, which keep their own.
-        self.SEARCH_HYBRID_ALPHA = _unit_float(env, "SEARCH_HYBRID_ALPHA", DEFAULT_SEARCH_HYBRID_ALPHA)
+        self.SEARCH_HYBRID_ALPHA = _unit_float(env.get("SEARCH_HYBRID_ALPHA", ""), "SEARCH_HYBRID_ALPHA",
+                                               DEFAULT_SEARCH_HYBRID_ALPHA)
 
         # Document chat (#843, features/chat/document_evidence.py): a document with at most this
         # many chunks in the collection is sent whole (when it fits); otherwise passages chosen
