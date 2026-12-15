@@ -6,7 +6,8 @@ import { annotationFilters, defaultFilters, normalizeDocumentFilters, withMode, 
 export function liveQueryOf (f: ConcordanceFilters, shownAttributeIds: string[]): LiveQuery {
   const attributeSort = f.sort === AnnotationSort.attribute && f.sortAttribute
   return {
-    filters: annotationFilters(f),
+    // A fixed set of annotations (#821) is no live filter: never saved (the server refuses it, #825).
+    filters: { ...annotationFilters(f), annotationIds: undefined },
     sort: attributeSort || f.sort !== AnnotationSort.attribute ? f.sort : AnnotationSort.document,
     sortAttribute: attributeSort ? f.sortAttribute : null,
     descending: f.descending,

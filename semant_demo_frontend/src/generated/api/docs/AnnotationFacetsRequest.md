@@ -17,6 +17,7 @@ Name | Type
 `attributeValues` | Array&lt;string&gt;
 `attributeUnassigned` | Array&lt;string&gt;
 `near` | [NearFilter](NearFilter.md)
+`annotationIds` | Array&lt;string&gt;
 `facets` | Array&lt;string&gt;
 `ranking` | [AnnotationRanking](AnnotationRanking.md)
 `selfExclusion` | boolean
@@ -38,6 +39,7 @@ const example = {
   "attributeValues": null,
   "attributeUnassigned": null,
   "near": null,
+  "annotationIds": null,
   "facets": null,
   "ranking": null,
   "selfExclusion": null,
