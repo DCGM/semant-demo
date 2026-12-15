@@ -30,6 +30,10 @@ admission and execution contract (below).
 - **One gateway.** Every backend-owned LLM call goes through `LlmGateway`
   (`adapters/llm/gateway.py`, built at startup). The exceptions are Topicer, which runs its own
   models and reports their usage, and speech, which is an audio endpoint, not a chat call.
+  At shutdown `LlmGateway.close()` closes the provider clients it owns (Google models, the test
+  transport's client); OpenAI-compatible models share LangChain's process-wide client, and
+  `ChatOllama` has no public way to close its own, so an Ollama run may warn at exit
+  ([#586](https://github.com/DCGM/semant-demo/issues/586)).
 - **The server defines what may run.** Clients never choose an LLM model or tier for a gateway
   feature: a feature has permitted tiers and a default in the tier catalog, and a RAG
   configuration chooses a permitted tier server-side (a configuration naming a model, or a tier

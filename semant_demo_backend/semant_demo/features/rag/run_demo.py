@@ -20,8 +20,10 @@ from semant_demo.features.rag.registry import rag_load_single_config
 from semant_demo.features.rag.schemas import RagRequest, RagSearch
 
 
+# ChatOllama gives no public way to close its HTTP client (upstream langchain-ai/langchain#32998),
+# so a demo on an Ollama tier warns at exit; the gateway closes the clients it owns (#586).
 warnings.filterwarnings("ignore", category=ResourceWarning, message="unclosed.*<socket.socket.*>")
-warnings.filterwarnings("ignore",category=ResourceWarning, message="unclosed transport.*")
+warnings.filterwarnings("ignore", category=ResourceWarning, message="unclosed transport.*")
 
 async def main():
     client = await connect_weaviate(config)
@@ -35,6 +37,7 @@ async def main():
     # question/query
     question = "Vyskytly se v Praze neštovice po roce 1800?"
     print(f"Question: {question}\n")
+    llm = None
     try:
         #path to configuration
         path = os.path.join(SCRIPT_PATH, "configs", "rag", "configs", "01_ollama_default_config .yaml")
@@ -67,6 +70,8 @@ async def main():
     except Exception as e:
         print(f"RAG error: while generating response: {e}")
     finally:
+        if llm is not None:
+            await llm.close()
         await client.close()
 
 if __name__ == "__main__":
