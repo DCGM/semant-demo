@@ -1,9 +1,11 @@
-"""Saved research selections of user collections (#824, parent #335).
+"""Saved research selections of user collections: live filters (#824) and fixed selections
+(#825), parent #335.
 
 One row per saved selection; every method takes the collection it reads or writes, so an id of
 another collection is "not found". Names are unique per collection, ignoring case and surrounding
-spaces. The query is stored as JSON and validated again on every read: a row written for an
-older query model is returned as unreadable instead of failing the whole list.
+spaces. The JSON column ``query`` holds what the selection keeps: a live filter's ``LiveQuery``, a
+fixed selection's ``FixedMembers`` (so #825 needed no new column). It is validated again on every
+read: a row written for an older model is returned as unreadable instead of failing the whole list.
 """
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -15,7 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from semant_demo.adapters.sql.base import Base
 from semant_demo.core.errors import InvalidRequestError
-from semant_demo.features.saved_selections.schemas import LiveQuery, SavedSelectionKind
+from semant_demo.features.saved_selections.schemas import FixedMember, FixedMembers, LiveQuery, SavedSelectionKind
 
 NAME_TAKEN = "A saved selection with this name already exists in the collection"
 
@@ -36,21 +38,31 @@ class SavedSelectionRow(Base):
 
 
 class StoredSelection:
-    """A row as the service uses it; ``query`` is None when it no longer validates."""
+    """A row as the service uses it: a live filter has a ``query``, a fixed selection ``members``;
+    both are None when what is stored no longer validates (``unreadable``)."""
 
     def __init__(self, row: SavedSelectionRow):
         self.id = UUID(row.id)
         self.collection_id = UUID(row.collection_id)
         self.kind = SavedSelectionKind(row.kind)
         self.name = row.name
+        self.query: LiveQuery | None = None
+        self.members: list[FixedMember] | None = None
         try:
-            self.query: LiveQuery | None = LiveQuery.model_validate(row.query)
+            if self.kind == SavedSelectionKind.live:
+                self.query = LiveQuery.model_validate(row.query)
+            else:
+                self.members = FixedMembers.model_validate(row.query).members
         except ValidationError:
-            self.query = None
+            pass
         self.created_by = UUID(row.created_by)
         self.created_at = _utc(row.created_at)
         self.updated_by = UUID(row.updated_by)
         self.updated_at = _utc(row.updated_at)
+
+    @property
+    def unreadable(self) -> bool:
+        return self.query is None and self.members is None
 
 
 def _key(name: str) -> str:
@@ -87,12 +99,14 @@ class SavedSelectionRepository:
             return (await session.execute(select(func.count()).select_from(SavedSelectionRow).where(
                 SavedSelectionRow.collection_id == str(collection_id)))).scalar_one()
 
-    async def create(self, collection_id: UUID, kind: SavedSelectionKind, name: str, query: LiveQuery,
+    async def create(self, collection_id: UUID, name: str, content: LiveQuery | FixedMembers,
                      actor_id: UUID) -> StoredSelection:
-        """Raises ``InvalidRequestError`` when the name is taken."""
+        """A live filter (``LiveQuery``) or a fixed selection (``FixedMembers``). Raises
+        ``InvalidRequestError`` when the name is taken."""
         now = _now()
+        kind = SavedSelectionKind.live if isinstance(content, LiveQuery) else SavedSelectionKind.fixed
         row = SavedSelectionRow(id=str(uuid4()), collection_id=str(collection_id), kind=kind.value, name=name,
-                                name_key=_key(name), query=query.model_dump(mode="json"), created_by=str(actor_id),
+                                name_key=_key(name), query=content.model_dump(mode="json"), created_by=str(actor_id),
                                 created_at=now, updated_by=str(actor_id), updated_at=now)
         async with self.session_maker() as session:
             session.add(row)
@@ -101,7 +115,8 @@ class SavedSelectionRepository:
 
     async def update(self, collection_id: UUID, selection_id: UUID, actor_id: UUID, *, name: str | None = None,
                      query: LiveQuery | None = None) -> StoredSelection | None:
-        """Renames and/or replaces the query; None when there is no such selection."""
+        """Renames and/or replaces the query (of a live filter: the service checks); None when there
+        is no such selection."""
         async with self.session_maker() as session:
             row = await self._load(session, collection_id, selection_id)
             if row is None:

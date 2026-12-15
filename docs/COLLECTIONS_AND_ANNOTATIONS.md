@@ -328,7 +328,29 @@ opening evaluates it again. Owner and shared users list, open and create them; t
 the owner rename, replace and delete (403 otherwise). Every request checks the collection first,
 so revoked sharing denies them at once. A stored query that no longer validates is listed as
 unreadable instead of failing the list; references to deleted tags, attributes or documents
-simply match nothing, and the workspace warns. Fixed selections are #825.
+simply match nothing, and the workspace warns.
+
+### Fixed selections (#825)
+
+A fixed selection saves the workspace selection as annotation **identities**: each id with the
+`editVersion` and `attributeVersion` it had when it was **selected** (at most 5,000), in the same
+`saved_selection` table (`kind` `fixed`, members as JSON in `query`). It is not a snapshot of
+annotation fields: only an export (#826) keeps values. Its members are never replaced; rename,
+delete, access and names are those of saved filters.
+
+- `GET .../saved-selections/{id}/annotations` pages through its members that still exist, as they
+  are now (every status, the concordance's sorts), never another annotation.
+- `GET .../saved-selections/{id}/members` reports each member `unchanged`, `changed` (another
+  edit or attribute version than when it was selected: edited, reviewed, retagged, reassigned,
+  also by someone else before the selection was saved) or `deleted`. There is no per-annotation
+  access state: losing access to the collection denies the whole selection.
+- In the workspace, *Save N selected annotations as fixed…* saves without changing the view.
+  Opening one switches to the list, resets the filters and lists only its members; the order
+  can change, a filter change (or Find similar) leaves it. While it is open, collection-wide
+  statistics (view and sidebar) and saving a live filter are not offered. The header shows a
+  *Fixed* label, *M of N annotations · K changed since selected* and the deleted ones by id;
+  changed rows are marked *Changed*. Member states are read again after every review, boundary
+  edit or assignment made in the workspace, and *Select all* takes their current versions.
 
 ## Collection attributes
 
@@ -407,6 +429,29 @@ text from the document (also outside the collection), from the `span_chat` tier.
 that cannot be read is left out. It streams its own NDJSON format, stores nothing, and uses the
 last `SPAN_CHAT_HISTORY_LIMIT` messages the client sends. How it relates to the contextual chats:
 [CHAT.md](CHAT.md#the-chats).
+
+**Annotation-set discussion** (#978, `set_chat.py`, `POST /api/ai/discuss_annotations`, the
+`annotation_chat` tier) answers about a fixed set of the collection's annotations: the checked
+ones or every match of the query (a ranked query: its top k), resolved by the client when the
+conversation starts (at most 5,000 ids) and sent unchanged with every question. Before the stream
+the server checks collection read access and reads each id from the collection's tenant; only
+annotations whose chunk is still linked to the collection and whose text is current are used, the
+others are reported as `missing` / `unavailable` and never replaced (none readable: 404). An
+annotation edited since the set was fixed is read as it is now. The whole set is used if it fits
+the budget, otherwise a seeded sample spread over documents (a ranked set: its most relevant
+first); each annotation's text is clipped to `ANNOTATION_CHAT_TEXT_CHARS`, and a block that still
+does not fit is skipped (a ranked set stops there, so a less relevant one never takes its place).
+The set's description, tags and frame count towards `ANNOTATION_CHAT_INPUT_CHARS`. The server labels the annotations `A1…An`; their text is fenced as quoted
+data. Events, citations and limits: [CHAT.md](CHAT.md#events-and-citations).
+
+In the workspace the *AI Chat* panel switches between *Open annotation*, *Selected (N)* and *All
+filtered (N)* (*Top N* for a ranked query; more than 5,000 matches cannot be asked about and
+the panel says so before a question); it follows the workspace until the user picks a scope.
+One conversation per set scope is kept in memory while the page is open
+(`useAnnotationSetChat.ts`); a later change of the selection or filters offers a new
+conversation. In a set scope opening a row shows *Annotation*; a citation opens the cited
+annotation there (read by id when not on this page) without changing the selection, filters, page
+or scope.
 
 ## Frontend state
 

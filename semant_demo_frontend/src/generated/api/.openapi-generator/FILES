@@ -5,6 +5,7 @@ apis/index.ts
 docs/AdjacentChunks.md
 docs/AiSuggestionRunInfo.md
 docs/AnnotatedDocument.md
+docs/AnnotationChatScope.md
 docs/AnnotationCounts.md
 docs/AnnotationCrosstab.md
 docs/AnnotationCrosstabRequest.md
@@ -68,6 +69,7 @@ docs/DeleteAutoSpansResponse.md
 docs/DeleteSpansForTagsRequest.md
 docs/DeleteSpansForTagsResponse.md
 docs/Detail.md
+docs/DiscussAnnotationsRequest.md
 docs/DiscussSpanRequest.md
 docs/DistanceUnit.md
 docs/Document.md
@@ -106,6 +108,9 @@ docs/FacetValue.md
 docs/FeedbackRequest.md
 docs/FeedbackSource.md
 docs/FilterType.md
+docs/FixedMember.md
+docs/FixedMemberStatus.md
+docs/FixedSelectionMembers.md
 docs/HTTPValidationError.md
 docs/LayoutStart.md
 docs/LibraryYearDistribution.md
@@ -114,6 +119,7 @@ docs/LiveQuery.md
 docs/LocationInner.md
 docs/MaxValue.md
 docs/MaxValue1.md
+docs/MemberState.md
 docs/MentionDocument.md
 docs/MentionItem.md
 docs/MentionPage.md
@@ -228,6 +234,7 @@ index.ts
 models/AdjacentChunks.ts
 models/AiSuggestionRunInfo.ts
 models/AnnotatedDocument.ts
+models/AnnotationChatScope.ts
 models/AnnotationCounts.ts
 models/AnnotationCrosstab.ts
 models/AnnotationCrosstabRequest.ts
@@ -289,6 +296,7 @@ models/DeleteAutoSpansResponse.ts
 models/DeleteSpansForTagsRequest.ts
 models/DeleteSpansForTagsResponse.ts
 models/Detail.ts
+models/DiscussAnnotationsRequest.ts
 models/DiscussSpanRequest.ts
 models/DistanceUnit.ts
 models/Document.ts
@@ -327,6 +335,9 @@ models/FacetValue.ts
 models/FeedbackRequest.ts
 models/FeedbackSource.ts
 models/FilterType.ts
+models/FixedMember.ts
+models/FixedMemberStatus.ts
+models/FixedSelectionMembers.ts
 models/HTTPValidationError.ts
 models/LayoutStart.ts
 models/LibraryYearDistribution.ts
@@ -335,6 +346,7 @@ models/LiveQuery.ts
 models/LocationInner.ts
 models/MaxValue.ts
 models/MaxValue1.ts
+models/MemberState.ts
 models/MentionDocument.ts
 models/MentionItem.ts
 models/MentionPage.ts

@@ -47,6 +47,22 @@ describe('rightSidebarStore', () => {
     expect(sidebar.activePanelId).toBe('second')
   })
 
+  it('does not default to a notDefault panel while another one can be shown', async () => {
+    const sidebar = useRightSidebarStore()
+    const chat = reactive({ ...panel('chat', 0), notDefault: true })
+    sidebar.register(chat)
+    expect(sidebar.activePanelId).toBe('chat') // the only one
+    const stats = reactive({ ...panel('stats', 1), disabled: false })
+    sidebar.register(stats)
+    expect(sidebar.activePanelId).toBe('stats')
+    sidebar.select('chat')
+    expect(sidebar.activePanelId).toBe('chat') // chosen, it is shown
+    chat.notDefault = false
+    stats.disabled = true
+    await nextTick()
+    expect(sidebar.activePanelId).toBe('chat')
+  })
+
   it('shows no panel while every registered panel is disabled', async () => {
     const sidebar = useRightSidebarStore()
     const only = reactive({ ...panel('only', 0), disabled: true })
