@@ -237,6 +237,28 @@ async def delete_all_objects(collection) -> None:
         raise RuntimeError(f"Resetting {collection.name} left {remaining} objects.")
 
 
+# Weaviate 1.40.1-1.40.3 can refuse an object of a concurrent batch while its HNSW index holds
+# only tombstones (the reset above deletes every object): "pick entrypoint ... global entrypoint
+# repair: no usable entrypoint" (#1038). By the retry, the rest of the batch is in the index and
+# gives it an entrypoint. Fixed in Weaviate 1.40.4 (weaviate/weaviate#13748); drop the retry
+# once the pinned version includes the fix.
+_TRANSIENT_VECTOR_INDEX_ERROR = "no usable entrypoint"
+_INSERT_ATTEMPTS = 3
+
+
+async def insert_all(collection, objects: list) -> None:
+    """``insert_many`` that retries objects refused with the transient vector-index error
+    above and asserts that every object was inserted. Re-inserting an id replaces it."""
+    pending = objects
+    for _ in range(_INSERT_ATTEMPTS):
+        result = await collection.data.insert_many(pending)
+        if not result.has_errors:
+            return
+        assert all(_TRANSIENT_VECTOR_INDEX_ERROR in e.message for e in result.errors.values()), result.errors
+        pending = [pending[index] for index in sorted(result.errors)]
+    raise AssertionError(f"{len(pending)} objects still refused after {_INSERT_ATTEMPTS} attempts: {result.errors}")
+
+
 async def create_documents_collection(client: WeaviateAsyncClient, names: CollectionNames,
                                      legacy: bool = False) -> None:
     """Create the documents collection of ``create_app_schema``: as declared in production
