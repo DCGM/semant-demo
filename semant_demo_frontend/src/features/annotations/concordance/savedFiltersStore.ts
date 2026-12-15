@@ -3,7 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { SavedSelectionKind, type SavedSelection } from 'src/generated/api'
 import { apiErrorMessage, captureSession, createContextGuard, createScope, useApi } from 'src/shared/api'
 import { useAnnotationSelectionStore } from '../annotationSelectionStore'
-import { defaultFilters, useConcordanceStore } from './concordanceStore'
+import { baseFilters, defaultFilters, useConcordanceStore } from './concordanceStore'
 import { filtersOf, liveQueryOf, sameQuery } from './savedFilters'
 
 const byName = (a: SavedSelection, b: SavedSelection) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
@@ -38,14 +38,24 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
     const item = items.value.find(s => s.id === activeId.value) ?? null
     return item?.kind === SavedSelectionKind.fixed && concordance.fixed !== item.id ? null : item
   })
-  const current = computed(() => liveQueryOf(concordance.filters, concordance.shownAttributeIds))
-  /** The workspace no longer shows the active live filter as saved. */
-  /** Find similar is never saved (its source is one annotation), so it always counts as a change. */
+  /** The user's query: a fixed set of annotations listed on top of it (#821) leaves it as it was. */
+  const current = computed(() => liveQueryOf(baseFilters(concordance.filters), concordance.shownAttributeIds))
+  /** The workspace no longer shows the active live filter as saved. Find similar is never saved (its
+   * source is one annotation), so it always counts as a change. */
   const modified = computed(() => !!active.value?.query &&
     (!!concordance.filters.similarTo || !sameQuery(current.value, active.value.query)))
   /** The current filters can be saved: not while Find similar ranks by a source annotation, nor while
-   * a fixed selection is listed (its filters are not what the list shows, #825). */
-  const savable = computed(() => !concordance.filters.similarTo && !concordance.fixed)
+   * a fixed selection (#825) or a fixed set of annotations (#821) is listed: not what a live filter
+   * evaluates again. */
+  const savable = computed(() => !concordance.filters.similarTo && !concordance.fixed && !concordance.filters.only)
+  /** Why the current filters cannot be saved; null when they can. */
+  const unsavableReason = computed(() => concordance.fixed
+    ? 'Not while a fixed selection is open; close it first'
+    : concordance.filters.similarTo
+      ? 'Find similar ranks by one annotation and cannot be saved; go back to the previous view first'
+      : concordance.filters.only
+        ? 'A fixed set of annotations is not a live filter and cannot be saved; remove the "Only" filter to return to your filters first'
+        : null)
 
   function keep (selection: SavedSelection) {
     items.value = [...items.value.filter(s => s.id !== selection.id), selection].sort(byName)
@@ -187,5 +197,5 @@ export const useSavedFiltersStore = defineStore('savedFilters', () => {
     activeId.value = null
   }
 
-  return { collectionId, items, loading, error, activeId, active, modified, savable, load, saveAs, saveSelection, update, rename, remove, open, discard, close, clear }
+  return { collectionId, items, loading, error, activeId, active, modified, savable, unsavableReason, load, saveAs, saveSelection, update, rename, remove, open, discard, close, clear }
 })
