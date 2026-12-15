@@ -153,6 +153,7 @@ async def claim_store(client: WeaviateAsyncClient, token: str) -> None:
 def _app_collections_in_drop_order(names: CollectionNames) -> list[str]:
     return [
         names.annotation_collection_name,
+        names.entity_import_collection_name,
         names.mention_collection_name,
         names.entity_collection_name,
         names.span_collection_name,

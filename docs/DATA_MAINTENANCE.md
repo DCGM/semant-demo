@@ -697,7 +697,8 @@ python -m semant_demo.maintenance.classification_provenance_schema --apply --con
 ## Entity and mention collections (`entity_schema`, #944)
 
 Creates the corpus-wide `Entity` and `Mention` collections
-([DATABASE.md](DATABASE.md#collections-entity-and-mention-944)) in an existing store and declares the
+([DATABASE.md](DATABASE.md#collections-entity-and-mention-944)) and the import record `EntityImport`
+([#945](#peoplegator-snapshot-import-entity_import-945)) in an existing store and declares the
 [identity lists](DATABASE.md#identity-lists-entityids-995) `Documents.entityIds` and
 `Chunks.entityIds` (#995). Additive only: it creates whichever of them is missing, empty, and
 changes no other collection, property or object, so it needs no backup. Until it has run, the
@@ -709,7 +710,7 @@ python -m semant_demo.maintenance.entity_schema           # read-only check
 python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:PORT
 ```
 
-- Repeatable: applying again creates nothing. An existing `Entity` or `Mention` is refused before
+- Repeatable: applying again creates nothing. An existing `Entity`, `Mention` or `EntityImport` is refused before
   anything is created when it lacks one of the properties, declares one differently (type,
   tokenization, indexes, text analysis), is multi-tenant or has a vectorizer module; so is an
   `entityIds` declared differently. Each needs a separate, reviewed migration.
@@ -718,7 +719,8 @@ python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:
   two and apply again.
 - Exit code 0 when everything exists as expected, 1 when the check finds something missing, 2
   when refused.
-- Rollback: delete the two collections, then restart the application: it keeps them as present
+- A store that has `Entity` and `Mention` from before #945 gets only `EntityImport`.
+- Rollback: delete the three collections, then restart the application: it keeps them as present
   once it has seen them. `entityIds` cannot be removed from a collection. Empty it first if it
   was filled: delete all mentions, run `entity_ids --write`, then delete the collections.
 - New test stores create them with the rest of the schema (`tests/weaviate_store.py`); the legacy
@@ -761,6 +763,120 @@ python -m semant_demo.maintenance.entity_ids --write docs.json --confirm-endpoin
   `chunks_without_document` counts the chunks with a list but no existing document; left alone.
 - Exit code 0 when every list is as derived, 1 when something differs, failed or was reported, 2
   when refused.
+
+## PeopleGator snapshot import (`entity_import`, #945)
+
+Imports the identities and the exactly located person mentions of a versioned PeopleGator snapshot
+into `Entity` and `Mention` ([DATABASE.md](DATABASE.md#collections-entity-and-mention-944)) for
+explicitly listed documents. PeopleGator runs outside semANT; there is no synchronization and no
+local editing: a newer snapshot is imported the same way and replaces what the same source
+imported into the same documents. Development and test stores only for now; corpus-scale and
+production imports are #87.
+
+```bash
+# read-only: plan per document and audit of earlier imports (exit 0: everything importable, nothing stale)
+python -m semant_demo.maintenance.entity_import --check check.json --source peoplegator:tb-local-v3 \
+    --snapshot SNAPSHOT --manifest manifest.json [--document-ids ids.txt]
+# import (needs entity_schema --apply first)
+python -m semant_demo.maintenance.entity_import --write write.json --confirm-endpoint HOST:PORT \
+    --source peoplegator:tb-local-v3 --snapshot SNAPSHOT --manifest manifest.json --document-ids ids.txt
+# audit only: which earlier imports are stale or did not finish
+python -m semant_demo.maintenance.entity_import --check audit.json --source peoplegator:tb-local-v3
+# remove the mentions of documents whose text changed and that no snapshot fits
+python -m semant_demo.maintenance.entity_import --write clear.json --confirm-endpoint HOST:PORT \
+    --source peoplegator:tb-local-v3 --clear-stale --document-ids ids.txt
+```
+
+It reads the page manifests and layout files of the page asset store (`PAGE_ASSETS_DIR`), the
+documents' chunks (text, positions, `layoutStart`; no vectors) and only the PAGE files and the
+manifest of the snapshot; never the run's Pickle checkpoints.
+
+- **Snapshot.** `SNAPSHOT/<documentId>/page_xml/<pageId>.xml`: PeopleGator's PAGE text mentions
+  ([format at 33ccb72](https://github.com/LIBCAS/PeopleGator/blob/33ccb724bc690c700facf6c32b33d418d9bb0f82/docs/OUTPUT_FORMATS.md#page-text-mentions)),
+  read as they are; the run folder is never written. A file's name is its semANT page id.
+- **Manifest.** A small JSON file, written once for the snapshot and kept outside the run folder
+  (the run's own manifest is free-form):
+
+  ```json
+  {"schema": "semant.entity-import-manifest", "version": 1,
+   "source": "peoplegator:tb-local-v3",
+   "identityInstance": "PeopleGatorApp 1f6bcdb (compose.dev.yaml), volume peoplegator-id3_postgres-data",
+   "runId": "semant-run-2026-12-12",
+   "producer": {"commit": "PeopleGator 8fe8b7e", "model": "...", "configuration": "files and digests",
+                "runTime": "2026-12-12/13"},
+   "documents": [{"documentId": "<uuid>", "inputFingerprint": "sha256:..."}]}
+  ```
+
+  `source` is the namespace of the identity ids (it must equal `--source`); `identityInstance` the
+  identity database that minted them. A snapshot whose instance differs from the one recorded for
+  earlier imports of the same `source` is **refused**: the same person would get two identities.
+  Give another instance its own namespace or a fresh store. Nothing in the PAGE files identifies
+  the instance, so the manifest must say it truthfully. `documents` are the documents covered.
+- **Mapping.** One `Entity` per `peoplegator_id`, id uuid5 of `<source>:<peoplegator_id>`: `name`
+  (the identity's, else the occurrence's), `description` (else `short_description`), `birthYear` /
+  `deathYear` (the year of a `YYYY`, `YYYY-MM` or `YYYY-MM-DD` date that exists, else absent),
+  `wikidataId` / `nkcrId` (`other_ids.wikidata_id` / `nlcr_authority_id`), `peoplegatorId`,
+  `source`, `runId`; no aliases (OCR surface forms are noisy and the name variants come from the
+  mentions). When occurrences disagree, the most frequent non-null value wins (one vote per
+  occurrence, ties by the lower value), over **all documents of the snapshot**, so a partial import
+  gives the same values as a full one; the report counts the conflicts. Only the identities the
+  imported mentions link are written; none is ever deleted. One `Mention` per located occurrence,
+  id uuid5 of `<source>:<documentId>:<documentStartChar>:<documentEndChar>`: `entityId` (empty when
+  the occurrence has no `peoplegator_id` or no `page_identity`), `entityType`, the anchor chunk and
+  offsets, text, contexts and positions as for an annotation, `yearIssued` and `documentPublic`
+  (true only for `Documents.public` exactly true) copied from the document, `source`, `runId`.
+  `confidence` is not copied. The page-local `mention_id` only groups the fragments of one
+  occurrence: it is an export ordinal, different in another export.
+- **Exact locations.** A fragment (page, line, code points of the line's text) is placed through
+  the chunks whose `layoutStart` is `exact`, by the walk the frontend does from an anchor, and its
+  text must equal the canonical text there (and the line's text must be semANT's). The fragments of a multipart occurrence become one
+  mention when they follow each other in the text, separated only by a line or region separator,
+  spaces or a hyphenation mark (at a chunk boundary, where chunks are joined without the separator, by
+  spaces or a hyphenation mark alone). Everything else is **skipped, never placed approximately**, with
+  one of these reasons in the report: `page_not_in_manifest`, `line_not_in_layout` (e.g. a line
+  dropped for low OCR confidence), `duplicate_line_id` (the line's id occurs twice on its page), `no_exact_anchor`, `fragment_text_mismatch`, `unsupported_span`,
+  `incomplete_fragments`, `invalid_fragments`, `duplicate_span` (the same span as an earlier
+  occurrence; the first is kept). A line break at a chunk boundary has no separator in the
+  canonical text, so such a mention's text reads e.g. `vonPichler`.
+- **Writing** (per document, in this order): a provisional `EntityImport` record (status
+  `importing`, so the identity instance is known from the start), its identities (only those that
+  differ), its mentions (those that differ; then this source's other mentions of the document are
+  deleted), its identity lists (`entity_ids`), and last the `complete` record: source, identity instance,
+  run and producer, input fingerprint, the **canonical-text fingerprint** (SHA-256 over its chunks
+  in order as chunk id, `startChar`, text), `status` and the counts. A document with no mentions
+  gets a record too, which tells it apart from one never imported. The same snapshot imported again
+  changes nothing; a newer one updates links on the same mention ids, adds and removes mentions and
+  clears stale list entries. Other documents and other sources are untouched.
+- **Document outcomes.** `planned` (check) or `imported`, else not imported: `missing_input` (the
+  snapshot does not cover it: never an empty replacement), `incomplete_input` (a page with a layout
+  has no PAGE file or no layout file, or a PAGE file is unreadable), `missing_document`, `no_pages` (no page manifest),
+  `no_chunk_positions` (run `chunk_positions`), `no_exact_anchors` (it has mentions but no chunk is
+  anchored exactly: never an empty replacement), `blocked` (mentions of **another** source do not
+  fit its current text, so its identity lists cannot be rebuilt; import or clear those first) or
+  `failed` (a read or write failed; the other documents go on). A write is refused when `Chunks`
+  does not declare `layoutStart`.
+- **Audit** (`--check`): the listed documents or, without `--document-ids`, the snapshot's, every
+  recorded one and every one with mentions of this source. It reports `stale` (the text or
+  chunking changed since the recorded import, or the document no longer exists), `cleared`
+  (stale and already cleared; reported only), `incomplete` (see below) and `outdated_copies` (the
+  document's `public` or `yearIssued` changed after the import, so the mentions' copies differ:
+  import it again, which rewrites them; visibility is not synchronized otherwise, #994).
+- **Changed text.** Mentions are only valid for the text they were located in, and the application
+  keeps returning a stale document's mentions until a write. Import a snapshot for it again (each
+  fragment is checked against the new text), or, without a fitting snapshot, `--clear-stale` it:
+  its mentions of this source are deleted, its lists rebuilt (unless the document is gone) and its
+  record marked `stale`.
+- **Interruptions.** Nothing is swapped atomically across documents. A write that stops leaves the
+  documents it finished complete and the current one without a new record; the audit reports it
+  (`incomplete`: a record still `importing`, mentions without a record or of another run, or lists
+  not as derived). Run the same
+  write again: each step is repeated and converges.
+- **Report** (a new file name for each run): endpoint, manifest, counts, per document its mention
+  and identity additions, changes and removals, the skipped mentions with page, `mention_id`,
+  reason and name, and the audit. Exit code 0 when everything was (or would be) imported and the
+  audit found nothing, 1 otherwise, 2 when refused: a missing collection (a write), another
+  `--source` than the manifest's, another identity instance, another `--confirm-endpoint`, a write
+  without `--document-ids` or an existing report file.
 
 ## Stored named vectors on chunks (`chunk_have_vector`, #805)
 
