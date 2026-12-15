@@ -116,6 +116,12 @@ export interface AnnotationFilters {
      * @memberof AnnotationFilters
      */
     near?: NearFilter | null;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof AnnotationFilters
+     */
+    annotationIds?: Array<string> | null;
 }
 
 
@@ -147,6 +153,7 @@ export function AnnotationFiltersFromJSONTyped(json: any, ignoreDiscriminator: b
         'attributeValues': json['attribute_values'] == null ? undefined : json['attribute_values'],
         'attributeUnassigned': json['attribute_unassigned'] == null ? undefined : json['attribute_unassigned'],
         'near': json['near'] == null ? undefined : NearFilterFromJSON(json['near']),
+        'annotationIds': json['annotation_ids'] == null ? undefined : json['annotation_ids'],
     };
 }
 
@@ -171,6 +178,7 @@ export function AnnotationFiltersToJSONTyped(value?: AnnotationFilters | null, i
         'attribute_values': value['attributeValues'],
         'attribute_unassigned': value['attributeUnassigned'],
         'near': NearFilterToJSON(value['near']),
+        'annotation_ids': value['annotationIds'],
     };
 }
 
