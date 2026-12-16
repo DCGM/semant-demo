@@ -1314,13 +1314,45 @@ class CitationCheck(BaseModel):
     """Citations of labels it was not given (counted, never linked)."""
 
 
+class AnnotationSetFactValue(BaseModel):
+    """One line of a computed fact (#979): a value and its annotations, or (``missing``) the annotations
+    without a value (*unknown year*, an attribute's *not assigned*), never merged with a value."""
+    value: str | None = None
+    """As the facet's value (a tag, document or attribute value id, a status, year, ...); None: ``missing``."""
+    label: str
+    count: int
+    missing: bool = False
+
+
+class AnnotationSetFact(BaseModel):
+    """A distribution counted exactly over the whole readable set (#979, ``set_facts.py``) and given to
+    the model: ``facet`` as in #667 (``tag``, ``type``, ``document``, ``year``, ``library``, ``language``,
+    ``attribute:<id>``), ``name`` to show. ``total``: the annotations counted; for an attribute the
+    confirmed annotations whose tag it applies to (#334). ``omitted`` values (``omitted_count``
+    annotations) are not listed."""
+    facet: str
+    name: str
+    total: int
+    values: list[AnnotationSetFactValue]
+    omitted: int = 0
+    omitted_count: int = 0
+    distinct: int | None = None
+    """Document fact: documents with annotations of the set."""
+    attribute: bool = False
+    multi_valued: bool = False
+    """An attribute with several values per annotation: values may add up to more than ``total``."""
+
+
 class AnnotationChatEvent(BaseModel):
     """One NDJSON event of an annotation-set discussion: first ``coverage`` with ``sources``,
-    then ``delta`` text, then ``citations`` and ``done``; ``error`` after the stream started."""
+    then ``delta`` text, then ``citations`` with ``facts`` and ``done``; ``error`` after the stream
+    started."""
     coverage: AnnotationSetCoverage | None = None
     sources: list[AnnotationCitation] | None = None
     delta: str | None = None
     citations: CitationCheck | None = None
+    facts: list[AnnotationSetFact] | None = None
+    """The computed facts the answer was given (#979), counted over the whole readable set."""
     done: bool | None = None
     error: str | None = None
 

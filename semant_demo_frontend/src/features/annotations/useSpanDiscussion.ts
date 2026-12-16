@@ -36,6 +36,31 @@ export interface AnnotationSetCoverage {
   clipped?: number
 }
 
+/** One line of a computed fact (#979): a value, or (`missing`) the annotations without one. */
+export interface AnnotationSetFactValue {
+  value?: string | null
+  label: string
+  count: number
+  missing?: boolean
+}
+
+/** A distribution counted exactly over the whole readable set (#979). Keep it in step with the
+ * backend's `schemas.AnnotationSetFact`. */
+export interface AnnotationSetFact {
+  facet: string
+  name: string
+  /** Annotations counted; for an attribute, the confirmed annotations of tags it applies to. */
+  total: number
+  values: AnnotationSetFactValue[]
+  /** Values not listed, and their annotations together. */
+  omitted?: number
+  omitted_count?: number
+  /** Document fact: documents with annotations of the set. */
+  distinct?: number | null
+  attribute?: boolean
+  multi_valued?: boolean
+}
+
 export interface SpanChatMessage {
   role: SpanChatRole
   content: string
@@ -49,6 +74,8 @@ export interface SpanChatMessage {
   coverage?: AnnotationSetCoverage
   /** An answer about an annotation set: citations of labels it was not given (not linked). */
   dropped?: number
+  /** An answer about an annotation set: the counts it was given, over the whole set (#979). */
+  facts?: AnnotationSetFact[]
 }
 
 export const INTERRUPTED = 'The answer was interrupted.'
@@ -79,6 +106,8 @@ interface ReplyLine {
   coverage?: AnnotationSetCoverage
   sources?: { label: string, annotation_id: string }[]
   citations?: { cited?: string[], dropped?: number }
+  /** Sent with `citations` (#979). */
+  facts?: AnnotationSetFact[]
 }
 
 /** Where a conversation's turns go: the route and the request body of a turn. */
@@ -111,7 +140,8 @@ const copyMessage = (m: SpanChatMessage): SpanChatMessage => ({
   ...(m.interrupted ? { interrupted: true } : {}),
   ...(m.sources ? { sources: { ...m.sources } } : {}),
   ...(m.coverage ? { coverage: { ...m.coverage } } : {}),
-  ...(m.dropped ? { dropped: m.dropped } : {})
+  ...(m.dropped ? { dropped: m.dropped } : {}),
+  ...(m.facts ? { facts: m.facts.map(f => ({ ...f, values: f.values.map(v => ({ ...v })) })) } : {})
 })
 
 export { copyMessage }
@@ -211,6 +241,7 @@ export function useDiscussion<Context> (endpoint: DiscussionEndpoint<Context>): 
           if (line.coverage) reply.coverage = line.coverage
           if (line.sources) reply.sources = Object.fromEntries(line.sources.map(s => [s.label, s.annotation_id]))
           if (line.citations?.dropped) reply.dropped = line.citations.dropped
+          if (line.facts?.length) reply.facts = line.facts
           if (line.delta) reply.content += line.delta
         },
         onInvalid: (line, e) => console.warn('useSpanDiscussion: malformed NDJSON line', line, e)
