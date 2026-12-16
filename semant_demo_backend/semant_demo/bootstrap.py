@@ -346,6 +346,7 @@ class AppResources:
         finally:
             # Settlements of operations whose requests were cancelled write to SQL.
             await self.llm.wait_for_settlements()
+            await self.llm.close()
             if self.speech is not None:
                 await self.speech.speech.aclose()
             await self.engine.dispose()
