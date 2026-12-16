@@ -1,3 +1,4 @@
+import math
 import os
 from pathlib import Path
 from typing import Mapping
@@ -13,8 +14,29 @@ MAX_PASSAGES_LIMIT = MAX_QUERY_RESULTS - 1
 the limit cut the ranking (``search_passages``), so that query stays within MAX_QUERY_RESULTS."""
 
 
+DEFAULT_SEARCH_HYBRID_ALPHA = 0.75
+"""Default of SEARCH_HYBRID_ALPHA (#892): the vector weight of hybrid passage and document search
+when a request gives none. 0.75 from the search relevance benchmark preview (#883, Qwen3 with its
+query prefix): better across languages than 0.5 and no worse within one; to be confirmed by #730."""
+
+
 def _list(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def _unit_float(value: str, name: str, default: float) -> float:
+    """The finite number from 0 to 1 in ``value`` (of the setting ``name``); blank: ``default``.
+    Anything else stops the configuration, so a mistyped value cannot silently change rankings."""
+    raw = value.strip()
+    if not raw:
+        return default
+    try:
+        number = float(raw)
+    except ValueError:
+        number = math.nan
+    if not 0 <= number <= 1:  # also false for nan
+        raise ValueError(f"{name} must be a number from 0 to 1, not {raw!r}.")
+    return number
 
 class Config:
     """Application settings.
@@ -75,6 +97,11 @@ class Config:
         for name in ("SEARCH_DOCUMENTS_METADATA_LIMIT", "SEARCH_DOCUMENTS_CHUNK_LIMIT"):
             if not 1 <= getattr(self, name) <= MAX_PASSAGES_LIMIT:
                 raise ValueError(f"{name} must be from 1 to {MAX_PASSAGES_LIMIT}.")
+        # Hybrid weighting (#892; 1: vector only, 0: BM25 only) of passage search, the chunk ranking
+        # of document search and the MCP search tools when a request gives none. Not used by
+        # legacy POST /api/search, RAG, the chats or annotation search, which keep their own.
+        self.SEARCH_HYBRID_ALPHA = _unit_float(env.get("SEARCH_HYBRID_ALPHA", ""), "SEARCH_HYBRID_ALPHA",
+                                               DEFAULT_SEARCH_HYBRID_ALPHA)
 
         # Document chat (#843, features/chat/document_evidence.py): a document with at most this
         # many chunks in the collection is sent whole (when it fits); otherwise passages chosen

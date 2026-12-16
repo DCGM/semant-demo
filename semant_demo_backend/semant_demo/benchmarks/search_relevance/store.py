@@ -524,11 +524,13 @@ class WeaviateBenchmarkStore:
             backends = SearchBackends(
                 chunks=chunks, collections=UserCollectionRepository(self.client, self.names, None),
                 vectors=SearchVectors([SearchVector(vector_id, vector_id, "", target, embedder)], vector_id))
+            # The configuration's own alpha, never the application's default; no effect outside hybrid.
+            alpha = configuration.alpha if configuration.alpha is not None else 0.5
             request = PassageSearchRequest(
                 criteria=SearchCriteria(text_query=query), limit=min(depth, FIRST_PAGE), type=mode,
-                hybrid_search_alpha=configuration.alpha if configuration.alpha is not None else 0.5, vector=vector_id)
+                hybrid_search_alpha=alpha, vector=vector_id)
             start = perf_counter()
-            response = await search_passages(backends, None, request, None, retrieval_limit=depth)
+            response = await search_passages(backends, None, request, None, retrieval_limit=depth, default_alpha=alpha)
             total = (perf_counter() - start) * 1000
             embed_ms = embedder.ms if isinstance(embedder, _TimedEmbedder) else None
             ranked = [UUID(str(i)) for i in response.ranked_ids]
