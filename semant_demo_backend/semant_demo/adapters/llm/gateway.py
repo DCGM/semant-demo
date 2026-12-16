@@ -242,6 +242,16 @@ class OperationScope:
         self._admission = await self.budget.admit(self.feature, reserve_usd)
         self._admitted = True
 
+    async def check(self) -> None:
+        """Raise the budget's refusal now if :meth:`admit` would refuse, without reserving
+        anything: a cheap early refusal before costly preparation (#1017). Does nothing for
+        a budget without ``check``; :meth:`admit` remains the authoritative admission."""
+        if self._admitted or self.budget is None or current_llm_operation.get() is not None:
+            return
+        check = getattr(self.budget, "check", None)
+        if check is not None:
+            await check(self.feature, self.gateway.catalog.policy(self.feature).limits.reserve_usd)
+
     async def __aenter__(self) -> LlmOperation:
         current = current_llm_operation.get()
         if current is not None:

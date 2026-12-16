@@ -30,7 +30,7 @@ from __future__ import annotations
 import logging
 import random
 import re
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -377,16 +377,20 @@ class SetDiscussion:
 
 async def prepare_set_discussion(store: AnnotationStore, definitions: AttributeRepository | None,
                                  user: Principal | None, request: DiscussAnnotationsRequest,
-                                 provider: ChatProvider, budget: SetChatBudget) -> SetDiscussion:
+                                 provider: ChatProvider, budget: SetChatBudget,
+                                 before_reading: Callable[[], Awaitable[None]] | None = None) -> SetDiscussion:
     """
     Validate the request, check that the user may read the collection and read the evidence, before
     anything is streamed or admitted: a denied request (401/404) or a set of which nothing can be
-    read (404) makes no provider call.
+    read (404) makes no provider call. ``before_reading`` runs once access is granted, before the
+    set is read; it may refuse the request (the AI quota pre-check, #1017).
     """
     if request.messages[-1].role != "user":
         raise InvalidRequestError("last message must be from the user")
     grant = await access.require_collection_read(store.collections, user, request.collection_id)
     cid = await service.use_tenant(store, grant)
+    if before_reading is not None:
+        await before_reading()
     evidence = await assemble_evidence(store, definitions, cid, request, budget)
     return SetDiscussion(provider=provider, evidence=evidence, messages=list(request.messages),
                          history_limit=budget.history_limit, history_chars=budget.history_chars)
