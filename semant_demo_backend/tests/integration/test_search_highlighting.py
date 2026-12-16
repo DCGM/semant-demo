@@ -4,6 +4,8 @@ and its unit test ``queryMatches.spec.ts``): whole words of the ``word`` tokeniz
 ignoring case, without the ``en`` stopwords of the ``Chunks`` collection (Weaviate's default, as
 in production), lowercased letter by letter (Go's simple case mapping), without diacritics
 folding or morphology. If this test fails, the browser's rule has to follow the store's.
+Explore marks a subset of these matches: not the common Czech function words (#1029), which
+BM25 does match, as the store has only the ``en`` stopwords.
 
 The test writes the chunk texts it searches (``update``); the fixture corpus' own words
 (tests/fixtures/corpus.json) do not occur in the queries.
@@ -41,6 +43,7 @@ async def find(seeded_store, collection_names, corpus):
 @pytest.mark.parametrize("query, expected", [
     ("Masaryk a Beneš", {"chronicle_1"}),
     ("a", set()),  # a stopword, matched by nothing
+    ("V", {"chronicle_2"}),  # a Czech function word: matched, though Explore does not mark it
     ("THE", set()),  # also in another case
     ("end", {"letters_1"}),
     ("Masa", set()),  # whole words only

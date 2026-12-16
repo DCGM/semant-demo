@@ -7,10 +7,10 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from semant_demo.features.annotations.schemas import TagSpan
-from semant_demo.features.annotations import crosstab, export, facets, service
+from semant_demo.features.annotations import compare, crosstab, export, facets, service
 from semant_demo.features.annotations.schemas import (
     MAX_NEAR_DISTANCE, DistanceUnit, NearDirection, NearRelation,
-    MAX_QUERY_TEXT_LENGTH, AnnotatedDocument, AnnotationCounts, AnnotationCrosstab, AnnotationCrosstabRequest, AnnotationFacets, AnnotationFacetsRequest, AnnotationFilters, AnnotationIds, AnnotationIdsRequest,
+    MAX_QUERY_TEXT_LENGTH, AnnotatedDocument, AnnotationComparison, AnnotationComparisonIdsRequest, AnnotationComparisonRequest, AnnotationCounts, AnnotationCrosstab, AnnotationCrosstabRequest, AnnotationFacets, AnnotationFacetsRequest, AnnotationFilters, AnnotationIds, AnnotationIdsRequest, AnnotationListRequest,
     AnnotationExportRequest, ExportFormat, AnnotationPage, AnnotationRanking, AnnotationRestoreRequest, RetrievalMode, TextScope, MAX_TOP_K, DEFAULT_TOP_K,
     AnnotationReviewRequest, AnnotationReviewResult, AnnotationSort, SpanType,
     BulkUpdateSpansRequest, BulkUpdateSpansResponse, DeleteSpansForTagsRequest, DeleteSpansForTagsResponse,
@@ -344,6 +344,28 @@ async def list_collection_annotations(
         raise _unavailable(e) from e
 
 
+@span_router.post("/api/user_collections/{collection_id}/annotations/query", response_model=AnnotationPage)
+async def query_collection_annotations(
+    collection_id: str,
+    body: AnnotationListRequest,
+    store: AnnotationStore = Depends(get_annotation_store),
+    attributes: AttributeRepository = Depends(get_attribute_definitions),
+    current_user: User = Depends(current_active_user),
+) -> AnnotationPage:
+    """
+    The GET list of the annotation query as a request body (#821), for a query restricted to more
+    ``annotation_ids`` than a URL can carry (at most 5,000): the same rows, order, paging and errors.
+    """
+    filters = AnnotationFilters.model_validate(body.model_dump(include=set(AnnotationFilters.model_fields)))
+    try:
+        return await service.query_annotations(store, current_user, collection_id, filters, ranking=body.ranking,
+                                               sort=body.sort, descending=body.descending, limit=body.limit,
+                                               offset=body.offset, sort_attribute=body.sort_attribute,
+                                               attributes=attributes)
+    except UnavailableFilter as e:
+        raise _unavailable(e) from e
+
+
 @span_router.get("/api/user_collections/{collection_id}/annotations/counts", response_model=AnnotationCounts)
 async def count_collection_annotations(
     collection_id: str,
@@ -409,6 +431,44 @@ async def crosstab_collection_annotations(
     """
     try:
         return await crosstab.annotation_crosstab(store, current_user, collection_id, body, attributes)
+    except UnavailableFilter as e:
+        raise _unavailable(e) from e
+
+
+@span_router.post("/api/user_collections/{collection_id}/annotations/compare", response_model=AnnotationComparison)
+async def compare_collection_annotations(
+    collection_id: str,
+    body: AnnotationComparisonRequest,
+    store: AnnotationStore = Depends(get_annotation_store),
+    attributes: AttributeRepository = Depends(get_attribute_definitions),
+    current_user: User = Depends(current_active_user),
+) -> AnnotationComparison:
+    """
+    Two subsets of the collection's annotations compared (#821): each a lexical annotation query or a fixed
+    set of annotation ids. How many annotations each holds and how many both (subsets may overlap), and each
+    dimension of ``facets`` counted in subset ``a``, subset ``b`` and in both. Ranked subsets are refused (400).
+    """
+    try:
+        return await compare.annotation_comparison(store, current_user, collection_id, body, attributes)
+    except UnavailableFilter as e:
+        raise _unavailable(e) from e
+
+
+@span_router.post("/api/user_collections/{collection_id}/annotations/compare/ids", response_model=AnnotationIds)
+async def comparison_annotation_ids(
+    collection_id: str,
+    body: AnnotationComparisonIdsRequest,
+    store: AnnotationStore = Depends(get_annotation_store),
+    attributes: AttributeRepository = Depends(get_attribute_definitions),
+    current_user: User = Depends(current_active_user),
+) -> AnnotationIds:
+    """
+    The ids of one part of a comparison (#821): ``a``, ``b``, ``both``, ``a_only`` or ``b_only``, of one value
+    of ``facet`` when given (no ``value``: its Missing line), exactly the annotations counted there. At most
+    5,000; more is refused (400), never truncated.
+    """
+    try:
+        return await compare.comparison_ids(store, current_user, collection_id, body, attributes)
     except UnavailableFilter as e:
         raise _unavailable(e) from e
 

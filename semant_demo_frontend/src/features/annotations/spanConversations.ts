@@ -1,4 +1,4 @@
-import type { SpanChatMessage } from './useSpanDiscussion'
+import { copyMessage as copyOf, type SpanChatMessage } from './useSpanDiscussion'
 
 /** At most this many conversations are kept; the least recently left goes first. */
 export const KEPT_CONVERSATIONS = 20
@@ -9,13 +9,6 @@ export interface KeptConversation {
   /** A conversation was kept for an earlier version (tag or boundaries since edited): dropped. */
   outdated: boolean
 }
-
-const copyOf = (m: SpanChatMessage): SpanChatMessage => ({
-  role: m.role,
-  content: m.content,
-  ...(m.stopped ? { stopped: true } : {}),
-  ...(m.interrupted ? { interrupted: true } : {})
-})
 
 /**
  * Conversations about annotations kept in memory while their page is open (#679), one per

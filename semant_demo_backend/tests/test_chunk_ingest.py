@@ -86,7 +86,8 @@ def test_files_are_read_in_path_order(tmp_path):
 
 @pytest.mark.parametrize("record, reason", [
     (line(0, unknown=1), "unknown field 'unknown'"),
-    (line(0, startChar=0), "positions are computed by the import"),
+    (line(0, startChar=0), "positions and word counts are computed by the import"),
+    (line(0, wordCount=2), "positions and word counts are computed by the import"),
     ({**line(0), "order": "1"}, "'order' is not int"),
     ({**line(0), "order": True}, "'order' is not int"),
     ({**line(0), "text": None}, "'text' is not text"),

@@ -15,6 +15,8 @@ All URIs are relative to *http://localhost*
 | [**chatAboutPublicDocumentApiDocumentsDocumentIdChatPost**](DefaultApi.md#chataboutpublicdocumentapidocumentsdocumentidchatpost) | **POST** /api/documents/{document_id}/chat | Chat About Public Document |
 | [**chatAboutSearchResultsApiSearchChatPost**](DefaultApi.md#chataboutsearchresultsapisearchchatpost) | **POST** /api/search/chat | Chat About Search Results |
 | [**collectionPassagesApiAnalyticsCollectionPassagesPost**](DefaultApi.md#collectionpassagesapianalyticscollectionpassagespost) | **POST** /api/analytics/collection/passages | Collection Passages |
+| [**compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost**](DefaultApi.md#comparecollectionannotationsapiusercollectionscollectionidannotationscomparepost) | **POST** /api/user_collections/{collection_id}/annotations/compare | Compare Collection Annotations |
+| [**comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost**](DefaultApi.md#comparisonannotationidsapiusercollectionscollectionidannotationscompareidspost) | **POST** /api/user_collections/{collection_id}/annotations/compare/ids | Comparison Annotation Ids |
 | [**corpusDistributionsApiAnalyticsCorpusDistributionsPost**](DefaultApi.md#corpusdistributionsapianalyticscorpusdistributionspost) | **POST** /api/analytics/corpus/distributions | Corpus Distributions |
 | [**corpusLibraryYearsApiAnalyticsCorpusLibraryYearsPost**](DefaultApi.md#corpuslibraryyearsapianalyticscorpuslibraryyearspost) | **POST** /api/analytics/corpus/library-years | Corpus Library Years |
 | [**corpusOverviewApiAnalyticsCorpusOverviewGet**](DefaultApi.md#corpusoverviewapianalyticscorpusoverviewget) | **GET** /api/analytics/corpus/overview | Corpus Overview |
@@ -34,6 +36,7 @@ All URIs are relative to *http://localhost*
 | [**deleteSpansForTagsInDocumentApiTagSpansInDocumentDeletePost**](DefaultApi.md#deletespansfortagsindocumentapitagspansindocumentdeletepost) | **POST** /api/tag_spans/in_document/delete | Delete Spans For Tags In Document |
 | [**deleteTagApiTagsTagUuidDelete**](DefaultApi.md#deletetagapitagstaguuiddelete) | **DELETE** /api/tags/{tag_uuid} | Delete Tag |
 | [**deleteTagSpanApiTagSpansSpanIdDelete**](DefaultApi.md#deletetagspanapitagspansspaniddelete) | **DELETE** /api/tag_spans/{span_id} | Delete Tag Span |
+| [**discussAnnotationsApiAiDiscussAnnotationsPost**](DefaultApi.md#discussannotationsapiaidiscussannotationspost) | **POST** /api/ai/discuss_annotations | Discuss Annotations |
 | [**discussSpanApiAiDiscussSpanPost**](DefaultApi.md#discussspanapiaidiscussspanpost) | **POST** /api/ai/discuss_span | Discuss Span |
 | [**documentMentionsApiDocumentsDocumentIdMentionsGet**](DefaultApi.md#documentmentionsapidocumentsdocumentidmentionsget) | **GET** /api/documents/{document_id}/mentions | Document Mentions |
 | [**downloadCollectionExportApiExportsCollectionsTokenGet**](DefaultApi.md#downloadcollectionexportapiexportscollectionstokenget) | **GET** /api/exports/collections/{token} | Download Collection Export |
@@ -66,8 +69,11 @@ All URIs are relative to *http://localhost*
 | [**listAttributesApiUserCollectionsCollectionIdAttributesGet**](DefaultApi.md#listattributesapiusercollectionscollectionidattributesget) | **GET** /api/user_collections/{collection_id}/attributes | List Attributes |
 | [**listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet**](DefaultApi.md#listcollectionannotationsapiusercollectionscollectionidannotationsget) | **GET** /api/user_collections/{collection_id}/annotations | List Collection Annotations |
 | [**listEntitiesApiEntitiesGet**](DefaultApi.md#listentitiesapientitiesget) | **GET** /api/entities | List Entities |
+| [**listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet**](DefaultApi.md#listfixedselectionannotationsapiusercollectionscollectionidsavedselectionsselectionidannotationsget) | **GET** /api/user_collections/{collection_id}/saved-selections/{selection_id}/annotations | List Fixed Selection Annotations |
+| [**listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet**](DefaultApi.md#listfixedselectionmembersapiusercollectionscollectionidsavedselectionsselectionidmembersget) | **GET** /api/user_collections/{collection_id}/saved-selections/{selection_id}/members | List Fixed Selection Members |
 | [**listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet**](DefaultApi.md#listsavedselectionsapiusercollectionscollectionidsavedselectionsget) | **GET** /api/user_collections/{collection_id}/saved-selections | List Saved Selections |
 | [**listSuggestionRunsApiAiSuggestionRunsGet**](DefaultApi.md#listsuggestionrunsapiaisuggestionrunsget) | **GET** /api/ai/suggestion_runs | List Suggestion Runs |
+| [**queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost**](DefaultApi.md#querycollectionannotationsapiusercollectionscollectionidannotationsquerypost) | **POST** /api/user_collections/{collection_id}/annotations/query | Query Collection Annotations |
 | [**questionApiQuestionPost**](DefaultApi.md#questionapiquestionpost) | **POST** /api/question | Question |
 | [**ragChatApiRagChatPost**](DefaultApi.md#ragchatapiragchatpost) | **POST** /api/rag/chat | Rag Chat |
 | [**rankedResultsDistributionsApiAnalyticsResultsDistributionsPost**](DefaultApi.md#rankedresultsdistributionsapianalyticsresultsdistributionspost) | **POST** /api/analytics/results/distributions | Ranked Results Distributions |
@@ -992,6 +998,156 @@ example().catch(console.error);
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
+## compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost
+
+> AnnotationComparison compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost(collectionId, annotationComparisonRequest)
+
+Compare Collection Annotations
+
+Two subsets of the collection\&#39;s annotations compared (#821): each a lexical annotation query or a fixed set of annotation ids. How many annotations each holds and how many both (subsets may overlap), and each dimension of &#x60;&#x60;facets&#x60;&#x60; counted in subset &#x60;&#x60;a&#x60;&#x60;, subset &#x60;&#x60;b&#x60;&#x60; and in both. Ranked subsets are refused (400).
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // AnnotationComparisonRequest
+    annotationComparisonRequest: ...,
+  } satisfies CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest;
+
+  try {
+    const data = await api.compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **annotationComparisonRequest** | [AnnotationComparisonRequest](AnnotationComparisonRequest.md) |  | |
+
+### Return type
+
+[**AnnotationComparison**](AnnotationComparison.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost
+
+> AnnotationIds comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost(collectionId, annotationComparisonIdsRequest)
+
+Comparison Annotation Ids
+
+The ids of one part of a comparison (#821): &#x60;&#x60;a&#x60;&#x60;, &#x60;&#x60;b&#x60;&#x60;, &#x60;&#x60;both&#x60;&#x60;, &#x60;&#x60;a_only&#x60;&#x60; or &#x60;&#x60;b_only&#x60;&#x60;, of one value of &#x60;&#x60;facet&#x60;&#x60; when given (no &#x60;&#x60;value&#x60;&#x60;: its Missing line), exactly the annotations counted there. At most 5,000; more is refused (400), never truncated.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // AnnotationComparisonIdsRequest
+    annotationComparisonIdsRequest: ...,
+  } satisfies ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest;
+
+  try {
+    const data = await api.comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **annotationComparisonIdsRequest** | [AnnotationComparisonIdsRequest](AnnotationComparisonIdsRequest.md) |  | |
+
+### Return type
+
+[**AnnotationIds**](AnnotationIds.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
 ## corpusDistributionsApiAnalyticsCorpusDistributionsPost
 
 > CorpusDistributions corpusDistributionsApiAnalyticsCorpusDistributionsPost(corpusDistributionsRequest)
@@ -1426,7 +1582,7 @@ example().catch(console.error);
 
 Create Saved Selection
 
-Saves a live filter: the annotation query and how it is listed, evaluated again on every open.
+Saves a live filter (&#x60;&#x60;query&#x60;&#x60;: the annotation query and how it is listed, evaluated again on every open) or a fixed selection (&#x60;&#x60;members&#x60;&#x60;: annotation ids and their versions, listed as they are now on every open; never other annotations).
 
 ### Example
 
@@ -2378,6 +2534,79 @@ example().catch(console.error);
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## discussAnnotationsApiAiDiscussAnnotationsPost
+
+> discussAnnotationsApiAiDiscussAnnotationsPost(discussAnnotationsRequest)
+
+Discuss Annotations
+
+Stream an assistant reply about a fixed set of the collection\&#39;s annotations (#978) as &#x60;&#x60;AnnotationChatEvent&#x60;&#x60; NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and &#x60;&#x60;done&#x60;&#x60;.  The set\&#39;s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { DiscussAnnotationsApiAiDiscussAnnotationsPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // DiscussAnnotationsRequest
+    discussAnnotationsRequest: ...,
+  } satisfies DiscussAnnotationsApiAiDiscussAnnotationsPostRequest;
+
+  try {
+    const data = await api.discussAnnotationsApiAiDiscussAnnotationsPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **discussAnnotationsRequest** | [DiscussAnnotationsRequest](DiscussAnnotationsRequest.md) |  | |
+
+### Return type
+
+`void` (Empty response body)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
@@ -4819,6 +5048,171 @@ No authorization required
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
 
+## listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet
+
+> AnnotationPage listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet(collectionId, selectionId, sort, descending, sortAttribute, limit, offset)
+
+List Fixed Selection Annotations
+
+One page of a fixed selection\&#39;s annotations that still exist, as concordance rows as they are now (every status), in the concordance\&#39;s orders: exactly its members, never another annotation.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // string
+    selectionId: selectionId_example,
+    // AnnotationSort | The row order, default document (optional)
+    sort: ...,
+    // boolean | Reverse the sort (optional)
+    descending: true,
+    // string | Sort attribute: the attribute whose values order the rows (optional)
+    sortAttribute: sortAttribute_example,
+    // number (optional)
+    limit: 56,
+    // number (optional)
+    offset: 56,
+  } satisfies ListFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGetRequest;
+
+  try {
+    const data = await api.listFixedSelectionAnnotationsApiUserCollectionsCollectionIdSavedSelectionsSelectionIdAnnotationsGet(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **selectionId** | `string` |  | [Defaults to `undefined`] |
+| **sort** | `AnnotationSort` | The row order, default document | [Optional] [Defaults to `undefined`] [Enum: document, year, text, left, right, attribute] |
+| **descending** | `boolean` | Reverse the sort | [Optional] [Defaults to `false`] |
+| **sortAttribute** | `string` | Sort attribute: the attribute whose values order the rows | [Optional] [Defaults to `undefined`] |
+| **limit** | `number` |  | [Optional] [Defaults to `50`] |
+| **offset** | `number` |  | [Optional] [Defaults to `0`] |
+
+### Return type
+
+[**AnnotationPage**](AnnotationPage.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet
+
+> FixedSelectionMembers listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet(collectionId, selectionId)
+
+List Fixed Selection Members
+
+The annotations of a fixed selection in the order saved, each unchanged, changed or deleted since.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // string
+    selectionId: selectionId_example,
+  } satisfies ListFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGetRequest;
+
+  try {
+    const data = await api.listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **selectionId** | `string` |  | [Defaults to `undefined`] |
+
+### Return type
+
+[**FixedSelectionMembers**](FixedSelectionMembers.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
 ## listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet
 
 > Array&lt;SavedSelection&gt; listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet(collectionId)
@@ -4954,6 +5348,81 @@ example().catch(console.error);
 ### HTTP request headers
 
 - **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost
+
+> AnnotationPage queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost(collectionId, annotationListRequest)
+
+Query Collection Annotations
+
+The GET list of the annotation query as a request body (#821), for a query restricted to more &#x60;&#x60;annotation_ids&#x60;&#x60; than a URL can carry (at most 5,000): the same rows, order, paging and errors.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // string
+    collectionId: collectionId_example,
+    // AnnotationListRequest
+    annotationListRequest: ...,
+  } satisfies QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest;
+
+  try {
+    const data = await api.queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **collectionId** | `string` |  | [Defaults to `undefined`] |
+| **annotationListRequest** | [AnnotationListRequest](AnnotationListRequest.md) |  | |
+
+### Return type
+
+[**AnnotationPage**](AnnotationPage.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
 - **Accept**: `application/json`
 
 
@@ -7908,7 +8377,7 @@ example().catch(console.error);
 
 Update Saved Selection
 
-Renames a saved selection and/or replaces its query. Its creator and the collection owner.
+Renames a saved selection and/or replaces a live filter\&#39;s query. Its creator and the collection owner.
 
 ### Example
 

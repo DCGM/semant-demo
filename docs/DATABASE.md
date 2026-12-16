@@ -133,6 +133,8 @@ Key fields:
   ([DATA_MAINTENANCE](DATA_MAINTENANCE.md#document-chunk-value-summaries-chunk_summary_schema-chunk_summaries-529)),
   stale between runs; absent from stores where it was never run, including the disposable
   dev/test schema
+- `entityIds` (`text[]`, `field` tokenization, filterable, not searchable) — the identities
+  mentioned anywhere in the document ([below](#identity-lists-entityids-995))
 
 #### Document metadata from the Kramerius mirror
 
@@ -239,11 +241,23 @@ The core searchable collection. Each chunk is a contiguous text block (typically
   `"lo world"` have (0, 0, false) and (3, 1, true). Computed only by
   `features/documents/positions.py` and never changed: existing chunks get them from
   `python -m semant_demo.maintenance.chunk_positions`
-  ([DATA_MAINTENANCE](DATA_MAINTENANCE.md#chunk-positions-chunk_positions-463)), new chunks in
+  ([DATA_MAINTENANCE](DATA_MAINTENANCE.md#chunk-positions-and-word-counts-chunk_positions-463-756)), new chunks in
   the insert that creates them (the append-only import,
   [#313](https://github.com/DCGM/semant-demo/issues/313), which continues from the stored
   tail). Annotation positions are derived from them; they are part of the canonical schema
   of [#128](https://github.com/DCGM/semant-demo/issues/128).
+- `wordCount` (`int`, no filter or range index) — the words that start in the chunk
+  ([#756](https://github.com/DCGM/semant-demo/issues/756)): the next chunk's `startWord` minus
+  this one's, so a word split by a chunk boundary counts once, in the chunk where it starts, and
+  a chunk holding only a word's continuation (or nothing) has 0. The counts of all of a
+  document's chunks sum to the words of its whole text (the per-document read is defined by
+  [#757](https://github.com/DCGM/semant-demo/issues/757)). Words, not model tokens: a tokenizer's count would be a separate,
+  named and versioned property. Computed by `features/documents/positions.py` (`word_count`)
+  with the positions and never changed: written by the text upload and the import where the
+  collection declares it, and declared and filled on existing stores only by
+  `chunk_positions --word-counts`. Optional: nothing refuses a store without it.
+- `entityIds` (`text[]`, `field` tokenization, filterable, not searchable) — the identities
+  mentioned in the chunk ([below](#identity-lists-entityids-995))
 - `layoutStart` (`object`: `pageId` text, `lineId` text, `offset` int, `match` text; optional,
   not indexed) — the line of the page layout file where the chunk's first character is, and its
   UTF-16 offset in that line ([PAGE_LAYOUT](PAGE_LAYOUT.md#layoutstart), #541). `match` is
@@ -461,6 +475,30 @@ collation) up to 10,000 results; a text search ranks by BM25 and pages through t
 own BM25 paging repeats and skips equally relevant results, which namesakes are. A document's or an
 identity's mentions are paged up to 10,000.
 
+#### Identity lists: `entityIds` (#995)
+
+`Documents.entityIds` and `Chunks.entityIds` hold the ids of the identities mentioned in a document
+and in a chunk, so a search can select by identity with an ordinary filter (`contains_any`) inside
+the query. `Mention` stays the only source of identity links; the lists are derived from it and
+can be rebuilt at any time (`features/entities/membership.py`):
+- `Entity` ids as canonical lowercase UUID strings, each once, sorted. An absent list and an empty
+  one both mean no known identity
+- a document's list has every identity mentioned anywhere in it; a chunk's list those whose
+  mention overlaps the chunk's text. A mention across chunks is stored once, at its first chunk,
+  but is listed on every chunk it overlaps. Mentions without an identity are in no list
+- the lists say nothing about access: like an identity's statistics they cover restricted
+  documents too, and a search that filters by them still applies its own document access rule
+
+**Who writes them.** Only the rebuild of `maintenance/entity_ids.py`, run by an operator or by the
+PeopleGator import (#945) for the documents it replaced
+([DATA_MAINTENANCE](DATA_MAINTENANCE.md#identity-lists-entity_ids-995)). It derives nothing for a document
+whose mentions do not match its current text. No other writer of documents or chunks touches the
+lists, and text that changes after the import leaves them as they were until the re-import.
+
+**Stores without them.** The properties are declared by `entity_schema`. A store that does not
+declare them cannot be filtered by identity: the filter is unavailable (422), never zero results.
+A declared property does not tell whether the lists are complete; `entity_ids --check` does.
+
 ### Legacy collection: `Span`
 
 The single-tenant span store before #327: `start`, `end`, `type`, `reason`, `confidence`
@@ -480,8 +518,8 @@ dislikes of RAG answers, `adapters/sql/feedback.py`), the LLM quota ledger (belo
 `adapters/sql/quota.py`), `ai_suggestion_run` (below), `annotation_tenant_activity` (below), the
 collection attributes (`annotation_attribute`, `annotation_attribute_value`,
 `annotation_attribute_change`, below), `tts_segment_event` (speech telemetry, #350,
-`adapters/sql/tts_events.py`; [AI_SERVICES](AI_SERVICES.md#speech-read-aloud)) and `saved_selection` (saved live filters of the annotation
-workspace, #824, `adapters/sql/saved_selections.py`; [COLLECTIONS_AND_ANNOTATIONS.md](COLLECTIONS_AND_ANNOTATIONS.md#saved-live-filters-824)).
+`adapters/sql/tts_events.py`; [AI_SERVICES](AI_SERVICES.md#speech-read-aloud)) and `saved_selection` (saved live filters and fixed selections of the annotation
+workspace, #824, #825, `adapters/sql/saved_selections.py`; [COLLECTIONS_AND_ANNOTATIONS.md](COLLECTIONS_AND_ANNOTATIONS.md#saved-live-filters-824)).
 The registry is `adapters/sql/tables.py`. The Kramerius metadata mirror (`meta_records`,
 `adapters/sql/kramerius_metadata.py`) is a separate, external, read-only PostgreSQL database,
 not one of these tables.
