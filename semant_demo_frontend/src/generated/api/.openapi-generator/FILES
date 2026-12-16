@@ -50,6 +50,10 @@ docs/Cardinality.md
 docs/CategoryCount.md
 docs/CategoryDistribution.md
 docs/ChatTurn.md
+docs/CheckAnnotationsRequest.md
+docs/CheckBound.md
+docs/CheckKind.md
+docs/CheckPlan.md
 docs/ChunkFilters.md
 docs/ClassificationValueCount.md
 docs/Collection.md
@@ -286,6 +290,10 @@ models/Cardinality.ts
 models/CategoryCount.ts
 models/CategoryDistribution.ts
 models/ChatTurn.ts
+models/CheckAnnotationsRequest.ts
+models/CheckBound.ts
+models/CheckKind.ts
+models/CheckPlan.ts
 models/ChunkFilters.ts
 models/ClassificationValueCount.ts
 models/Collection.ts

@@ -268,6 +268,34 @@ async def test_set_chat_is_refused_before_streaming_and_settled_once_streamed(ai
     assert len(ai.provider.paths) == 1
 
 
+def check_body(store) -> dict:
+    from tests.test_set_chat import COLLECTION, TAG
+    return {"collection_id": str(COLLECTION), "scope": "selection", "annotation_ids": [str(i) for i in store.rows],
+            "check": "tag_fit", "tag_id": str(TAG)}
+
+
+async def test_a_quality_check_is_planned_free_refused_before_streaming_and_settled_per_batch(ai):
+    account, headers = await ai.account()
+    store = set_store(account.id)
+    ai.app.dependency_overrides[get_annotation_store] = lambda: store
+
+    plan = await ai.client.post("/api/ai/check_annotations/plan", json=check_body(store), headers=headers)
+    assert plan.status_code == 200 and (plan.json()["to_check"], plan.json()["batches"]) == (1, 1)
+    assert plan.json()["estimated_usd"] > 0 and ai.provider.paths == []
+
+    response = await ai.client.post("/api/ai/check_annotations", json=check_body(store), headers=headers)
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert response.status_code == 200 and [e["event"] for e in events] == ["start", "batch", "end"]
+    assert events[0]["configuration"]["feature"] == "annotation_check" and events[0]["configuration"]["model"]
+    assert len(events[1]["findings"]) == 1 and events[-1]["outcome"] == "complete"
+    assert ai.rows("SELECT feature, status FROM llm_quota_operation") == [("annotation_check", "settled")]
+
+    await ai.exhaust(account)
+    refused = await ai.client.post("/api/ai/check_annotations", json=check_body(store), headers=headers)
+    assert_refused(refused, "account")
+    assert len(ai.provider.paths) == 1
+
+
 async def test_span_chat_is_refused_before_streaming_for_an_exhausted_account(ai):
     account, headers = await ai.account()
     store = span_store(account.id)
@@ -709,7 +737,8 @@ def test_ai_routes_declare_the_429_and_search_does_not(openapi_schema):
     paths = openapi_schema["paths"]
 
     for path in ("/api/rag/chat", "/api/rag/explain", "/api/question",
-                 "/api/ai/discuss_span", "/api/ai/discuss_annotations", "/api/ai/suggest_spans/thorough", "/api/ai/suggest_spans/optimized",
+                 "/api/ai/discuss_span", "/api/ai/discuss_annotations", "/api/ai/check_annotations",
+                 "/api/ai/suggest_spans/thorough", "/api/ai/suggest_spans/optimized",
                  "/api/ai/suggest_spans/selection",
                  "/api/user_collections/{collection_id}/documents/{document_id}/chat",
                  "/api/documents/{document_id}/chat", "/api/search/chat"):

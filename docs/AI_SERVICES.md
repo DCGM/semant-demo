@@ -157,6 +157,7 @@ A new LLM feature must run its calls in an operation with the request's budget.
 | `/api/question`, `/api/translation` | before the model call, signed in or not | 429 |
 | Span chat (`/api/ai/discuss_span`) | after the access check, before the stream | 429 |
 | Annotation-set chat (`/api/ai/discuss_annotations`, #978) | after the access and membership checks, before the stream | 429 |
+| Annotation quality check (`/api/ai/check_annotations`, #980) | per batch: the first after the access check and plan, before the stream; each later one right before its call (`/plan` is free) | the first batch: 429; a later one ends the run as partial (`stop_reason: "quota_exhausted"`) |
 | Speech segment (`/api/tts/segment`) | per segment, after the source is read, before the provider call | 429 |
 | Search titles and summaries (`POST /api/search`) | only when requested | results without titles or summaries, a warning and `quota_exhausted`; never 429 |
 | Topicer suggestions | per unit (below) | the first unit: 429; a later one ends the run as partial |

@@ -343,6 +343,13 @@ class FeatureChat:
     def operation(self, budget: OperationBudget | None = None) -> OperationScope:
         return self.llm.operation(self.feature, budget)
 
+    def describe(self) -> dict[str, Any]:
+        """The feature's model and configuration (no secrets), recorded with a result (#980)."""
+        model = self.llm.tier_model(self.feature)
+        return {"model": model.model, "tier": str(model.tier), "provider": str(model.provider),
+                "temperature": self.temperature,
+                "reserve_usd": self.llm.catalog.policy(self.feature).limits.reserve_usd}
+
     async def stream(self, instructions: str, messages: list[dict[str, str]]) -> AsyncGenerator[str, None]:
         async with aclosing(self.llm.stream(self.feature, [{"role": "system", "content": instructions}, *messages],
                                             temperature=self.temperature, max_tokens=self.max_tokens)) as deltas:

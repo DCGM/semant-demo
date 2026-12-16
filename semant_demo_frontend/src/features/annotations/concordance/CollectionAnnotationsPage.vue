@@ -80,6 +80,7 @@
       @dismiss="review.dismiss"
       @undo="undoLast"
       @assign="assignSelection"
+      @check="openCheck('selection')"
       @assign-retry="retryAssign"
       @assign-show-changed="showChangedAssign"
       @assign-dismiss="assign.dismiss"
@@ -289,6 +290,15 @@
           <!-- The open annotation (#659): what it is and what can be done with it first, then its
                attributes and origin (scrolled within a capped height), then its document. -->
           <div class="annotation-context" data-testid="annotation-context">
+            <CheckFindingNotice
+              v-if="!selection.focusedGone"
+              :findings="focusedFindings"
+              :changed="focusedFindings.some(f => qualityCheck.changed(f))"
+              :attributes="attributesStore.attributes"
+              @dismiss="qualityCheck.dismiss"
+              @next="nextFinding"
+              @back="showCheckPanel"
+            />
             <section class="annotation-context__main" aria-label="Annotation">
               <!-- Its tag (choosing another one retags it) and its place in the result (#690). -->
               <div class="annotation-context__head">
@@ -536,10 +546,49 @@
     <!-- Asking AI (#679, #978): about the open annotation (one conversation per annotation), the
          checked annotations or every filtered annotation. The workspace's only AI panel. -->
     <RightSidebarPanel :id="AI_PANEL_ID" label="AI Chat" icon="forum" :order="2"
-      :disabled="!selection.focused && !selection.size && !store.total && !setChat.set('selection') && !setChat.set('filters')"
+      :disabled="!selection.focused && !selection.size && !store.total && !setChat.set('selection') && !setChat.set('filters') && !qualityCheck.set.value"
       :not-default="!selection.focused"
-      :busy="discussion.isStreaming.value || setChat.isStreaming.value" fill>
+      :busy="discussion.isStreaming.value || setChat.isStreaming.value || qualityCheck.running.value" fill>
+      <div class="ai-panel column no-wrap">
+      <q-tabs
+        v-model="aiMode"
+        dense
+        no-caps
+        align="justify"
+        active-color="primary"
+        indicator-color="primary"
+        class="text-grey-8"
+        data-testid="ai-panel-mode"
+      >
+        <q-tab name="ask" icon="forum" label="Ask" data-testid="ai-mode-ask" />
+        <q-tab name="check" icon="fact_check" data-testid="ai-mode-check">
+          <div class="row items-center no-wrap">
+            Check
+            <q-badge v-if="qualityCheck.unreviewed.value" color="warning" text-color="black" class="q-ml-xs" :label="qualityCheck.unreviewed.value" />
+          </div>
+        </q-tab>
+      </q-tabs>
+      <q-separator />
+      <AnnotationCheckPanel
+        v-if="aiMode === 'check'"
+        class="col"
+        v-model:scope="checkScope"
+        :check="qualityCheck"
+        :resolve="resolveChatSet"
+        :selection-count="selection.size"
+        :filtered-count="store.page ? store.total : null"
+        :top-k="rankedTopK"
+        :set-stale="checkStale"
+        :tags="tags"
+        :attributes="attributesStore.attributes"
+        :active-key="activeFindingKey"
+        :preferred-tag-id="selection.focused?.tagId ?? null"
+        @open="openFinding"
+        @show-in-list="showFindingsInList"
+      />
       <AnnotationChatPanel
+        v-else
+        class="col"
         v-model:scope="chatScope"
         :open-discussion="discussion"
         :set-chat="setChat"
@@ -554,6 +603,7 @@
         :empty-text="discussionEmptyText"
         @cite="openCited"
       />
+      </div>
     </RightSidebarPanel>
 
     <!-- Always registered (#680): the counts of the list beside it; read only while shown. -->
@@ -604,6 +654,9 @@ import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
 import AnnotationChatPanel, { type ChatScope } from 'src/features/annotations/AnnotationChatPanel.vue'
+import AnnotationCheckPanel from 'src/features/annotations/AnnotationCheckPanel.vue'
+import CheckFindingNotice from 'src/features/annotations/CheckFindingNotice.vue'
+import { useAnnotationCheck, type QueuedFinding } from 'src/features/annotations/useAnnotationCheck'
 import { useAnnotationSetChat, type AnnotationSet, type SetScope } from 'src/features/annotations/useAnnotationSetChat'
 import useSpanDiscussion from 'src/features/annotations/useSpanDiscussion'
 import { useSpanConversations } from 'src/features/annotations/spanConversations'
@@ -1092,6 +1145,71 @@ watch(() => [userStore.getUserId ?? null, collectionId.value] as const, (now, ol
 })
 onBeforeUnmount(() => setChat.cancel())
 
+// The quality check (#980): session-only findings about a fixed set, reviewed with the existing
+// controls. Opening a finding shows its annotation (with the finding above its controls); a finding
+// whose annotation's versions moved since the check is marked changed. Another collection or account
+// forgets it; leaving or reloading the page with unreviewed findings asks first.
+const qualityCheck = useAnnotationCheck()
+const aiMode = ref<'ask' | 'check'>('ask')
+const chosenCheckScope = ref<SetScope | null>(null)
+const checkScope = computed<SetScope>({
+  get: () => chosenCheckScope.value ?? (selection.size ? 'selection' : 'filters'),
+  set: (scope) => { chosenCheckScope.value = scope }
+})
+const activeFindingKey = ref<string | null>(null)
+const focusedFindings = computed(() => qualityCheck.about(selection.focused?.id))
+const checkStale = computed(() => {
+  const set = qualityCheck.set.value
+  if (!set) return false
+  return set.scope === 'selection' ? !sameMembers(set.ids, selection.ids) : set.source !== store.queryKey
+})
+watch(() => [store.rows, selection.focused] as const, ([rows, focused]) => {
+  qualityCheck.observe(focused ? [...rows, focused] : rows)
+}, { deep: true })
+watch(() => qualityCheck.findings.value.length, () => {
+  const focused = selection.focused
+  qualityCheck.observe(focused ? [...store.rows, focused] : store.rows)
+})
+watch(() => [userStore.getUserId ?? null, collectionId.value] as const, (now, old) => {
+  if (old && (now[0] !== old[0] || now[1] !== old[1])) {
+    qualityCheck.clear()
+    chosenCheckScope.value = null
+    activeFindingKey.value = null
+  }
+})
+onBeforeUnmount(() => qualityCheck.cancel())
+
+/** Shows the check in the AI panel, about `scope` (the batch bar's *Check…*). */
+function openCheck (scope?: SetScope) {
+  if (scope && !qualityCheck.set.value) chosenCheckScope.value = scope
+  showCheckPanel()
+}
+function showCheckPanel () {
+  aiMode.value = 'check'
+  rightSidebar.open = true
+  rightSidebar.activate(AI_PANEL_ID)
+}
+function openFinding (finding: QueuedFinding) {
+  activeFindingKey.value = finding.key
+  return openById(finding.annotation_id, 'finding', store.rows.find(r => r.id === finding.annotation_id))
+}
+function nextFinding () {
+  const next = qualityCheck.next(activeFindingKey.value ?? focusedFindings.value[0]?.key ?? null)
+  if (next) void openFinding(next)
+}
+/** Lists the findings' annotations in the list, with the other filters kept for going back (#821). */
+function showFindingsInList (ids: string[]) {
+  void store.setFilters(onlyChange(ids, 'Check findings', store.filters))
+}
+const LEAVE_WITH_FINDINGS = 'The quality check has findings you have not reviewed; they are lost when you leave. Leave anyway?'
+function warnBeforeUnload (event: BeforeUnloadEvent) {
+  if (!qualityCheck.unreviewed.value && !qualityCheck.running.value) return
+  event.preventDefault()
+  event.returnValue = LEAVE_WITH_FINDINGS
+}
+onMounted(() => window.addEventListener('beforeunload', warnBeforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnBeforeUnload))
+
 /** Opens an annotation an answer cites in the Annotation panel (the chat shows a set scope, so
  * `openContext` shows Annotation), as listed on this page or read as it is now when the page or
  * the filters do not list it; the selection, filters, page and conversation stay (#978). */
@@ -1185,7 +1303,7 @@ async function openContext (row: AnnotationListRow) {
   // need it.
   const inView = (id: string) => rightSidebar.activePanelId === id && rightSidebar.open && !rightSidebar.miniState
   // A set conversation (#978) is not about the opened row: Annotation shows it.
-  const keepChat = inView(AI_PANEL_ID) && chatScope.value === 'open'
+  const keepChat = inView(AI_PANEL_ID) && aiMode.value === 'ask' && chatScope.value === 'open'
   if (!(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !keepChat) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
@@ -1866,7 +1984,10 @@ onMounted(() => window.addEventListener('keydown', onReviewShortcut))
 onBeforeUnmount(() => window.removeEventListener('keydown', onReviewShortcut))
 
 // ── Workspace state across navigation ──
-onBeforeRouteLeave(() => {
+onBeforeRouteLeave((to) => {
+  // Within the workspace (e.g. the query in the URL) nothing is lost; elsewhere unreviewed findings are.
+  if (to.name !== route.name && (qualityCheck.unreviewed.value || qualityCheck.running.value) &&
+    !window.confirm(LEAVE_WITH_FINDINGS)) return false
   store.scrollY = window.scrollY
 })
 
@@ -1909,6 +2030,11 @@ watch(collectionId, async (id) => {
 
 .collection-annotations__view :deep(.q-btn) {
   padding: 0 12px;
+}
+
+.ai-panel {
+  height: 100%;
+  min-height: 0;
 }
 
 .sr-only {

@@ -42,6 +42,8 @@ import type {
   AttributeChange,
   BulkUpdateSpansRequest,
   BulkUpdateSpansResponse,
+  CheckAnnotationsRequest,
+  CheckPlan,
   Collection,
   CollectionChatRequest,
   CollectionChunk,
@@ -196,6 +198,10 @@ import {
     BulkUpdateSpansRequestToJSON,
     BulkUpdateSpansResponseFromJSON,
     BulkUpdateSpansResponseToJSON,
+    CheckAnnotationsRequestFromJSON,
+    CheckAnnotationsRequestToJSON,
+    CheckPlanFromJSON,
+    CheckPlanToJSON,
     CollectionFromJSON,
     CollectionToJSON,
     CollectionChatRequestFromJSON,
@@ -456,6 +462,10 @@ export interface ChatAboutPublicDocumentApiDocumentsDocumentIdChatPostRequest {
 
 export interface ChatAboutSearchResultsApiSearchChatPostRequest {
     searchChatRequest: SearchChatRequest;
+}
+
+export interface CheckAnnotationsApiAiCheckAnnotationsPostRequest {
+    checkAnnotationsRequest: CheckAnnotationsRequest;
 }
 
 export interface CollectionPassagesApiAnalyticsCollectionPassagesPostRequest {
@@ -759,6 +769,10 @@ export interface ListSavedSelectionsApiUserCollectionsCollectionIdSavedSelection
 export interface ListSuggestionRunsApiAiSuggestionRunsGetRequest {
     collectionId: string;
     documentId: string;
+}
+
+export interface PlanAnnotationCheckApiAiCheckAnnotationsPlanPostRequest {
+    checkAnnotationsRequest: CheckAnnotationsRequest;
 }
 
 export interface QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest {
@@ -1266,6 +1280,30 @@ export interface DefaultApiInterface {
      * Chat About Search Results
      */
     chatAboutSearchResultsApiSearchChatPost(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
+
+    /**
+     * Creates request options for checkAnnotationsApiAiCheckAnnotationsPost without sending the request
+     * @param {CheckAnnotationsRequest} checkAnnotationsRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    checkAnnotationsApiAiCheckAnnotationsPostRequestOpts(requestParameters: CheckAnnotationsApiAiCheckAnnotationsPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Stream a session-only quality check of a fixed set of the collection\'s annotations (#980) as ``AnnotationCheckEvent`` NDJSON lines: ``start`` with the plan and the model\'s configuration, one ``batch`` per batch with its validated findings (or its error), then ``end`` with the outcome. Nothing is changed or stored. Access, the set and the plan are checked before the stream; the first batch is admitted against the daily allowance before it (429), each later one right before it is sent.
+     * @summary Check Annotations
+     * @param {CheckAnnotationsRequest} checkAnnotationsRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    checkAnnotationsApiAiCheckAnnotationsPostRaw(requestParameters: CheckAnnotationsApiAiCheckAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
+
+    /**
+     * Stream a session-only quality check of a fixed set of the collection\'s annotations (#980) as ``AnnotationCheckEvent`` NDJSON lines: ``start`` with the plan and the model\'s configuration, one ``batch`` per batch with its validated findings (or its error), then ``end`` with the outcome. Nothing is changed or stored. Access, the set and the plan are checked before the stream; the first batch is admitted against the daily allowance before it (429), each later one right before it is sent.
+     * Check Annotations
+     */
+    checkAnnotationsApiAiCheckAnnotationsPost(requestParameters: CheckAnnotationsApiAiCheckAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
      * Creates request options for collectionPassagesApiAnalyticsCollectionPassagesPost without sending the request
@@ -2859,6 +2897,30 @@ export interface DefaultApiInterface {
      * List Suggestion Runs
      */
     listSuggestionRunsApiAiSuggestionRunsGet(requestParameters: ListSuggestionRunsApiAiSuggestionRunsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<AiSuggestionRunInfo>>;
+
+    /**
+     * Creates request options for planAnnotationCheckApiAiCheckAnnotationsPlanPost without sending the request
+     * @param {CheckAnnotationsRequest} checkAnnotationsRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    planAnnotationCheckApiAiCheckAnnotationsPlanPostRequestOpts(requestParameters: PlanAnnotationCheckApiAiCheckAnnotationsPlanPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * What a quality check of the set (#980) would review: readable and checkable annotations, whether a bound is needed, batches and the reservation estimate. No model call, no allowance used.
+     * @summary Plan Annotation Check
+     * @param {CheckAnnotationsRequest} checkAnnotationsRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    planAnnotationCheckApiAiCheckAnnotationsPlanPostRaw(requestParameters: PlanAnnotationCheckApiAiCheckAnnotationsPlanPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CheckPlan>>;
+
+    /**
+     * What a quality check of the set (#980) would review: readable and checkable annotations, whether a bound is needed, batches and the reservation estimate. No model call, no allowance used.
+     * Plan Annotation Check
+     */
+    planAnnotationCheckApiAiCheckAnnotationsPlanPost(requestParameters: PlanAnnotationCheckApiAiCheckAnnotationsPlanPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CheckPlan>;
 
     /**
      * Creates request options for queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost without sending the request
@@ -4674,6 +4736,59 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async chatAboutSearchResultsApiSearchChatPost(requestParameters: ChatAboutSearchResultsApiSearchChatPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.chatAboutSearchResultsApiSearchChatPostRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * Creates request options for checkAnnotationsApiAiCheckAnnotationsPost without sending the request
+     */
+    async checkAnnotationsApiAiCheckAnnotationsPostRequestOpts(requestParameters: CheckAnnotationsApiAiCheckAnnotationsPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['checkAnnotationsRequest'] == null) {
+            throw new runtime.RequiredError(
+                'checkAnnotationsRequest',
+                'Required parameter "checkAnnotationsRequest" was null or undefined when calling checkAnnotationsApiAiCheckAnnotationsPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/ai/check_annotations`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: CheckAnnotationsRequestToJSON(requestParameters['checkAnnotationsRequest']),
+        };
+    }
+
+    /**
+     * Stream a session-only quality check of a fixed set of the collection\'s annotations (#980) as ``AnnotationCheckEvent`` NDJSON lines: ``start`` with the plan and the model\'s configuration, one ``batch`` per batch with its validated findings (or its error), then ``end`` with the outcome. Nothing is changed or stored. Access, the set and the plan are checked before the stream; the first batch is admitted against the daily allowance before it (429), each later one right before it is sent.
+     * Check Annotations
+     */
+    async checkAnnotationsApiAiCheckAnnotationsPostRaw(requestParameters: CheckAnnotationsApiAiCheckAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.checkAnnotationsApiAiCheckAnnotationsPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Stream a session-only quality check of a fixed set of the collection\'s annotations (#980) as ``AnnotationCheckEvent`` NDJSON lines: ``start`` with the plan and the model\'s configuration, one ``batch`` per batch with its validated findings (or its error), then ``end`` with the outcome. Nothing is changed or stored. Access, the set and the plan are checked before the stream; the first batch is admitted against the daily allowance before it (429), each later one right before it is sent.
+     * Check Annotations
+     */
+    async checkAnnotationsApiAiCheckAnnotationsPost(requestParameters: CheckAnnotationsApiAiCheckAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.checkAnnotationsApiAiCheckAnnotationsPostRaw(requestParameters, initOverrides);
     }
 
     /**
@@ -8174,6 +8289,60 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async listSuggestionRunsApiAiSuggestionRunsGet(requestParameters: ListSuggestionRunsApiAiSuggestionRunsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<AiSuggestionRunInfo>> {
         const response = await this.listSuggestionRunsApiAiSuggestionRunsGetRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for planAnnotationCheckApiAiCheckAnnotationsPlanPost without sending the request
+     */
+    async planAnnotationCheckApiAiCheckAnnotationsPlanPostRequestOpts(requestParameters: PlanAnnotationCheckApiAiCheckAnnotationsPlanPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['checkAnnotationsRequest'] == null) {
+            throw new runtime.RequiredError(
+                'checkAnnotationsRequest',
+                'Required parameter "checkAnnotationsRequest" was null or undefined when calling planAnnotationCheckApiAiCheckAnnotationsPlanPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/ai/check_annotations/plan`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: CheckAnnotationsRequestToJSON(requestParameters['checkAnnotationsRequest']),
+        };
+    }
+
+    /**
+     * What a quality check of the set (#980) would review: readable and checkable annotations, whether a bound is needed, batches and the reservation estimate. No model call, no allowance used.
+     * Plan Annotation Check
+     */
+    async planAnnotationCheckApiAiCheckAnnotationsPlanPostRaw(requestParameters: PlanAnnotationCheckApiAiCheckAnnotationsPlanPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CheckPlan>> {
+        const requestOptions = await this.planAnnotationCheckApiAiCheckAnnotationsPlanPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => CheckPlanFromJSON(jsonValue));
+    }
+
+    /**
+     * What a quality check of the set (#980) would review: readable and checkable annotations, whether a bound is needed, batches and the reservation estimate. No model call, no allowance used.
+     * Plan Annotation Check
+     */
+    async planAnnotationCheckApiAiCheckAnnotationsPlanPost(requestParameters: PlanAnnotationCheckApiAiCheckAnnotationsPlanPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CheckPlan> {
+        const response = await this.planAnnotationCheckApiAiCheckAnnotationsPlanPostRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
