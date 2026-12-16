@@ -1,0 +1,38 @@
+# Czech morphology pilot (#880): the BM25 baseline on the synthetic fixture. It checks that the
+# pipeline runs; the fixture's numbers say nothing about search quality. Fields:
+# benchmarks/search_relevance/runner_config.py; workflow: docs/SEARCH_BENCHMARK.md#runner.
+#
+#   cd semant_demo_backend
+#   python -m tests.search_benchmark_fixture ~/semant-search-benchmark/datasets/fixture
+#   CONFIG=semant_demo/configs/search_benchmark/czech_morphology_880.fixture.yaml
+#   python -m semant_demo.benchmarks.search_relevance.runner run --config $CONFIG --run-id 880-fixture-baseline
+#   python -m semant_demo.benchmarks.search_relevance.report report \
+#     --dataset ~/semant-search-benchmark/datasets/fixture/dataset \
+#     --run ~/semant-search-benchmark/runs/880-fixture-baseline --out ~/semant-search-benchmark/reports/880-fixture-baseline
+#
+# The fixture is synthetic, so this config may be in Git; datasets, runs and reports stay outside it.
+
+dataset: ~/semant-search-benchmark/datasets/fixture/dataset
+runs_dir: ~/semant-search-benchmark/runs
+
+store:
+  name: semant-search-benchmark-880-fixture   # a store holds one dataset: one name per dataset
+  # With Podman the automatic container start fails (`docker info --format {{.ServerVersion}}`
+  # has no such field). Start the container by hand with the arguments of
+  # benchmarks/search_relevance/container.py:run_arguments on these ports, then uncomment:
+  # host: 127.0.0.1
+  # rest_port: 18080
+  # grpc_port: 15051
+
+bm25_properties:
+  default: null              # the application's own BM25 properties
+  text-only: {text: 1.0}     # original chunk text only: the comparison point for a lemma field
+
+depth: 100                   # Recall@50 needs at least 50
+
+grid:
+  modes: [text]              # BM25 only: no embedding model needed
+  properties: [default, text-only]
+
+budget:
+  concurrency: 1             # one search at a time: clean latency figures
