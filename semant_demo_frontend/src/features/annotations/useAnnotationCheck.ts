@@ -88,11 +88,13 @@ export interface CheckSummary {
 /** The versions of an annotation as the page last saw them. */
 export interface SeenVersions { editVersion?: number | null, attributeVersion?: number | null }
 
-/** Whether the annotation changed since the check read it (an edit, a review, an assignment). */
+/** Whether the annotation changed since the check read it (an edit, a review, an assignment). A
+ * missing version is 0, as a stored annotation without one (the check's read and the list's rows may
+ * differ in leaving it out). */
 export function changedSince (finding: CheckFinding, seen: SeenVersions | undefined): boolean {
   if (!seen) return false
   const moved = (then: number | null | undefined, now: number | null | undefined) =>
-    now !== undefined && (then ?? null) !== (now ?? null)
+    now !== undefined && (then ?? 0) !== (now ?? 0)
   return moved(finding.edit_version, seen.editVersion) || moved(finding.attribute_version, seen.attributeVersion)
 }
 

@@ -73,6 +73,9 @@ describe('changedSince', () => {
     expect(changedSince(f, { editVersion: 1, attributeVersion: 0 })).toBe(false)
     expect(changedSince(f, { editVersion: 2, attributeVersion: 0 })).toBe(true)
     expect(changedSince(f, { editVersion: 1, attributeVersion: 1 })).toBe(true)
+    // A version left out is 0 (the check's read and the list's rows may differ in that).
+    expect(changedSince({ ...f, attribute_version: null }, { editVersion: 1, attributeVersion: 0 })).toBe(false)
+    expect(changedSince({ ...f, attribute_version: undefined }, { editVersion: 1, attributeVersion: null })).toBe(false)
   })
 })
 
