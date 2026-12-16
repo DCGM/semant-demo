@@ -286,7 +286,10 @@ The annotation-set discussion (#978, `AnnotationChatEvent`) sends first `coverag
 the labels the model may cite (`A1`, `A2`… → annotation ids; a label is the annotation's place in the
 conversation's fixed set, so it means the same annotation in every turn and one not given leaves a gap), then `delta`s, then `citations`
 (the labels the finished answer cited and how many citations named labels it was not given) and
-`done`. Citations are read the same way on both sides: every `A<n>` inside a bracketed group
+`done`. With `citations` comes `facts` (#979): the counts the answer was given, computed over the
+whole readable set (`AnnotationSetFact`: the facet, its name, the annotations counted, each value's
+label and count, the annotations without a value as their own `missing` line, and the values not
+listed); the panel shows them collapsed under the answer. Citations are read the same way on both sides: every `A<n>` inside a bracketed group
 (`[A3]`, `[A3, A7]`, `[see A3]`). The panel links only labels of the answer's own `sources`
 (`annotationCitations.ts`); others stay text, with a note how many (the server's count). The evidence fences each annotation's text; every `<` and `>` of quoted text
 (texts, contexts, names, titles, tag definitions) is replaced, so no part of the block's delimiters can be
@@ -338,7 +341,7 @@ the room left after them. All send the newest exchanges first.
 | Input, output and calls per feature | e.g. `context_chat`: 48,000 in, 1,536 out, 2 calls | `configs/llm_models.yaml` |
 | Chunks per document summary | 40 | `chunk_limit`, `configs/document_summarizer.yaml` |
 | Span discussion | context window, history, temperature | `SPAN_CHAT_*` ([DEPLOYMENT.md](DEPLOYMENT.md)) |
-| Annotation-set evidence per question | 40,000 characters, at most 150 annotations, 160 context characters per side, 4,000 characters of one annotation's text (longer: shortened with `…[clipped]`, counted as `clipped`) | `ANNOTATION_CHAT_INPUT_CHARS`, `ANNOTATION_CHAT_MAX_ANNOTATIONS`, `ANNOTATION_CHAT_CONTEXT_CHARS`, `ANNOTATION_CHAT_TEXT_CHARS` |
+| Annotation-set evidence per question | 40,000 characters, at most 150 annotations, 160 context characters per side, 4,000 characters of one annotation's text (longer: shortened with `…[clipped]`, counted as `clipped`); of the 40,000, the set's counts (#979) take at most 8,000 (a fact that does not fit is left out whole) | `ANNOTATION_CHAT_INPUT_CHARS`, `ANNOTATION_CHAT_MAX_ANNOTATIONS`, `ANNOTATION_CHAT_CONTEXT_CHARS`, `ANNOTATION_CHAT_TEXT_CHARS`, `ANNOTATION_CHAT_FACTS_CHARS` |
 | History per annotation-set question | 12 messages, 24,000 characters (newest first, starting with a question) | `ANNOTATION_CHAT_HISTORY_LIMIT`, `ANNOTATION_CHAT_HISTORY_CHARS` |
 
 ## Route rules
@@ -471,8 +474,8 @@ it answers with the side chats' own strategy over the public documents (#991).
   annotation workspace's *AI Chat* keeps its own routes, stream formats, prompts and in-memory
   history, so both can stabilize independently, and a cheap single-annotation discussion stays
   possible. It answers about the open annotation, or (#978) about the selected or all filtered
-  annotations with their own `A` citations, and proposes no edits. Computed statistics (#979)
-  and quality checks (#980) are separate issues. Whether and how to consolidate them, and workspace actions with an explicit review
+  annotations with their own `A` citations, and proposes no edits. An answer about a set also gets its exact counts (#979: the set's
+  facets, `set_facts.py`); quality checks (#980) are a separate issue. Whether and how to consolidate them, and workspace actions with an explicit review
   step (#336), are an undecided design discussion in
   [#938](https://github.com/DCGM/semant-demo/issues/938).
 - **Search chat in Documents mode.** The Search chat exists only in Passages mode; what it

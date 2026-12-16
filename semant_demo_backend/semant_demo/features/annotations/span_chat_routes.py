@@ -98,6 +98,7 @@ def set_chat_budget(config: Config) -> SetChatBudget:
                          max_annotations=config.ANNOTATION_CHAT_MAX_ANNOTATIONS,
                          context_chars=config.ANNOTATION_CHAT_CONTEXT_CHARS,
                          text_chars=config.ANNOTATION_CHAT_TEXT_CHARS,
+                         facts_chars=config.ANNOTATION_CHAT_FACTS_CHARS,
                          history_limit=config.ANNOTATION_CHAT_HISTORY_LIMIT,
                          history_chars=config.ANNOTATION_CHAT_HISTORY_CHARS)
 
@@ -115,7 +116,7 @@ async def _set_stream(discussion: SetDiscussion, operation: OperationScope) -> A
             message = str(e) if isinstance(e, LlmRequestRefused) else STREAM_FAILED_MESSAGE
             yield _ndjson(AnnotationChatEvent(error=message))
             return
-    yield _ndjson(AnnotationChatEvent(citations=discussion.citations()))
+    yield _ndjson(AnnotationChatEvent(citations=discussion.citations(), facts=evidence.facts))
     yield _ndjson(AnnotationChatEvent(done=True))
 
 
@@ -133,7 +134,8 @@ async def discuss_annotations(
     """
     Stream an assistant reply about a fixed set of the collection's annotations (#978) as
     ``AnnotationChatEvent`` NDJSON lines: first the coverage of the set and the labels the reply
-    may cite, then text deltas, the validated citations and ``done``.
+    may cite, then text deltas, the validated citations with the computed facts the reply was given
+    (#979, counted over the whole readable set) and ``done``.
 
     The set's annotations are read and checked (collection access, membership, source still in
     the collection) before the stream starts; ids that cannot be read are counted, never replaced.

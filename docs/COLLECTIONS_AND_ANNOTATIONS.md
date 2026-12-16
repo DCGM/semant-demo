@@ -469,6 +469,17 @@ does not fit is skipped (a ranked set stops there, so a less relevant one never 
 The set's description, tags and frame count towards `ANNOTATION_CHAT_INPUT_CHARS`. The server labels the annotations `A1…An`; their text is fenced as quoted
 data. Events, citations and limits: [CHAT.md](CHAT.md#events-and-citations).
 
+**Exact counts** (#979, `set_facts.py`): every question is also given the statistics of the
+whole readable set, also when its annotations are sampled: the facets (#667) of exactly those
+ids with every status and without self-exclusion, as the Statistics view counts them (#334):
+status, tag, document, year, library, language and each current attribute (its confirmed
+annotations of tags it applies to; every value, *Unknown* and *Not applicable* included, and *not
+assigned* on lines of their own). One fixed group of facts is sent with every question (about
+1,000–1,500 tokens for a large set; at most `ANNOTATION_CHAT_FACTS_CHARS` of the input
+characters), so there is no planning call and a question stays one model call. The model is told
+to take numbers only from these counts and to say when a number is not among them. The panel
+shows them collapsed under the answer (*Counts used*).
+
 In the workspace the *AI Chat* panel switches between *Open annotation*, *Selected (N)* and *All
 filtered (N)* (*Top N* for a ranked query; more than 5,000 matches cannot be asked about and
 the panel says so before a question); it follows the workspace until the user picks a scope.

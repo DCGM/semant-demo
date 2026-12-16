@@ -42,6 +42,8 @@
             <div v-if="m.dropped" class="text-caption text-grey-7 q-mt-xs" data-testid="span-discussion-dropped">
               {{ m.dropped === 1 ? '1 citation of an annotation that was not given is not linked.' : `${m.dropped} citations of annotations that were not given are not linked.` }}
             </div>
+            <!-- An answer about an annotation set: the counts it was given, over the whole set (#979). -->
+            <AnnotationSetFacts v-if="m.facts?.length" :facts="m.facts" />
             <!-- Stopped by the user or by opening another annotation: what arrived, not a whole answer. -->
             <div v-if="m.stopped" class="text-caption text-grey-7 q-mt-xs" data-testid="span-discussion-stopped">
               {{ m.content ? 'Stopped.' : 'Stopped before any answer.' }}
@@ -127,6 +129,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 import { renderAnswerMarkdown } from 'src/shared/markdown'
 import { linkAnnotationCitations } from './annotationCitations'
+import AnnotationSetFacts from './AnnotationSetFacts.vue'
 import type { Discussion, SpanChatMessage } from './useSpanDiscussion'
 
 /**

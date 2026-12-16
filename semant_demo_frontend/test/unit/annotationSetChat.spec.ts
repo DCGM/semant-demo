@@ -334,4 +334,53 @@ describe('the AI Chat about an annotation set', () => {
     expect(find('annotation-set-coverage')?.textContent).toContain('All 2 annotations were used. 1 long annotation was shortened.')
     wrapper.unmount()
   })
+
+  it('shows the counts an answer was given under it, over the whole set (#979)', async () => {
+    const { wrapper } = await mountPage()
+    await ask('How many are by a government speaker?')
+    send(0, { coverage: { requested: 40, used: 2, method: 'stratified', seed: 1 }, sources: [{ label: 'A1', annotation_id: 'r1' }] })
+    send(0, { delta: '12 of the 30 confirmed annotations [A1].' })
+    send(0, {
+      citations: { cited: ['A1'], dropped: 0 },
+      facts: [
+        { facet: 'type', name: 'Status', total: 40, values: [{ value: 'pos', label: 'confirmed', count: 30 }, { value: 'auto', label: 'proposal', count: 10 }] },
+        { facet: 'document', name: 'Document', total: 40, distinct: 5, values: [{ value: 'd1', label: '"Almanach" (1912)', count: 39 }], omitted: 4, omitted_count: 1 },
+        {
+          facet: 'attribute:s',
+          name: 'Speaker',
+          total: 30,
+          attribute: true,
+          values: [
+            { value: 'g', label: 'government', count: 12 }, { value: 'u', label: 'Unknown', count: 3 },
+            { value: 'n', label: 'Not applicable', count: 0 }, { label: 'not assigned', count: 15, missing: true }
+          ]
+        }
+      ]
+    })
+    send(0, { done: true })
+    chats[0].controller.close()
+    await flushPromises()
+
+    const facts = find('annotation-set-facts')!
+    expect(facts.textContent).toContain('Counts used: over all 40 annotations of the set')
+    facts.querySelector<HTMLElement>('.q-item')!.click()
+    await flushPromises()
+    const shown = Array.from(panel().querySelectorAll<HTMLElement>('[data-testid="annotation-set-fact"]'))
+      .map(f => Array.from(f.querySelectorAll('.set-facts__name, .set-facts__label, .set-facts__count')).map(e => e.textContent?.trim()).join(' '))
+    expect(shown).toEqual([
+      'Status confirmed 30 proposal 10',
+      'Document (5 documents) "Almanach" (1912) 39 4 more documents 1',
+      'Speaker (30 confirmed annotations it applies to) government 12 Unknown 3 Not applicable 0 not assigned 15'
+    ])
+    wrapper.unmount()
+  })
+
+  it('shows no counts under an answer that was given none', async () => {
+    const { wrapper } = await mountPage()
+    await ask('Summarize')
+    answer(0, 'Done.', { A1: 'r1' }, { requested: 2, used: 2, method: 'all' })
+    await flushPromises()
+    expect(find('annotation-set-facts')).toBeNull()
+    wrapper.unmount()
+  })
 })
