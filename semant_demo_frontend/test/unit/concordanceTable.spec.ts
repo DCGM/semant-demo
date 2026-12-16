@@ -483,6 +483,27 @@ describe('concordance grid keys target the focused row (#690 review)', () => {
     wrapper.unmount()
   })
 
+  it('marks the row a review key moved focus to, also after a mouse click (#1047)', async () => {
+    const wrapper = mountRows([annotation('a', { type: SpanType.auto }), annotation('b', { type: SpanType.auto })], { focusedId: 'a' })
+    const rows = wrapper.findAll('[data-testid="kwic-row"]')
+    // Opened with the mouse: the browser gives the row focus without :focus-visible.
+    await rows[0].trigger('pointerdown')
+    ;(rows[0].element as HTMLElement).focus()
+    expect(rows[0].classes()).not.toContain('kwic__row--key-focus')
+    await rows[0].trigger('keydown', { key: 'c', code: 'KeyC', altKey: true })
+    const reviews = wrapper.emitted('review') as [AnnotationListRow, string, (ok: boolean) => void][]
+    reviews[0][2](true)
+    await new Promise(resolve => setTimeout(resolve))
+    // The next shortcut's target is marked; the sidebar's row is not.
+    expect(document.activeElement).toBe(rows[1].element)
+    expect(rows[1].classes()).toContain('kwic__row--key-focus')
+    expect(rows[0].classes()).not.toContain('kwic__row--key-focus')
+    // A pointer press in the list hands the marking back to the open row.
+    await rows[1].trigger('pointerdown')
+    expect(rows[1].classes()).not.toContain('kwic__row--key-focus')
+    wrapper.unmount()
+  })
+
   it('ignores Alt+↓ / Alt+↑ while a review is saved', async () => {
     const wrapper = mountRows([annotation('a'), annotation('b')], { saving: new Set(['a']) })
     const first = wrapper.findAll('[data-testid="kwic-row"]')[0]

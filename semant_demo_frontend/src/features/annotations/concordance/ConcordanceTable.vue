@@ -21,6 +21,7 @@
       :aria-describedby="helpId"
       :aria-busy="loading ? 'true' : undefined"
       @keydown="onKeydown"
+      @pointerdown="keyFocusId = null"
     >
       <div class="kwic__row kwic__row--head" role="row">
         <div class="kwic__cell kwic__check" role="columnheader">
@@ -106,6 +107,7 @@
         class="kwic__row"
         :class="{
           'kwic__row--focused': row.id === focusedId,
+          'kwic__row--key-focus': row.id === keyFocusId,
           'kwic__row--menu': row.id === menuOpen,
           'kwic__row--selected': selected.has(row.id),
           'kwic__row--rejected': row.type === SpanType.neg,
@@ -634,10 +636,18 @@ watch(() => props.rows, (rows) => {
   activeIndex.value = kept >= 0 ? kept : Math.min(activeIndex.value, Math.max(0, rows.length - 1))
 })
 
+/**
+ * The row a grid key moved focus to (#1047): it shows the focus ring also when the browser does
+ * not count the move as keyboard use (`:focus-visible`), as after a mouse click followed by
+ * Alt+C / Alt+R. Cleared by a pointer press in the list, which shows the open row instead.
+ */
+const keyFocusId = ref<string | null>(null)
+
 function focusRow (index: number) {
   const row = props.rows[index]
   if (!row) return
   activeIndex.value = index
+  keyFocusId.value = row.id
   void nextTick(() => {
     const el = rowEls.get(row.id)
     if (!el) return
@@ -1016,7 +1026,8 @@ defineExpose({ reveal, focusRowById })
 }
 
 .kwic__grid--attribute .kwic__row--menu .kwic__check,
-.kwic__grid--attribute .kwic__row:focus-visible .kwic__check {
+.kwic__grid--attribute .kwic__row:focus-visible .kwic__check,
+.kwic__grid--attribute .kwic__row--key-focus:focus .kwic__check {
   box-shadow: inset 2px 2px 0 var(--q-primary), inset 0 -2px 0 var(--q-primary);
 }
 
@@ -1030,7 +1041,8 @@ defineExpose({ reveal, focusRowById })
 /* The text cell is opaque (it may stick), so it draws its part of the focus ring, also on a
    checked or open row. */
 .kwic__row--menu .kwic__text,
-.kwic__row:focus-visible .kwic__text {
+.kwic__row:focus-visible .kwic__text,
+.kwic__row--key-focus:focus .kwic__text {
   box-shadow: inset 0 2px 0 var(--q-primary), inset 0 -2px 0 var(--q-primary);
 }
 
@@ -1060,7 +1072,8 @@ defineExpose({ reveal, focusRowById })
   background: #f5f7fa;
 }
 
-.kwic__row:focus-visible {
+.kwic__row:focus-visible,
+.kwic__row--key-focus:focus {
   box-shadow: inset 0 0 0 2px var(--q-primary);
 }
 
@@ -1293,7 +1306,8 @@ defineExpose({ reveal, focusRowById })
 }
 
 .kwic__row:hover .kwic__more,
-.kwic__row:focus-visible .kwic__more {
+.kwic__row:focus-visible .kwic__more,
+.kwic__row--key-focus:focus .kwic__more {
   visibility: visible;
 }
 
@@ -1390,7 +1404,8 @@ defineExpose({ reveal, focusRowById })
   }
 }
 
-.kwic__row:focus-visible .kwic__half {
+.kwic__row:focus-visible .kwic__half,
+.kwic__row--key-focus:focus .kwic__half {
   color: rgba(0, 0, 0, 0.55);
 }
 
