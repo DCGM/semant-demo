@@ -106,6 +106,19 @@
         data-testid="assign-attribute"
         @click="emit('assign')"
       />
+      <q-btn
+        dense
+        flat
+        no-caps
+        color="primary"
+        icon="fact_check"
+        :label="`Check ${selectedCount}…`"
+        :disable="running"
+        data-testid="check-selection"
+        @click="emit('check')"
+      >
+        <q-tooltip>Ask AI which of the selected annotations may need another look (nothing is changed)</q-tooltip>
+      </q-btn>
       <span v-if="running" class="selection-bar__progress" role="status" aria-live="polite">
         <q-spinner size="1.1em" color="primary" />
         {{ runningTarget ? `Saving ${progress} / ${runningTarget}…` : 'Updating search…' }}
@@ -269,6 +282,8 @@ const emit = defineEmits<{
   dismiss: []
   undo: []
   assign: []
+  /** Open the AI quality check of the selection (#980). */
+  check: []
   'assign-retry': []
   'assign-show-changed': []
   'assign-dismiss': []

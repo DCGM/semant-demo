@@ -478,6 +478,54 @@ conversation. In a set scope opening a row shows *Annotation*; a citation opens 
 annotation there (read by id when not on this page) without changing the selection, filters, page
 or scope.
 
+## Quality check of an annotation set
+
+The session-only, read-only quality check (#980, `quality_check.py`, the `annotation_check` tier)
+reviews a fixed set of the collection's annotations (the selection or every match, resolved as for
+the set discussion) with a bounded LLM review and returns findings: annotations a person should look
+at again, each with a reason and, where given, an alternative **as text only**. Nothing is changed or
+stored; persisted dismissals and applicable corrections are #981.
+
+- **Checks.** *Tag fit*: the set's annotations of one tag (not rejected) against its definition and
+  examples; an alternative may name another tag. *Attribute values*: confirmed annotations holding an
+  accepted value of a chosen attribute that applies to their tag, against the value definitions; an
+  alternative may name another value of that attribute. Other methods (embedding outliers, neighbour
+  disagreement) are not implemented and not offered.
+- **Plan first.** `POST /api/ai/check_annotations/plan` (no model call, no allowance) checks access,
+  reads the set by id (`set_chat.read_readable`: ids that are gone or whose source left are counted,
+  never replaced) and answers how many can be checked, in how many batches, and the reservation
+  estimate. More checkable annotations than `ANNOTATION_CHECK_MAX_ANNOTATIONS` need an explicit
+  bound: the first ones in the set's order (a ranked set: the most relevant) or a seeded sample
+  spread over documents; `bound: all` is then refused (400).
+- **Run.** `POST /api/ai/check_annotations` streams NDJSON `AnnotationCheckEvent`s: `start` (the plan
+  and `configuration`: method, model, tier, temperature, batch size, sample seed), a `batch` per batch
+  of `ANNOTATION_CHECK_BATCH_SIZE`, then `end` (`outcome` `complete`, `partial` or `failed`, checked of
+  total, `failed_batches`, `invalid`, `skipped`, `stop_reason`); no `end` means interrupted. Each batch
+  is one model call in an operation of its own, admitted right before it (the first before the
+  stream: 429). Before each later batch, read access is checked again (revoked: the run stops,
+  `access_revoked`, nothing more is read) and its annotations are read again (deleted, moved out or
+  no longer checkable: `skipped`). A failed batch does not stop the run. Closing the request stops
+  it; findings already sent stay with the client.
+- **Validation.** The model answers JSON with the batch's labels (`A<n>`, the annotation's place in
+  the set), attribute labels `B<n>` and alternative labels `T<n>` / `B<n>.<m>`. Items with a label not
+  given, a disallowed tag or value (the checked tag itself, another attribute's or a retired value),
+  no reason, or repeating an annotation and attribute are dropped and counted (`invalid`); a reply
+  that is no JSON fails its batch. Annotation text and definitions are fenced as quoted data with
+  their delimiters neutralized; the instructions say nothing in them is an instruction.
+- **Findings** (`CheckFinding`) carry the annotation's text (shortened), tag, the attribute's values,
+  reason, alternative and the annotation's `editVersion` / `attributeVersion` when checked. "No
+  findings" means none found by this method in the checked annotations.
+
+In the workspace the *AI Chat* panel has *Ask* and *Check*; the batch bar's *Check N…* opens *Check*
+for the selection. *Check* chooses the scope and the check, shows the plan with its share of today's
+AI allowance and, over the limit, the bounded or sampled choice; findings arrive per batch, *Stop*
+keeps them. The queue (`useAnnotationCheck.ts`, in memory only) opens a finding's annotation in
+*Annotation*, where the finding is shown above the existing controls with *Next* and *Dismiss*;
+*Show in list* lists the findings' annotations (#821). A finding whose annotation's versions moved
+since the check is marked *Changed since check*. Dismissing is for the session; another collection or
+account forgets the check, and leaving or reloading the page with unreviewed findings or a running
+check asks first.
+
 ## Frontend state
 
 Interaction contracts of the workspace:

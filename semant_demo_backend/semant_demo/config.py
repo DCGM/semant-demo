@@ -223,6 +223,16 @@ class Config:
         # Characters of that history at most (newest first), so a turn fits the feature's input limit.
         self.ANNOTATION_CHAT_HISTORY_CHARS = int(env.get("ANNOTATION_CHAT_HISTORY_CHARS", 24000))
 
+        # Session-only quality check of an annotation set (#980); its model is the annotation_check
+        # feature's tier. One run checks at most MAX_ANNOTATIONS (more need a bound or a sample), in
+        # batches of BATCH_SIZE, each one model call admitted against the daily allowance.
+        self.ANNOTATION_CHECK_TEMPERATURE = float(env.get("ANNOTATION_CHECK_TEMPERATURE", 0.0))
+        self.ANNOTATION_CHECK_MAX_TOKENS = int(env.get("ANNOTATION_CHECK_MAX_TOKENS", 2048))
+        self.ANNOTATION_CHECK_MAX_ANNOTATIONS = int(env.get("ANNOTATION_CHECK_MAX_ANNOTATIONS", 200))
+        self.ANNOTATION_CHECK_BATCH_SIZE = int(env.get("ANNOTATION_CHECK_BATCH_SIZE", 20))
+        self.ANNOTATION_CHECK_CONTEXT_CHARS = int(env.get("ANNOTATION_CHECK_CONTEXT_CHARS", 160))
+        self.ANNOTATION_CHECK_TEXT_CHARS = int(env.get("ANNOTATION_CHECK_TEXT_CHARS", 1500))
+
         # Corpus overview (#254): seconds a computed overview is served before it is computed again.
         self.CORPUS_OVERVIEW_MAX_AGE = float(env.get("CORPUS_OVERVIEW_MAX_AGE", 600.0))
 

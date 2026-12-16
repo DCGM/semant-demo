@@ -14,6 +14,7 @@ All URIs are relative to *http://localhost*
 | [**chatAboutDocumentApiUserCollectionsCollectionIdDocumentsDocumentIdChatPost**](DefaultApi.md#chataboutdocumentapiusercollectionscollectioniddocumentsdocumentidchatpost) | **POST** /api/user_collections/{collection_id}/documents/{document_id}/chat | Chat About Document |
 | [**chatAboutPublicDocumentApiDocumentsDocumentIdChatPost**](DefaultApi.md#chataboutpublicdocumentapidocumentsdocumentidchatpost) | **POST** /api/documents/{document_id}/chat | Chat About Public Document |
 | [**chatAboutSearchResultsApiSearchChatPost**](DefaultApi.md#chataboutsearchresultsapisearchchatpost) | **POST** /api/search/chat | Chat About Search Results |
+| [**checkAnnotationsApiAiCheckAnnotationsPost**](DefaultApi.md#checkannotationsapiaicheckannotationspost) | **POST** /api/ai/check_annotations | Check Annotations |
 | [**collectionPassagesApiAnalyticsCollectionPassagesPost**](DefaultApi.md#collectionpassagesapianalyticscollectionpassagespost) | **POST** /api/analytics/collection/passages | Collection Passages |
 | [**compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost**](DefaultApi.md#comparecollectionannotationsapiusercollectionscollectionidannotationscomparepost) | **POST** /api/user_collections/{collection_id}/annotations/compare | Compare Collection Annotations |
 | [**comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost**](DefaultApi.md#comparisonannotationidsapiusercollectionscollectionidannotationscompareidspost) | **POST** /api/user_collections/{collection_id}/annotations/compare/ids | Comparison Annotation Ids |
@@ -73,6 +74,7 @@ All URIs are relative to *http://localhost*
 | [**listFixedSelectionMembersApiUserCollectionsCollectionIdSavedSelectionsSelectionIdMembersGet**](DefaultApi.md#listfixedselectionmembersapiusercollectionscollectionidsavedselectionsselectionidmembersget) | **GET** /api/user_collections/{collection_id}/saved-selections/{selection_id}/members | List Fixed Selection Members |
 | [**listSavedSelectionsApiUserCollectionsCollectionIdSavedSelectionsGet**](DefaultApi.md#listsavedselectionsapiusercollectionscollectionidsavedselectionsget) | **GET** /api/user_collections/{collection_id}/saved-selections | List Saved Selections |
 | [**listSuggestionRunsApiAiSuggestionRunsGet**](DefaultApi.md#listsuggestionrunsapiaisuggestionrunsget) | **GET** /api/ai/suggestion_runs | List Suggestion Runs |
+| [**planAnnotationCheckApiAiCheckAnnotationsPlanPost**](DefaultApi.md#planannotationcheckapiaicheckannotationsplanpost) | **POST** /api/ai/check_annotations/plan | Plan Annotation Check |
 | [**queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost**](DefaultApi.md#querycollectionannotationsapiusercollectionscollectionidannotationsquerypost) | **POST** /api/user_collections/{collection_id}/annotations/query | Query Collection Annotations |
 | [**questionApiQuestionPost**](DefaultApi.md#questionapiquestionpost) | **POST** /api/question | Question |
 | [**ragChatApiRagChatPost**](DefaultApi.md#ragchatapiragchatpost) | **POST** /api/rag/chat | Rag Chat |
@@ -922,6 +924,79 @@ example().catch(console.error);
 | **404** | None of the search results can be read any more, or the collection is not readable. |  -  |
 | **422** | A filter of the criteria is not available in this corpus database. |  -  |
 | **413** | The question and the first search result do not fit the input limit. |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## checkAnnotationsApiAiCheckAnnotationsPost
+
+> checkAnnotationsApiAiCheckAnnotationsPost(checkAnnotationsRequest)
+
+Check Annotations
+
+Stream a session-only quality check of a fixed set of the collection\&#39;s annotations (#980) as &#x60;&#x60;AnnotationCheckEvent&#x60;&#x60; NDJSON lines: &#x60;&#x60;start&#x60;&#x60; with the plan and the model\&#39;s configuration, one &#x60;&#x60;batch&#x60;&#x60; per batch with its validated findings (or its error), then &#x60;&#x60;end&#x60;&#x60; with the outcome. Nothing is changed or stored. Access, the set and the plan are checked before the stream; the first batch is admitted against the daily allowance before it (429), each later one right before it is sent.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { CheckAnnotationsApiAiCheckAnnotationsPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // CheckAnnotationsRequest
+    checkAnnotationsRequest: ...,
+  } satisfies CheckAnnotationsApiAiCheckAnnotationsPostRequest;
+
+  try {
+    const data = await api.checkAnnotationsApiAiCheckAnnotationsPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **checkAnnotationsRequest** | [CheckAnnotationsRequest](CheckAnnotationsRequest.md) |  | |
+
+### Return type
+
+`void` (Empty response body)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **429** | The caller\&#39;s daily AI allowance has no room for the operation; nothing was generated. |  * Retry-After - Seconds until the allowance resets (UTC midnight) <br>  |
+| **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 
@@ -5348,6 +5423,78 @@ example().catch(console.error);
 ### HTTP request headers
 
 - **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## planAnnotationCheckApiAiCheckAnnotationsPlanPost
+
+> CheckPlan planAnnotationCheckApiAiCheckAnnotationsPlanPost(checkAnnotationsRequest)
+
+Plan Annotation Check
+
+What a quality check of the set (#980) would review: readable and checkable annotations, whether a bound is needed, batches and the reservation estimate. No model call, no allowance used.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { PlanAnnotationCheckApiAiCheckAnnotationsPlanPostRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const config = new Configuration({ 
+    // To configure OAuth2 access token for authorization: OAuth2PasswordBearer password
+    accessToken: "YOUR ACCESS TOKEN",
+  });
+  const api = new DefaultApi(config);
+
+  const body = {
+    // CheckAnnotationsRequest
+    checkAnnotationsRequest: ...,
+  } satisfies PlanAnnotationCheckApiAiCheckAnnotationsPlanPostRequest;
+
+  try {
+    const data = await api.planAnnotationCheckApiAiCheckAnnotationsPlanPost(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **checkAnnotationsRequest** | [CheckAnnotationsRequest](CheckAnnotationsRequest.md) |  | |
+
+### Return type
+
+[**CheckPlan**](CheckPlan.md)
+
+### Authorization
+
+[OAuth2PasswordBearer password](../README.md#OAuth2PasswordBearer-password)
+
+### HTTP request headers
+
+- **Content-Type**: `application/json`
 - **Accept**: `application/json`
 
 

@@ -25,8 +25,10 @@ from semant_demo.adapters.llm.gateway import FeatureChat, OperationScope
 from semant_demo.adapters.llm.usage import LlmRequestRefused
 from semant_demo.adapters.sql.attributes import AttributeRepository
 from semant_demo.config import Config
+from semant_demo.features.annotations.quality_check import CheckLimits, CheckRun, prepare_check, runnable
 from semant_demo.features.annotations.schemas import (
-    AnnotationChatEvent, DiscussAnnotationsRequest, DiscussSpanRequest, SpanChatDelta,
+    AnnotationChatEvent, AnnotationCheckEvent, CheckAnnotationsRequest, CheckPlan, DiscussAnnotationsRequest,
+    DiscussSpanRequest, SpanChatDelta,
 )
 from semant_demo.features.annotations.set_chat import SetChatBudget, SetDiscussion, prepare_set_discussion
 from semant_demo.features.annotations.service import AnnotationStore
@@ -35,7 +37,7 @@ from semant_demo.features.quota.principal import get_allowance_budget
 from semant_demo.features.quota.schemas import QUOTA_EXHAUSTED_RESPONSES
 from semant_demo.features.quota.service import AllowanceBudget
 from semant_demo.routes.dependencies import (
-    get_annotation_chat, get_annotation_store, get_attribute_definitions, get_config, get_span_chat,
+    get_annotation_chat, get_annotation_check, get_annotation_store, get_attribute_definitions, get_config, get_span_chat,
 )
 from semant_demo.routes.streaming import OperationStreamingResponse
 from semant_demo.users.auth import current_active_user
@@ -49,7 +51,7 @@ _NDJSON_MEDIA_TYPE = "application/x-ndjson"
 STREAM_FAILED_MESSAGE = "The assistant reply failed."
 
 
-def _ndjson(event: SpanChatDelta | AnnotationChatEvent) -> bytes:
+def _ndjson(event: SpanChatDelta | AnnotationChatEvent | AnnotationCheckEvent) -> bytes:
     return (event.model_dump_json(exclude_none=True) + "\n").encode("utf-8")
 
 
@@ -143,3 +145,58 @@ async def discuss_annotations(
     operation = provider.operation(budget)
     await operation.admit()
     return OperationStreamingResponse(_set_stream(discussion, operation), operation, _NDJSON_MEDIA_TYPE)
+
+
+def check_limits(config: Config) -> CheckLimits:
+    return CheckLimits(max_annotations=config.ANNOTATION_CHECK_MAX_ANNOTATIONS,
+                       batch_size=max(1, config.ANNOTATION_CHECK_BATCH_SIZE),
+                       context_chars=config.ANNOTATION_CHECK_CONTEXT_CHARS,
+                       text_chars=config.ANNOTATION_CHECK_TEXT_CHARS)
+
+
+@exp_router.post("/api/ai/check_annotations/plan", response_model=CheckPlan)
+async def plan_annotation_check(
+    body: CheckAnnotationsRequest,
+    store: AnnotationStore = Depends(get_annotation_store),
+    definitions: AttributeRepository = Depends(get_attribute_definitions),
+    provider: FeatureChat = Depends(get_annotation_check),
+    config: Config = Depends(get_config),
+    current_user: User = Depends(current_active_user),
+) -> CheckPlan:
+    """
+    What a quality check of the set (#980) would review: readable and checkable annotations, whether
+    a bound is needed, batches and the reservation estimate. No model call, no allowance used.
+    """
+    run = await prepare_check(store, definitions, current_user, body, provider, check_limits(config))
+    return run.plan
+
+
+async def _check_stream(run: CheckRun) -> AsyncGenerator[bytes, None]:
+    async with aclosing(run.events()) as events:
+        async for event in events:
+            yield _ndjson(event)
+
+
+@exp_router.post("/api/ai/check_annotations", response_class=StreamingResponse,
+                 responses=QUOTA_EXHAUSTED_RESPONSES)
+async def check_annotations(
+    body: CheckAnnotationsRequest,
+    store: AnnotationStore = Depends(get_annotation_store),
+    definitions: AttributeRepository = Depends(get_attribute_definitions),
+    provider: FeatureChat = Depends(get_annotation_check),
+    config: Config = Depends(get_config),
+    current_user: User = Depends(current_active_user),
+    budget: AllowanceBudget = Depends(get_allowance_budget),
+):
+    """
+    Stream a session-only quality check of a fixed set of the collection's annotations (#980) as
+    ``AnnotationCheckEvent`` NDJSON lines: ``start`` with the plan and the model's configuration,
+    one ``batch`` per batch with its validated findings (or its error), then ``end`` with the
+    outcome. Nothing is changed or stored. Access, the set and the plan are checked before the
+    stream; the first batch is admitted against the daily allowance before it (429), each later
+    one right before it is sent.
+    """
+    run = await prepare_check(store, definitions, current_user, body, provider, check_limits(config))
+    runnable(run)
+    await run.admit(budget)
+    return OperationStreamingResponse(_check_stream(run), run, _NDJSON_MEDIA_TYPE)

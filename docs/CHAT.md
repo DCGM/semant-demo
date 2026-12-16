@@ -472,7 +472,8 @@ it answers with the side chats' own strategy over the public documents (#991).
   history, so both can stabilize independently, and a cheap single-annotation discussion stays
   possible. It answers about the open annotation, or (#978) about the selected or all filtered
   annotations with their own `A` citations, and proposes no edits. Computed statistics (#979)
-  and quality checks (#980) are separate issues. Whether and how to consolidate them, and workspace actions with an explicit review
+  are a separate issue; the session-only quality check (#980) is the panel's *Check* side, not a
+  chat ([COLLECTIONS_AND_ANNOTATIONS](COLLECTIONS_AND_ANNOTATIONS.md#quality-check-of-an-annotation-set)). Whether and how to consolidate them, and workspace actions with an explicit review
   step (#336), are an undecided design discussion in
   [#938](https://github.com/DCGM/semant-demo/issues/938).
 - **Search chat in Documents mode.** The Search chat exists only in Passages mode; what it
