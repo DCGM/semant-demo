@@ -164,6 +164,8 @@ class OperationBudget(Protocol):
     ``admit`` runs before the operation's first model call and raises to refuse it; what
     it returns is passed back to ``settle`` once the operation has ended, with the
     operation (its finished ``calls``; ``started_calls`` counts those still running too).
+    A budget may also define ``async check(feature, reserve_usd)``, which raises what
+    ``admit`` would raise but reserves nothing (``OperationScope.check``).
     """
 
     async def admit(self, feature: str, reserve_usd: float) -> Any: ...
