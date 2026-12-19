@@ -35,7 +35,7 @@ from pydantic import SecretStr
 
 from semant_demo.adapters.llm.models import Capability, ModelCatalog, Provider, TierModel
 from semant_demo.adapters.llm.usage import (
-    REPORTED_COST_KEY, LlmMetrics, LlmOperation, OperationBudget, UsageCallback, UsageRecorder, current_llm_operation,
+    REPORTED_COST_KEY, CheckableBudget, LlmMetrics, LlmOperation, OperationBudget, UsageCallback, UsageRecorder, current_llm_operation,
     reported_cost,
 )
 
@@ -245,12 +245,11 @@ class OperationScope:
     async def check(self) -> None:
         """Raise the budget's refusal now if :meth:`admit` would refuse, without reserving
         anything: a cheap early refusal before costly preparation (#1017). Does nothing for
-        a budget without ``check``; :meth:`admit` remains the authoritative admission."""
-        if self._admitted or self.budget is None or current_llm_operation.get() is not None:
+        a budget that is not a ``CheckableBudget``; :meth:`admit` remains the authoritative admission."""
+        if self._admitted or not isinstance(self.budget, CheckableBudget) \
+                or current_llm_operation.get() is not None:
             return
-        check = getattr(self.budget, "check", None)
-        if check is not None:
-            await check(self.feature, self.gateway.catalog.policy(self.feature).limits.reserve_usd)
+        await self.budget.check(self.feature, self.gateway.catalog.policy(self.feature).limits.reserve_usd)
 
     async def __aenter__(self) -> LlmOperation:
         current = current_llm_operation.get()
