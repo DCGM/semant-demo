@@ -21,7 +21,6 @@
       :aria-describedby="helpId"
       :aria-busy="loading ? 'true' : undefined"
       @keydown="onKeydown"
-      @pointerdown="keyFocusId = null"
     >
       <div class="kwic__row kwic__row--head" role="row">
         <div class="kwic__cell kwic__check" role="columnheader">
@@ -123,7 +122,7 @@
         @click="onRowClick(row, $event)"
         @contextmenu="prepareMenu(row)"
         v-touch-hold:500="() => onHold(row)"
-        @focus="activeIndex = index"
+        @focus="onRowFocus(row, index)"
       >
         <!-- The row's actions and the filters of its values (#665): right click (with the words
              selected in its text), the context menu key or Shift+F10, or its menu button; on a phone a
@@ -639,9 +638,15 @@ watch(() => props.rows, (rows) => {
 /**
  * The row a grid key moved focus to (#1047): it shows the focus ring also when the browser does
  * not count the move as keyboard use (`:focus-visible`), as after a mouse click followed by
- * Alt+C / Alt+R. Cleared by a pointer press in the list, which shows the open row instead.
+ * Alt+C / Alt+R. Cleared when focus comes to another row otherwise (a click): a press that does
+ * not move focus, such as a row's review button, keeps it on the row the keys still act on.
  */
 const keyFocusId = ref<string | null>(null)
+
+function onRowFocus (row: AnnotationListRow, index: number) {
+  activeIndex.value = index
+  if (row.id !== keyFocusId.value) keyFocusId.value = null
+}
 
 function focusRow (index: number) {
   const row = props.rows[index]

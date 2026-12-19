@@ -498,9 +498,31 @@ describe('concordance grid keys target the focused row (#690 review)', () => {
     expect(document.activeElement).toBe(rows[1].element)
     expect(rows[1].classes()).toContain('kwic__row--key-focus')
     expect(rows[0].classes()).not.toContain('kwic__row--key-focus')
-    // A pointer press in the list hands the marking back to the open row.
-    await rows[1].trigger('pointerdown')
+    // Focus brought to another row by a click hands the marking back to the open row.
+    ;(rows[0].element as HTMLElement).focus()
+    await wrapper.vm.$nextTick()
     expect(rows[1].classes()).not.toContain('kwic__row--key-focus')
+    expect(rows[0].classes()).not.toContain('kwic__row--key-focus')
+    wrapper.unmount()
+  })
+
+  it('keeps the mark when another row\'s review button is clicked, which leaves focus where it is (#1047)', async () => {
+    const wrapper = mountRows(['a', 'b', 'c'].map(id => annotation(id, { type: SpanType.auto })), { focusedId: 'a' })
+    const rows = wrapper.findAll('[data-testid="kwic-row"]')
+    ;(rows[0].element as HTMLElement).focus()
+    await rows[0].trigger('keydown', { key: 'c', code: 'KeyC', altKey: true })
+    const reviews = wrapper.emitted('review') as [AnnotationListRow, string, (ok: boolean) => void][]
+    reviews[0][2](true)
+    await new Promise(resolve => setTimeout(resolve))
+    expect(rows[1].classes()).toContain('kwic__row--key-focus')
+    const approve = rows[2].get('[data-testid="kwic-approve"]')
+    await approve.trigger('pointerdown')
+    await approve.trigger('mousedown')
+    await approve.trigger('click')
+    expect(reviews.map(([row]) => row.id)).toEqual(['a', 'c'])
+    // Focus is still on b, the next shortcut's target, and b stays marked.
+    expect(document.activeElement).toBe(rows[1].element)
+    expect(rows[1].classes()).toContain('kwic__row--key-focus')
     wrapper.unmount()
   })
 
