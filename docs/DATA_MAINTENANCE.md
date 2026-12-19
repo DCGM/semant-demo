@@ -272,11 +272,20 @@ python -m semant_demo.maintenance.page_import anchors --check check_after.json -
   ZFS pool: `/mnt/zfs1/semant_demo_page_assets/test` (all test instances, mounted read-only by
   `docker-compose.app-test.yml`) and `/mnt/zfs1/semant_demo_page_assets/production`
   ([deploy/README](../deploy/README.md#page-asset-store-594)).
-- **Browser cache after a re-import.** Scans and thumbnails are served with
-  `Cache-Control: max-age=86400` under unchanged URLs (versioned URLs are #595), while layout
-  files are revalidated. For up to a day a browser can show an old scan with the new layout's
-  geometry (misaligned lines). Check a re-import in a fresh browser profile, or wait a day
-  before visual acceptance. The documents' pages must be
+- <a id="page-assets-browser-cache"></a>**Browser cache after a re-import (#595).** Every asset
+  URL of the page manifest carries the file's revision (`?v=`, made of its modification time
+  and size, also its `ETag`): a file the import replaced has a new URL, one it left unchanged
+  (`image_kept`, `thumbnail_kept`, `layout_unchanged` in the report) keeps its URL and the
+  browsers' copy. Assets are `no-cache` ([PAGE_LAYOUT.md](PAGE_LAYOUT.md#page-asset-store-and-reads-541)), so every use is
+  revalidated anyway (304 when unchanged). A browser sees the new scan, thumbnail and layout as
+  soon as it opens (or reloads) the document; a page view left open shows the old set until
+  then (a restricted document's view takes the new URLs at its next signed-URL refresh, within
+  30 minutes). Pages viewed while an import is running can mix old and new files: check a
+  re-import after it has finished. Nothing has to be purged in a browser or a reverse proxy,
+  as long as the proxy keeps the query string in its cache key (the default of nginx and
+  common CDNs). Copying a store with tools that keep modification times (`rsync -a`, `cp -p`)
+  keeps the URLs; restoring an older file with its old time and size gives back the old URL,
+  which is the right one. The documents' pages must be
   in the mirror and their files mounted; scans under paths that are not mounted are
   `missing_image`.
 - **Verifying a run.** After `anchors --write`, `anchors --check` must exit 0 (nothing left to

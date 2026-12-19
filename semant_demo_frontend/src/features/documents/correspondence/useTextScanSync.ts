@@ -2,7 +2,7 @@ import { computed, nextTick, ref, shallowRef, watch, type Ref } from 'vue'
 import type { DocumentPage } from 'src/generated/api'
 import { isAbortError } from 'src/shared/api'
 import type { FocusRequest, ScanHighlight, ScanTarget } from '../scan/DocumentImagePane.vue'
-import type { LayoutCache } from '../scan/pageAssets'
+import { layoutRevision, type LayoutCache } from '../scan/pageAssets'
 import { pageName } from '../scan/pageNavigation'
 import { coversPage } from './pageChunks'
 import type { ChunkPageMarks } from '../viewer/documentTextPane'
@@ -64,16 +64,37 @@ export const NOTICES = {
   layoutFailed: 'The text lines of a page could not be loaded.'
 } as const
 
+/** The layout file (`layoutRevision`) of each page read, by page id (#595). */
+type Revisions = Map<string, string>
+
+/** A chunk's map and the layout files it was made from: valid only while they are still the pages' files. */
+interface BuiltMap {
+  map: ChunkLayoutMap | NoMapReason
+  from: Revisions
+}
+
+/** What something shown was made from: the files of each map used (two may differ for a page). */
+type MadeFrom = { from: Revisions }[]
+
 export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>) {
-  const maps = shallowRef(new Map<string, ChunkLayoutMap | NoMapReason>())
-  /** The first line id of each page whose layout was read, for page breaks. */
-  const firstLines = new Map<string, string | undefined>()
+  /**
+   * Maps by chunk, each with the layout files it was made from. A manifest read again after a
+   * re-import changes a page's layout URL in place (#595): every use checks `isCurrent`, so a
+   * map of a replaced file is never used, whenever the change came; it is built again.
+   */
+  const built = shallowRef(new Map<string, BuiltMap>())
+  /** The first line id of each page whose layout was read, for page breaks, with its file. */
+  const firstLines = new Map<string, { revision: string, lineId: string | undefined }>()
   const scanHighlights = shallowRef<ScanHighlight[]>([])
   /** Evidence cited by AI, independent of the temporary text/scan navigation overlay. */
   const citationScanHighlights = shallowRef<ScanHighlight[]>([])
   const textFocus = shallowRef<TextFocus | null>(null)
   const notice = ref('')
   const currentPageId = ref<string | null>(null)
+  /** The maps the navigation's highlights, text focus and notice were made from. */
+  let shownFrom: MadeFrom = []
+  /** The maps the citation's outline (and its notice) was made from. */
+  let citedFrom: MadeFrom = []
 
   let interaction: AbortController | null = null
   /** How many interactions began (`interactionCount`). */
@@ -89,15 +110,59 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
   const pageIndex = computed(() => new Map(pageIds.value.map((id, i) => [id, i])))
   const available = computed(() => o.pages.value.length > 0)
 
+  const revisionOf = (pageId: string): string | null => {
+    const page = o.pages.value[pageIndex.value.get(pageId) ?? -1]
+    return page ? layoutRevision(page) : null
+  }
+  /** Whether every layout file of `from` is still its page's file. */
+  const isCurrent = (from: Revisions) => [...from].every(([pageId, revision]) => revisionOf(pageId) === revision)
+  /** Whether every map of `made` is current. */
+  const allCurrent = (made: MadeFrom) => made.every(m => isCurrent(m.from))
+  const currentMap = (chunkId: string) => {
+    const known = built.value.get(chunkId)
+    return known && isCurrent(known.from) ? known : null
+  }
+  const firstLineOf = (pageId: string) => {
+    const first = firstLines.get(pageId)
+    return first && first.revision === revisionOf(pageId) ? first.lineId : undefined
+  }
+
+  /** The maps that are current, by chunk. */
+  const maps = computed(() => {
+    const out = new Map<string, ChunkLayoutMap | NoMapReason>()
+    for (const [id, entry] of built.value) if (isCurrent(entry.from)) out.set(id, entry.map)
+    return out
+  })
+
   watch(o.pages, () => {
     cancel()
     clearCitationScan()
     marking?.abort()
-    maps.value = new Map()
+    built.value = new Map()
     firstLines.clear()
     scanHighlights.value = []
     textFocus.value = null
     notice.value = ''
+    shownFrom = []
+  })
+
+  // A page's layout replaced in place (#595): what was shown from the old file goes, and the
+  // marks of the page shown are made again. Reads still running build from the new files.
+  watch(() => o.pages.value.map(layoutRevision).join('\n'), () => {
+    if (!allCurrent(shownFrom)) {
+      scanHighlights.value = []
+      textFocus.value = null
+      if (!citationOwnsNotice) notice.value = ''
+      shownFrom = []
+    }
+    if (!allCurrent(citedFrom)) {
+      citationScanHighlights.value = []
+      if (citationOwnsNotice) notice.value = ''
+      citationOwnsNotice = false
+      citedFrom = []
+    }
+    const index = currentPageId.value === null ? undefined : pageIndex.value.get(currentPageId.value)
+    if (index !== undefined) void prepareMarks(index)
   })
 
   /** Starts an explicit interaction: the previous one, if still waiting, gives up. */
@@ -119,26 +184,42 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     citationRead?.abort()
     citationRead = null
     citationScanHighlights.value = []
+    citedFrom = []
     if (citationOwnsNotice) notice.value = ''
     citationOwnsNotice = false
   }
 
-  const layoutOf = (signal: AbortSignal) => async (pageId: string) => {
+  /** Reads layouts for one map, noting the file of every page read (also one without a layout). */
+  const layoutOf = (signal: AbortSignal, from: Revisions) => async (pageId: string) => {
     const page = o.pages.value[pageIndex.value.get(pageId) ?? -1]
-    if (!page?.layoutUrl) return null
-    const layout = await o.layouts().get(page, signal)
-    firstLines.set(pageId, layout.lines[0]?.id)
+    if (!page) return null
+    const revision = layoutRevision(page)
+    from.set(pageId, revision)
+    if (!page.layoutUrl) return null
+    const layout = await o.layouts().get(page, signal) // the file of `revision` (the cache's key)
+    if (revisionOf(pageId) === revision) firstLines.set(pageId, { revision, lineId: layout.lines[0]?.id })
     return layout
   }
 
-  /** The chunk's map, built once (a failed layout read rejects and is tried again later). */
-  async function mapOf (chunk: T, signal: AbortSignal): Promise<ChunkLayoutMap | NoMapReason> {
-    const known = maps.value.get(chunk.id)
-    if (known) return known
-    const pages = o.pages.value
-    const result = await mapChunk(chunk, pageIds.value, layoutOf(signal))
-    if (pages === o.pages.value) maps.value = new Map(maps.value).set(chunk.id, result)
-    return result
+  /**
+   * The chunk's current map, built once per set of layout files (a failed layout read rejects
+   * and is tried again later). One whose files were replaced while it was built is built again.
+   * Callers check `isCurrent` once more, synchronously, before they show anything: a file can be
+   * replaced while they wait for this.
+   */
+  async function mapOf (chunk: T, signal: AbortSignal): Promise<BuiltMap> {
+    for (;;) {
+      const known = currentMap(chunk.id)
+      if (known) return known
+      const pages = o.pages.value
+      const from: Revisions = new Map()
+      const result = { map: await mapChunk(chunk, pageIds.value, layoutOf(signal, from)), from }
+      if (signal.aborted || pages !== o.pages.value) return result
+      if (isCurrent(from)) {
+        built.value = new Map(built.value).set(chunk.id, result)
+        return result
+      }
+    }
   }
 
   /** The parts of a range in each chunk it covers (a caret: its chunk alone). */
@@ -150,6 +231,23 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     }
     const byChunk = rangeByChunk(range, chunks)
     return chunks.filter(c => byChunk[c.id]).map(c => ({ chunk: c, ...byChunk[c.id] }))
+  }
+
+  /**
+   * The current maps of the chunks `range` covers, null when `signal` was aborted. Read again
+   * until all are current at once, checked synchronously when the last one arrives: the caller
+   * then shows them without another wait.
+   */
+  async function partMaps (range: ChunkRange, signal: AbortSignal) {
+    for (;;) {
+      const out: { part: { chunk: T, start: number, end: number }, map: ChunkLayoutMap | NoMapReason, from: Revisions }[] = []
+      for (const part of parts(range)) {
+        const result = await mapOf(part.chunk, signal)
+        if (signal.aborted) return null
+        out.push({ part, ...result })
+      }
+      if (allCurrent(out)) return out
+    }
   }
 
   const failed = (signal: AbortSignal, e: unknown) => {
@@ -166,12 +264,16 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     const signal = begin()
     citationOwnsNotice = false
     try {
+      let mapped
+      do {
+        mapped = await partMaps(range, signal)
+        if (!mapped) return
+      } while (!allCurrent(mapped)) // replaced while this function waited for them
+      shownFrom = mapped
       const lines: (LineTarget & { approximate: boolean })[] = []
       let missing = false
       let firstMap: ChunkLayoutMap | null = null
-      for (const part of parts(range)) {
-        const map = await mapOf(part.chunk, signal)
-        if (signal.aborted) return
+      for (const { part, map } of mapped) {
         if (typeof map === 'string') {
           missing = true
           continue
@@ -224,19 +326,23 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     if (!available.value) return
     const since = interactions
     const leads = () => focus && interactions === since
-    if (leads()) {
+    const citationNotice = (text: string) => {
       citationOwnsNotice = true
-      notice.value = ''
+      notice.value = text
     }
+    if (leads()) citationNotice('')
     const controller = new AbortController()
     citationRead = controller
     const signal = controller.signal
     try {
+      let mapped
+      do {
+        mapped = await partMaps(range, signal)
+        if (!mapped) return
+      } while (!allCurrent(mapped)) // replaced while this function waited for them
       const lines: ScanHighlight[] = []
       let incomplete = false
-      for (const part of parts(range)) {
-        const map = await mapOf(part.chunk, signal)
-        if (signal.aborted) return
+      for (const { part, map } of mapped) {
         if (typeof map === 'string') {
           incomplete = true
           continue
@@ -247,14 +353,14 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
           ...line, approximate: map.precision !== 'exact'
         })))
       }
-      if (signal.aborted) return
       citationScanHighlights.value = lines
+      citedFrom = mapped
       if (!leads()) return
       if (!lines.length) {
-        notice.value = NOTICES.noScanPlace
+        citationNotice(NOTICES.noScanPlace)
         return
       }
-      notice.value = incomplete ? NOTICES.partial : ''
+      citationNotice(incomplete ? NOTICES.partial : '')
       const first = lines[0]
       ownPage = first.pageId
       try {
@@ -270,7 +376,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     } catch (e) {
       if (!signal.aborted && !isAbortError(e)) {
         citationScanHighlights.value = []
-        if (leads()) notice.value = NOTICES.layoutFailed
+        if (leads()) citationNotice(NOTICES.layoutFailed)
       }
     }
   }
@@ -295,7 +401,11 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     }
   }
 
-  /** Scan to text: marks the line's text and brings it into view. */
+  /**
+   * Scan to text: marks the line's text and brings it into view. When a layout read for the
+   * search is replaced before its result is shown (#595), the search starts again: a hit or a
+   * fallback found in an old file is never shown.
+   */
   async function showLineInText (target: ScanTarget): Promise<void> {
     const signal = begin()
     const index = pageIndex.value.get(target.pageId)
@@ -309,33 +419,47 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
       if (!signal.aborted) o.revealText({ chunkId: hit.chunkId, start: hit.point })
     }
     try {
-      const lookup = { complete: true }
-      // A line shared by two chunks belongs, for a click, to the chunk holding the word
-      // clicked; the first chunk with any of the line is kept in case none holds it.
-      let fallback: TextHit | null = null
-      for await (const chunk of candidates(index, signal, lookup)) {
-        if (!chunk.layoutStart) continue
-        const map = await mapOf(chunk, signal)
-        if (signal.aborted) return
-        if (typeof map === 'string') continue
-        const hit = textForLine(map, target.pageId, target.lineId, target.offset)
-        if (!hit) continue
-        if (hit.holdsOffset !== false) {
-          await show(hit)
-          return
-        }
-        fallback ??= hit
-      }
-      if (signal.aborted) return
-      if (fallback) {
-        await show(fallback)
+      let found = await findLine(target, index, signal)
+      // Searched again while a layout it read was replaced, also while this waited for it.
+      while (found && (found === 'stale' || !allCurrent(found.used))) found = await findLine(target, index, signal)
+      if (!found) return
+      shownFrom = found.used
+      if (found.hit) {
+        await show(found.hit)
         return
       }
       textFocus.value = null
-      notice.value = lookup.complete ? NOTICES.lineNotInText : NOTICES.lineLookupIncomplete
+      notice.value = found.complete ? NOTICES.lineNotInText : NOTICES.lineLookupIncomplete
     } catch (e) {
       failed(signal, e)
     }
+  }
+
+  /**
+   * One search of the text of a line: the hit (or fallback), the maps read and whether every
+   * chunk of the page could be searched; `'stale'` when a layout it read was replaced meanwhile,
+   * null when aborted.
+   */
+  async function findLine (target: ScanTarget, index: number, signal: AbortSignal) {
+    const lookup = { complete: true }
+    const used: BuiltMap[] = []
+    // A line shared by two chunks belongs, for a click, to the chunk holding the word
+    // clicked; the first chunk with any of the line is kept in case none holds it.
+    let fallback: TextHit | null = null
+    for await (const chunk of candidates(index, signal, lookup)) {
+      if (!chunk.layoutStart) continue
+      const result = await mapOf(chunk, signal)
+      if (signal.aborted) return null
+      used.push(result)
+      if (!allCurrent(used)) return 'stale' as const
+      if (typeof result.map === 'string') continue
+      const hit = textForLine(result.map, target.pageId, target.lineId, target.offset)
+      if (!hit) continue
+      if (hit.holdsOffset !== false) return { hit, used, complete: lookup.complete }
+      fallback ??= hit
+    }
+    if (signal.aborted) return null
+    return { hit: fallback, used, complete: lookup.complete }
   }
 
   /**
@@ -356,19 +480,20 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
       const byId = new Map<string, T>()
       for (const c of [...o.chunks.value, ...read.chunks].filter(covering(index))) byId.set(c.id, c)
       const ordered = [...byId.values()].sort((a, b) => a.order - b.order)
-      for (const chunk of ordered) {
-        if (!chunk.layoutStart) continue
-        const map = await mapOf(chunk, signal)
-        if (signal.aborted) return
-        const on = typeof map === 'string' ? null : rangeOnPage(map, page.pageId)
-        if (!on) continue
+      let found = await firstTextOn(page, ordered, signal)
+      // Read again while a layout it read was replaced, also while this waited for it.
+      while (found && (found === 'stale' || !allCurrent(found.used))) found = await firstTextOn(page, ordered, signal)
+      if (!found) return
+      if (found.chunk && found.on) {
         // Highlights stay: a selection spanning pages is still shown on the page it continues on.
         notice.value = ''
+        const at = { chunkId: found.chunk.id, start: found.on.start }
         await nextTick()
-        if (!signal.aborted) o.revealText({ chunkId: chunk.id, start: on.start })
+        if (!signal.aborted) o.revealText(at)
         return
       }
       // No line positions for this page: its stored page range is all there is.
+      shownFrom = [...shownFrom, ...found.used]
       const coarse = ordered.find(c => c.fromPage === index) ?? ordered[0] ?? null
       notice.value = coarse ? NOTICES.coarsePage : NOTICES.pageWithoutText
       if (coarse) {
@@ -378,6 +503,24 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     } catch (e) {
       failed(signal, e)
     }
+  }
+
+  /**
+   * The first of `ordered` with text on `page` and that text, the maps read; `'stale'` when a
+   * layout it read was replaced meanwhile (#595), null when aborted.
+   */
+  async function firstTextOn (page: DocumentPage, ordered: T[], signal: AbortSignal) {
+    const used: BuiltMap[] = []
+    for (const chunk of ordered) {
+      if (!chunk.layoutStart) continue
+      const result = await mapOf(chunk, signal)
+      if (signal.aborted) return null
+      used.push(result)
+      if (!allCurrent(used)) return 'stale' as const
+      const on = typeof result.map === 'string' ? null : rangeOnPage(result.map, page.pageId)
+      if (on) return { chunk, on, used }
+    }
+    return { chunk: null, on: null, used }
   }
 
   /** The scan viewer's change to this page comes from a focus request of ours (not the reader). */
@@ -394,7 +537,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     marking?.abort()
     const controller = new AbortController()
     marking = controller
-    const near = o.chunks.value.filter(c => c.layoutStart && !maps.value.has(c.id) && c.fromPage != null && c.toPage != null &&
+    const near = o.chunks.value.filter(c => c.layoutStart && !currentMap(c.id) && c.fromPage != null && c.toPage != null &&
       c.toPage >= index - 1 && c.fromPage <= index + 1)
     for (const chunk of near) {
       try {
@@ -423,7 +566,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     for (const chunk of o.chunks.value) {
       const map = maps.value.get(chunk.id)
       if (!map || typeof map === 'string') continue
-      const breaks = pageBreaks(map, id => firstLines.get(id), chunk.text).map(b => ({
+      const breaks = pageBreaks(map, firstLineOf, chunk.text).map(b => ({
         offset: b.offset, pageId: b.pageId, label: pageLabel(b.pageId), approximate: b.precision !== 'exact'
       }))
       const range = currentPageId.value ? rangeOnPage(map, currentPageId.value) : null

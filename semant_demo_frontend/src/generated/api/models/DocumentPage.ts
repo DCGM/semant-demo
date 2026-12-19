@@ -16,7 +16,9 @@ import { mapValues } from '../runtime';
 /**
  * One page of a document's page list. ``order`` is its index in the list, the page
  * number used by the chunks' ``from_page``/``to_page``. Each URL is present only when that
- * asset is available; a page may have none (a cover, a blank or a page not imported).
+ * asset is available; a page may have none (a cover, a blank or a page not imported). A URL
+ * changes when its file is replaced by a re-import (#595): use it as given, as the cache key
+ * of what it returns.
  * @export
  * @interface DocumentPage
  */

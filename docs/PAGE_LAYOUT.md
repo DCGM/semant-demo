@@ -162,14 +162,28 @@ is "not found" before any file is touched.
   manifest gives their expiry, `access_expires_at`, and the scan viewer reads it again before
   then). Such a URL is a bearer credential: anyone holding it can use it while it is valid and
   the user still has the collection route; signing out or account deactivation does not end it.
+  Each asset URL carries the file's revision (`?v=`, a fingerprint of its modification time
+  and size, #595): a file replaced by a re-import gets a new URL, an unchanged one keeps its
+  URL, so a page view opened after an import never pairs a cached old scan with a new layout,
+  and the frontend's layout cache takes the revision as part of its key. When a signed manifest
+  read again names a new layout for the page shown, the scan viewer reads its lines again (a
+  focus request still waiting for the old layout gives up). The text/scan correspondence keeps,
+  with each chunk's map, the layout file of every page it read (also of a page without a
+  layout) and uses a map only while those are still the pages' files: a map of a replaced file
+  is built again, a search or highlight whose maps were replaced before it showed anything
+  starts again from the new files, and what was shown from the old files (highlights, citation
+  outline, text focus, notice) is removed.
   `Cache-Control: no-cache`; through a collection `private, no-store`.
 - `GET /api/documents/{document_id}/pages/{page_id}/{image|layout|thumbnail}[?access=]`: the
   file (`image/jpeg` or `application/json`), 404 when absent or not readable. A public
   document's assets are `public, no-cache`: shared caches may keep them but revalidate them
   on every use, so the document's rights are checked again (and a re-import that replaces a
   layout file with its anchors is seen). A restricted document's assets are
-  `private, no-store`. All carry an `ETag` and answer `If-None-Match` with 304, after the
-  same checks.
+  `private, no-store`. All carry an `ETag` (the file's revision, as in the manifest's `v`) and
+  answer `If-None-Match` with 304 (weak comparison: a proxy's `W/"..."` and `*` match), after
+  the same checks. `v` is only a cache key: a URL of an
+  older manifest gets the current file. Operating a re-import:
+  [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#page-assets-browser-cache).
 - `GET /api/documents/{document_id}/chunks/by_page?page=N&limit=20[&collection_id=]` (at most 50):
   `PageChunks`, the chunks whose `from_page`..`to_page` includes page `N`, in document
   order, with `has_more`. It opens a page directly without reading earlier pages. The page

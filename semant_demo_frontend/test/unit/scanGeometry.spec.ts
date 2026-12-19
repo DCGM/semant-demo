@@ -8,7 +8,7 @@ import {
 import {
   FIT_PADDING, KEEP_VISIBLE, clampTransform, fitTransform, keepCenter, pinchTransform, scaleLimits, smartFocus, toScan, toViewer, zoomAt
 } from 'src/features/documents/scan/viewport'
-import { createLayoutCache } from 'src/features/documents/scan/pageAssets'
+import { createLayoutCache, replaceAssetUrls } from 'src/features/documents/scan/pageAssets'
 import { adjacentLine, findPage, pageName } from 'src/features/documents/scan/pageNavigation'
 
 const PAGE = '4a2c533a-aa49-11e3-9f73-d485646517a0'
@@ -274,6 +274,28 @@ describe('layout cache', () => {
     expect(cache.size).toBe(2)
     expect(cache.peek('b')).toBeNull()
     expect(cache.peek('a')).not.toBeNull()
+  })
+
+  it('reads a page again when the manifest names a re-imported layout file (#595)', async () => {
+    let version = 1
+    const load = vi.fn(async (p: DocumentPage) => ({ ...layoutOf(p.pageId), skippedLines: version }))
+    const cache = createLayoutCache(load)
+    const at = (v: string, access?: string): DocumentPage =>
+      ({ pageId: 'a', order: 0, layoutUrl: `/api/x/a/layout?v=${v}${access ? `&access=${access}` : ''}` })
+    expect((await cache.get(at('r1', 't1'))).skippedLines).toBe(1)
+    // A new signature of the same file (a restricted manifest read again) is the same layout.
+    expect((await cache.get(at('r1', 't2'))).skippedLines).toBe(1)
+    expect(load).toHaveBeenCalledTimes(1)
+    version = 2
+    expect((await cache.get(at('r2', 't2'))).skippedLines).toBe(2)
+    expect(cache.peek('a')?.skippedLines).toBe(2)
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes the new URLs and size of a page from a manifest read again (#595)', () => {
+    const pages: DocumentPage[] = [{ pageId: 'a', order: 0, width: 100, height: 200, imageUrl: '/i?v=1', layoutUrl: '/l?v=1' }]
+    replaceAssetUrls(pages, [{ pageId: 'a', order: 0, width: 50, height: 100, imageUrl: '/i?v=2', layoutUrl: '/l?v=2' }])
+    expect(pages[0]).toMatchObject({ width: 50, height: 100, imageUrl: '/i?v=2', layoutUrl: '/l?v=2' })
   })
 
   it('aborts a request once every caller has gone, and not before', async () => {
