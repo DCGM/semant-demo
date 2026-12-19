@@ -21,11 +21,12 @@ call. The facts take their characters from the evidence budget.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 from uuid import UUID
 
-from semant_demo.core.errors import InvalidRequestError, ServiceUnavailableError
+from semant_demo.core.errors import InvalidRequestError, NotFoundError, ServiceUnavailableError
 from semant_demo.features.annotations import facets as facets_service
 from semant_demo.features.annotations.schemas import (
     AnnotationFacetsRequest, AnnotationSetFact, AnnotationSetFactValue, Facet, SpanType,
@@ -33,6 +34,8 @@ from semant_demo.features.annotations.schemas import (
 from semant_demo.features.annotations.service import AnnotationStore
 from semant_demo.features.attributes.schemas import Attribute, Cardinality
 from semant_demo.features.user_collections.access import Principal
+
+logger = logging.getLogger(__name__)
 
 DIMENSIONS = ("type", "tag", "document", "year", "library", "language")
 NAMES = {"type": "Status", "tag": "Tag", "document": "Document", "year": "Year", "library": "Library",
@@ -42,8 +45,10 @@ MISSING = {"type": "no status", "tag": "no tag", "document": "no source document
 """The line of a dimension's annotations without a value (as ``MISSING_LABELS`` of the Statistics view)."""
 NOT_ASSIGNED = "not assigned"
 STATUS_LABELS = {SpanType.pos.value: "confirmed", SpanType.auto.value: "proposal", SpanType.neg.value: "rejected"}
-MAX_ATTRIBUTES = 90
-"""Attributes counted at most (as the Statistics view, ``MAX_FACET_ATTRIBUTES``)."""
+MAX_ATTRIBUTES = 20
+"""Attributes counted at most (the first by name): about as many as fit ``ANNOTATION_CHAT_FACTS_CHARS``
+(8,000) with the dimensions, so no question counts attributes whose lines would be left out. Each
+costs one count per value and three more; the others are not available to the model."""
 FACT_VALUES = 30
 """Values listed per dimension at most (most annotations first); the rest are summed in one line.
 Attributes list every value (at most ``MAX_VALUES_PER_ATTRIBUTE``); years ``YEAR_VALUES``."""
@@ -59,8 +64,6 @@ class AttributeSource(Protocol):
 
     async def read_all(self, collection_id: UUID) -> list[Attribute]: ...
 
-    async def read(self, collection_id: UUID, attribute_id: UUID) -> Attribute | None: ...
-
 
 async def count_set_facts(store: AnnotationStore, definitions: AttributeSource | None, user: Principal | None,
                           collection_id: UUID, ids: list[UUID]) -> list[AnnotationSetFact]:
@@ -71,8 +74,12 @@ async def count_set_facts(store: AnnotationStore, definitions: AttributeSource |
     request = AnnotationFacetsRequest(annotation_ids=ids, types=list(SpanType), self_exclusion=False,
                                       facets=[*DIMENSIONS, *(f"attribute:{a.id}" for a in attributes)])
     try:
-        counted = await facets_service.annotation_facets(store, user, collection_id, request, definitions)
-    except (InvalidRequestError, ServiceUnavailableError):
+        # The definitions read above, not read again: an attribute deleted meanwhile is still counted
+        # as it was (its values match nothing more), never a failed question.
+        counted = await facets_service.annotation_facets(store, user, collection_id, request,
+                                                         _Snapshot(attributes))
+    except (InvalidRequestError, NotFoundError, ServiceUnavailableError) as e:
+        logger.warning("Annotation set facts not counted: %s", type(e).__name__)
         return []
     by_facet = {f.facet: f for f in counted.facets}
     labels = await _document_titles(store, by_facet.get("document"))
@@ -81,6 +88,16 @@ async def count_set_facts(store: AnnotationStore, definitions: AttributeSource |
     found = [_dimension(name, by_facet[name], labels) for name in DIMENSIONS if name in by_facet]
     found += [_attribute(a, by_facet[f"attribute:{a.id}"]) for a in attributes if f"attribute:{a.id}" in by_facet]
     return [f for f in found if f is not None]
+
+
+class _Snapshot:
+    """The attributes ``count_set_facts`` read, as the facets service reads definitions."""
+
+    def __init__(self, attributes: list[Attribute]):
+        self.attributes = {a.id: a for a in attributes}
+
+    async def read(self, collection_id: UUID, attribute_id: UUID) -> Attribute | None:
+        return self.attributes.get(attribute_id)
 
 
 async def _document_titles(store: AnnotationStore, facet: Facet | None) -> dict[str, str]:
@@ -144,7 +161,8 @@ def describe_fact(fact: AnnotationSetFact) -> str:
     """One line of the facts block. Names, labels and titles are quoted data (``<`` and ``>`` replaced)."""
     values = [f"{_quoted(v.label)}: {v.count}" for v in fact.values]
     if fact.omitted:
-        values.append(f"{fact.omitted} more values with {fact.omitted_count} annotations together")
+        what = "documents" if fact.facet == "document" else "values"
+        values.append(f"{fact.omitted} more {what} with {fact.omitted_count} annotations together")
     if fact.attribute:
         what = (f"Attribute \"{_quoted(fact.name)}\" ({'several values per annotation, so values may add up to more'
                 f' than {fact.total}' if fact.multi_valued else 'one value per annotation'}), over the "

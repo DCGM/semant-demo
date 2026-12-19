@@ -472,11 +472,13 @@ data. Events, citations and limits: [CHAT.md](CHAT.md#events-and-citations).
 **Exact counts** (#979, `set_facts.py`): every question is also given the statistics of the
 whole readable set, also when its annotations are sampled: the facets (#667) of exactly those
 ids with every status and without self-exclusion, as the Statistics view counts them (#334):
-status, tag, document, year, library, language and each current attribute (its confirmed
+status, tag, document, year, library, language and the first 20 current attributes by name (each over its confirmed
 annotations of tags it applies to; every value, *Unknown* and *Not applicable* included, and *not
 assigned* on lines of their own). One fixed group of facts is sent with every question (about
 1,000–1,500 tokens for a large set; at most `ANNOTATION_CHAT_FACTS_CHARS` of the input
-characters), so there is no planning call and a question stays one model call. The model is told
+characters), so there is no planning call and a question stays one model call. The facts are
+counted with the attribute definitions read once; facts that cannot be counted are left out (the
+model says those numbers are not available), never failing the question. The model is told
 to take numbers only from these counts and to say when a number is not among them. The panel
 shows them collapsed under the answer (*Counts used*).
 
