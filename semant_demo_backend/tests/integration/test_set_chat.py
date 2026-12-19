@@ -64,9 +64,12 @@ async def test_a_mixed_set_is_read_reported_and_labeled(store, ids, corpus, api_
                                           "self_exclusion": False, "facets": list(facts)})
     assert counted.status_code == 200, counted.text
     for facet in counted.json()["facets"]:
-        if facet["facet"].startswith("attribute:"):
-            continue  # accepted applicable values only (#334): tests/test_set_facts.py
         fact = facts[facet["facet"]]
+        if facet["facet"].startswith("attribute:"):  # accepted applicable values only (#334)
+            assert fact["total"] == facet["eligible"]
+            assert {v["value"]: v["count"] for v in fact["values"] if not v["missing"]} == \
+                {v["value"]: v["count"] - v["inapplicable"] for v in facet["values"]}
+            continue
         assert fact["total"] == facet["total"] == 1
         assert {v["value"]: v["count"] for v in fact["values"] if not v["missing"]} == \
             {v["value"]: v["count"] for v in facet["values"]}

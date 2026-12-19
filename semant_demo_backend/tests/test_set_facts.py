@@ -7,6 +7,8 @@ Real-store reads: tests/integration/test_set_chat.py.
 """
 from uuid import uuid4
 
+from semant_demo.core.errors import NotFoundError
+
 from semant_demo.features.annotations import attribute_codec as codec
 from semant_demo.features.annotations import facets, set_chat, set_facts
 from semant_demo.features.annotations.schemas import (
@@ -160,7 +162,7 @@ async def test_long_distributions_list_their_largest_values_and_sum_the_rest():
     finally:
         set_facts.FACT_VALUES = original
     assert len(documents.values) == 1 and (documents.omitted, documents.omitted_count) == (2, 2)
-    assert "2 more values with 2 annotations together" in set_facts.describe_fact(documents)
+    assert "2 more documents with 2 annotations together" in set_facts.describe_fact(documents)
 
 
 async def test_the_evidence_and_the_facts_stay_within_the_input_budget():
@@ -176,3 +178,40 @@ async def test_the_facts_count_exactly_the_ids_given():
     found = by_facet(await set_facts.count_set_facts(FakeStore([row("not in the set")]), None, OWNER, COLLECTION,
                                                      [uuid4()]))
     assert found["type"].total == 0 and found["type"].values == []
+
+
+class DeletedMeanwhile(SpeakerDefinitions):
+    """``Speaker`` is listed, then deleted by a collaborator before it would be read again."""
+
+    async def read(self, cid, attribute_id):
+        return None
+
+
+async def test_an_attribute_deleted_meanwhile_does_not_fail_the_question():
+    """#1050 review: the facts are counted with the definitions read once, never read again."""
+    rows = [row("g", attributeValues=speaker(GOVERNMENT)), row("none")]
+    provider = FakeStreamingChat(["ok"])
+    discussion = await set_chat.prepare_set_discussion(FakeStore(rows), DeletedMeanwhile(), OWNER,
+                                                       request([r.id for r in rows]), provider, SetChatBudget())
+    found = by_facet(discussion.evidence.facts)
+    assert found["type"].total == 2 and lines(found[f"attribute:{SPEAKER}"])["government"] == 1
+
+
+async def test_facts_that_cannot_be_counted_are_left_out_not_the_question(monkeypatch):
+    async def refused(*args, **kwargs):
+        raise NotFoundError("Attribute not found")
+
+    monkeypatch.setattr(facets, "annotation_facets", refused)
+    rows = [row("a")]
+    provider = FakeStreamingChat(["The number is not available here."])
+    discussion = await set_chat.prepare_set_discussion(FakeStore(rows), SpeakerDefinitions(), OWNER,
+                                                       request([rows[0].id]), provider, SetChatBudget())
+    [_ async for _ in discussion.deltas()]
+    assert discussion.evidence.facts == [] and "(none available)" in provider.calls[0][0]
+
+
+async def test_at_most_max_attributes_are_counted(monkeypatch):
+    monkeypatch.setattr(set_facts, "MAX_ATTRIBUTES", 1)
+    found = await set_facts.count_set_facts(FakeStore([row("a")]), SpeakerDefinitions(), OWNER, COLLECTION,
+                                            [uuid4()])
+    assert [f.facet for f in found if f.attribute] == [f"attribute:{SPEAKER}"]
