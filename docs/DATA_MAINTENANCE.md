@@ -845,7 +845,8 @@ manifest of the snapshot; never the run's Pickle checkpoints.
   run and producer, input fingerprint, the **canonical-text fingerprint** (SHA-256 over its chunks
   in order as chunk id, `startChar`, text), `status` and the counts. A document with no mentions
   gets a record too, which tells it apart from one never imported. The same snapshot imported again
-  changes nothing; a newer one updates links on the same mention ids, adds and removes mentions and
+  writes no identities, mentions or lists; only each document's record is rewritten, with a new
+  `importedAt`. A newer one updates links on the same mention ids, adds and removes mentions and
   clears stale list entries. Other documents and other sources are untouched.
 - **Document outcomes.** `planned` (check) or `imported`, else not imported: `missing_input` (the
   snapshot does not cover it: never an empty replacement), `incomplete_input` (a page with a layout
