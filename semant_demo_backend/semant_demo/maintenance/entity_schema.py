@@ -6,8 +6,9 @@ Additive only: creates whichever of the three collections is missing, empty and 
 ``adapters/weaviate/entities.py`` defines them, and declares ``entityIds``
 (``adapters/weaviate/entity_lists.py``) where it is missing, without values. Never changes, fills
 or deletes anything that exists. Never runs during a request or at startup: until it has run,
-the entity endpoints answer as for a store without entities. Restart the application afterwards:
-it keeps the properties it has seen.
+the entity endpoints answer as for a store without entities. No restart is needed afterwards:
+the application checks for ``Entity`` and ``Mention`` on every entity request until both exist, then
+keeps them as present (so deleting them again, the rollback, needs a restart).
 
 Check (read-only, the default) and apply::
 

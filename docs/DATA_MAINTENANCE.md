@@ -703,7 +703,9 @@ Creates the corpus-wide `Entity` and `Mention` collections
 `Chunks.entityIds` (#995). Additive only: it creates whichever of them is missing, empty, and
 changes no other collection, property or object, so it needs no backup. Until it has run, the
 application starts normally and the entity endpoints answer as for a store without entities
-(startup logs a warning). Restart the application afterwards: it caches the schema.
+(startup logs a warning). No restart is needed afterwards: until both `Entity` and `Mention`
+exist the application checks for them again on every entity request, and from then on keeps them
+as present (hence the restart after a rollback, below).
 
 ```bash
 python -m semant_demo.maintenance.entity_schema           # read-only check
