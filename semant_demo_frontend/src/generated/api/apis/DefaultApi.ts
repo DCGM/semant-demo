@@ -18,6 +18,9 @@ import type {
   AdjacentChunks,
   AiSuggestionRunInfo,
   AnnotatedDocument,
+  AnnotationComparison,
+  AnnotationComparisonIdsRequest,
+  AnnotationComparisonRequest,
   AnnotationCounts,
   AnnotationCrosstab,
   AnnotationCrosstabRequest,
@@ -26,6 +29,7 @@ import type {
   AnnotationFacetsRequest,
   AnnotationIds,
   AnnotationIdsRequest,
+  AnnotationListRequest,
   AnnotationPage,
   AnnotationRestoreRequest,
   AnnotationReviewRequest,
@@ -55,6 +59,7 @@ import type {
   DeleteAutoSpansResponse,
   DeleteSpansForTagsRequest,
   DeleteSpansForTagsResponse,
+  DiscussAnnotationsRequest,
   DiscussSpanRequest,
   DistanceUnit,
   Document,
@@ -143,6 +148,12 @@ import {
     AiSuggestionRunInfoToJSON,
     AnnotatedDocumentFromJSON,
     AnnotatedDocumentToJSON,
+    AnnotationComparisonFromJSON,
+    AnnotationComparisonToJSON,
+    AnnotationComparisonIdsRequestFromJSON,
+    AnnotationComparisonIdsRequestToJSON,
+    AnnotationComparisonRequestFromJSON,
+    AnnotationComparisonRequestToJSON,
     AnnotationCountsFromJSON,
     AnnotationCountsToJSON,
     AnnotationCrosstabFromJSON,
@@ -159,6 +170,8 @@ import {
     AnnotationIdsToJSON,
     AnnotationIdsRequestFromJSON,
     AnnotationIdsRequestToJSON,
+    AnnotationListRequestFromJSON,
+    AnnotationListRequestToJSON,
     AnnotationPageFromJSON,
     AnnotationPageToJSON,
     AnnotationRestoreRequestFromJSON,
@@ -217,6 +230,8 @@ import {
     DeleteSpansForTagsRequestToJSON,
     DeleteSpansForTagsResponseFromJSON,
     DeleteSpansForTagsResponseToJSON,
+    DiscussAnnotationsRequestFromJSON,
+    DiscussAnnotationsRequestToJSON,
     DiscussSpanRequestFromJSON,
     DiscussSpanRequestToJSON,
     DistanceUnitFromJSON,
@@ -447,6 +462,16 @@ export interface CollectionPassagesApiAnalyticsCollectionPassagesPostRequest {
     collectionPassagesRequest: CollectionPassagesRequest;
 }
 
+export interface CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest {
+    collectionId: string;
+    annotationComparisonRequest: AnnotationComparisonRequest;
+}
+
+export interface ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest {
+    collectionId: string;
+    annotationComparisonIdsRequest: AnnotationComparisonIdsRequest;
+}
+
 export interface CorpusDistributionsApiAnalyticsCorpusDistributionsPostRequest {
     corpusDistributionsRequest: CorpusDistributionsRequest;
 }
@@ -529,6 +554,10 @@ export interface DeleteTagSpanApiTagSpansSpanIdDeleteRequest {
     spanId: string;
     collectionId: string;
     expectedVersion?: number | null;
+}
+
+export interface DiscussAnnotationsApiAiDiscussAnnotationsPostRequest {
+    discussAnnotationsRequest: DiscussAnnotationsRequest;
 }
 
 export interface DiscussSpanApiAiDiscussSpanPostRequest {
@@ -730,6 +759,11 @@ export interface ListSavedSelectionsApiUserCollectionsCollectionIdSavedSelection
 export interface ListSuggestionRunsApiAiSuggestionRunsGetRequest {
     collectionId: string;
     documentId: string;
+}
+
+export interface QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest {
+    collectionId: string;
+    annotationListRequest: AnnotationListRequest;
 }
 
 export interface QuestionApiQuestionPostRequest {
@@ -1258,6 +1292,58 @@ export interface DefaultApiInterface {
     collectionPassagesApiAnalyticsCollectionPassagesPost(requestParameters: CollectionPassagesApiAnalyticsCollectionPassagesPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CollectionPassages>;
 
     /**
+     * Creates request options for compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost without sending the request
+     * @param {string} collectionId 
+     * @param {AnnotationComparisonRequest} annotationComparisonRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequestOpts(requestParameters: CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Two subsets of the collection\'s annotations compared (#821): each a lexical annotation query or a fixed set of annotation ids. How many annotations each holds and how many both (subsets may overlap), and each dimension of ``facets`` counted in subset ``a``, subset ``b`` and in both. Ranked subsets are refused (400).
+     * @summary Compare Collection Annotations
+     * @param {string} collectionId 
+     * @param {AnnotationComparisonRequest} annotationComparisonRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRaw(requestParameters: CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationComparison>>;
+
+    /**
+     * Two subsets of the collection\'s annotations compared (#821): each a lexical annotation query or a fixed set of annotation ids. How many annotations each holds and how many both (subsets may overlap), and each dimension of ``facets`` counted in subset ``a``, subset ``b`` and in both. Ranked subsets are refused (400).
+     * Compare Collection Annotations
+     */
+    compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost(requestParameters: CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationComparison>;
+
+    /**
+     * Creates request options for comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost without sending the request
+     * @param {string} collectionId 
+     * @param {AnnotationComparisonIdsRequest} annotationComparisonIdsRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequestOpts(requestParameters: ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The ids of one part of a comparison (#821): ``a``, ``b``, ``both``, ``a_only`` or ``b_only``, of one value of ``facet`` when given (no ``value``: its Missing line), exactly the annotations counted there. At most 5,000; more is refused (400), never truncated.
+     * @summary Comparison Annotation Ids
+     * @param {string} collectionId 
+     * @param {AnnotationComparisonIdsRequest} annotationComparisonIdsRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRaw(requestParameters: ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationIds>>;
+
+    /**
+     * The ids of one part of a comparison (#821): ``a``, ``b``, ``both``, ``a_only`` or ``b_only``, of one value of ``facet`` when given (no ``value``: its Missing line), exactly the annotations counted there. At most 5,000; more is refused (400), never truncated.
+     * Comparison Annotation Ids
+     */
+    comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost(requestParameters: ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationIds>;
+
+    /**
      * Creates request options for corpusDistributionsApiAnalyticsCorpusDistributionsPost without sending the request
      * @param {CorpusDistributionsRequest} corpusDistributionsRequest 
      * @throws {RequiredError}
@@ -1734,6 +1820,30 @@ export interface DefaultApiInterface {
      * Delete Tag Span
      */
     deleteTagSpanApiTagSpansSpanIdDelete(requestParameters: DeleteTagSpanApiTagSpansSpanIdDeleteRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<WriteResult>;
+
+    /**
+     * Creates request options for discussAnnotationsApiAiDiscussAnnotationsPost without sending the request
+     * @param {DiscussAnnotationsRequest} discussAnnotationsRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    discussAnnotationsApiAiDiscussAnnotationsPostRequestOpts(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * Stream an assistant reply about a fixed set of the collection\'s annotations (#978) as ``AnnotationChatEvent`` NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and ``done``.  The set\'s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+     * @summary Discuss Annotations
+     * @param {DiscussAnnotationsRequest} discussAnnotationsRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    discussAnnotationsApiAiDiscussAnnotationsPostRaw(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
+
+    /**
+     * Stream an assistant reply about a fixed set of the collection\'s annotations (#978) as ``AnnotationChatEvent`` NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and ``done``.  The set\'s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+     * Discuss Annotations
+     */
+    discussAnnotationsApiAiDiscussAnnotationsPost(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
 
     /**
      * Creates request options for discussSpanApiAiDiscussSpanPost without sending the request
@@ -2749,6 +2859,32 @@ export interface DefaultApiInterface {
      * List Suggestion Runs
      */
     listSuggestionRunsApiAiSuggestionRunsGet(requestParameters: ListSuggestionRunsApiAiSuggestionRunsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<AiSuggestionRunInfo>>;
+
+    /**
+     * Creates request options for queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost without sending the request
+     * @param {string} collectionId 
+     * @param {AnnotationListRequest} annotationListRequest 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequestOpts(requestParameters: QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The GET list of the annotation query as a request body (#821), for a query restricted to more ``annotation_ids`` than a URL can carry (at most 5,000): the same rows, order, paging and errors.
+     * @summary Query Collection Annotations
+     * @param {string} collectionId 
+     * @param {AnnotationListRequest} annotationListRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRaw(requestParameters: QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationPage>>;
+
+    /**
+     * The GET list of the annotation query as a request body (#821), for a query restricted to more ``annotation_ids`` than a URL can carry (at most 5,000): the same rows, order, paging and errors.
+     * Query Collection Annotations
+     */
+    queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost(requestParameters: QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationPage>;
 
     /**
      * Creates request options for questionApiQuestionPost without sending the request
@@ -4595,6 +4731,130 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * Creates request options for compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost without sending the request
+     */
+    async compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequestOpts(requestParameters: CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['collectionId'] == null) {
+            throw new runtime.RequiredError(
+                'collectionId',
+                'Required parameter "collectionId" was null or undefined when calling compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost().'
+            );
+        }
+
+        if (requestParameters['annotationComparisonRequest'] == null) {
+            throw new runtime.RequiredError(
+                'annotationComparisonRequest',
+                'Required parameter "annotationComparisonRequest" was null or undefined when calling compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/user_collections/{collection_id}/annotations/compare`;
+        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: AnnotationComparisonRequestToJSON(requestParameters['annotationComparisonRequest']),
+        };
+    }
+
+    /**
+     * Two subsets of the collection\'s annotations compared (#821): each a lexical annotation query or a fixed set of annotation ids. How many annotations each holds and how many both (subsets may overlap), and each dimension of ``facets`` counted in subset ``a``, subset ``b`` and in both. Ranked subsets are refused (400).
+     * Compare Collection Annotations
+     */
+    async compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRaw(requestParameters: CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationComparison>> {
+        const requestOptions = await this.compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => AnnotationComparisonFromJSON(jsonValue));
+    }
+
+    /**
+     * Two subsets of the collection\'s annotations compared (#821): each a lexical annotation query or a fixed set of annotation ids. How many annotations each holds and how many both (subsets may overlap), and each dimension of ``facets`` counted in subset ``a``, subset ``b`` and in both. Ranked subsets are refused (400).
+     * Compare Collection Annotations
+     */
+    async compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePost(requestParameters: CompareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationComparison> {
+        const response = await this.compareCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsComparePostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost without sending the request
+     */
+    async comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequestOpts(requestParameters: ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['collectionId'] == null) {
+            throw new runtime.RequiredError(
+                'collectionId',
+                'Required parameter "collectionId" was null or undefined when calling comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost().'
+            );
+        }
+
+        if (requestParameters['annotationComparisonIdsRequest'] == null) {
+            throw new runtime.RequiredError(
+                'annotationComparisonIdsRequest',
+                'Required parameter "annotationComparisonIdsRequest" was null or undefined when calling comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/user_collections/{collection_id}/annotations/compare/ids`;
+        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: AnnotationComparisonIdsRequestToJSON(requestParameters['annotationComparisonIdsRequest']),
+        };
+    }
+
+    /**
+     * The ids of one part of a comparison (#821): ``a``, ``b``, ``both``, ``a_only`` or ``b_only``, of one value of ``facet`` when given (no ``value``: its Missing line), exactly the annotations counted there. At most 5,000; more is refused (400), never truncated.
+     * Comparison Annotation Ids
+     */
+    async comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRaw(requestParameters: ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationIds>> {
+        const requestOptions = await this.comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => AnnotationIdsFromJSON(jsonValue));
+    }
+
+    /**
+     * The ids of one part of a comparison (#821): ``a``, ``b``, ``both``, ``a_only`` or ``b_only``, of one value of ``facet`` when given (no ``value``: its Missing line), exactly the annotations counted there. At most 5,000; more is refused (400), never truncated.
+     * Comparison Annotation Ids
+     */
+    async comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPost(requestParameters: ComparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationIds> {
+        const response = await this.comparisonAnnotationIdsApiUserCollectionsCollectionIdAnnotationsCompareIdsPostRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * Creates request options for corpusDistributionsApiAnalyticsCorpusDistributionsPost without sending the request
      */
     async corpusDistributionsApiAnalyticsCorpusDistributionsPostRequestOpts(requestParameters: CorpusDistributionsApiAnalyticsCorpusDistributionsPostRequest): Promise<runtime.RequestOpts> {
@@ -5677,6 +5937,59 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     async deleteTagSpanApiTagSpansSpanIdDelete(requestParameters: DeleteTagSpanApiTagSpansSpanIdDeleteRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<WriteResult> {
         const response = await this.deleteTagSpanApiTagSpansSpanIdDeleteRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * Creates request options for discussAnnotationsApiAiDiscussAnnotationsPost without sending the request
+     */
+    async discussAnnotationsApiAiDiscussAnnotationsPostRequestOpts(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['discussAnnotationsRequest'] == null) {
+            throw new runtime.RequiredError(
+                'discussAnnotationsRequest',
+                'Required parameter "discussAnnotationsRequest" was null or undefined when calling discussAnnotationsApiAiDiscussAnnotationsPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/ai/discuss_annotations`;
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: DiscussAnnotationsRequestToJSON(requestParameters['discussAnnotationsRequest']),
+        };
+    }
+
+    /**
+     * Stream an assistant reply about a fixed set of the collection\'s annotations (#978) as ``AnnotationChatEvent`` NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and ``done``.  The set\'s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+     * Discuss Annotations
+     */
+    async discussAnnotationsApiAiDiscussAnnotationsPostRaw(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const requestOptions = await this.discussAnnotationsApiAiDiscussAnnotationsPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Stream an assistant reply about a fixed set of the collection\'s annotations (#978) as ``AnnotationChatEvent`` NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and ``done``.  The set\'s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+     * Discuss Annotations
+     */
+    async discussAnnotationsApiAiDiscussAnnotationsPost(requestParameters: DiscussAnnotationsApiAiDiscussAnnotationsPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.discussAnnotationsApiAiDiscussAnnotationsPostRaw(requestParameters, initOverrides);
     }
 
     /**
@@ -7861,6 +8174,68 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async listSuggestionRunsApiAiSuggestionRunsGet(requestParameters: ListSuggestionRunsApiAiSuggestionRunsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<AiSuggestionRunInfo>> {
         const response = await this.listSuggestionRunsApiAiSuggestionRunsGetRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost without sending the request
+     */
+    async queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequestOpts(requestParameters: QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['collectionId'] == null) {
+            throw new runtime.RequiredError(
+                'collectionId',
+                'Required parameter "collectionId" was null or undefined when calling queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost().'
+            );
+        }
+
+        if (requestParameters['annotationListRequest'] == null) {
+            throw new runtime.RequiredError(
+                'annotationListRequest',
+                'Required parameter "annotationListRequest" was null or undefined when calling queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            // oauth required
+            headerParameters["Authorization"] = await this.configuration.accessToken("OAuth2PasswordBearer", []);
+        }
+
+
+        let urlPath = `/api/user_collections/{collection_id}/annotations/query`;
+        urlPath = urlPath.replace(`{${"collection_id"}}`, encodeURIComponent(String(requestParameters['collectionId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: AnnotationListRequestToJSON(requestParameters['annotationListRequest']),
+        };
+    }
+
+    /**
+     * The GET list of the annotation query as a request body (#821), for a query restricted to more ``annotation_ids`` than a URL can carry (at most 5,000): the same rows, order, paging and errors.
+     * Query Collection Annotations
+     */
+    async queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRaw(requestParameters: QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AnnotationPage>> {
+        const requestOptions = await this.queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => AnnotationPageFromJSON(jsonValue));
+    }
+
+    /**
+     * The GET list of the annotation query as a request body (#821), for a query restricted to more ``annotation_ids`` than a URL can carry (at most 5,000): the same rows, order, paging and errors.
+     * Query Collection Annotations
+     */
+    async queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost(requestParameters: QueryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AnnotationPage> {
+        const response = await this.queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPostRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

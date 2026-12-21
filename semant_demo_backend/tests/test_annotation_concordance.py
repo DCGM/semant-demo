@@ -132,7 +132,10 @@ class FakeSpans:
                 and (query.holds_value is None
                      or (r.type == SpanType.pos and query.holds_value in (r.attributeValues or [])))
                 and (r.type != SpanType.pos or not set(query.holds_none_of) & set(r.attributeValues or []))
-                and (query.near_ids is None or r.id in query.near_ids)]
+                and (query.near_ids is None or r.id in query.near_ids)
+                and (query.in_documents is None or r.documentId in query.in_documents)
+                and all(r in self._match(other, None) for other in query.also)
+                and not any(r in self._match(other, None) for other in query.also_not)]
 
     async def count_by_document(self, cid, query, limit, document_ids=None):
         counts: dict[UUID, int] = {}

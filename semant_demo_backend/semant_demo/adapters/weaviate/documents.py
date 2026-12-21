@@ -84,6 +84,10 @@ class ScopeTooLong(InvalidRequestError):
 POSITION_PROPERTIES = {"startChar": "start_char", "startWord": "start_word", "wordOpenAtStart": "word_open_at_start"}
 """``Chunks`` properties of a chunk's absolute position in its document (#463), by field of
 ``AnnotationChunk`` / ``ChunkPosition``."""
+WORD_COUNT = "wordCount"
+"""``Chunks`` property (``int``): the words that start in the chunk (#756,
+``positions.word_count``). Declared without filter or range indexes: it is read and summed,
+not filtered on. Not a position property: annotations do not need it."""
 
 
 def _to_chunk_text(obj, document_id: UUID | None = None) -> AnnotationChunk:

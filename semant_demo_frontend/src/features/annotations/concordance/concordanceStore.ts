@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import {
-  AnnotationSort, MemberState, RetrievalMode, SpanType, TextScope, type AnnotatedDocument, type AnnotationFacets, type AnnotationFilters, type AnnotationListRow, type AnnotationPage,
-  type AnnotationRanking, type AttributeAssignResult, type CollectionPerson, type DocumentFilters, type FixedSelectionMembers, type NearFilter
+  AnnotationSort, MemberState, RetrievalMode, SpanType, TextScope, type AnnotatedDocument, type AnnotationFacets, type AnnotationFilters, type AnnotationListRequest, type AnnotationListRow, type AnnotationPage,
+  type AnnotationRanking, type AnnotationResultSet, type AttributeAssignResult, type CollectionPerson, type DocumentFilters, type FixedSelectionMembers, type NearFilter
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, createContextGuard, createScope, errorStatus, isAbortError, useApi } from 'src/shared/api'
 import { MAX_SELECTION, useAnnotationSelectionStore } from '../annotationSelectionStore'
@@ -15,6 +15,20 @@ export const PAGE_SIZE = 50
 /** The `k` of a ranked query (#664) is not a toolbar choice (#716): the server default applies, and
  * results always report it as a bounded top-k. */
 export const DEFAULT_TOP_K = 100
+
+/** A fixed set of annotations the list is restricted to (#821). */
+export interface OnlyAnnotations {
+  ids: string[]
+  /** What the set is, for its filter chip (e.g. "Selected", "Only in A: Tag Citation"). */
+  label: string
+  /** The filters before the list was restricted: removing the restriction restores them, and they stay
+   * the user's query (what a saved filter and a comparison's "Current filters" are). */
+  previous: ConcordanceFilters // eslint-disable-line no-use-before-define -- the two types refer to each other
+  /** The route of the comparison the set was listed from, to go back to it; null for the selection. */
+  returnTo: Record<string, string> | null
+  /** The set follows the selection (Show only selected) rather than staying as it was listed. */
+  live: boolean
+}
 
 /** What the concordance shows; every change goes back to the first page. */
 export interface ConcordanceFilters {
@@ -56,6 +70,32 @@ export interface ConcordanceFilters {
   similarTo: AnnotationListRow | null
   /** Mode `similar`: rank the source too. */
   includeSource: boolean
+  /** Only these annotations (#821): a fixed set, such as the selection or a part of a subset comparison,
+   * named by `label`; combined with the other filters. Null: no such restriction. */
+  only: OnlyAnnotations | null
+}
+
+/** The filter change that lists exactly the annotations `ids` (any status), whatever the other filters
+ * were: the selection on its own, or a part of a subset comparison (#821). The order is kept, and the
+ * filters before are kept in `only.previous` (the first ones, when the list was already restricted). */
+export function onlyChange (ids: string[], label: string, f: ConcordanceFilters,
+  how: { returnTo?: Record<string, string> | null, live?: boolean } = {}): Partial<ConcordanceFilters> {
+  const { sort, sortAttribute, descending } = f
+  const only: OnlyAnnotations = {
+    ids: [...ids], label, previous: baseFilters(f), returnTo: how.returnTo ?? null, live: how.live ?? false
+  }
+  return { ...defaultFilters(), types: Object.values(SpanType), only, sort, sortAttribute, descending }
+}
+
+/** The user's own query: the filters before the list was restricted to fixed annotations, else the
+ * filters themselves. */
+export function baseFilters (f: ConcordanceFilters): ConcordanceFilters {
+  return f.only ? f.only.previous : f
+}
+
+/** The filter change that drops the fixed annotations and restores the filters before them. */
+export function withoutOnly (f: ConcordanceFilters): Partial<ConcordanceFilters> {
+  return f.only ? { ...f.only.previous, only: null } : {}
 }
 
 /** The filter change that drops the Find similar source. */
@@ -105,7 +145,8 @@ export function defaultFilters (): ConcordanceFilters {
     mode: RetrievalMode.lexical,
     k: DEFAULT_TOP_K,
     similarTo: null,
-    includeSource: false
+    includeSource: false,
+    only: null
   }
 }
 
@@ -140,7 +181,8 @@ export function annotationFilters (f: ConcordanceFilters): AnnotationFilters {
     documentFilters: normalizeDocumentFilters(f.documentFilters),
     attributeValues: f.attributeValues.length ? f.attributeValues : undefined,
     attributeUnassigned: f.attributeUnassigned.length ? f.attributeUnassigned : undefined,
-    near: f.near ?? undefined
+    near: f.near ?? undefined,
+    annotationIds: f.only ? f.only.ids : undefined
   }
 }
 
@@ -172,6 +214,21 @@ export function facetsRequest (f: ConcordanceFilters, attributeIds: string[]) {
     ranking: ranking(f),
     facets: ['tag', 'type', 'document', 'year', 'library', 'language',
       ...attributeIds.slice(0, MAX_FACET_ATTRIBUTES).map(id => `attribute:${id}`)]
+  }
+}
+
+/** One page of the concordance filters as a request body (#821): for a list restricted to more
+ * annotations (`only`) than a URL can carry. */
+function listRequest (f: ConcordanceFilters, offset: number): AnnotationListRequest {
+  const ranked = ranking(f)
+  return {
+    ...annotationFilters(f),
+    ranking: ranked,
+    sort: ranked ? undefined : f.sort,
+    sortAttribute: !ranked && f.sort === AnnotationSort.attribute ? f.sortAttribute : undefined,
+    descending: !ranked && f.descending,
+    limit: PAGE_SIZE,
+    offset
   }
 }
 
@@ -429,7 +486,13 @@ export const useConcordanceStore = defineStore('concordance', () => {
     try {
       // A fixed selection lists its annotations (#825); otherwise the filters' matches.
       const fixedPage = fixed.value ? readFixed(id, fixed.value, f, controller.signal) : null
-      const result = await (fixedPage ?? api.listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet({
+      // A list restricted to fixed annotations (#821) is read with a body: more ids than a URL carries.
+      const onlyPage = !fixedPage && f.only
+        ? api.queryCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsQueryPost({
+          collectionId: id, annotationListRequest: listRequest(f, offset.value)
+        }, { signal: controller.signal })
+        : null
+      const result = await (fixedPage ?? onlyPage ?? api.listCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsGet({
         collectionId: id,
         tagId: f.tagIds.length ? f.tagIds : undefined,
         type: f.types,
@@ -713,6 +776,37 @@ export const useConcordanceStore = defineStore('concordance', () => {
     }
   }
 
+  /** The current query as the server resolves it: changes whenever the matching set may. */
+  const queryKey = computed(() => JSON.stringify([fixed.value, idsRequest(filters.value)]))
+
+  /**
+   * The ids every annotation matching the current filters has now (a ranked mode: its top `k`,
+   * in relevance order, #664), without changing the selection: the fixed set of an *AI Chat*
+   * conversation (#978); with a fixed selection open, its annotations that still exist. Throws
+   * with the server's message when too many match.
+   */
+  async function resolveMatches (): Promise<{ ids: string[], result: AnnotationResultSet | undefined, key: string }> {
+    const id = collectionId.value
+    if (!id) throw new Error('No collection is open.')
+    const key = queryKey.value
+    if (fixed.value) {
+      // A fixed selection (#825) lists exactly its annotations that still exist.
+      const existing = fixedExisting.value
+      if (!existing) throw new Error('The fixed selection is still loading; try again.')
+      return { ids: existing.map(m => m.id), result: undefined, key }
+    }
+    try {
+      const result = await api.resolveCollectionAnnotationIdsApiUserCollectionsCollectionIdAnnotationsIdsPost({
+        collectionId: id, annotationIdsRequest: idsRequest(filters.value)
+      })
+      return { ids: result.ids, result: result.result, key }
+    } catch (e) {
+      throw new Error(errorStatus(e) === 400
+        ? await apiErrorMessage(e, 'Too many annotations match; narrow the filters.')
+        : failure(e, 'matching annotations'))
+    }
+  }
+
   /** Selects the fixed selection's annotations that still exist, at their current versions. */
   function selectFixed (): string | null {
     const existing = fixedExisting.value
@@ -808,6 +902,16 @@ export const useConcordanceStore = defineStore('concordance', () => {
     const queryChanged = Object.keys(change).some(k => !['sort', 'sortAttribute', 'descending'].includes(k))
     if (queryChanged) void loadFacets()
     await Promise.all([load(), facetsChanged ? loadDocuments() : Promise.resolve(), loadShown()])
+  }
+
+  /** The list restricted to fixed annotations takes other ids (Show only selected follows the selection,
+   * #821): the current page is read again, not the first one, and no filter changes. */
+  async function setOnlyIds (ids: string[]) {
+    const only = filters.value.only
+    if (!only) return
+    filters.value = { ...filters.value, only: { ...only, ids: [...ids] } }
+    void loadFacets()
+    await Promise.all([load(), loadShown()])
   }
 
   /** Lists the annotations most similar to `row`, within the current filters (#664). */
@@ -933,8 +1037,11 @@ export const useConcordanceStore = defineStore('concordance', () => {
     loadFacets,
     loadShown,
     selectAllMatches,
+    queryKey,
+    resolveMatches,
     deselectHidden,
     setFilters,
+    setOnlyIds,
     previousView,
     findSimilar,
     returnFromSimilar,
