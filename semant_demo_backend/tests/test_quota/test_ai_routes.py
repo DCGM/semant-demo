@@ -268,6 +268,30 @@ async def test_set_chat_is_refused_before_streaming_and_settled_once_streamed(ai
     assert len(ai.provider.paths) == 1
 
 
+async def test_set_chat_without_allowance_is_refused_before_the_set_is_read(ai):
+    account, headers = await ai.account()
+    store = set_store(account.id)
+    ai.app.dependency_overrides[get_annotation_store] = lambda: store
+    await ai.exhaust(account)
+
+    response = await ai.client.post("/api/ai/discuss_annotations", json=set_body(store), headers=headers)
+
+    assert_refused(response, "account")
+    assert store.reads == [] and ai.provider.paths == []
+    assert ai.rows("SELECT feature FROM llm_quota_operation") == [("test",)]
+
+
+async def test_set_chat_access_is_checked_before_the_allowance(ai):
+    account, headers = await ai.account()
+    store = set_store(str(uuid4()))
+    ai.app.dependency_overrides[get_annotation_store] = lambda: store
+    await ai.exhaust(account)
+
+    response = await ai.client.post("/api/ai/discuss_annotations", json=set_body(store), headers=headers)
+
+    assert response.status_code == 404 and store.reads == []
+
+
 async def test_span_chat_is_refused_before_streaming_for_an_exhausted_account(ai):
     account, headers = await ai.account()
     store = span_store(account.id)

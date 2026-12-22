@@ -366,10 +366,22 @@ function onBodyScroll () {
   updateFades()
   checkTargetInView()
 }
-const bodyObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { updateFades(); checkTargetInView() })
+// The passage's width: a change reflows the text, which moves the target (#918).
+let bodyWidth = 0
+const bodyObserver = typeof ResizeObserver === 'undefined'
+  ? null
+  : new ResizeObserver(() => {
+    const width = bodyEl.value?.clientWidth ?? 0
+    const reflowed = bodyWidth > 0 && width > 0 && width !== bodyWidth
+    bodyWidth = width
+    if (reflowed) keepTarget()
+    updateFades()
+    checkTargetInView()
+  })
 watch(bodyEl, (el, old) => {
   if (old) bodyObserver?.unobserve(old)
   if (el) bodyObserver?.observe(el)
+  bodyWidth = el?.clientWidth ?? 0
   updateFades()
 })
 watch(() => [props.chunks, props.highlight, props.targetChunkId, props.scrollText, props.loading] as const, () => {
@@ -410,6 +422,7 @@ function passageScroller (): HTMLElement | null {
 }
 
 function intend (direction: ContextDirection | null) {
+  holding = false // the reader scrolls: the text is theirs to move
   if (targetSettled.value) intent = { direction, until: Date.now() + INTENT_MS }
 }
 function onWheel (event: WheelEvent) { if (event.deltaY) intend(event.deltaY > 0 ? 'after' : 'before') }
@@ -426,7 +439,7 @@ function onKeyDown (event: KeyboardEvent) {
 }
 function onPointerDown (event: PointerEvent) {
   // On the scroller itself, not its text or buttons: its scrollbar.
-  if (event.target === scroller) draggingScrollbar = true
+  if (event.target === scroller) { draggingScrollbar = true; holding = false }
 }
 function onPointerUp () { draggingScrollbar = false }
 
@@ -557,7 +570,28 @@ function setChunkEl (id: string, el: HTMLElement | null) {
 
 // Set by every request to show the target; cleared once it is in view.
 let scrollPending = true
-watch(() => props.focusRequest, () => { scrollPending = true; targetSettled.value = false; intent = { direction: null, until: 0 } })
+watch(() => props.focusRequest, () => { scrollPending = true; holding = false; targetSettled.value = false; intent = { direction: null, until: 0 } })
+
+// Set once the target is scrolled to, until the reader scrolls, the text changes or another
+// target is asked for: while set, a change of the passage's width (the sidebar still opening,
+// a resized window) that reflows the text keeps the target in view (#918).
+let holding = false
+watch(() => props.chunks, () => { holding = false })
+
+/** The element shown for the target: its marked range (an annotation), or else its chunk. */
+function targetElement (): HTMLElement | null {
+  const el = props.targetChunkId ? chunkEls.get(props.targetChunkId) : undefined
+  return el ? el.querySelector<HTMLElement>('[data-testid="chunk-context-mark"]') ?? el : null
+}
+
+/** Brings the target back into view at once after a reflow, where it was scrolled to. */
+function keepTarget () {
+  const target = holding && props.visible ? targetElement() : null
+  if (!target) return
+  const tall = target.getBoundingClientRect().height > window.innerHeight / 2
+  target.scrollIntoView?.({ behavior: 'instant' as ScrollBehavior, block: tall ? 'start' : 'center' })
+  if (scroller) lastTop = scroller.scrollTop // not the user's scroll
+}
 
 // The target last scrolled to: the next one in the same document is scrolled to from its
 // side, so the motion shows whether it is earlier or later in the text (#493).
@@ -571,7 +605,7 @@ function directionTo (documentId: string | undefined, order: number | null | und
 watch(() => [props.focusRequest, props.loading, targetLoaded.value, props.visible] as const, async ([request, loading, loaded, visible], previous) => {
   // A new request is noted here too: watchers of one change do not run in a fixed order, and
   // with the target already loaded nothing else would run this again.
-  if (previous && request !== previous[0]) { scrollPending = true; targetSettled.value = false; intent = { direction: null, until: 0 } }
+  if (previous && request !== previous[0]) { scrollPending = true; holding = false; targetSettled.value = false; intent = { direction: null, until: 0 } }
   if (loading || !loaded || !visible || !scrollPending) return
   await nextTick()
   // A panel just made visible is laid out in the next frame.
@@ -591,11 +625,12 @@ watch(() => [props.focusRequest, props.loading, targetLoaded.value, props.visibl
   // A marked range (an annotation) is what is shown, not its chunk: in a long chunk the
   // chunk's start can be a screen away from it. Clear of the sticky header; a target
   // taller than half the screen shows from its start.
-  const target = el.querySelector<HTMLElement>('[data-testid="chunk-context-mark"]') ?? el
+  const target = targetElement() ?? el
   const inset = (props.scrollText ? 0 : headerEl.value?.offsetHeight ?? 0) + 8
   target.style.scrollMarginTop = `${inset}px`
   const tall = target.getBoundingClientRect().height > window.innerHeight / 2
   scrollToTarget(target, direction, tall, inset, replaced)
+  holding = true
   targetSettled.value = true
 }, { immediate: true })
 </script>

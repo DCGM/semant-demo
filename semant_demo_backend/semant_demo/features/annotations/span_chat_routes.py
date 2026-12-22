@@ -138,8 +138,9 @@ async def discuss_annotations(
     The set's annotations are read and checked (collection access, membership, source still in
     the collection) before the stream starts; ids that cannot be read are counted, never replaced.
     """
-    discussion = await prepare_set_discussion(store, definitions, current_user, body, provider,
-                                              set_chat_budget(config))
     operation = provider.operation(budget)
+    # A cheap quota check before the set (up to thousands of annotations) is read (#1017).
+    discussion = await prepare_set_discussion(store, definitions, current_user, body, provider,
+                                              set_chat_budget(config), before_reading=operation.check)
     await operation.admit()
     return OperationStreamingResponse(_set_stream(discussion, operation), operation, _NDJSON_MEDIA_TYPE)
