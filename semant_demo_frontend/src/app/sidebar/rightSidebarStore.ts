@@ -10,6 +10,8 @@ export interface RightSidebarPanelInfo {
   busy?: boolean
   // the panel stays on the rail but cannot be shown now (it has nothing to show yet)
   disabled?: boolean
+  // enabled, but the default panel only when no other enabled panel can be
+  notDefault?: boolean
 }
 
 interface RegisteredPanel {
@@ -46,12 +48,14 @@ export const useRightSidebarStore = defineStore('rightSidebar', () => {
 
   const sortedPanels = computed<RightSidebarPanelInfo[]>(() =>
     panels.value
-      .map(({ panel: { id, label, icon, order, busy, disabled } }) => ({ id, label, icon, order, busy: busy ?? false, disabled: disabled ?? false }))
+      .map(({ panel: { id, label, icon, order, busy, disabled, notDefault } }) =>
+        ({ id, label, icon, order, busy: busy ?? false, disabled: disabled ?? false, notDefault: notDefault ?? false }))
       .sort((a, b) => a.order - b.order)
   )
   // the panel shown when none is chosen, or when the chosen one cannot be shown
   // (none when every panel is disabled: a disabled panel is never active)
-  const fallbackId = () => sortedPanels.value.find(p => !p.disabled)?.id ?? null
+  const fallbackId = () => (sortedPanels.value.find(p => !p.disabled && !p.notDefault) ??
+    sortedPanels.value.find(p => !p.disabled))?.id ?? null
   const hasPanels = computed(() => panels.value.length > 0)
   const activePanel = computed(() => sortedPanels.value.find(p => p.id === activePanelId.value) ?? null)
   // The panel the rail marks as active (#898): none while the sidebar is collapsed and no

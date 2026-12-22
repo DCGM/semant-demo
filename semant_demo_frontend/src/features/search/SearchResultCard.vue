@@ -108,7 +108,7 @@ import DocumentRightsBadge from 'src/features/documents/DocumentRightsBadge.vue'
 import { originalSourceUrl } from 'src/features/documents/originalSource'
 import { isConstrainedResultWidth } from './resultLayout'
 import MarkedText from './MarkedText.vue'
-import { NO_WORD_MATCH, termRanges } from './queryMatches'
+import { NO_WORD_MATCH, saysNoWordMatch, termRanges, type QueryTerms } from './queryMatches'
 import { markedParts } from 'src/shared/textMarks'
 import { plural } from 'src/shared/plural'
 
@@ -121,9 +121,9 @@ const props = withDefaults(defineProps<{
   highlighted?: boolean
   /** The result is the one shown in the document context view. */
   contextShown?: boolean
-  /** Terms of the text query the result was found by (`searchTerms`), marked in the passage;
-   * null without a text query. */
-  queryTerms?: readonly string[] | null
+  /** Terms of the text query the result was found by (`searchTerms`); its `marked` terms are
+   * marked in the passage. Null without a text query. */
+  queryTerms?: QueryTerms | null
 }>(), { selected: false, highlighted: false, contextShown: false, queryTerms: null })
 
 const emit = defineEmits<{
@@ -143,9 +143,10 @@ const title = computed(() => props.chunk.queryTitle || props.chunk.title || 'N/A
 const sourceUrl = computed(() => originalSourceUrl(props.chunk.documentObject, props.chunk.startPageId))
 const textId = computed(() => `result-text-${props.chunk.id}`)
 
-const matches = computed(() => (props.queryTerms ? termRanges(props.chunk.text, props.queryTerms, props.chunk.textJoins) : []))
+const matches = computed(() => (props.queryTerms ? termRanges(props.chunk.text, props.queryTerms.marked, props.chunk.textJoins) : []))
 const textParts = computed(() => markedParts(props.chunk.text, matches.value))
-const noWordMatch = computed(() => props.queryTerms != null && !matches.value.length)
+const noWordMatch = computed(() =>
+  props.queryTerms != null && saysNoWordMatch(props.chunk.text, props.queryTerms, props.chunk.textJoins ?? [], matches.value))
 
 // A narrow card (narrow window, or both sidebars open) previews the passage; wide cards
 // always show all of it. Measured on the card itself, not the viewport.
@@ -194,7 +195,7 @@ onMounted(() => {
   }
 })
 // Terms by value: Load more gives the same terms anew, which must not measure every card again.
-watch([() => props.chunk.text, () => props.queryTerms?.join(' '), expanded], measure)
+watch([() => props.chunk.text, () => props.queryTerms?.marked.join(' '), expanded], measure)
 onBeforeUnmount(() => observer?.disconnect())
 </script>
 
