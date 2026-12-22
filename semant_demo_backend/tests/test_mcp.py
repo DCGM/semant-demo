@@ -7,6 +7,7 @@ transport's Origin/Host checks, and that no LLM provider is contacted. Parity wi
 a real store: ``tests/integration/test_mcp.py``.
 """
 import asyncio
+import json
 import re
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -197,6 +198,7 @@ async def test_collection_tag_and_annotation_scope_is_refused(call, monkeypatch,
     ({"query": "x", "limit": 26}, "limit"),
     ({"query": "x", "limit": 0}, "limit"),
     ({"query": "x", "alpha": 1.5}, "alpha"),
+    ({"query": "x", "alpha": -0.1}, "alpha"),
     ({"query": ""}, "query"),
     ({"query": "x" * 1001}, "query"),
     ({"query": "x", "mode": "sql"}, "mode"),
@@ -540,7 +542,7 @@ async def test_dependency_failures_leak_nothing(call, monkeypatch, caplog):
 
 
 async def test_tool_calls_time_out(tmp_path, monkeypatch):
-    async def slow(*args):
+    async def slow(*args, **kwargs):
         await asyncio.sleep(5)
     monkeypatch.setattr(search_service, "search_passages", slow)
     async with started_app(tmp_path, MCP_TOOL_TIMEOUT_SECONDS="0.05") as app:
@@ -553,7 +555,7 @@ async def test_tool_calls_time_out(tmp_path, monkeypatch):
 async def test_concurrent_searches_are_limited(tmp_path, monkeypatch):
     running, most = 0, 0
 
-    async def search(*args):
+    async def search(*args, **kwargs):
         nonlocal running, most
         running += 1
         most = max(most, running)
@@ -631,3 +633,70 @@ def test_semant_links_need_an_http_origin(tmp_path):
     assert mcp_server.public_base_url(make_test_config(tmp_path, ALLOWED_ORIGIN="https://demo.semant.cz/")) == (
         "https://demo.semant.cz")
     assert mcp_server.public_base_url(make_test_config(tmp_path, ALLOWED_ORIGIN="*")) is None
+
+
+#############################
+# Hybrid weighting (#892)   #
+#############################
+
+@pytest.mark.parametrize("tool", ["search_passages", "search_documents", "search_document_passages"])
+async def test_alpha_is_optional_and_its_default_is_the_servers(app, tool):
+    async with mcp_session(app) as session:
+        tools = {t.name: t for t in (await session.list_tools()).tools}
+    schema = tools[tool].inputSchema
+    alpha = schema["properties"]["alpha"]
+
+    assert "alpha" not in schema.get("required", []) and alpha.get("default") is None
+    assert "configured default" in json.dumps(alpha)
+
+
+@pytest.mark.parametrize("tool, arguments", [("search_documents", {}),
+                                             ("search_document_passages", {"document_id": str(DOC_ID)})])
+@pytest.mark.parametrize("alpha", [-0.1, 1.5])
+async def test_alpha_outside_0_to_1_is_refused(call, monkeypatch, tool, arguments, alpha):
+    calls = record(monkeypatch, search_service, tool, RuntimeError("must not be called"))
+
+    result = await call(tool, {"query": "x", "alpha": alpha, **arguments})
+
+    assert result.isError and calls == [] and "alpha" in error_text(result)
+
+
+def record_with_options(monkeypatch, name, answer):
+    """As ``record``, keeping the keyword arguments: (args, kwargs) of each call."""
+    calls = []
+
+    async def fake(*args, **kwargs):
+        calls.append((args, kwargs))
+        return answer
+    monkeypatch.setattr(search_service, name, fake)
+    return calls
+
+
+@pytest.mark.parametrize("arguments, ranked_with", [({}, 0.4), ({"alpha": None}, 0.4), ({"alpha": 0}, 0.0),
+                                                    ({"alpha": 1}, 1.0), ({"alpha": 0.6}, 0.6)])
+async def test_mcp_searches_rank_with_the_configured_or_the_requested_alpha(tmp_path, monkeypatch, arguments,
+                                                                             ranked_with):
+    passages = record_with_options(monkeypatch, "search_passages", PassageSearchResponse(
+        ranked_ids=[], items=[], read_count=0, retrieval_limit=1000, bounded=False, total_count=0,
+        criteria=SearchCriteria(text_query="hejtman"), time_spent=0))
+    documents = record_with_options(monkeypatch, "search_documents", DocumentSearchResponse(
+        items=[], offset=0, next_offset=None, total_count=0, eligible_count=0, retrieval_limit=1, bounded=False,
+        order="metadata_then_text", criteria=SearchCriteria(text_query="hejtman"), time_spent=0))
+    in_document = record_with_options(monkeypatch, "search_document_passages",
+                                      DocumentPassageSearch(hits=[], bounded=False, vector="qwen"))
+    public_scope(monkeypatch)
+
+    async with started_app(tmp_path, SEARCH_HYBRID_ALPHA="0.4") as app:
+        async with mcp_session(app) as session:
+            for tool, base in [("search_passages", {}), ("search_documents", {}),
+                               ("search_document_passages", {"document_id": str(DOC_ID)})]:
+                structured(await session.call_tool(tool, {"query": "hejtman", **base, **arguments}))
+
+    # Passages and documents: the request and the configured default go to the same service as
+    # REST, which resolves them (``hybrid_alpha``); the in-document search gets the resolved value.
+    [((_, _, passage_request, _, _), passage_options)] = passages
+    [((_, _, _, document_request, _, _), document_options)] = documents
+    for request, options in [(passage_request, passage_options), (document_request, document_options)]:
+        assert search_service.hybrid_alpha(request.hybrid_search_alpha, options["default_alpha"]) == ranked_with
+    [(_, options)] = in_document
+    assert options["alpha"] == ranked_with

@@ -118,6 +118,9 @@ USER_COLLECTION_ROUTES = {
     ("get", "/api/user_collections/{collection_id}/annotations/counts"),
     ("post", "/api/user_collections/{collection_id}/annotations/facets"),
     ("post", "/api/user_collections/{collection_id}/annotations/crosstab"),
+    ("post", "/api/user_collections/{collection_id}/annotations/compare"),
+    ("post", "/api/user_collections/{collection_id}/annotations/compare/ids"),
+    ("post", "/api/user_collections/{collection_id}/annotations/query"),
     ("post", "/api/user_collections/{collection_id}/annotations/ids"),
     ("post", "/api/user_collections/{collection_id}/annotations/export"),
     ("post", "/api/user_collections/{collection_id}/annotations/review"),
@@ -421,9 +424,9 @@ class _LegacySearchChunks(_PassageChunks):
         return list(self.hits[:query.limit])
 
 
-async def _legacy_search(tmp_path, body):
+async def _legacy_search(tmp_path, body, **config):
     _PassageChunks.queries = []
-    app = create_app(make_test_config(tmp_path), weaviate_connector=offline_weaviate)
+    app = create_app(make_test_config(tmp_path, **config), weaviate_connector=offline_weaviate)
     vectors = SearchVectors([SearchVector("main", "Main", "", "default", None)], default="main")
     app.dependency_overrides[get_search_backends] = lambda: SearchBackends(
         chunks=_LegacySearchChunks(), collections=None, vectors=vectors)
@@ -718,3 +721,56 @@ def test_the_document_retrieval_limits_are_validated_at_startup(tmp_path, name, 
     # A search reads limit + 1, within Weaviate's QUERY_MAXIMUM_RESULTS of 10000.
     with pytest.raises(ValueError):
         make_test_config(tmp_path, **{name: value})
+
+
+# Hybrid weighting (#892): an omitted or null alpha is the configured SEARCH_HYBRID_ALPHA; an
+# explicit one, 0 and 1 included, is used as given.
+ALPHAS = [({}, 0.4), ({"hybrid_search_alpha": None}, 0.4), ({"hybrid_search_alpha": 0}, 0.0),
+          ({"hybrid_search_alpha": 1}, 1.0), ({"hybrid_search_alpha": 0.6}, 0.6)]
+
+
+@pytest.mark.parametrize("alpha, ranked_with", ALPHAS)
+async def test_passages_rank_with_the_configured_or_the_requested_alpha(tmp_path, alpha, ranked_with):
+    response = await _passages(tmp_path, {"criteria": {"text_query": "Marie"}, "type": "text", **alpha},
+                               SEARCH_HYBRID_ALPHA="0.4")
+
+    assert response.status_code == 200, response.text
+    [query] = _PassageChunks.queries
+    assert query.alpha == ranked_with
+
+
+@pytest.mark.parametrize("alpha, ranked_with", ALPHAS)
+async def test_document_chunks_rank_with_the_configured_or_the_requested_alpha(tmp_path, alpha, ranked_with):
+    response = await _documents(tmp_path, {"criteria": {"text_query": "Marie"}, "type": "text", **alpha},
+                                SEARCH_HYBRID_ALPHA="0.4")
+
+    assert response.status_code == 200, response.text
+    [query] = _RankedChunks.queries
+    assert query.alpha == ranked_with
+
+
+@pytest.mark.parametrize("alpha", [-0.1, 1.5])
+@pytest.mark.parametrize("search", [_passages, _documents])
+async def test_an_alpha_outside_0_to_1_is_refused(tmp_path, search, alpha):
+    response = await search(tmp_path, {"criteria": {"text_query": "Marie"}, "type": "text",
+                                       "hybrid_search_alpha": alpha})
+
+    assert response.status_code == 422, response.text
+
+
+async def test_legacy_search_keeps_its_own_alpha(tmp_path):
+    # POST /api/search is out of #892's scope: it still defaults to 0.5.
+    response = await _legacy_search(tmp_path, {}, SEARCH_HYBRID_ALPHA="0.4")
+
+    assert response.status_code == 200, response.text
+    [query] = _PassageChunks.queries
+    assert query.alpha == 0.5
+
+
+def test_the_alpha_default_is_not_published_in_the_schema(tmp_path):
+    # The configured value is the server's; the static schema only says that it may be omitted.
+    schemas = create_app(make_test_config(tmp_path), weaviate_connector=offline_weaviate).openapi()["components"]["schemas"]
+    for model in ("PassageSearchRequest", "DocumentSearchRequest"):
+        alpha = schemas[model]["properties"]["hybrid_search_alpha"]
+        assert alpha.get("default") is None and "hybrid_search_alpha" not in schemas[model].get("required", [])
+        assert "configured default" in alpha["description"]

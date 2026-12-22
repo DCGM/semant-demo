@@ -17,6 +17,7 @@ Name | Type
 `attributeValues` | Array&lt;string&gt;
 `attributeUnassigned` | Array&lt;string&gt;
 `near` | [NearFilter](NearFilter.md)
+`annotationIds` | Array&lt;string&gt;
 `rows` | string
 `columns` | string
 
@@ -37,6 +38,7 @@ const example = {
   "attributeValues": null,
   "attributeUnassigned": null,
   "near": null,
+  "annotationIds": null,
   "rows": null,
   "columns": null,
 } satisfies AnnotationCrosstabRequest

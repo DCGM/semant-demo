@@ -73,6 +73,10 @@ def profile_environ(endpoint: StoreEndpoint, work_dir: Path, static_dir: Path, f
         # The shortest read aloud segments (#350): the short fixture texts are read in several.
         "TTS_FIRST_SEGMENT_CHARS": "50",
         "TTS_SEGMENT_CHARS": "50",
+        # Fake embeddings are text hashes without meaning: the vector part of a hybrid
+        # search ranks arbitrarily, so the browser tests keep keyword-led rankings
+        # instead of the production default 0.75 (#892).
+        "SEARCH_HYBRID_ALPHA": "0.5",
     }
 
 

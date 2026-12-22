@@ -280,7 +280,8 @@ ChunkFiltersArg = Annotated[ChunkFilters | None, Field(
 Mode = Annotated[SearchType, Field(
     description="hybrid (default): keywords and meaning; text: keywords (BM25) only; vector: meaning only.")]
 VectorArg = Annotated[str | None, Field(max_length=100, description="Configured search vector id; default if omitted.")]
-Alpha = Annotated[float, Field(ge=0, le=1, description="Hybrid weighting: 0 keywords only, 1 meaning only.")]
+Alpha = Annotated[float | None, Field(ge=0, le=1, description=(
+    "Hybrid weighting: 0 keywords only, 1 meaning only; omitted or null: the server's configured default."))]
 Limit = Annotated[int, Field(ge=1, le=MAX_RESULTS, description=f"Results to return (at most {MAX_RESULTS}).")]
 DocumentId = Annotated[UUID, Field(description="document_id from a search result.")]
 
@@ -297,7 +298,7 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
 
     async def search_passages(query: Query, document_filters: DocumentFiltersArg = None,
                               chunk_filters: ChunkFiltersArg = None, mode: Mode = SearchType.hybrid,
-                              vector: VectorArg = None, alpha: Alpha = 0.5, limit: Limit = 10,
+                              vector: VectorArg = None, alpha: Alpha = None, limit: Limit = 10,
                               ) -> PassageSearchResult:
         """Find the passages of public corpus documents that best match a text query, in rank order.
 
@@ -311,7 +312,8 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
                                         chunk_filters=chunk_filters or ChunkFilters()),
                 limit=limit, type=mode, hybrid_search_alpha=alpha, vector=vector)
             response = await search_service.search_passages(c.backends, None, request, filter_definitions,
-                                                            config.SEARCH_PASSAGES_LIMIT)
+                                                            config.SEARCH_PASSAGES_LIMIT,
+                                                            default_alpha=config.SEARCH_HYBRID_ALPHA)
             return PassageSearchResult(
                 query=response.criteria.text_query or "", mode=mode, vector=response.vector,
                 criteria=Criteria(document_filters=response.criteria.document_filters,
@@ -332,7 +334,7 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
                                        description="Passage filters, per filter: some passage of the document has "
                                                    "one of the values (different filters may be met by different "
                                                    "passages).")] = None,
-                               mode: Mode = SearchType.hybrid, vector: VectorArg = None, alpha: Alpha = 0.5,
+                               mode: Mode = SearchType.hybrid, vector: VectorArg = None, alpha: Alpha = None,
                                limit: Limit = 10, offset: Annotated[int, Field(
                                    ge=0, le=MAX_QUERY_RESULTS,
                                    description="Filter-only browsing: documents to skip (next_offset of the "
@@ -357,7 +359,7 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
             request = DocumentSearchRequest(criteria=criteria, limit=limit, offset=offset, type=mode,
                                             hybrid_search_alpha=alpha, vector=vector)
             response = await search_service.search_documents(c.documents, c.backends, None, request, vocabulary,
-                                                             document_limits)
+                                                             document_limits, default_alpha=config.SEARCH_HYBRID_ALPHA)
             return DocumentSearchResult(
                 query=response.criteria.text_query, order=response.order,
                 mode=response.retrieval.type if response.retrieval else None,
@@ -435,7 +437,7 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
         return await calls.run("get_document_page", work, limit=limit)
 
     async def search_document_passages(document_id: DocumentId, query: Query, mode: Mode = SearchType.hybrid,
-                                       vector: VectorArg = None, alpha: Alpha = 0.5, limit: Limit = 10,
+                                       vector: VectorArg = None, alpha: Alpha = None, limit: Limit = 10,
                                        first_order: Annotated[int | None, Field(
                                            ge=0, le=document_service.MAX_ORDER,
                                            description="Search only passages from this order on "
@@ -458,7 +460,8 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
             document, found = await asyncio.gather(
                 _scope_document(c, scope),
                 search_service.search_document_passages(c.backends, scope, query, mode=mode, limit=limit,
-                                                        alpha=alpha, vector=vector, order_range=order_range))
+                                                        alpha=search_service.hybrid_alpha(alpha, config.SEARCH_HYBRID_ALPHA),
+                                                        vector=vector, order_range=order_range))
             return DocumentPassageSearchResult(
                 document=document_ref(document, base), query=query, mode=mode, vector=found.vector,
                 order_range=order_range,
