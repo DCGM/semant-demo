@@ -28,6 +28,7 @@ from typing import Any
 
 import logging
 
+import anyio
 import httpx
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
@@ -35,7 +36,7 @@ from pydantic import SecretStr
 
 from semant_demo.adapters.llm.models import Capability, ModelCatalog, Provider, TierModel
 from semant_demo.adapters.llm.usage import (
-    REPORTED_COST_KEY, LlmMetrics, LlmOperation, OperationBudget, UsageCallback, UsageRecorder, current_llm_operation,
+    REPORTED_COST_KEY, CheckableBudget, LlmMetrics, LlmOperation, OperationBudget, UsageCallback, UsageRecorder, current_llm_operation,
     reported_cost,
 )
 
@@ -73,6 +74,10 @@ class LlmGateway:
 
     ``http_transport`` replaces the network for OpenAI-compatible and Ollama providers
     (tests use an in-process fake).
+
+    :meth:`close` releases the provider clients the gateway owns, on the event loop that used
+    them. OpenAI-compatible models share LangChain's process-wide client, which is not the
+    gateway's to close, and ``ChatOllama`` offers no public way to close its client (#586).
     """
 
     def __init__(self, catalog: ModelCatalog, providers: ProviderSettings, metrics: LlmMetrics | None = None,
@@ -81,7 +86,10 @@ class LlmGateway:
         self.providers = providers
         self.recorder = UsageRecorder(metrics)
         self._http_transport = http_transport
+        # One client for the replaced network, shared by the OpenAI-compatible models.
+        self._http_client = httpx.AsyncClient(transport=http_transport) if http_transport is not None else None
         self._models: dict[tuple, BaseChatModel] = {}
+        self._closable: list[BaseChatModel] = []
         self._settlements: set[asyncio.Task] = set()
 
     def tier_model(self, feature: str, tier: str | None = None, requires: Iterable[Capability] = ()) -> TierModel:
@@ -111,6 +119,8 @@ class LlmGateway:
             model = self._build(feature, tier_model, self._usage(feature, tier_model),
                                 temperature, max_tokens, context_size)
             self._models[key] = model
+            if _owns_clients(tier_model):
+                self._closable.append(model)
         return model
 
     def operation(self, feature: str, budget: OperationBudget | None = None) -> OperationScope:
@@ -121,6 +131,19 @@ class LlmGateway:
         Inside another operation, the outer one keeps counting (and ``budget`` is unused).
         """
         return OperationScope(self, feature, budget)
+
+    async def close(self) -> None:
+        """Close the provider clients the gateway owns; call once at shutdown, on the event loop
+        that made the calls. A failure is logged and the rest are still closed."""
+        models, self._closable, self._models = self._closable, [], {}
+        for model in models:
+            await _close_model(model)
+        # Kept once closed: a model built after close() then fails instead of reaching the network.
+        if self._http_client is not None:
+            try:
+                await self._http_client.aclose()
+            except Exception as e:
+                logger.warning("Closing the LLM HTTP client failed: %s", type(e).__name__)
 
     async def wait_for_settlements(self) -> None:
         """Wait for the settlements of ended operations (one may outlive its cancelled request)."""
@@ -162,6 +185,10 @@ class LlmGateway:
                         yield text
         finally:
             usage.abandon_runs()
+            if _owns_clients(tier_model):
+                # Shielded: an abandoned stream's request is still being cancelled here.
+                with anyio.CancelScope(shield=True):
+                    await _close_model(model)
 
     def _usage(self, feature: str, model: TierModel) -> UsageCallback:
         return UsageCallback(feature, model, self.recorder, self._missing_setting(model),
@@ -183,8 +210,8 @@ class LlmGateway:
         providers = self.providers
         if model.provider == Provider.openai:
             options: dict[str, Any] = {}
-            if self._http_transport is not None:
-                options["http_async_client"] = httpx.AsyncClient(transport=self._http_transport)
+            if self._http_client is not None:
+                options["http_async_client"] = self._http_client
             if model.reasoning is not None:
                 # OpenRouter-specific Chat Completions parameters (not OpenAI SDK kwargs).
                 options["extra_body"] = {"reasoning": dict(model.reasoning)}
@@ -242,6 +269,15 @@ class OperationScope:
         self._admission = await self.budget.admit(self.feature, reserve_usd)
         self._admitted = True
 
+    async def check(self) -> None:
+        """Raise the budget's refusal now if :meth:`admit` would refuse, without reserving
+        anything: a cheap early refusal before costly preparation (#1017). Does nothing for
+        a budget that is not a ``CheckableBudget``; :meth:`admit` remains the authoritative admission."""
+        if self._admitted or not isinstance(self.budget, CheckableBudget) \
+                or current_llm_operation.get() is not None:
+            return
+        await self.budget.check(self.feature, self.gateway.catalog.policy(self.feature).limits.reserve_usd)
+
     async def __aenter__(self) -> LlmOperation:
         current = current_llm_operation.get()
         if current is not None:
@@ -286,6 +322,19 @@ async def _settle_logged(budget: OperationBudget, admission: Any, operation: Llm
     except Exception as e:
         # Content-free; the operation's reservation stays charged.
         logger.error("LLM operation settlement failed: %s", type(e).__name__)
+
+
+def _owns_clients(model: TierModel) -> bool:
+    """Whether a model of this tier has provider clients of its own that LangChain lets us close
+    (Google's ``aclose()``)."""
+    return model.provider == Provider.google
+
+
+async def _close_model(model: BaseChatModel) -> None:
+    try:
+        await model.aclose()  # type: ignore[attr-defined]
+    except Exception as e:
+        logger.warning("Closing the clients of an LLM model failed: %s", type(e).__name__)
 
 
 @cache

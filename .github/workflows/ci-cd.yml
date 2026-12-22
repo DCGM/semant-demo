@@ -200,7 +200,7 @@ jobs:
     services:
       weaviate:
         # Same version as the deployed and local development Weaviate.
-        image: cr.weaviate.io/semitechnologies/weaviate:1.40.1
+        image: cr.weaviate.io/semitechnologies/weaviate:1.40.12
         env:
           QUERY_DEFAULTS_LIMIT: 25
           AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
@@ -341,7 +341,7 @@ jobs:
     services:
       weaviate:
         # Keep this service in sync with the integration job above.
-        image: cr.weaviate.io/semitechnologies/weaviate:1.40.1
+        image: cr.weaviate.io/semitechnologies/weaviate:1.40.12
         env:
           QUERY_DEFAULTS_LIMIT: 25
           AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
@@ -496,7 +496,7 @@ jobs:
     services:
       weaviate:
         # Keep this service in sync with the integration job above.
-        image: cr.weaviate.io/semitechnologies/weaviate:1.40.1
+        image: cr.weaviate.io/semitechnologies/weaviate:1.40.12
         env:
           QUERY_DEFAULTS_LIMIT: 25
           AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"

@@ -170,6 +170,11 @@ class SearchResultChunk(DocumentChunk):
     text_joins: list[int] = []
 
 
+HYBRID_ALPHA_DESCRIPTION = ("Vector weight of hybrid search (1: vector only, 0: keywords only); omitted or null: "
+                            "the server's configured default (SEARCH_HYBRID_ALPHA).")
+"""Of ``hybrid_search_alpha`` in passage and document search (#892): the value is the server's,
+so the static schema does not name it."""
+
 MAX_PASSAGE_PAGE = 100
 """Most passages one ``POST /api/search/passages`` or ``/api/search/passages/read`` returns."""
 
@@ -188,7 +193,7 @@ class PassageSearchRequest(BaseModel):
     limit: int = Field(20, ge=1, le=MAX_PASSAGE_PAGE)
     """Size of the first page: the passages of this many leading ranked ids are read in full."""
     type: SearchType = SearchType.hybrid
-    hybrid_search_alpha: float = Field(0.5, ge=0, le=1)
+    hybrid_search_alpha: float | None = Field(None, ge=0, le=1, description=HYBRID_ALPHA_DESCRIPTION)
     vector: str | None = None
     """Configured search vector (``GET /api/search/vectors``); None: the default."""
     user_collection_id: str | None = None
@@ -302,7 +307,7 @@ class DocumentSearchRequest(BaseModel):
     """Position of the page in ``order`` without a text query; ``offset + limit`` is at most
     ``retrieval_limit``. Must be 0 with a text query."""
     type: SearchType = SearchType.hybrid
-    hybrid_search_alpha: float = Field(0.5, ge=0, le=1)
+    hybrid_search_alpha: float | None = Field(None, ge=0, le=1, description=HYBRID_ALPHA_DESCRIPTION)
     vector: str | None = None
     """Configured search vector (``GET /api/search/vectors``); None: the default."""
     user_collection_id: str | None = None
