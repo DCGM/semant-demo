@@ -34,6 +34,7 @@ from weaviate.classes.tenants import TenantActivityStatus
 from semant_demo.features.search.filters import TASK_CLASSES
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.adapters.weaviate.entities import create_entity_collections
+from semant_demo.adapters.weaviate.entity_lists import entity_ids_property
 from semant_demo.adapters.weaviate.spans import create_annotation_collection
 from tests.fakes import SECOND_VECTOR
 from tests.fixture_profile import phase
@@ -292,6 +293,7 @@ async def create_documents_collection(client: WeaviateAsyncClient, names: Collec
             Property(name="illustrators", data_type=text_array),
             Property(name="translators", data_type=text_array),
             Property(name="redaktors", data_type=text_array),
+            *([] if legacy else [entity_ids_property()]),  # the identities mentioned (#995), as entity_schema declares it
         ],
         references=[ReferenceProperty(name="collection", target_collection=names.user_collection_name)],
     )
@@ -361,6 +363,8 @@ async def create_app_schema(client: WeaviateAsyncClient, names: CollectionNames)
             Property(name="startChar", data_type=integer),
             Property(name="startWord", data_type=integer),
             Property(name="wordOpenAtStart", data_type=DataType.BOOL),
+            # the words that start in the chunk (#756), as chunk_positions.declaration declares it
+            Property(name="wordCount", data_type=integer, index_filterable=False, index_range_filters=False),
             *(Property(name=name, data_type=text_array) for name in TASK_CLASSES),
             # the classification status (#590), as classification_provenance_schema declares it
             Property(name="classification_provenance", data_type=text, tokenization=Tokenization.FIELD,
@@ -368,6 +372,7 @@ async def create_app_schema(client: WeaviateAsyncClient, names: CollectionNames)
             # the stored named vectors (#805, #816), as chunk_have_vector declares it (have_vector.EXPECTED)
             Property(name="haveVector", data_type=text_array, tokenization=Tokenization.FIELD,
                      index_filterable=True, index_searchable=False),
+            entity_ids_property(),  # the identities mentioned (#995), as entity_schema declares it
         ],
         references=[
             ReferenceProperty(name="document", target_collection=names.document_collection_name),

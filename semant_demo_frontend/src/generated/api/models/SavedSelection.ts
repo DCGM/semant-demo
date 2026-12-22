@@ -67,6 +67,12 @@ export interface SavedSelection {
     query: LiveQuery | null;
     /**
      * 
+     * @type {number}
+     * @memberof SavedSelection
+     */
+    memberCount?: number | null;
+    /**
+     * 
      * @type {boolean}
      * @memberof SavedSelection
      */
@@ -137,6 +143,7 @@ export function SavedSelectionFromJSONTyped(json: any, ignoreDiscriminator: bool
         'kind': SavedSelectionKindFromJSON(json['kind']),
         'name': json['name'],
         'query': LiveQueryFromJSON(json['query']),
+        'memberCount': json['member_count'] == null ? undefined : json['member_count'],
         'unreadable': json['unreadable'] == null ? undefined : json['unreadable'],
         'createdBy': json['created_by'],
         'createdAt': (new Date(json['created_at'])),
@@ -162,6 +169,7 @@ export function SavedSelectionToJSONTyped(value?: SavedSelection | null, ignoreD
         'kind': SavedSelectionKindToJSON(value['kind']),
         'name': value['name'],
         'query': LiveQueryToJSON(value['query']),
+        'member_count': value['memberCount'],
         'unreadable': value['unreadable'],
         'created_by': value['createdBy'],
         'created_at': value['createdAt'].toISOString(),
