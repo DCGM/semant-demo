@@ -55,10 +55,29 @@ async def test_a_mixed_set_is_read_reported_and_labeled(store, ids, corpus, api_
     assert events[0]["coverage"] == {"requested": 3, "used": 1, "method": "all", "missing": 1, "unavailable": 1,
                                     "clipped": 0}
     assert events[0]["sources"] == [{"label": "A1", "annotation_id": str(cross)}]
-    assert events[-2:] == [{"citations": {"cited": ["A1"], "dropped": 1}}, {"done": True}]
+    assert events[-2]["citations"] == {"cited": ["A1"], "dropped": 1} and events[-1] == {"done": True}
+    # The computed facts (#979) are the facets of the same (readable) ids.
+    facts = {f["facet"]: f for f in events[-2]["facts"]}
+    counted = await api_client.post(f"/api/user_collections/{ids.col['chronicles']}/annotations/facets",
+                                    headers=await login("annotator"),
+                                    json={"annotation_ids": [str(cross)], "types": ["pos", "auto", "neg"],
+                                          "self_exclusion": False, "facets": list(facts)})
+    assert counted.status_code == 200, counted.text
+    for facet in counted.json()["facets"]:
+        fact = facts[facet["facet"]]
+        if facet["facet"].startswith("attribute:"):  # accepted applicable values only (#334)
+            assert fact["total"] == facet["eligible"]
+            assert {v["value"]: v["count"] for v in fact["values"] if not v["missing"]} == \
+                {v["value"]: v["count"] - v["inapplicable"] for v in facet["values"]}
+            continue
+        assert fact["total"] == facet["total"] == 1
+        assert {v["value"]: v["count"] for v in fact["values"] if not v["missing"]} == \
+            {v["value"]: v["count"] for v in facet["values"]}
+    assert facts["tag"]["values"][0]["count"] == 1 and facts["type"]["values"][0]["label"] == "confirmed"
     instructions, turns = chat.calls[0]
     assert f"<<<{stored.text}>>>" in instructions
     assert 'document: "Kronika obce Lhota"' in instructions
+    assert "<counts>\nCOUNTS (computed exactly over all 1 readable annotations" in instructions
     assert turns == [{"role": "user", "content": "Co mají společného?"}]
 
 

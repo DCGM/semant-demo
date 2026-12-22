@@ -23,6 +23,7 @@ from semant_demo.features.annotations import attribute_codec as codec
 from semant_demo.features.user_collections.access import AuthenticationRequired
 from semant_demo.features.documents.schemas import Document
 from tests.fakes import FakeStreamingChat
+from tests.test_annotation_concordance import FakeSpans
 
 OWNER, SHARED, OTHER = (SimpleNamespace(id=uuid4(), is_superuser=False) for _ in range(3))
 COLLECTION, OTHER_COLLECTION, TAG = uuid4(), uuid4(), uuid4()
@@ -44,7 +45,11 @@ class FakeStore:
         self.linked = {r.chunkId for r in rows}
         self.reads: list[str] = []
         self.collections = SimpleNamespace(read_access_record=self._access, chunk_ids_in_collection=self._linked)
-        self.spans = SimpleNamespace(read_rows_by_id=self._rows, attributes=attributes)
+        counter = FakeSpans()  # counts the facts (#979) with the semantics of ``SpanRepository``
+        counter.rows = rows
+        self.spans = SimpleNamespace(read_rows_by_id=self._rows, attributes=attributes,
+                                     count_rows=counter.count_rows, count_by_property=counter.count_by_property,
+                                     count_by_document=counter.count_by_document)
         self.tags = SimpleNamespace(read_by_collection=self._tags)
         self.documents = SimpleNamespace(read_many=self._documents)
         self.activity = NoTenantActivity()
@@ -73,6 +78,9 @@ class FakeDefinitions:
     async def read_all(self, cid):
         return [Attribute(id=ATTRIBUTE, name="Stance", cardinality=Cardinality.single, all_tags=True,
                           values=[AttributeValue(id=POSITIVE, label="positive")])]
+
+    async def read(self, cid, attribute_id):
+        return next((a for a in await self.read_all(cid) if a.id == attribute_id), None)
 
 
 def request(ids, *, scope="selection", result=None, seed=7, messages=None) -> DiscussAnnotationsRequest:
@@ -262,7 +270,11 @@ async def test_the_stream_sends_coverage_first_then_text_citations_and_done():
     events = [json.loads(line) async for line in _set_stream(discussion, FakeOperation(None))]
     assert events[0]["coverage"]["used"] == 2 and [s["label"] for s in events[0]["sources"]] == ["A1", "A2"]
     assert [e["delta"] for e in events[1:3]] == ["[A2]", " ok"]
-    assert events[3] == {"citations": {"cited": ["A2"], "dropped": 0}} and events[4] == {"done": True}
+    assert events[3]["citations"] == {"cited": ["A2"], "dropped": 0} and events[4] == {"done": True}
+    # The computed facts the answer was given (#979), with the citations at the end.
+    status = next(f for f in events[3]["facts"] if f["facet"] == "type")
+    assert status["total"] == 2 and status["values"] == [{"value": "pos", "label": "confirmed", "count": 2,
+                                                          "missing": False}]
 
 
 async def test_a_failing_provider_ends_the_stream_with_a_fixed_error():

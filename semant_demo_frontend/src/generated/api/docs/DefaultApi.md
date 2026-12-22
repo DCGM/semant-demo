@@ -2545,7 +2545,7 @@ example().catch(console.error);
 
 Discuss Annotations
 
-Stream an assistant reply about a fixed set of the collection\&#39;s annotations (#978) as &#x60;&#x60;AnnotationChatEvent&#x60;&#x60; NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations and &#x60;&#x60;done&#x60;&#x60;.  The set\&#39;s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
+Stream an assistant reply about a fixed set of the collection\&#39;s annotations (#978) as &#x60;&#x60;AnnotationChatEvent&#x60;&#x60; NDJSON lines: first the coverage of the set and the labels the reply may cite, then text deltas, the validated citations with the computed facts the reply was given (#979, counted over the whole readable set) and &#x60;&#x60;done&#x60;&#x60;.  The set\&#39;s annotations are read and checked (collection access, membership, source still in the collection) before the stream starts; ids that cannot be read are counted, never replaced.
 
 ### Example
 
