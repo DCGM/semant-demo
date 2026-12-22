@@ -1,6 +1,4 @@
 """Safety rules of the test-owned Weaviate store, checked without a server."""
-from types import SimpleNamespace
-
 import pytest
 
 from tests.weaviate_store import (
@@ -10,7 +8,6 @@ from tests.weaviate_store import (
     StoreNotOwned,
     StoreUnavailable,
     claim_store,
-    insert_all,
 )
 
 ENDPOINT_ENV = {
@@ -150,48 +147,3 @@ async def test_empty_token_never_claims():
         await claim_store(FakeClient(collections), "")
 
     assert collections.created == []
-
-
-NO_ENTRYPOINT = ("insert to vector index: insert doc id 16468 to vector index for target vector default: find and "
-                 "connect neighbors: at level 0: pick entrypoint at level beginning: global entrypoint repair: "
-                 "no usable entrypoint")
-
-
-class RefusingCollection:
-    """``insert_many`` that refuses the objects listed for each successive call."""
-
-    def __init__(self, *refusals: dict[str, str]):
-        self.refusals, self.calls = list(refusals), []
-        self.data = self
-
-    async def insert_many(self, objects):
-        self.calls.append(list(objects))
-        refused = self.refusals.pop(0) if self.refusals else {}
-        errors = {index: SimpleNamespace(message=refused[o]) for index, o in enumerate(objects) if o in refused}
-        return SimpleNamespace(has_errors=bool(errors), errors=errors)
-
-
-async def test_insert_all_retries_only_objects_refused_for_a_missing_entrypoint():
-    collection = RefusingCollection({"b": NO_ENTRYPOINT, "d": NO_ENTRYPOINT}, {"d": NO_ENTRYPOINT})
-
-    await insert_all(collection, ["a", "b", "c", "d"])
-
-    assert collection.calls == [["a", "b", "c", "d"], ["b", "d"], ["d"]]
-
-
-async def test_insert_all_fails_on_any_other_error():
-    collection = RefusingCollection({"b": NO_ENTRYPOINT, "c": "invalid reference"})
-
-    with pytest.raises(AssertionError, match="invalid reference"):
-        await insert_all(collection, ["a", "b", "c"])
-
-    assert len(collection.calls) == 1
-
-
-async def test_insert_all_gives_up_after_three_attempts():
-    collection = RefusingCollection(*[{"a": NO_ENTRYPOINT}] * 3)
-
-    with pytest.raises(AssertionError, match="1 objects still refused after 3 attempts"):
-        await insert_all(collection, ["a"])
-
-    assert len(collection.calls) == 3

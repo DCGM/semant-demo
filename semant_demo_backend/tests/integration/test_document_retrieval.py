@@ -25,7 +25,6 @@ from semant_demo.features.search.schemas import SearchType
 from semant_demo.features.search.service import SearchBackends
 from tests.fake_providers import create_fake_provider_app
 from tests.fakes import fake_embedding
-from tests.weaviate_store import insert_all
 
 pytestmark = pytest.mark.integration
 
@@ -65,7 +64,8 @@ async def long_document(seeded_store, collection_names) -> dict[int, UUID]:
             objects.append(DataObject(uuid=ids[order], properties={
                 "text": text, "order": order, "language": "ces", "end_paragraph": True, "documentPublic": True},
                 references={"document": str(LONG_DOC)}, vector={"default": fake_embedding(text)}))
-        await insert_all(chunks, objects)
+        result = await chunks.data.insert_many(objects)
+        assert not result.has_errors, result.errors
     return ids
 
 

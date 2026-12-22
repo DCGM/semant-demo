@@ -80,7 +80,7 @@ docker compose up -d
 ```
 
 Data is persisted to `./weaviate_db`. The compose file enables anonymous access and configures
-HNSW indexing. It pins Weaviate **1.40.1**, the version of the deployments, the test stores and
+HNSW indexing. It pins Weaviate **1.40.12**, the version of the deployments, the test stores and
 the local development environment.
 
 To verify:
