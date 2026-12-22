@@ -232,6 +232,13 @@ annotations everywhere. Filters combine with AND, values of one filter with OR.
   Annotations without current positions never match and never prove absence, and the page says
   how many there were. Work is bounded (positions of at most 10,000 annotations per side, at most
   5,000,000 comparisons); more is refused, never truncated.
+- **Fixed annotations** (`annotation_ids`, at most 5,000, #821): only these annotations, combined
+  with the other filters. Request bodies only; `POST annotations/query` is the list with a body
+  for such a query (the GET list's `annotation_id` takes at most 200). The workspace's *Only*
+  filter uses it: *Show only selected* (following the selection) and a part of a subset comparison
+  (fixed when listed) list exactly those annotations, every status. The filters before stay the
+  user's query (`only.previous`): removing *Only* restores them, and a saved filter and the
+  comparison's *Current filters* are still them. It is never saved as a live filter.
 
 **Limits are refusals, never truncation.** One Weaviate query reads at most 10,000 rows (its
 query window). Document order pages through more than that overall, document by document, but a
@@ -301,6 +308,23 @@ columns transposes the current answer without a read; counts changed by a review
 boundary edit or assignment are read again. A cell, line or total lists exactly its annotations
 where the list's filters can express them; otherwise it is not a link.
 
+**Subset comparison** (#821) compares two subsets of the collection's annotations
+(`?view=statistics&compare=<d>&a=<subset>&b=<subset>`, keeping the statistics' `dimension` and
+`by` to return to): each the current filters, the selection's ids as taken when it was chosen (a
+changed selection is named, and compared only when asked) or a saved live filter; ranked ones are
+refused. The same subset, or two with the same filters, is not compared; a deleted saved filter
+named by a link is named, not replaced. `POST annotations/compare`
+counts A, B and their overlap exactly and never assumes them disjoint: each subset becomes one
+self-contained query (its proximity matches and the documents its document filters select folded
+in), nested into the other's as a Weaviate AND (`AnnotationQuery.also`); one without the other is
+a NOT (`also_not`), so the overlap needs no id lists and has no size limit. A dimension is counted
+in A, B and both with the facet aggregations (an attribute over the attribute statistics'
+population); only-A and only-B are the differences. Shares are of each subset's own total, named
+on screen. Every count lists exactly its annotations: `annotations/compare/ids` resolves a part
+(and value) to at most 5,000 ids (a larger count is not a link), and the list shows them with the
+*Only* filter, named by the subsets, with a way back to the comparison; the selection is left as
+it is.
+
 ### Selection, review and undo
 
 - **Selection** (#459) is a fixed set of annotation ids, never a live query: *Select all
@@ -328,7 +352,30 @@ opening evaluates it again. Owner and shared users list, open and create them; t
 the owner rename, replace and delete (403 otherwise). Every request checks the collection first,
 so revoked sharing denies them at once. A stored query that no longer validates is listed as
 unreadable instead of failing the list; references to deleted tags, attributes or documents
-simply match nothing, and the workspace warns. Fixed selections are #825.
+simply match nothing, and the workspace warns. A query restricted to fixed annotations
+(`annotation_ids`, #821) is refused as a live filter.
+
+### Fixed selections (#825)
+
+A fixed selection saves the workspace selection as annotation **identities**: each id with the
+`editVersion` and `attributeVersion` it had when it was **selected** (at most 5,000), in the same
+`saved_selection` table (`kind` `fixed`, members as JSON in `query`). It is not a snapshot of
+annotation fields: only an export (#826) keeps values. Its members are never replaced; rename,
+delete, access and names are those of saved filters.
+
+- `GET .../saved-selections/{id}/annotations` pages through its members that still exist, as they
+  are now (every status, the concordance's sorts), never another annotation.
+- `GET .../saved-selections/{id}/members` reports each member `unchanged`, `changed` (another
+  edit or attribute version than when it was selected: edited, reviewed, retagged, reassigned,
+  also by someone else before the selection was saved) or `deleted`. There is no per-annotation
+  access state: losing access to the collection denies the whole selection.
+- In the workspace, *Save N selected annotations as fixed…* saves without changing the view.
+  Opening one switches to the list, resets the filters and lists only its members; the order
+  can change, a filter change (or Find similar) leaves it. While it is open, collection-wide
+  statistics (view and sidebar) and saving a live filter are not offered. The header shows a
+  *Fixed* label, *M of N annotations · K changed since selected* and the deleted ones by id;
+  changed rows are marked *Changed*. Member states are read again after every review, boundary
+  edit or assignment made in the workspace, and *Select all* takes their current versions.
 
 ## Collection attributes
 
@@ -407,6 +454,29 @@ text from the document (also outside the collection), from the `span_chat` tier.
 that cannot be read is left out. It streams its own NDJSON format, stores nothing, and uses the
 last `SPAN_CHAT_HISTORY_LIMIT` messages the client sends. How it relates to the contextual chats:
 [CHAT.md](CHAT.md#the-chats).
+
+**Annotation-set discussion** (#978, `set_chat.py`, `POST /api/ai/discuss_annotations`, the
+`annotation_chat` tier) answers about a fixed set of the collection's annotations: the checked
+ones or every match of the query (a ranked query: its top k), resolved by the client when the
+conversation starts (at most 5,000 ids) and sent unchanged with every question. Before the stream
+the server checks collection read access and reads each id from the collection's tenant; only
+annotations whose chunk is still linked to the collection and whose text is current are used, the
+others are reported as `missing` / `unavailable` and never replaced (none readable: 404). An
+annotation edited since the set was fixed is read as it is now. The whole set is used if it fits
+the budget, otherwise a seeded sample spread over documents (a ranked set: its most relevant
+first); each annotation's text is clipped to `ANNOTATION_CHAT_TEXT_CHARS`, and a block that still
+does not fit is skipped (a ranked set stops there, so a less relevant one never takes its place).
+The set's description, tags and frame count towards `ANNOTATION_CHAT_INPUT_CHARS`. The server labels the annotations `A1…An`; their text is fenced as quoted
+data. Events, citations and limits: [CHAT.md](CHAT.md#events-and-citations).
+
+In the workspace the *AI Chat* panel switches between *Open annotation*, *Selected (N)* and *All
+filtered (N)* (*Top N* for a ranked query; more than 5,000 matches cannot be asked about and
+the panel says so before a question); it follows the workspace until the user picks a scope.
+One conversation per set scope is kept in memory while the page is open
+(`useAnnotationSetChat.ts`); a later change of the selection or filters offers a new
+conversation. In a set scope opening a row shows *Annotation*; a citation opens the cited
+annotation there (read by id when not on this page) without changing the selection, filters, page
+or scope.
 
 ## Frontend state
 

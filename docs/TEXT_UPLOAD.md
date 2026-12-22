@@ -70,8 +70,9 @@ up to 1,000 characters, and a paragraph longer than 1,500 is split at whitespace
 computed by `features/documents/positions.py`, #463) and annotation offsets refer to that
 text. `end_paragraph` marks a chunk that ends a paragraph. Every chunk gets
 `classification_provenance = UNPROCESSED` (#590) and, where the store declares them,
-`documentPublic = false` (#793; the document is private) and `haveVector` listing the vectors
-written (#805; no embedder selects the chunk again). No classification, title generation or
+`documentPublic = false` (#793; the document is private), `haveVector` listing the vectors
+written (#805; no embedder selects the chunk again) and `wordCount`, the words that start in
+the chunk (#756, computed with the positions). No classification, title generation or
 chunk summaries run during an upload (below).
 
 Each chunk gets a vector for **every configured search vector** (`SEARCH_VECTORS_CONFIG`),

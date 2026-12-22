@@ -3,8 +3,9 @@
 The one supported way to add chunks. The only writes are inserting an absent ``Chunks``
 object (with its text, order, document reference, the source fields below, its
 absolute position, #463, ``classification_provenance=UNPROCESSED``, #590, and, where the
-collection declares it, ``documentPublic=false``, #793, so that a new chunk is never public
-before its document's rights are copied) and, before
+collection declares them, ``documentPublic=false``, #793, so that a new chunk is never public
+before its document's rights are copied, and ``wordCount``, the words that start in it, #756,
+computed from its position and text like the position) and, before
 the first chunk of a new document, inserting an absent ``Documents`` object without
 properties. Nothing existing is ever updated or deleted, and the schema is only read: it is
 the importer of #128's read-only contract. Both modes refuse a ``Chunks`` collection without
@@ -36,7 +37,7 @@ type. The keys of the legacy ``db_insert_jsonl.py`` format that described the do
 (``title``, ``year``, ``author``, ...) and precomputed vectors (``vector``,
 ``vector_index``) are ignored and counted, never written: document metadata comes from
 ``metadata_sync``, vectors from ``data_tools/embedder``. Any other key, a position
-property, an invalid value, a duplicate chunk id or orders that are not consecutive within a
+property or ``wordCount``, an invalid value, a duplicate chunk id or orders that are not consecutive within a
 document reject the document (all of its lines).
 
 Each document is planned from what is stored, never from the checkpoint alone:
@@ -154,9 +155,9 @@ from semant_demo.adapters.weaviate.chunk_positions import (
 )
 from semant_demo.adapters.weaviate.chunk_summaries import declared_properties
 from semant_demo.adapters.weaviate.document_cleanup import filesystem_backups, resolve_collection
-from semant_demo.adapters.weaviate.documents import POSITION_PROPERTIES
+from semant_demo.adapters.weaviate.documents import POSITION_PROPERTIES, WORD_COUNT
 from semant_demo.adapters.weaviate.names import CollectionNames
-from semant_demo.features.documents.positions import ChunkPosition, chunk_positions, next_position
+from semant_demo.features.documents.positions import ChunkPosition, chunk_positions, next_position, word_count
 from semant_demo.maintenance.chunk_year import _append, _now, _retrying, _write_json, manifest_path
 
 REQUIRED = {"id": "uuid", "document": "uuid", "order": "int", "text": "text"}
@@ -256,8 +257,9 @@ def parse_line(record: Any, where: str, ignored: dict[str, int]) -> tuple[InputC
     for key in record:
         if key in IGNORED:
             ignored[key] = ignored.get(key, 0) + 1
-        elif key in POSITION_PROPERTIES:
-            return None, document, f"{where}: positions are computed by the import, not taken from the input ({key})"
+        elif key in POSITION_PROPERTIES or key == WORD_COUNT:
+            return None, document, f"{where}: positions and word counts are computed by the import, not taken " \
+                                   f"from the input ({key})"
         elif key not in REQUIRED and key not in SOURCE_FIELDS:
             return None, document, f"{where}: unknown field {key!r}"
     for key, kind in REQUIRED.items():
@@ -412,13 +414,18 @@ def _expected_properties(chunk: InputChunk, position: ChunkPosition) -> dict[str
             **{name: getattr(position, attr) for name, attr in POSITION_PROPERTIES.items()}}
 
 
-def _insert_properties(chunk: InputChunk, position: ChunkPosition, flag: bool = False) -> dict[str, Any]:
+def _insert_properties(chunk: InputChunk, position: ChunkPosition, flag: bool = False,
+                       words: bool = False) -> dict[str, Any]:
     """What an insert writes: the compared properties and the classification status
     (``UNPROCESSED``, #590), which is not compared: a chunk classified since still replays.
     With ``flag`` (the collection declares ``documentPublic``) also ``documentPublic=false``:
     a new chunk is never public before ``chunk_document_public`` derives it from its document
-    (#793). It is not compared either: a chunk made public since still replays."""
+    (#793). It is not compared either: a chunk made public since still replays. With
+    ``words`` (the collection declares ``wordCount``) also the chunk's word count (#756); a
+    stored chunk's word count is checked by ``chunk_positions``, not on replay."""
     flags = {visibility.PROPERTY: False} if flag else {}
+    if words:
+        flags[WORD_COUNT] = word_count(position, chunk.text)
     return {**_expected_properties(chunk, position), provenance.PROPERTY: provenance.UNPROCESSED, **flags}
 
 
@@ -505,6 +512,8 @@ class Target:
     """The source fields declared on the chunks collection."""
     document_public: bool = False
     """Whether the chunks collection declares ``documentPublic`` (#793)."""
+    word_count: bool = False
+    """Whether the chunks collection declares ``wordCount`` (#756)."""
 
 
 async def preflight(client: WeaviateAsyncClient, names: CollectionNames) -> Target:
@@ -515,7 +524,7 @@ async def preflight(client: WeaviateAsyncClient, names: CollectionNames) -> Targ
         if not await client.collections.exists(name):
             raise LookupError(f"Collection {name} does not exist. The import never creates collections (#128)")
     declared = await store.schema(client, chunks)
-    required = {"text": "text", "order": "int", **{n: t.value for n, t in POSITION_TYPES.items()}}
+    required = {"text": "text", "order": "int", **{n: POSITION_TYPES[n].value for n in POSITION_PROPERTIES}}
     problems = [f"{n} is {declared.properties.get(n, 'missing')}, expected {t}" for n, t in required.items()
                 if declared.properties.get(n) != t]
     problems += [f"{n} is {declared.properties[n]}, expected {t}" for n, t in SOURCE_FIELDS.items()
@@ -532,7 +541,11 @@ async def preflight(client: WeaviateAsyncClient, names: CollectionNames) -> Targ
     flag = declared.properties.get(visibility.PROPERTY)
     if flag not in (None, "boolean"):
         raise LookupError(f"{chunks}.{visibility.PROPERTY} is {flag}, expected boolean; nothing was written")
-    return Target(chunks, documents, tuple(n for n in SOURCE_FIELDS if n in declared.properties), flag is not None)
+    words = declared.properties.get(WORD_COUNT)
+    if words not in (None, "int"):
+        raise LookupError(f"{chunks}.{WORD_COUNT} is {words}, expected int; nothing was written")
+    return Target(chunks, documents, tuple(n for n in SOURCE_FIELDS if n in declared.properties), flag is not None,
+                  words is not None)
 
 
 async def examine(client: WeaviateAsyncClient, target: Target, chunks: list[InputChunk]) -> Plan:
@@ -602,7 +615,7 @@ async def write(client: WeaviateAsyncClient, target: Target, plan_: Plan) -> Out
         return outcome
     document = plan_.inserts[0][0].document
     for chunk, position in plan_.inserts:
-        properties = _insert_properties(chunk, position, target.document_public)
+        properties = _insert_properties(chunk, position, target.document_public, target.word_count)
         try:
             await store.insert_chunk(client, target.chunks, chunk.id, document, properties)
         except store.AlreadyExists:
@@ -639,7 +652,7 @@ async def write_bulk(client: WeaviateAsyncClient, target: Target, plans: dict[UU
         round_ = [(d, *queue[0]) for d, queue in pending.items()][:batch]
         try:
             errors = await store.insert_chunks(client, target.chunks, [
-                (chunk.id, d, _insert_properties(chunk, position, target.document_public))
+                (chunk.id, d, _insert_properties(chunk, position, target.document_public, target.word_count))
                 for d, chunk, position in round_])
         except Exception as e:  # uncertain: what arrived is decided by the read-back
             errors = {chunk.id: f"{type(e).__name__}: {e}" for _, chunk, _ in round_}
