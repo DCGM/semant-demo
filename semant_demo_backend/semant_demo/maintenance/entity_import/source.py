@@ -22,7 +22,11 @@ fragments of one occurrence), ``type``, ``name`` (the whole name, repeated on ev
 ``start``/``end`` (zero-based code points in the line's ``TextEquiv/Unicode``, end exclusive),
 ``part``/``part_count`` (zero-based, only on the fragments of a multipart occurrence) and
 ``page_identity`` (null or the identity wrapper, repeated on every fragment). A wrapper without
-``identity.peoplegator_id`` is an unresolved occurrence.
+``identity.peoplegator_id`` is an unresolved occurrence. A line without ``text_entities`` or with
+an empty array has no mentions; a ``custom`` that names ``text_entities`` but is not a JSON object,
+or whose ``text_entities`` is not an array of objects, makes the file unreadable (the document is
+``incomplete_input``), never a page without mentions. Malformed items of a well-formed array are
+skipped with a reason (``invalid_fragments``, ``incomplete_fragments``).
 """
 import json
 import re
@@ -120,14 +124,21 @@ class SourcePage:
     """Line ids that occur more than once on the page (their text and place are ambiguous)."""
 
 
-def _custom(text: str | None) -> dict[str, Any]:
-    if not text:
-        return {}
+def _text_entities(line_id: str | None, custom: str | None) -> list[dict[str, Any]]:
+    """The line's ``text_entities``: empty when its ``custom`` has none. Raises ``PageXmlError``
+    when they are there but malformed, so that a broken export is never read as no mentions."""
+    if not custom or "text_entities" not in custom:
+        return []
     try:
-        data = json.loads(text)
-    except ValueError:
-        return {}
-    return data if isinstance(data, dict) else {}
+        data = json.loads(custom)
+    except ValueError as e:
+        raise PageXmlError(f"line {line_id}: its custom names text_entities but is not JSON") from e
+    if not isinstance(data, dict):
+        raise PageXmlError(f"line {line_id}: its custom names text_entities but is not a JSON object")
+    entities = data.get("text_entities", [])
+    if not isinstance(entities, list) or not all(isinstance(e, dict) for e in entities):
+        raise PageXmlError(f"line {line_id}: text_entities is not an array of objects")
+    return entities
 
 
 def _problem(raw: list[dict[str, Any]], lines: dict[str, str]) -> str | None:
@@ -157,7 +168,7 @@ def _problem(raw: list[dict[str, Any]], lines: dict[str, str]) -> str | None:
 
 def parse_page(data: bytes, page_id: str) -> SourcePage:
     """The lines and text mentions of one PeopleGator PAGE file. Raises ``PageXmlError`` when the
-    file is not PAGE XML."""
+    file is not PAGE XML or a line's ``text_entities`` are malformed."""
     try:
         root = ET.fromstring(data)
     except ET.ParseError as e:
@@ -176,10 +187,8 @@ def parse_page(data: bytes, page_id: str) -> SourcePage:
             if line_id in lines:
                 duplicates.add(line_id)
             lines[line_id] = (unicode.text if unicode is not None else None) or ""
-        entities = _custom(line.get("custom")).get("text_entities")
-        for entity in entities if isinstance(entities, list) else []:
-            if isinstance(entity, dict):
-                grouped[str(entity.get("mention_id"))].append({**entity, "_line": line_id})
+        for entity in _text_entities(line_id, line.get("custom")):
+            grouped[str(entity.get("mention_id"))].append({**entity, "_line": line_id})
 
     mentions = []
     for mention_id in sorted(grouped):
@@ -209,7 +218,7 @@ def year_of(value: Any) -> int | None:
         return None
     year, month, day = (int(g) if g else None for g in match.groups())
     try:
-        date(year, month or 1, day or 1)
+        date(year, 1 if month is None else month, 1 if day is None else day)  # 00 is no month or day
     except ValueError:
         return None
     return year

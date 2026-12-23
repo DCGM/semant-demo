@@ -6,7 +6,7 @@ person as the gazette, with another description), ``BLANK`` (a page without ment
 (covered by the manifest but not by the snapshot) and ``UNPLACED`` (chunks without positions).
 """
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -325,6 +325,18 @@ async def test_without_exact_anchors_or_with_stale_mentions_of_another_source_no
     await world.replace_chunks(LETTER, build_chunks(layouts, [LETTER_PAGE], [], 0xC100, anchors=False))
     assert statuses(await world.run(LETTER, write=True)) == {LETTER: "no_exact_anchors"}
     assert await world.mentions(LETTER) == before  # not an empty replacement
+    # nor when a chunk is anchored exactly but none of the mentions is in one (review of #1041)
+    first, rest = build_chunks(layouts, [LETTER_PAGE], [5], 0xC180)  # "Psal " | "Jan Novák."
+    await world.replace_chunks(LETTER, [first, replace(rest, layout_start=None)])
+    result = await world.run(LETTER, write=True)
+    assert statuses(result) == {LETTER: "no_exact_anchors"} and "1 of 1 are in no chunk" in line_of(result, LETTER)["reason"]
+    assert await world.mentions(LETTER) == before
+    mixed = world.snapshot({LETTER_PAGE: page_xml(LETTER_PAGE, [("r1", [("r1-l1", "Psal Jan Novák.", [
+        mention("m001", 5, 14, "Jan Novák", wrapper("pg-novak", "Jan Novák", description="Archivář.")),
+        mention("m002", 3, 3, "Psal", None)])])])})  # m002 is skipped for its own reason
+    result = await world.run(LETTER, write=True, snapshot=mixed)
+    assert statuses(result) == {LETTER: "no_exact_anchors"} and "1 of 2 are in no chunk" in line_of(result, LETTER)["reason"]
+    assert await world.mentions(LETTER) == before
 
     await world.collection("mention_collection_name").data.insert({
         "documentId": GAZETTE, "chunkId": UUID(int=0xC000), "start": 0, "end": 4, "documentStartChar": 0,

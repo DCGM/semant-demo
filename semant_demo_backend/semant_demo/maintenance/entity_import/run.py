@@ -25,7 +25,9 @@ from semant_demo.features.entities.membership import ChunkText, StaleMentions
 from semant_demo.features.entities.membership import derive as derive_lists
 from semant_demo.maintenance import entity_ids
 from semant_demo.maintenance.chunk_year import _now, _progress, _retrying, _write_json
-from semant_demo.maintenance.entity_import.locate import Document, Located, Skipped, line_map, locate_all
+from semant_demo.maintenance.entity_import.locate import (
+    AMBIGUOUS_ANCHOR, NO_EXACT_ANCHOR, Document, Located, Skipped, line_map, locate_all,
+)
 from semant_demo.maintenance.entity_import.source import (
     ImportManifest, Identities, SourceMention, SourcePage, identities, parse_page,
 )
@@ -162,6 +164,7 @@ class Plan:
     existing_entities: dict[UUID, dict[str, Any]] = field(default_factory=dict)
     skipped: list[Skipped] = field(default_factory=list)
     unplaced_chunks: int = 0
+    ambiguous_chunks: int = 0
     sources: dict[UUID, SourceMention] = field(default_factory=dict)
     """The source mention of each planned mention."""
 
@@ -188,7 +191,7 @@ class Plan:
             "skipped": dict(Counter(s.reason for s in self.skipped)),
             "skipped_mentions": [{"page": s.mention.page_id, "mention": s.mention.mention_id, "reason": s.reason,
                                   "detail": s.detail, "name": s.mention.name} for s in self.skipped],
-            "unplaced_chunks": self.unplaced_chunks}
+            "unplaced_chunks": self.unplaced_chunks, "ambiguous_chunks": self.ambiguous_chunks}
 
 
 def _window(chunks: Sequence[store.StoredChunk], anchor: int, end: int) -> SpanSource:
@@ -305,14 +308,22 @@ async def plan_document(client: WeaviateAsyncClient, stores: Stores, assets: Pag
 
     lines = line_map(layouts, page_order, chunks)
     if not lines.segments and any(page.mentions for page in source_pages):
-        return Plan(document_id, NO_EXACT_ANCHORS, "no chunk is anchored exactly in the page layouts, so no "
-                    "mention can be located (page_import adds the anchors)")
+        return Plan(document_id, NO_EXACT_ANCHORS, "no chunk is anchored exactly in the page layouts"
+                    + (f" ({lines.ambiguous_chunks} have conflicting anchors)" if lines.ambiguous_chunks else "")
+                    + ", so no mention can be located (page_import adds the anchors)")
     rank = {page_id: i for i, page_id in enumerate(page_order)}
     ordered = sorted(source_pages, key=lambda p: (rank.get(p.page_id, len(rank)), p.page_id))
     located, skipped = locate_all(ordered, lines, Document(chunks))
+    # Nothing located because of anchors (even if other mentions are skipped for their own reasons):
+    # never replace the earlier mentions with none.
+    unanchored = sum(s.reason in (NO_EXACT_ANCHOR, AMBIGUOUS_ANCHOR) for s in skipped)
+    if not located and unanchored:
+        return Plan(document_id, NO_EXACT_ANCHORS, f"no mention is located; {unanchored} of {len(skipped)} are in no "
+                    "chunk anchored exactly" + (f" ({lines.ambiguous_chunks} chunks have conflicting anchors)"
+                                                if lines.ambiguous_chunks else ""))
     starts = [c.start_char for c in chunks]
     plan = Plan(document_id, PLANNED, fingerprint=text_fingerprint(chunks), skipped=skipped,
-                unplaced_chunks=lines.unplaced_chunks)
+                unplaced_chunks=lines.unplaced_chunks, ambiguous_chunks=lines.ambiguous_chunks)
     for item in located:
         mention_id = mention_uuid(manifest.source, document_id, item.start, item.end)
         plan.mentions[mention_id] = _mention(item, chunks, starts, document, document_id, manifest.source,

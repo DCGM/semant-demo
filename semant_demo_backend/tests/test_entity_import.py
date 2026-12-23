@@ -5,12 +5,15 @@ from uuid import UUID
 import pytest
 
 from semant_demo.maintenance.entity_import import locate as L
+from semant_demo.maintenance.page_layout.convert import StoredChunk, convert_document
+from semant_demo.maintenance.page_layout.parse import NAMESPACE, PageXmlError
+from semant_demo.maintenance.page_layout.serialize import Params
 from semant_demo.maintenance.entity_import.run import read_snapshot, text_fingerprint
 from semant_demo.maintenance.entity_import.source import (
     INCOMPLETE_FRAGMENTS, INVALID_FRAGMENTS, ImportManifest, identities, parse_page, year_of,
 )
 from tests.entity_import_support import (
-    CHANGED, DROPPED, REAL_PAGE, SYNTHETIC_PAGE, build_chunks, document_text, layout_of, mention, page_xml,
+    CHANGED, DROPPED, REAL_PAGE, SYNTHETIC_PAGE, BuiltChunk, build_chunks, document_text, layout_of, mention, page_xml,
     real_page, synthetic_page, wrapper,
 )
 
@@ -68,7 +71,7 @@ def test_a_mention_across_chunks_is_located_once():
     full, lines = document_text(layouts, [SYNTHETIC_PAGE])
     cut = next(start for _, line_id, start, _ in lines if line_id == "r1-l3") + 2  # "lí|ček"
     texts, skipped, line_map = located_texts(data, SYNTHETIC_PAGE, cuts=[cut])
-    assert texts["m003"] == "Karel Hav-\nlíček" and line_map.unplaced_chunks == 0
+    assert texts["m003"] == "Karel Hav-\nlíček" and line_map.unplaced_chunks == 0 and line_map.ambiguous_chunks == 0
     assert full.count("líček") == 1
 
 
@@ -115,7 +118,8 @@ def test_fragments_that_are_not_one_occurrence(entities, problem):
 
 
 @pytest.mark.parametrize("value, year", [("1850-03-01", 1850), ("1901", 1901), ("1901-02", 1901), (" 1901 ", 1901),
-                                         ("1901-13", None), ("1900-02-30", None), ("ca. 1900", None), ("", None),
+                                         ("1901-13", None), ("1900-02-30", None), ("1900-00-00", None),
+                                         ("1900-00", None), ("1900-01-00", None), ("ca. 1900", None), ("", None),
                                          (None, None), (1901, None)])
 def test_year_of_a_source_date(value, year):
     assert year_of(value) == year
@@ -200,3 +204,104 @@ def test_an_unreadable_page_file_marks_only_its_document(tmp_path):
     snapshot = read_snapshot(tmp_path, manifest)
     assert list(snapshot.unreadable) == [bad] and "LookupError" in snapshot.unreadable[bad][0]
     assert len(snapshot.pages[good][0].mentions) == 13
+
+
+def test_overlapping_exact_anchors_place_nothing_ambiguously():
+    """Review of #1041: the anchor generator anchors both ``Jan Jan`` and ``Jan Jan X`` exactly in
+    the line ``Jan Jan Jan X`` (at 0 and 4), so the line's units 4-7 would be in the text twice.
+    Chunks are disjoint in the text, so one of the two anchors is wrong and nothing tells which:
+    neither places anything, also on the next line the second one walks into. A chunk anchored
+    elsewhere still places its mentions."""
+    page = "00000000-0000-4000-8000-0000000a0001"
+    texts = {"l1": "Jan Jan Jan X", "l2": "Novák", "l3": "Konec textu zde"}
+    layout_lines = "".join(
+        f'<TextLine id="{line_id}" custom="{{&quot;heights&quot;: [18.6, 6.9]}}"><Baseline points="10,{100 * n} '
+        f'410,{100 * n}"/><TextEquiv conf="0.9"><Unicode>{text}</Unicode></TextEquiv></TextLine>'
+        for n, (line_id, text) in enumerate(texts.items(), 1))
+    layout_xml = (f'<?xml version="1.0" encoding="utf-8"?><PcGts xmlns="{NAMESPACE}"><Metadata/>'
+                  f'<Page imageFilename="{page}" imageWidth="1378" imageHeight="2000"><TextRegion id="r">'
+                  f'{layout_lines}</TextRegion></Page></PcGts>').encode()
+    chunk_texts = ["Jan Jan", "Jan Jan X\nNovák\n", "Konec textu zde"]
+    stored = [StoredChunk(str(i), i, text) for i, text in enumerate(chunk_texts)]
+    converted = convert_document(UUID(int=1), [UUID(page)], {UUID(page): layout_xml}, Params(), stored)
+    anchors = [a["layoutStart"] for a in converted.anchors]
+    assert [(a["lineId"], a["offset"], a["match"]) for a in anchors] == [
+        ("l1", 0, "exact"), ("l1", 4, "exact"), ("l3", 0, "exact")]
+    starts = [0, 7, 23]
+    chunks = [BuiltChunk(UUID(int=10 + i), i, text, starts[i], 0, False, anchors[i])
+              for i, text in enumerate(chunk_texts)]
+    lines = L.line_map({page: converted.pages[UUID(page)]}, [page], chunks)
+    assert lines.ambiguous_chunks == 2 and lines.unplaced_chunks == 0
+    assert dict(lines.ambiguous) == {(page, "l1"): [(0, 7), (4, 13)], (page, "l2"): [(0, 5)]}
+    assert dict(lines.segments) == {(page, "l3"): [L.Segment(0, 15, 23)]}
+
+    data = page_xml(page, [("r", [
+        ("l1", texts["l1"], [mention("m1", 4, 7, "Jan", None), mention("m2", 0, 3, "Jan", None),
+                             mention("m3", 12, 13, "X", None)]),
+        ("l2", texts["l2"], [mention("m4", 0, 5, "Novák", None)]),
+        ("l3", texts["l3"], [mention("m5", 0, 5, "Konec", None)])])])
+    document = L.Document(chunks)
+    located, skipped = L.locate_all([parse_page(data, page)], lines, document)
+    assert {x.mention.mention_id: document.text(x.start, x.end) for x in located} == {"m5": "Konec"}
+    assert {s.mention.mention_id: s.reason for s in skipped} == {m: L.AMBIGUOUS_ANCHOR for m in ("m1", "m2", "m3", "m4")}
+
+
+def test_a_document_whose_exact_anchors_all_conflict_has_no_segments():
+    """Review of #1041: then the import reports ``no_exact_anchors`` (``plan_document`` checks
+    ``segments``) instead of an empty replacement of earlier mentions."""
+    data = page_xml("p", [("r", [("l1", "Jan Jan Jan X", [mention("m1", 0, 3, "Jan", None)])])])
+    layouts = {"p": layout_of(data, "p")}
+    chunks = [BuiltChunk(UUID(int=1), 0, "Jan Jan", 0, 0, False, {"pageId": "p", "lineId": "l1", "offset": 0,
+                                                                  "match": "exact"}),
+              BuiltChunk(UUID(int=2), 1, "Jan Jan X", 7, 2, False, {"pageId": "p", "lineId": "l1", "offset": 4,
+                                                                    "match": "exact"})]
+    lines = L.line_map(layouts, ["p"], chunks)
+    assert not lines.segments and lines.ambiguous_chunks == 2
+
+
+def test_two_lines_with_the_same_id_do_not_make_their_chunks_ambiguous():
+    """Self-review: two different lines with the id ``x``, each walked by another chunk, are no
+    overlap; only the mentions on ``x`` are skipped, as before."""
+    data = page_xml("p", [("r1", [("a", "Hello", [mention("m1", 0, 5, "Hello", None)]),
+                                  ("x", "Karel Novak", [mention("m2", 0, 5, "Karel", None)])]),
+                          ("r2", [("m", "Mid", []), ("x", "Other line", []),
+                                  ("b", "Jan Svoboda", [mention("m3", 4, 11, "Svoboda", None)])])])
+    full, _ = document_text({"p": layout_of(data, "p")}, ["p"])
+    texts, skipped, lines = located_texts(data, "p", cuts=[full.index("Mid")])
+    assert lines.ambiguous_chunks == 0
+    assert (texts, skipped) == ({"m1": "Hello", "m3": "Svoboda"}, {"m2": L.DUPLICATE_LINE_ID})
+
+
+def test_overlapping_walks_on_a_line_whose_id_repeats_are_ambiguous():
+    """Self-review: a walk starts at the first line with its anchor's id, so two chunks anchored in
+    a repeated id overlap on that first line and are ambiguous like any other."""
+    data = page_xml("p", [("r", [("x", "Jan Jan Jan X", []), ("y", "Next line", [mention("m1", 0, 4, "Next", None)]),
+                                 ("x", "Other", [])])])
+    layouts = {"p": layout_of(data, "p")}
+    chunks = [BuiltChunk(UUID(int=1), 0, "Jan Jan", 0, 0, False, {"pageId": "p", "lineId": "x", "offset": 0,
+                                                                  "match": "exact"}),
+              BuiltChunk(UUID(int=2), 1, "Jan Jan X\nNext line\nOther", 7, 2, False,
+                         {"pageId": "p", "lineId": "x", "offset": 4, "match": "exact"})]
+    lines = L.line_map(layouts, ["p"], chunks)
+    assert lines.ambiguous_chunks == 2 and not lines.segments
+    _, skipped = L.locate_all([parse_page(data, "p")], lines, L.Document(chunks))
+    assert [s.reason for s in skipped] == [L.AMBIGUOUS_ANCHOR]
+
+
+@pytest.mark.parametrize("custom", [
+    '{"text_entities": {"mention_id": "m"}}', '{"text_entities": [{"mention_id": "m"}, "m2"]}',
+    '{"text_entities": null}', '{"text_entities": [', '["text_entities"]',
+])
+def test_malformed_text_entities_make_the_page_unreadable(custom):
+    """Review of #1041: never read a broken export as a page without mentions (an empty replacement)."""
+    data = page_xml("p", [("r", [("l1", "Jan", [])])]).replace(b'<TextLine id="l1"', b'<TextLine id="l1" custom=""')
+    data = data.replace(b'custom=""', b'custom="' + custom.replace('"', "&quot;").encode() + b'"')
+    with pytest.raises(PageXmlError, match="text_entities"):
+        parse_page(data, "p")
+
+
+@pytest.mark.parametrize("custom", ['{"heights": [20.0, 6.0]}', '{"text_entities": []}', "readingOrder {index:0;}"])
+def test_a_line_without_text_entities_has_no_mentions(custom):
+    data = page_xml("p", [("r", [("l1", "Jan", [])])]).replace(
+        b'<TextLine id="l1"', b'<TextLine id="l1" custom="' + custom.replace('"', "&quot;").encode() + b'"')
+    assert parse_page(data, "p").mentions == ()

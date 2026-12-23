@@ -14,6 +14,11 @@ cannot be placed exactly makes its whole mention skipped, with a reason:
                            line dropped for low OCR confidence
 ``duplicate_line_id``      the line's id occurs more than once on the page (PAGE file or semANT's)
 ``no_exact_anchor``        the line, or the fragment's part of it, is in no chunk placed exactly
+``ambiguous_anchor``       the fragment's part of the line is in the walk of a chunk whose walk
+                           overlaps another chunk's on some line (e.g. chunks ``Jan Jan`` and ``Jan
+                           Jan X`` anchored at 0 and 4 of the line ``Jan Jan Jan X``). Chunks never
+                           overlap in the text, so one of the two anchors is wrong, and which one is
+                           unknown: nothing either of them walks is placed
 ``fragment_text_mismatch`` the line's text in the PAGE file differs from semANT's, or the text at
                            the place found is not the fragment's
 ``unsupported_span``       the fragments of a multipart mention are not consecutive in the text,
@@ -38,6 +43,7 @@ PAGE_NOT_IN_MANIFEST = "page_not_in_manifest"
 LINE_NOT_IN_LAYOUT = "line_not_in_layout"
 DUPLICATE_LINE_ID = "duplicate_line_id"
 NO_EXACT_ANCHOR = "no_exact_anchor"
+AMBIGUOUS_ANCHOR = "ambiguous_anchor"
 FRAGMENT_TEXT_MISMATCH = "fragment_text_mismatch"
 UNSUPPORTED_SPAN = "unsupported_span"
 DUPLICATE_SPAN = "duplicate_span"
@@ -68,21 +74,31 @@ class LineMap:
     """The pages of the page manifest."""
     duplicate_lines: set[tuple[str, str]] = field(default_factory=set)
     """Lines whose id occurs more than once on their page."""
+    ambiguous: dict[tuple[str, str], list[tuple[int, int]]] = field(default_factory=lambda: defaultdict(list))
+    """Per line, the line units ``[start, end)`` walked by an ambiguous chunk: placed nowhere."""
     unplaced_chunks: int = 0
     """Chunks with an ``exact`` anchor that is malformed or whose walk did not give their text."""
+    ambiguous_chunks: int = 0
+    """Chunks whose walk overlaps another chunk's on a line (one of the two anchors is wrong); they
+    place nothing, so ``segments`` never overlap."""
+
+
+Walked = list[tuple[tuple[str, str], Segment, tuple[str, int, int]]]
+"""Per line a walk passes: its key (page, line id), its part, and the physical line (page, region
+index, line index), which tells apart two lines with the same id."""
 
 
 def _walk(pages: Mapping[str, Mapping[str, Any]], page_order: Sequence[str], anchor: Mapping[str, Any],
-          length: int, position: int) -> tuple[str, list[tuple[tuple[str, str], Segment]]] | None:
+          length: int, position: int) -> tuple[str, Walked] | None:
     """The text of ``length`` units from ``anchor`` as ``replay`` gives it, and where each line's
     part of it is; None when the anchor's page or line is not there."""
     if anchor.get("pageId") not in page_order:
         return None
     parts: list[str] = []
-    placed: list[tuple[tuple[str, str], Segment]] = []
+    placed: Walked = []
     remaining, started = length, False
     for page_id in page_order[page_order.index(anchor["pageId"]):]:
-        for region in (pages.get(page_id) or {}).get("regions", []):
+        for r, region in enumerate((pages.get(page_id) or {}).get("regions", [])):
             for i, line in enumerate(region["lines"]):
                 text = line["text"] or ""
                 if not started:
@@ -99,7 +115,7 @@ def _walk(pages: Mapping[str, Mapping[str, Any]], page_order: Sequence[str], anc
                     return "".join(parts), placed
                 taken = min(text_length(text) - offset, remaining)
                 if taken > 0:
-                    placed.append(((page_id, line["id"]), Segment(offset, offset + taken, position)))
+                    placed.append(((page_id, line["id"]), Segment(offset, offset + taken, position), (page_id, r, i)))
                     parts.append(text[code_point_offset(text, offset):code_point_offset(text, offset + taken)])
                     remaining -= taken
                     position += taken
@@ -112,6 +128,7 @@ def line_map(pages: Mapping[str, Mapping[str, Any]], page_order: Sequence[str], 
     """The places of the lines of ``pages`` (page id -> page file) in the text of ``chunks`` (in
     order, each with ``text``, ``start_char`` and ``layout_start``)."""
     result = LineMap(pages=frozenset(page_order))
+    walks: list[Walked] = []
     for page_id in page_order:
         for region in (pages.get(page_id) or {}).get("regions", []):
             for line in region["lines"]:
@@ -130,8 +147,30 @@ def line_map(pages: Mapping[str, Mapping[str, Any]], page_order: Sequence[str], 
         if walked is None or walked[0] != chunk.text:
             result.unplaced_chunks += 1
             continue
-        for key, segment in walked[1]:
-            result.segments[key].append(segment)
+        walks.append(walked[1])
+    # Chunks are disjoint in the text, so two walks over the same units of a line contradict each
+    # other: one anchor is wrong, and nothing tells which. Physical lines, not ids, are compared:
+    # two lines with the same id are two lines.
+    by_line: dict[tuple[str, int, int], list[tuple[Segment, int]]] = defaultdict(list)
+    for index, walk in enumerate(walks):
+        for _, segment, physical in walk:
+            by_line[physical].append((segment, index))
+    ambiguous: set[int] = set()
+    for placed in by_line.values():
+        placed.sort(key=lambda item: item[0].start)
+        for i, (first, first_walk) in enumerate(placed):
+            for second, second_walk in placed[i + 1:]:
+                if second.start >= first.end:
+                    break  # sorted by start: no later segment overlaps ``first`` either
+                if second_walk != first_walk:
+                    ambiguous |= {first_walk, second_walk}
+    result.ambiguous_chunks = len(ambiguous)
+    for index, walk in enumerate(walks):
+        for key, segment, _ in walk:
+            if index in ambiguous:
+                result.ambiguous[key].append((segment.start, segment.end))
+            else:
+                result.segments[key].append(segment)
     for segments in result.segments.values():
         segments.sort(key=lambda s: s.start)
     return result
@@ -190,6 +229,8 @@ def _place(page: SourcePage, fragment, lines: LineMap, document: Document) -> tu
     if source != lines.layout_lines[key]:  # offsets of one text are no positions in another
         return FRAGMENT_TEXT_MISMATCH, f"line {fragment.line_id} differs from semANT's"
     start, end = utf16_offset(source, fragment.start), utf16_offset(source, fragment.end)
+    if any(a < end and start < b for a, b in lines.ambiguous.get(key, ())):
+        return AMBIGUOUS_ANCHOR, f"line {fragment.line_id} {fragment.start}-{fragment.end}: conflicting chunk anchors"
     segments = lines.segments.get(key, [])
     first, last = _segment(segments, start, end=False), _segment(segments, end, end=True)
     if first is None or last is None:

@@ -867,7 +867,11 @@ manifest of the snapshot; never the run's Pickle checkpoints.
   spaces or a hyphenation mark (at a chunk boundary, where chunks are joined without the separator, by
   spaces or a hyphenation mark alone). Everything else is **skipped, never placed approximately**, with
   one of these reasons in the report: `page_not_in_manifest`, `line_not_in_layout` (e.g. a line
-  dropped for low OCR confidence), `duplicate_line_id` (the line's id occurs twice on its page), `no_exact_anchor`, `fragment_text_mismatch`, `unsupported_span`,
+  dropped for low OCR confidence), `duplicate_line_id` (the line's id occurs twice on its page), `no_exact_anchor`,
+  `ambiguous_anchor` (the fragment is in the walk of an exactly anchored chunk whose walk overlaps another's
+  on a line, e.g. chunks `Jan Jan` and `Jan Jan X` anchored at 0 and 4 of the line `Jan Jan Jan X`: chunks
+  are disjoint in the text, so one anchor is wrong and neither chunk places anything; the report counts them
+  as `ambiguous_chunks`), `fragment_text_mismatch`, `unsupported_span`,
   `incomplete_fragments`, `invalid_fragments`, `duplicate_span` (the same span as an earlier
   occurrence; the first is kept). A line break at a chunk boundary has no separator in the
   canonical text, so such a mention's text reads e.g. `vonPichler`.
@@ -883,9 +887,11 @@ manifest of the snapshot; never the run's Pickle checkpoints.
   clears stale list entries. Other documents and other sources are untouched.
 - **Document outcomes.** `planned` (check) or `imported`, else not imported: `missing_input` (the
   snapshot does not cover it: never an empty replacement), `incomplete_input` (a page with a layout
-  has no PAGE file or no layout file, or a PAGE file is unreadable), `missing_document`, `no_pages` (no page manifest),
+  has no PAGE file or no layout file, or a PAGE file is unreadable, e.g. a line's `text_entities` is not an
+  array of objects: never read as a page without mentions), `missing_document`, `no_pages` (no page manifest),
   `no_chunk_positions` (run `chunk_positions`), `no_exact_anchors` (it has mentions but no chunk is
-  anchored exactly: never an empty replacement), `blocked` (mentions of **another** source do not
+  anchored exactly, or none is located and some are in no exactly anchored chunk: never an empty
+  replacement), `blocked` (mentions of **another** source do not
   fit its current text, so its identity lists cannot be rebuilt; import or clear those first) or
   `failed` (a read or write failed; the other documents go on). A write is refused when `Chunks`
   does not declare `layoutStart`.
