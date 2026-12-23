@@ -1,0 +1,30 @@
+# Evidence spans spike (#926): the settings of the two candidates that call models.
+#   python -m semant_demo.benchmarks.evidence_spans predict PAIRS --method sentence-similarity \
+#       --config semant_demo/configs/evidence_spike.yaml --out ~/evidence-spike/predictions --allow-model-calls
+# Copy this file to change models or endpoints; the prediction's provenance records it. Unknown
+# keys are refused. Fields: semant_demo/benchmarks/evidence_spans/config.py.
+#
+# Model calls only as #926's open decisions allow (which models, the budget, which documents'
+# text may be sent): the model below is a placeholder until then.
+
+concurrency: 4            # pairs of a page marked at once
+
+sentence_similarity:
+  # The application's search vectors: the query and the sentences are embedded as Search embeds them.
+  search_vectors: semant_demo/configs/search_vectors_qwen.yaml
+  vector: qwen3-embedding-0.6b
+  margin: 0.05            # the report recomputes other margins from the stored scores
+
+# The backend's model catalog format (adapters/llm/models.py); providers and keys come from the
+# environment (OPENAI_API_URL, OPENAI_API_KEY, OLLAMA_URLS). This feature exists only here.
+models:
+  tiers:
+    small:
+      provider: openai
+      model: placeholder/undecided   # #926 open decision 1
+      reasoning: {enabled: false}
+      supports_temperature: false
+  features:
+    evidence_quotes:
+      default: small
+      limits: {max_output_tokens: 300, max_input_tokens: 3000}
