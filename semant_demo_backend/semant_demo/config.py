@@ -276,6 +276,7 @@ class Config:
             annotation_collection_name = "Annotation",
             entity_collection_name = "Entity",
             mention_collection_name = "Mention",
+            entity_import_collection_name = "EntityImport",
             user_collection_link_name = "userCollection",
             tag_to_user_collection_link_name= "tagToUserCollection",
         )
