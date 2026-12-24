@@ -193,8 +193,10 @@ async def test_search_within_a_document_matches_the_service(call, mcp_app, embed
 
     answer = structured(await call("search_document_passages", {"document_id": chronicle, "query": query,
                                                                 "mode": mode, "limit": 5}))
+    # The tool ranks with the configured SEARCH_HYBRID_ALPHA when alpha is omitted (#892).
     expected = await search_service.search_document_passages(
-        backends, DocumentScope(UUID(chronicle)), query, mode=SearchType(mode), limit=5)
+        backends, DocumentScope(UUID(chronicle)), query, mode=SearchType(mode), limit=5,
+        alpha=mcp_app.state.config.SEARCH_HYBRID_ALPHA)
 
     assert [h["passage"]["chunk_id"] for h in answer["hits"]] == [str(h.id) for h in expected.hits]
     assert answer["hits"] and {h["passage"]["document_id"] for h in answer["hits"]} == {chronicle}

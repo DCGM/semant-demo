@@ -711,6 +711,7 @@ async def _main(argv: list[str]) -> int:
     finally:
         if lines:
             lines.close()
+        await llm.close()
         if client is not None:
             await client.close()
     if args.report:

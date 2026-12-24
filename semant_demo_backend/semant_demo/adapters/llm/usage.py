@@ -24,7 +24,7 @@ from collections.abc import Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from time import perf_counter
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from langchain_core.callbacks import AsyncCallbackHandler
@@ -164,11 +164,20 @@ class OperationBudget(Protocol):
     ``admit`` runs before the operation's first model call and raises to refuse it; what
     it returns is passed back to ``settle`` once the operation has ended, with the
     operation (its finished ``calls``; ``started_calls`` counts those still running too).
+    A budget may also offer an early check (:class:`CheckableBudget`).
     """
 
     async def admit(self, feature: str, reserve_usd: float) -> Any: ...
 
     async def settle(self, admission: Any, operation: LlmOperation) -> None: ...
+
+
+@runtime_checkable
+class CheckableBudget(OperationBudget, Protocol):
+    """A budget that can refuse early (``OperationScope.check``, #1017): ``check`` raises what
+    ``admit`` would raise for ``reserve_usd`` now, but reserves nothing."""
+
+    async def check(self, feature: str, reserve_usd: float) -> None: ...
 
 
 current_llm_operation: ContextVar[LlmOperation | None] = ContextVar("current_llm_operation", default=None)

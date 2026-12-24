@@ -5,7 +5,9 @@ import asyncio
 import json
 import logging
 
+import anyio
 import httpx
+import openai
 import pytest
 import yaml
 from httpx import ASGITransport
@@ -320,6 +322,110 @@ async def test_missing_key_fails_a_stream_before_any_request(transport, metrics)
     with pytest.raises(LlmNotConfigured, match="OPENAI_API_KEY"):
         [d async for d in chat.stream("instructions", [{"role": "user", "content": "?"}])]
     assert transport.paths == [] and metrics.calls == []
+
+
+# ── closing provider clients (#586) ────────────────────────────────────────
+
+@pytest.fixture
+def google_closes(monkeypatch):
+    """The Google models whose public ``aclose()`` was called (no Google request is ever made)."""
+    from langchain_google_genai import ChatGoogleGenerativeAI
+    original = ChatGoogleGenerativeAI.aclose
+    closed = []
+
+    async def aclose(self):
+        await asyncio.sleep(0)  # a checkpoint, where a cancellation would interrupt the close
+        await original(self)
+        closed.append(self)
+
+    monkeypatch.setattr(ChatGoogleGenerativeAI, "aclose", aclose)
+    return closed
+
+
+async def test_models_on_the_test_transport_share_one_client_that_close_closes(transport):
+    llm = gateway(transport)
+    first, second = llm.chat_model("chat", temperature=0.2), llm.chat_model("summary", tier="small")
+    await llm.complete("chat", messages(), temperature=0.2)
+    stream = llm.stream("chat", messages())
+    [d async for d in stream]
+
+    client = first.http_async_client
+    assert second.http_async_client is client and not client.is_closed
+
+    await llm.close()
+
+    assert client.is_closed
+
+
+async def test_close_closes_the_cached_google_models(transport, google_closes):
+    llm = gateway(transport)
+    google = [llm.chat_model("gemini", temperature=t) for t in (0.1, 0.2)]
+    llm.chat_model("chat")
+    llm.chat_model("summary")
+
+    await llm.close()
+
+    assert google_closes == google
+
+
+async def test_a_google_stream_closes_its_model_when_it_ends(transport, google_closes):
+    llm = gateway(transport)  # no Google key: the stream fails before any request
+
+    with pytest.raises(LlmNotConfigured):
+        [d async for d in llm.stream("gemini", messages())]
+
+    assert len(google_closes) == 1
+
+
+async def test_a_cancelled_google_stream_still_closes_its_model(transport, google_closes):
+    llm = gateway(transport)
+
+    with anyio.CancelScope() as scope:
+        scope.cancel()  # as a disconnected client's streaming response is
+        [d async for d in llm.stream("gemini", messages())]
+
+    assert len(google_closes) == 1
+
+
+async def test_a_gateway_without_a_test_transport_closes_too(google_closes):
+    llm = LlmGateway(ModelCatalog.from_dict(CATALOG), ProviderSettings())
+    google = llm.chat_model("gemini")
+
+    await llm.close()
+
+    assert google_closes == [google]
+
+
+async def test_a_closed_test_gateway_never_falls_back_to_the_network(transport):
+    llm = gateway(transport, max_retries=0)
+    await llm.close()
+
+    with pytest.raises(openai.APIConnectionError) as failure:
+        await llm.complete("chat", messages())
+    assert "client has been closed" in str(failure.value.__cause__)  # the closed fake, not a real client
+    assert transport.paths == []
+
+
+async def test_a_failing_close_is_logged_and_the_rest_are_still_closed(transport, monkeypatch, caplog):
+    from langchain_google_genai import ChatGoogleGenerativeAI
+    attempts = []
+
+    async def aclose(self):
+        attempts.append(self)
+        if len(attempts) == 1:
+            raise RuntimeError("closed on another event loop")
+
+    monkeypatch.setattr(ChatGoogleGenerativeAI, "aclose", aclose)
+    llm = gateway(transport)
+    google = [llm.chat_model("gemini", temperature=t) for t in (0.1, 0.2)]
+    client = llm.chat_model("chat").http_async_client
+
+    with caplog.at_level(logging.WARNING, logger="semant_demo.adapters.llm.gateway"):
+        await llm.close()
+        await llm.close()  # a second close has nothing left to close
+
+    assert attempts == google and client.is_closed
+    assert "Closing the clients of an LLM model failed: RuntimeError" in caplog.text
 
 
 # ── content-free records ───────────────────────────────────────────────────

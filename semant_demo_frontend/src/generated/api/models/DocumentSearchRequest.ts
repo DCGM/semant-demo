@@ -76,7 +76,7 @@ export interface DocumentSearchRequest {
      * @type {number}
      * @memberof DocumentSearchRequest
      */
-    hybridSearchAlpha?: number;
+    hybridSearchAlpha?: number | null;
     /**
      * 
      * @type {string}
