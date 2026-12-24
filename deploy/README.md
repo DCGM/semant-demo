@@ -348,7 +348,9 @@ sudo chmod -R 2775 /mnt/zfs1/semant_demo_page_assets
 The mount uses `create_host_path: false`: a deploy fails when the directory is missing,
 instead of silently serving an empty store. The assets are derived from the originals in the
 library share and can be regenerated; they are not backed up. An import into a mounted store
-is visible at once (no restart); browsers may show cached scans for up to a day (#595).
+is visible at once (no restart): a page view opened after the import gets the new files under
+new URLs, and unchanged files keep theirs
+([browser cache after a re-import](../docs/DATA_MAINTENANCE.md#page-assets-browser-cache), #595).
 
 ### SQLite database directory (#406)
 

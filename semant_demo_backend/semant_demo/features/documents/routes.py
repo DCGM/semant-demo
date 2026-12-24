@@ -4,7 +4,6 @@ Every document read takes an optional ``collection_id`` (#279): without it, only
 documents are readable, also anonymously; with it, the signed-in user's read access to that
 collection and the document's link to it make a restricted or unknown document readable."""
 import asyncio
-import hashlib
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -12,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
-from semant_demo.adapters.filesystem.page_assets import MEDIA_TYPES, AssetKind, PageAssetStore
+from semant_demo.adapters.filesystem.page_assets import MEDIA_TYPES, AssetKind, PageAssetStore, file_revision
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.adapters.weaviate.criteria import UnavailableFilter
 from semant_demo.adapters.weaviate.documents import DocumentRepository
@@ -229,9 +228,18 @@ PUBLIC_ASSET_CACHE_CONTROL = "public, no-cache"
 """A public document's assets may be stored by shared caches, but are revalidated (``ETag``,
 304) on every use, which checks the document's rights again: a document that stops being
 public (#279) is never served from a cache afterwards. A layout file is also replaced when a
-document is re-imported with other parameters."""
+document is re-imported with other parameters. A re-imported file also gets a new URL in the
+page manifest (``v``, #595), so a page view read after the import never pairs a cached old
+scan with a new layout."""
 RESTRICTED_ASSET_CACHE_CONTROL = "private, no-store"
 """A restricted or unknown document's assets (signed URLs) are never stored by any cache."""
+
+
+def _not_modified(header: str, etag: str) -> bool:
+    """Whether ``If-None-Match`` names ``etag`` by the weak comparison (RFC 9110, 13.1.2), or
+    is ``*``: a proxy that compresses a layout file may give the browser ``W/"<etag>"``."""
+    tokens = [token.strip() for token in header.split(",")]
+    return any(token == "*" or token.removeprefix("W/") == etag for token in tokens)
 
 
 @exp_router.get(
@@ -243,6 +251,9 @@ RESTRICTED_ASSET_CACHE_CONTROL = "private, no-store"
                404: {"description": "Unknown document, or the asset is not available."}},
 )
 async def read_document_page_asset(document_id: str, page_id: str, kind: AssetKind, request: Request,
+                                   v: str | None = Query(
+                                       default=None, description="The file's revision in the URLs of the page manifest "
+                                                                 "(#595); the current file is served whatever it says."),
                                    access: str | None = Query(
                                        default=None, description="The signed access of a page manifest read through "
                                                                  "a collection; needed for a document that is not public."),
@@ -255,14 +266,16 @@ async def read_document_page_asset(document_id: str, page_id: str, kind: AssetKi
     ``layout`` (the page layout file, ``application/json``, docs/PAGE_LAYOUT.md). A public
     document's assets need nothing else; another document's need the ``access`` of its URL in
     a manifest read through a collection. 404 when it is not available or not readable.
-    Answers ``If-None-Match`` with 304, after the same checks.
+    Answers ``If-None-Match`` with 304, after the same checks. The manifest's URLs carry the
+    file's revision (``v``), which is also the ``ETag``: a re-imported file has a new URL.
     """
+    del v  # Only a cache key: a URL of an older manifest gets the current file.
     path, public = await pages.read_page_asset(documents, collections, assets, document_id, page_id, kind, access,
                                                signer)
     stat = await asyncio.to_thread(path.stat)
-    etag = '"' + hashlib.sha256(f"{stat.st_mtime_ns}-{stat.st_size}".encode()).hexdigest()[:32] + '"'
+    etag = f'"{file_revision(stat)}"'
     headers = {"Cache-Control": PUBLIC_ASSET_CACHE_CONTROL if public else RESTRICTED_ASSET_CACHE_CONTROL,
                "ETag": etag}
-    if etag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
+    if _not_modified(request.headers.get("if-none-match", ""), etag):
         return Response(status_code=304, headers=headers)
     return FileResponse(path, media_type=MEDIA_TYPES[kind], headers=headers, stat_result=stat)

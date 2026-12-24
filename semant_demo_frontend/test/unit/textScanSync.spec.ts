@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { nextTick, ref, shallowRef } from 'vue'
+import { nextTick, reactive, ref, shallowRef } from 'vue'
 
 import type { DocumentPage } from 'src/generated/api'
-import { createLayoutCache } from 'src/features/documents/scan/pageAssets'
+import { createLayoutCache, replaceAssetUrls, type LayoutCache } from 'src/features/documents/scan/pageAssets'
 import { parsePageLayout, type PageLayout } from 'src/features/documents/scan/pageLayout'
 import { NOTICES, useTextScanSync, type SyncChunk } from 'src/features/documents/correspondence/useTextScanSync'
 import DocumentTextPane from 'src/features/documents/viewer/DocumentTextPane.vue'
@@ -295,6 +295,391 @@ describe('useTextScanSync', () => {
     await nextTick()
     expect(sync.notice.value).toBe('')
     expect(sync.available.value).toBe(false)
+  })
+
+  describe('a manifest read again after a re-import (#595)', () => {
+    // Page p1 re-imported: the line `r1-l0` is now split in two (`r1-l0`, `r1-l1`).
+    const NEW_P1 = layout('p1', [['třetí řádek'], ['Na', 'straně 1.']])
+    const revised = (v: string): DocumentPage[] => PAGES.map(p => ({
+      ...p, layoutUrl: p.layoutUrl && `${p.layoutUrl}?v=${v}&access=t`
+    }))
+
+    function setupRevised (pages: { value: DocumentPage[] }) {
+      const layouts = createLayoutCache(async p => p.layoutUrl?.includes('v=r2') && p.pageId === 'p1' ? NEW_P1 : LAYOUTS[p.pageId])
+      return useTextScanSync({
+        pages: pages as never,
+        layouts: () => layouts,
+        chunks: shallowRef(CHUNKS),
+        pageChunks: () => Promise.resolve({ chunks: [], complete: true }),
+        focusScan: () => Promise.resolve(true),
+        revealText: () => undefined
+      })
+    }
+    const highlighted = (sync: ReturnType<typeof setupRevised>) => sync.scanHighlights.value.map(h => h.lineId)
+
+    it('maps a text range on the new lines, not the old ones', async () => {
+      const pages = shallowRef(revised('r1'))
+      const sync = setupRevised(pages)
+      await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      expect(highlighted(sync)).toEqual(['r1-l0'])
+
+      replaceAssetUrls(pages.value, revised('r2')) // the URLs change in place
+      await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      expect(highlighted(sync)).toEqual(['r1-l0', 'r1-l1'])
+    })
+
+    it('drops the old maps and lines at once when the shown pages are reactive', async () => {
+      const pages = shallowRef(reactive(revised('r1'))) // as an owner holds the pane's pages
+      const sync = setupRevised(pages)
+      await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      expect(sync.maps.value.has('c1')).toBe(true)
+
+      replaceAssetUrls(pages.value, revised('r2'))
+      await nextTick()
+      expect(sync.maps.value.has('c1')).toBe(false)
+      expect(highlighted(sync)).toEqual([])
+    })
+
+    it('maps onto a layout a re-import added to a page that had none', async () => {
+      const pages = shallowRef(revised('r1').map(p => p.pageId === 'p1' ? { ...p, layoutUrl: null } : p))
+      const sync = setupRevised(pages)
+      await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      expect(highlighted(sync)).toEqual([])
+      expect(sync.maps.value.get('c1')).toBe('missing_layout')
+
+      replaceAssetUrls(pages.value, revised('r2'))
+      await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      expect(highlighted(sync)).toEqual(['r1-l0', 'r1-l1'])
+    })
+
+    it('never applies a layout of the old file that arrives after the refresh', async () => {
+      let release: () => void = () => undefined
+      const slow = new Promise<void>(resolve => { release = resolve })
+      const requested: string[] = []
+      const layouts = createLayoutCache(async p => {
+        const url = p.layoutUrl ?? ''
+        requested.push(url)
+        if (url.includes('v=r1') && p.pageId === 'p1') await slow
+        return url.includes('v=r2') && p.pageId === 'p1' ? NEW_P1 : LAYOUTS[p.pageId]
+      })
+      const pages = shallowRef(reactive(revised('r1'))) // as an owner holds the pane's pages
+      const focusScan = vi.fn((request: unknown) => Promise.resolve(request !== undefined))
+      const sync = useTextScanSync({
+        pages,
+        layouts: () => layouts,
+        chunks: shallowRef(CHUNKS),
+        pageChunks: () => Promise.resolve({ chunks: [], complete: true }),
+        focusScan,
+        revealText: () => undefined
+      })
+      const shown = sync.showTextOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      const cited = sync.showCitationOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      await until(() => requested.some(u => u.includes('/layout/1?v=r1'))) // both wait for p1's r1 layout
+      expect(requested.some(u => u.includes('/layout/1?v=r1'))).toBe(true)
+      replaceAssetUrls(pages.value, revised('r2'))
+      await nextTick()
+      release()
+      await shown
+      await cited
+
+      // Both finish from the new file: nothing of the old one is shown or focused.
+      expect(highlighted(sync)).toEqual(['r1-l0', 'r1-l1'])
+      expect(sync.citationScanHighlights.value.map(h => h.lineId)).toEqual(['r1-l0', 'r1-l1'])
+      expect(focusScan.mock.calls.map(([request]) => (request as { lineIds: string[] }).lineIds))
+        .not.toContainEqual(['r1-l0'])
+      expect(sync.maps.value.has('c1')).toBe(true)
+      // The next interaction maps onto the new file.
+      await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      expect(highlighted(sync)).toEqual(['r1-l0', 'r1-l1'])
+    })
+
+    it('a mapping begun before the refresh is built again from the new file, without a reactive refresh', async () => {
+      let release: () => void = () => undefined
+      const slow = new Promise<void>(resolve => { release = resolve })
+      const requested: string[] = []
+      const layouts = createLayoutCache(async p => {
+        const url = p.layoutUrl ?? ''
+        requested.push(url)
+        if (url.includes('v=r1') && p.pageId === 'p1') await slow
+        return url.includes('v=r2') && p.pageId === 'p1' ? NEW_P1 : LAYOUTS[p.pageId]
+      })
+      const pages = shallowRef(revised('r1'))
+      const sync = useTextScanSync({
+        pages,
+        layouts: () => layouts,
+        chunks: shallowRef(CHUNKS),
+        pageChunks: () => Promise.resolve({ chunks: [], complete: true }),
+        focusScan: () => Promise.resolve(true),
+        revealText: () => undefined
+      })
+      const first = sync.showTextOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      await until(() => requested.some(u => u.includes('/layout/1?v=r1'))) // p1 (r1) waiting
+      expect(requested.some(u => u.includes('/layout/1?v=r1'))).toBe(true)
+      replaceAssetUrls(pages.value, revised('r2'))
+      // A citation mapped meanwhile notices the new revision of p1 and drops the maps.
+      await sync.showCitationOnScan({ chunkId: 'c0', start: 0, end: CHUNKS[0].text.length }, { focus: false })
+      release()
+      await first
+      expect(highlighted(sync)).toEqual(['r1-l0', 'r1-l1']) // the new split line, not the old one
+      expect(sync.maps.value.has('c1')).toBe(true)
+    })
+
+    it('drops a citation\'s notice with its outline', async () => {
+      const pages = shallowRef(reactive(revised('r1'))) // as an owner holds the pane's pages
+      const sync = setupRevised(pages)
+      await sync.showCitationOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length + 20 })
+      expect(sync.notice.value).toBe(NOTICES.partial)
+      expect(sync.citationScanHighlights.value).not.toEqual([])
+
+      replaceAssetUrls(pages.value, revised('r2'))
+      await nextTick()
+      expect(sync.citationScanHighlights.value).toEqual([])
+      expect(sync.notice.value).toBe('')
+    })
+
+    /** A sync whose p1 r1 layout waits for `release`; `requested` lists the layout URLs read. */
+    function setupSlow (pages: { value: DocumentPage[] }, chunks = CHUNKS) {
+      let release: () => void = () => undefined
+      const slow = new Promise<void>(resolve => { release = resolve })
+      const requested: string[] = []
+      const layouts = createLayoutCache(async p => {
+        const url = p.layoutUrl ?? ''
+        requested.push(url)
+        if (url.includes('v=r1') && p.pageId === 'p1') await slow
+        return url.includes('v=r2') && p.pageId === 'p1' ? NEW_P1 : LAYOUTS[p.pageId]
+      })
+      const focusScan = vi.fn((request: unknown) => Promise.resolve(request !== undefined))
+      const sync = useTextScanSync({
+        pages: pages as never,
+        layouts: () => layouts,
+        chunks: shallowRef(chunks),
+        pageChunks: () => Promise.resolve({ chunks: [], complete: true }),
+        focusScan,
+        revealText: () => undefined
+      })
+      const waiting = async () => {
+        await until(() => requested.some(u => u.includes('/layout/1?v=r1')))
+        expect(requested.some(u => u.includes('/layout/1?v=r1'))).toBe(true)
+      }
+      return { sync, focusScan, release: () => release(), waiting }
+    }
+    const WHOLE_C1 = { chunkId: 'c1', start: 0, end: CHUNKS[1].text.length }
+    /** c1 and the start of c2, which has no anchor: only part is found (a partial notice). */
+    const BEYOND_C1 = { chunkId: 'c1', start: 0, end: CHUNKS[1].text.length + 5 }
+
+    it('a map whose layout changed while it was read is built again, with nothing else running', async () => {
+      const pages = shallowRef(revised('r1'))
+      const { sync, release, waiting } = setupSlow(pages)
+      const shown = sync.showTextOnScan(WHOLE_C1)
+      await waiting()
+      replaceAssetUrls(pages.value, revised('r2'))
+      release()
+      await shown
+      expect(highlighted(sync)).toEqual(['r1-l0', 'r1-l1'])
+    })
+
+    it('never focuses the old lines, whenever the URLs change while the layout arrives', async () => {
+      for (let ticks = 0; ticks <= 30; ticks++) {
+        const pages = shallowRef(reactive(revised('r1')))
+        const { sync, focusScan, release, waiting } = setupSlow(pages)
+        const focused: { url: string, lineIds: string[] }[] = []
+        focusScan.mockImplementation(request => {
+          focused.push({ url: pages.value[1].layoutUrl ?? '', lineIds: (request as { lineIds: string[] }).lineIds })
+          return Promise.resolve(true)
+        })
+        const shown = sync.showTextOnScan(WHOLE_C1)
+        await waiting()
+        release()
+        for (let i = 0; i < ticks; i++) await Promise.resolve()
+        replaceAssetUrls(pages.value, revised('r2'))
+        await shown
+        await nextTick()
+        // Old lines focused after the URLs changed (focused before, they were the current ones).
+        const stale = focused.filter(f => f.url.includes('v=r2') && f.lineIds.join() === 'r1-l0')
+        expect(stale, `after ${ticks} ticks`).toEqual([])
+        expect([[], ['r1-l0', 'r1-l1']], `after ${ticks} ticks`).toContainEqual(highlighted(sync))
+      }
+    })
+
+    it('a line clicked on the new scan is found in the text while its old layout was being read', async () => {
+      const pages = shallowRef(revised('r1'))
+      const { sync, release, waiting } = setupSlow(pages, [CHUNKS[1]])
+      // `r1-l1` exists only in the new layout of p1 (the old one has the line whole).
+      const clicked = sync.showLineInText({ pageId: 'p1', lineId: 'r1-l1' })
+      await waiting()
+      replaceAssetUrls(pages.value, revised('r2'))
+      release()
+      await clicked
+      expect(sync.notice.value).toBe('')
+      expect(sync.textFocus.value?.range).toMatchObject({ chunkId: 'c1', start: 3 })
+    })
+
+    it('a citation shown after the refresh owns its notice, also before the watch runs', async () => {
+      for (const reactivePages of [false, true]) {
+        const pages = shallowRef(reactivePages ? reactive(revised('r1')) : revised('r1'))
+        const sync = setupRevised(pages)
+        await sync.showTextOnScan(WHOLE_C1)
+        replaceAssetUrls(pages.value, revised('r2'))
+        await sync.showCitationOnScan(BEYOND_C1)
+        expect(sync.notice.value, `reactive: ${reactivePages}`).toBe(NOTICES.partial)
+        sync.clearCitationScan()
+        expect(sync.notice.value, `reactive: ${reactivePages}`).toBe('')
+      }
+    })
+
+    it('drops the text focus and notice made from the old lines', async () => {
+      const pages = shallowRef(reactive(revised('r1')))
+      const sync = setupRevised(pages)
+      await sync.showTextOnScan(BEYOND_C1, { markLine: true })
+      expect(sync.notice.value).toBe(NOTICES.partial)
+      expect(sync.textFocus.value).not.toBeNull()
+
+      replaceAssetUrls(pages.value, revised('r2'))
+      await nextTick()
+      expect(sync.notice.value).toBe('')
+      expect(sync.textFocus.value).toBeNull()
+    })
+
+    /** Layout reads that wait until their `page@revision` is opened. */
+    function gatedLayouts (layoutFor: (pageId: string, revision: string) => PageLayout) {
+      type Gate = { open: () => void, opened: Promise<void> }
+      const gates = new Map<string, Gate>()
+      const requested: string[] = []
+      const keyOf = (p: DocumentPage) => `${p.pageId}@${/v=(r\d)/.exec(p.layoutUrl ?? '')?.[1] ?? ''}`
+      const gate = (key: string) => {
+        let open: () => void = () => undefined
+        const opened = new Promise<void>(resolve => { open = resolve })
+        gates.set(key, { open, opened })
+      }
+      const layouts = createLayoutCache(async p => {
+        const key = keyOf(p)
+        requested.push(key)
+        await gates.get(key)?.opened
+        return layoutFor(p.pageId, key.split('@')[1])
+      })
+      const open = (key: string) => gates.get(key)?.open()
+      const asked = async (...keys: string[]) => {
+        await until(() => keys.every(k => requested.includes(k)))
+        expect(requested).toEqual(expect.arrayContaining(keys))
+      }
+      return { layouts, gate, open, asked }
+    }
+    const syncOn = (pages: { value: DocumentPage[] }, layouts: LayoutCache, chunks = CHUNKS) => useTextScanSync({
+      pages: pages as never,
+      layouts: () => layouts,
+      chunks: shallowRef(chunks),
+      pageChunks: () => Promise.resolve({ chunks: [], complete: true }),
+      focusScan: () => Promise.resolve(true),
+      revealText: () => undefined
+    })
+    /** Only p1 re-imported (r2); p0 and p3 keep their files. */
+    const onlyP1 = (v: string) => revised('r1').map(p => p.pageId === 'p1' ? { ...p, layoutUrl: `/layout/1?v=${v}&access=t` } : p)
+    const p1Revised = (pageId: string, revision: string) => pageId === 'p1' && revision === 'r2' ? NEW_P1 : LAYOUTS[pageId]
+
+    it('a map read before a page\'s re-import is not taken as current when another map reads the new file', async () => {
+      for (let ticks = 0; ticks <= 15; ticks++) {
+        const pages = shallowRef(reactive(revised('r1')))
+        const { layouts, gate, open, asked } = gatedLayouts(p1Revised)
+        const sync = syncOn(pages, layouts)
+        await sync.showTextOnScan(WHOLE_C1) // c1 mapped from p1 r1
+        expect(highlighted(sync)).toEqual(['r1-l0'])
+        gate('p0@r1')
+        const cited = sync.showCitationOnScan({ chunkId: 'c0', start: 0, end: CHUNKS[0].text.length }, { focus: false })
+        await asked('p0@r1')
+        open('p0@r1') // c0 goes on to read p1: r1 or, replaced meanwhile, r2
+        for (let i = 0; i < ticks; i++) await Promise.resolve()
+        replaceAssetUrls(pages.value, onlyP1('r2'))
+        await cited
+        await nextTick()
+        expect(highlighted(sync), `after ${ticks} ticks`).toEqual([]) // drawn from p1 r1
+        await sync.showTextOnScan(WHOLE_C1)
+        expect(highlighted(sync), `after ${ticks} ticks`).toEqual(['r1-l0', 'r1-l1'])
+      }
+    })
+
+    it('a map still reading a page\'s old file is built again when another map reads the new file', async () => {
+      for (let ticks = 0; ticks <= 15; ticks++) {
+        const pages = shallowRef(reactive(revised('r1')))
+        const { layouts, gate, open, asked } = gatedLayouts(p1Revised)
+        const sync = syncOn(pages, layouts)
+        gate('p0@r1')
+        gate('p1@r1')
+        const shown = sync.showTextOnScan(WHOLE_C1)
+        const cited = sync.showCitationOnScan({ chunkId: 'c0', start: 0, end: CHUNKS[0].text.length }, { focus: false })
+        await asked('p0@r1', 'p1@r1')
+        open('p0@r1')
+        for (let i = 0; i < ticks; i++) await Promise.resolve()
+        replaceAssetUrls(pages.value, onlyP1('r2'))
+        open('p1@r1')
+        await shown
+        await cited
+        await nextTick()
+        expect(highlighted(sync), `after ${ticks} ticks`).toEqual(['r1-l0', 'r1-l1'])
+        expect(sync.maps.value.get('c1'), `after ${ticks} ticks`).toMatchObject({ pieces: [{ lineId: 'r1-l0' }, { lineId: 'r1-l1' }] })
+      }
+    })
+
+    describe('a line clicked while another chunk of its page is mapped', () => {
+      // `Alpha beta` is one line of p1 shared by cA (`Alpha`) and cB (`beta` and p2); the click
+      // is on `beta`, so cA's hit is only a fallback. The re-import (r2) shortens that line to
+      // `Al`: cB no longer has it, and cA only approximately.
+      const P1_R1 = layout('p1', [['Alpha beta']])
+      const P1_R2 = layout('p1', [['Al']])
+      const P2 = layout('p2', [['gamma delta']])
+      const SHARED: SyncChunk[] = [
+        { id: 'cA', order: 0, fromPage: 1, toPage: 1, text: 'Alpha', layoutStart: { pageId: 'p1', lineId: 'r0-l0', offset: 0, match: 'exact' } },
+        { id: 'cB', order: 1, fromPage: 1, toPage: 2, text: 'beta\ngamma delta', layoutStart: { pageId: 'p1', lineId: 'r0-l0', offset: 6, match: 'exact' } }
+      ]
+      const sharedPages = (p1: string): DocumentPage[] => [0, 1, 2].map(i => ({
+        pageId: `p${i}`,
+        order: i,
+        label: String(i),
+        imageUrl: `/img/${i}`,
+        layoutUrl: i === 0 ? null : `/layout/${i}?v=${i === 1 ? p1 : 'r1'}&access=t`
+      }))
+      const layoutFor = (pageId: string, revision: string) => pageId === 'p2' ? P2 : revision === 'r2' ? P1_R2 : P1_R1
+      const CLICK = { pageId: 'p1', lineId: 'r0-l0', offset: 7 }
+
+      async function clickOn (p1: string) {
+        const { layouts } = gatedLayouts(layoutFor)
+        const sync = syncOn(shallowRef(sharedPages(p1)), layouts, SHARED)
+        await sync.showLineInText(CLICK)
+        return { focus: sync.textFocus.value, notice: sync.notice.value }
+      }
+
+      it('never shows the fallback found in the old file', async () => {
+        const expected = await clickOn('r2') // what the click finds on the new file
+        expect(expected).not.toEqual(await clickOn('r1'))
+        // Nor cA's fallback on the old file, which an old search kept.
+        expect(expected.focus).not.toEqual({ range: { chunkId: 'cA', start: 0, end: 5 }, approximate: false })
+        for (const reactivePages of [false, true]) {
+          for (let ticks = 0; ticks <= 12; ticks++) {
+            const pages = shallowRef(reactivePages ? reactive(sharedPages('r1')) : sharedPages('r1'))
+            const { layouts, gate, open, asked } = gatedLayouts(layoutFor)
+            const sync = syncOn(pages, layouts, SHARED)
+            gate('p2@r1')
+            const clicked = sync.showLineInText(CLICK)
+            await asked('p2@r1') // cA mapped (its hit a fallback), cB waits for p2
+            replaceAssetUrls(pages.value, sharedPages('r2'))
+            for (let i = 0; i < ticks; i++) await Promise.resolve()
+            open('p2@r1')
+            await clicked
+            await nextTick()
+            expect({ focus: sync.textFocus.value, notice: sync.notice.value }, `reactive ${reactivePages}, ${ticks} ticks`).toEqual(expected)
+          }
+        }
+      })
+    })
+
+    it('keeps the maps when the URLs are only signed again', async () => {
+      const pages = shallowRef(reactive(revised('r1'))) // as an owner holds the pane's pages
+      const sync = setupRevised(pages)
+      await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: CHUNKS[1].text.length })
+      replaceAssetUrls(pages.value, PAGES.map(p => ({ ...p, layoutUrl: p.layoutUrl && `${p.layoutUrl}?v=r1&access=t2` })))
+      await nextTick()
+      expect(sync.maps.value.has('c1')).toBe(true)
+      expect(highlighted(sync)).toEqual(['r1-l0'])
+    })
   })
 })
 

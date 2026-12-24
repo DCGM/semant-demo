@@ -220,7 +220,7 @@ test('keyboard line steps and focus requests move the page only when the line is
 test('pages and thumbnails load lazily, and a page left early never shows its lines', async ({ page }) => {
   await useViewport(page, 'wide')
   const layouts: string[] = []
-  page.on('request', r => { if (r.url().endsWith('/layout')) layouts.push(r.url()) })
+  page.on('request', r => { if (new URL(r.url()).pathname.endsWith('/layout')) layouts.push(r.url()) })
   await openScan(page, gazette.id)
   await expect(position(page)).toHaveText('1 / 120')
   // Only the thumbnails near the visible part of the strip are in the page.
@@ -249,7 +249,7 @@ test('pages and thumbnails load lazily, and a page left early never shows its li
   const held = new Promise<void>(resolve => { release = resolve })
   let delivered: () => void = () => undefined
   const answered = new Promise<void>(resolve => { delivered = resolve })
-  await page.route(`**/pages/${slow}/layout`, async route => {
+  await page.route(new RegExp(`/pages/${slow}/layout(\\?|$)`), async route => {
     await held
     await route.continue().catch(() => undefined)
     delivered()

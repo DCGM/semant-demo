@@ -10,11 +10,14 @@ from document and page UUIDs only, never from client text::
 
 The manifest (``semant.page-manifest``, version 1) lists every page of the document's page
 list in order, with the assets available for it. The assets are regenerable: there is no
-backup, revision or transaction across files. Writes (used by the corpus import, #542) go to
-a temporary file in the same directory that is then renamed, so a reader sees either the
-old or the new complete file. Reading never follows a path outside the root: a file reached
+backup or transaction across files. Each asset's revision (``asset_revisions``) is a
+fingerprint of its file's modification time and size: a re-import that replaces a file
+changes it, one that leaves it unchanged keeps it (#595). Writes (used by the corpus import,
+#542) go to a temporary file in the same directory that is then renamed, so a reader sees
+either the old or the new complete file. Reading never follows a path outside the root: a file reached
 through a symbolic link that leaves the root counts as absent.
 """
+import hashlib
 import os
 import tempfile
 from pathlib import Path
@@ -131,6 +134,41 @@ class PageAssetStore:
             return None
         return self._existing(self.asset_path(document_id, page_id, kind))
 
+    def asset_revisions(self, document_id: UUID) -> dict[tuple[UUID, AssetKind], str]:
+        """The revision (``file_revision``) of every stored asset of the document, by page and
+        kind, from one scan of its directory: a manifest read lists hundreds of pages. Assets
+        absent by ``asset_file``'s rule (not a regular file, or a link leaving the root) are
+        left out."""
+        if self.root is None:
+            return {}
+        try:
+            root = self.root.resolve(strict=True)
+            folder = self.document_dir(document_id).resolve(strict=True)
+            if not folder.is_relative_to(root) or not folder.is_dir():
+                return {}
+            entries = list(os.scandir(folder))
+        except (OSError, RuntimeError):
+            return {}
+        revisions: dict[tuple[UUID, AssetKind], str] = {}
+        for entry in entries:
+            asset = _asset_name(entry.name)
+            if asset is None:
+                continue
+            try:
+                if entry.is_symlink():
+                    real = Path(entry.path).resolve(strict=True)
+                    if not real.is_relative_to(root) or not real.is_file():
+                        continue
+                    stat = real.stat()
+                elif entry.is_file(follow_symlinks=False):
+                    stat = entry.stat(follow_symlinks=False)
+                else:
+                    continue
+            except (OSError, RuntimeError):
+                continue
+            revisions[asset] = file_revision(stat)
+        return revisions
+
     def documents(self) -> list[UUID]:
         """The documents with a manifest, sorted (walks the two directory levels)."""
         if self.root is None or not self.root.is_dir():
@@ -156,6 +194,30 @@ class PageAssetStore:
         path = self.asset_path(document_id, page_id, kind)
         write_atomically(path, data)
         return path
+
+
+_NAME_ORDER: tuple[AssetKind, ...] = ("thumbnail", "image", "layout")
+"""Kinds in the order their suffixes are tried: ``.thumb.jpg`` before ``.jpg``."""
+
+
+def _asset_name(name: str) -> tuple[UUID, AssetKind] | None:
+    """The page and kind of an asset file name (``asset_path``), None for any other file."""
+    for kind in _NAME_ORDER:
+        stem = name.removesuffix(SUFFIXES[kind])
+        if stem != name:
+            try:
+                page_id = UUID(stem)
+            except ValueError:
+                return None
+            return (page_id, kind) if str(page_id) == stem else None
+    return None
+
+
+def file_revision(stat: os.stat_result) -> str:
+    """The revision of an asset file: a fingerprint of its modification time and size. A
+    replaced file (``write_atomically``) gets a new one; the asset URLs of the manifest and the
+    ``ETag`` of the asset are made of it (#595)."""
+    return hashlib.sha256(f"{stat.st_mtime_ns}-{stat.st_size}".encode()).hexdigest()[:32]
 
 
 def write_atomically(path: Path, data: bytes) -> None:

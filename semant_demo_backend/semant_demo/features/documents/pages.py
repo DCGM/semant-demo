@@ -17,7 +17,8 @@ from pathlib import Path
 from urllib.parse import quote
 from uuid import UUID
 
-from semant_demo.adapters.filesystem.page_assets import AssetKind, InvalidManifest, PageAssetStore
+from semant_demo.adapters.filesystem.page_assets import (ASSET_KINDS, AssetKind, InvalidManifest, ManifestPage,
+                                                         PageAssetStore)
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.core.errors import InvalidRequestError, NotFoundError
@@ -40,9 +41,16 @@ class _Reader:
     id: UUID
 
 
-def asset_url(document_id: UUID, page_id: UUID, kind: AssetKind, token: str | None = None) -> str:
+def asset_url(document_id: UUID, page_id: UUID, kind: AssetKind, token: str | None = None,
+              revision: str | None = None) -> str:
+    """The URL of a page asset. ``revision`` (``v``, the file's revision) makes a replaced file
+    a new URL, so no browser or proxy cache, nor a client's cache keyed by URL, gives the old
+    file for it (#595); the asset route serves the current file whatever ``v`` says."""
+    query = [f"v={revision}"] if revision else []
+    if token:
+        query.append(f"access={quote(token, safe='')}")
     url = f"/api/documents/{document_id}/pages/{page_id}/{kind}"
-    return f"{url}?access={quote(token, safe='')}" if token else url
+    return f"{url}?{'&'.join(query)}" if query else url
 
 
 async def read_pages(documents: DocumentRepository, collections: UserCollectionRepository, assets: PageAssetStore,
@@ -65,11 +73,14 @@ async def read_pages(documents: DocumentRepository, collections: UserCollectionR
         manifest = None
     if manifest is None:
         return DocumentPages(document_id=doc_id, available=False, pages=[])
+    revisions = await asyncio.to_thread(assets.asset_revisions, doc_id)
+
+    def urls(page: ManifestPage) -> dict[str, str | None]:
+        return {f"{kind}_url": asset_url(doc_id, page.pageId, kind, token, revisions.get((page.pageId, kind)))
+                if getattr(page, kind) else None for kind in ASSET_KINDS}
+
     pages = [DocumentPage(page_id=p.pageId, order=p.order, label=p.label, page_type=p.pageType,
-                          width=p.width, height=p.height,
-                          image_url=asset_url(doc_id, p.pageId, "image", token) if p.image else None,
-                          layout_url=asset_url(doc_id, p.pageId, "layout", token) if p.layout else None,
-                          thumbnail_url=asset_url(doc_id, p.pageId, "thumbnail", token) if p.thumbnail else None)
+                          width=p.width, height=p.height, **urls(p))
              for p in manifest.pages]
     return DocumentPages(document_id=doc_id, available=True, pages=pages,
                          access_expires_at=signed.expires_at if signed else None)
