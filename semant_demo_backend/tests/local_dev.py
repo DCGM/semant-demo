@@ -298,6 +298,7 @@ async def derive_annotations(client, profile: Profile, corpus) -> None:
 
 async def seed_weaviate(client, profile: Profile, corpus) -> None:
     from semant_demo.config import Config
+    from tests.entity_seed import seed_entities
     from tests.page_fixtures import seed_layout_anchors
     from tests.seed import insert_corpus
     from tests.weaviate_store import create_app_schema
@@ -308,6 +309,7 @@ async def seed_weaviate(client, profile: Profile, corpus) -> None:
     # The chunks' anchors on the page fixtures that this backend serves (#544).
     await seed_layout_anchors(client, names.chunks_collection_name, corpus)
     await derive_annotations(client, profile, corpus)
+    await seed_entities(client, names, corpus, memoir=True)
 
 
 # --- Pairing --------------------------------------------------------------------------
@@ -432,9 +434,11 @@ async def verify(client, profile: Profile) -> list[str]:
     identities and ownership, not every property."""
     from semant_demo.config import Config
     from tests.corpus import load_corpus
+    from tests.entity_seed import seeded_ids
     from tests.synthetic_documents import is_synthetic
 
     corpus, names = load_corpus(), Config(environ={}).collectionNames
+    identities = seeded_ids(corpus, memoir=True)
     problems: list[str] = []
 
     def compare(what: str, actual, expected) -> None:
@@ -453,11 +457,16 @@ async def verify(client, profile: Profile) -> list[str]:
     compare("tags", await _ids(client.collections.get(names.tag_collection_name)),
             {t["id"] for t in corpus.tags.values()})
     stored_documents = await _ids(client.collections.get(names.document_collection_name))
-    compare("documents", {i for i in stored_documents if not is_synthetic(i)}, {d["id"] for d in corpus.documents.values()})
+    compare("documents", {i for i in stored_documents if not is_synthetic(i)},
+            {d["id"] for d in corpus.documents.values()} | identities["documents"])
     if synthetic := sum(map(is_synthetic, stored_documents)):
         problems.append(f"documents: {synthetic} synthetic documents added (make dev-add-documents)")
     compare("chunks", await _ids(client.collections.get(names.chunks_collection_name)),
-            {c["id"] for c in corpus.chunks.values()})
+            {c["id"] for c in corpus.chunks.values()} | identities["chunks"])
+    for what, name in (("entities", names.entity_collection_name), ("mentions", names.mention_collection_name)):
+        # A store seeded before the entity collections existed lacks them.
+        compare(what, await _ids(client.collections.get(name)) if await client.collections.exists(name) else set(),
+                identities[what])
     annotations = client.collections.get(names.annotation_collection_name)
     expected: dict[str, set[str]] = {}
     for span in corpus.spans.values():
