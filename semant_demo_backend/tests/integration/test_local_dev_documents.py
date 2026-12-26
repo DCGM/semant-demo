@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import pytest
 
 from tests import local_dev
+from tests.entity_seed import seed_entities
 from tests.synthetic_documents import is_synthetic
 
 pytestmark = pytest.mark.integration
@@ -54,7 +55,9 @@ async def test_documents_declare_the_library_in_a_store_without_it(legacy_docume
     assert await local_dev.add_documents(legacy_documents, 5, outliers=False) == 0
 
 
-async def test_verify_reports_the_synthetic_documents_as_one_difference(seeded_store, corpus, tmp_path):
+async def test_verify_reports_the_synthetic_documents_as_one_difference(
+        seeded_store, collection_names, corpus, tmp_path):
+    await seed_entities(seeded_store, collection_names, corpus, memoir=True)
     profile = local_dev.Profile(data_dir=tmp_path)
     await local_dev.create_sqlite(profile.sqlite_path, corpus, token="t")
     assert await local_dev.verify(seeded_store, profile) == []

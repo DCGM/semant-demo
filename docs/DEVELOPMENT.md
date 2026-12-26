@@ -86,7 +86,16 @@ on page 1 of *Pražský věstník*, approximate on *Kronika obce Lhota* (one chu
 the next page). A store seeded before #544 has no anchors: `make dev-reset CONFIRM=yes`
 reseeds it.
 
-**More documents.** For the corpus overview (`/corpus`) three documents are too few:
+**Identities.** The store also gets synthetic identities and their mentions
+(`tests/entity_seed.py`, #948): two people named Jan Novák, one with an alias and external ids,
+identities without any mention or mentioned only in a restricted document, an unresolved mention.
+They come with the restricted document *Důvěrná smlouva* and a fourth public one, *Paměti kupce*
+(mentions over two lines and across a chunk boundary, and more of them than one page of a list
+holds). The browser-test server has the same without *Paměti kupce*; the integration tests' shared
+corpus has none of it. A store seeded before #948 has no identities: `make dev-verify` reports
+them as differences and `make dev-reset CONFIRM=yes` reseeds it.
+
+**More documents.** For the corpus overview (`/corpus`) four documents are too few:
 `make dev-add-documents` adds 2,000 synthetic documents with bibliographic metadata only
 (`tests/synthetic_documents.py`): years 1600–2000, mostly 1850–1940; the libraries `mzk`,
 `nkp`, `svkhk` and `vkol`; the languages `ces`, its alias `cze`, `deu`, `lat` and `slk`; Czech,

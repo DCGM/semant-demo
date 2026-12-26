@@ -84,6 +84,7 @@ async def prepare_stores(config, endpoint: StoreEndpoint) -> None:
     from sqlalchemy.ext.asyncio import create_async_engine
 
     from semant_demo.maintenance import chunk_summaries, chunk_summary_schema
+    from tests.entity_seed import seed_entities
     from tests.page_fixtures import seed_layout_anchors
     from tests.seed import derive_annotations, seed_users, seed_weaviate
     from tests.weaviate_store import connect, create_app_schema, drop_app_collections
@@ -98,6 +99,8 @@ async def prepare_stores(config, endpoint: StoreEndpoint) -> None:
         await seed_layout_anchors(client, config.collectionNames.chunks_collection_name, corpus)
         # Concordance rows (#329) read the derived text, as on a migrated store.
         await derive_annotations(client, config, corpus)
+        # Identities and mentions (#948); no further public document, whose number the tests assert.
+        await seed_entities(client, config.collectionNames, corpus, memoir=False)
         # The documents' chunk-value summaries (#529), as on a store initialized by #561, so the
         # document-level chunk filters (Explore Documents, #606) work.
         await chunk_summary_schema.update(client, config.collectionNames, apply=True)

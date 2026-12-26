@@ -14,11 +14,8 @@ from weaviate.classes.data import DataObject
 from weaviate.classes.query import Filter
 
 from semant_demo.adapters.weaviate.entities import ENTITY_PROPERTIES, create_entity_collections
-from semant_demo.features.annotations.derivation import SpanSource, derive
-from semant_demo.features.annotations.offsets import utf16_offset
-from semant_demo.features.annotations.schemas import AnnotationChunk
-from semant_demo.features.documents.positions import chunk_positions
 from semant_demo.maintenance import entity_schema
+from tests.entity_seed import mention_object
 
 pytestmark = pytest.mark.integration
 
@@ -31,27 +28,8 @@ SECRET_TEXT = "Tajný zápis: Jan Novák a Petr Skrytý."
 NOVAK, NAMESAKE, KAREL, ZDENKA, SKRYTY, PRAHA = (UUID(int=0xE0 + i) for i in range(6))
 
 
-def _mention(document: UUID, chunks: list[tuple[UUID, str]], anchor: int, needle: str, *, entity: UUID | None,
-             year: int | None, public: bool | None = True, entity_type: str = "person", **extra) -> DataObject:
-    """A mention of ``needle`` starting in ``chunks[anchor]`` (``chunks``: all of the document's
-    chunks), with the context and positions the annotations' derivation gives that span."""
-    source = [AnnotationChunk(id=chunk_id, document_id=document, order=i, text=text, start_char=p.start_char,
-                              start_word=p.start_word, word_open_at_start=p.word_open_at_start)
-              for i, ((chunk_id, text), p) in enumerate(zip(chunks, chunk_positions(t for _, t in chunks)))]
-    local = "".join(text for _, text in chunks[anchor:])
-    index = local.index(needle)
-    assert index < len(chunks[anchor][1]), "a mention starts in its anchor chunk"
-    start, end = utf16_offset(local, index), utf16_offset(local, index + len(needle))
-    derived = derive(SpanSource(source, anchor, at_document_start=True, at_document_end=True), start, end)
-    return DataObject(uuid=uuid4(), properties={
-        **({"entityId": entity} if entity else {}), "entityType": entity_type,
-        "documentId": document, "chunkId": chunks[anchor][0], "start": start, "end": end, "text": derived.text,
-        "leftContext": derived.left_context, "rightContext": derived.right_context,
-        "documentStartChar": derived.start_char, "documentEndChar": derived.end_char,
-        "documentStartWord": derived.start_word, "documentEndWord": derived.end_word,
-        **({"documentPublic": public} if public is not None else {}),
-        **({"yearIssued": year} if year is not None else {}),
-        "source": "test", "runId": "test-run", **extra})
+def _mention(document: UUID, chunks: list[tuple[UUID, str]], anchor: int, needle: str, **fields) -> DataObject:
+    return mention_object(uuid4(), document, chunks, anchor, needle, **fields)
 
 
 @pytest.fixture
