@@ -5,7 +5,7 @@
     @page="emit('page', $event)" @retry="refetch()"
   >
     <template #empty>
-      {{ allMentions ? 'None of the mentions is in a public document, so none can be shown.' : 'No mention of this identity is known in the corpus.' }}
+      {{ allMentions ? 'None of the mentions can be shown here: only those in public documents are.' : 'No mention of this identity is known in the corpus.' }}
     </template>
     <template #total>{{ counted(data?.total ?? 0, 'mention') }} in public documents, by the year of the document.</template>
     <ul class="mentions" data-testid="mentions">

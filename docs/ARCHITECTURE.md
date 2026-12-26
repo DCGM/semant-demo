@@ -445,6 +445,8 @@ loading, dialogs).
 | `/search` | `search/SearchPage` | Explore: search with filters, Documents and Passages results, Visualizations, summaries, a result in its document context and recent searches; the applied search is in the URL ([EXPLORATION.md](EXPLORATION.md#views-and-interaction)) |
 | `/rag` | `rag/RagPage` | Multi-turn RAG chat with source citations (`[S1]`...); the conversation's sources and one of them in its document in the right sidebar |
 | `/corpus` | `analytics/CorpusOverviewPage` | Corpus overview: public documents by publication year, library and language, filtered by year, title, library and language (no sign-in) |
+| `/entities` | `entities/EntitiesPage` | Minimal search of the corpus identities, in no menu until the identity selector (#996); `?q=`, `?page=` (no sign-in) |
+| `/entities/:id` | `entities/EntityPage` | One identity: what its source says, a summary of its mentions over the whole corpus, and its mentions and documents in the public one (`?tab=documents`, `?page=`), opened in the public document view (no sign-in, #948) |
 | `/collections` | `user_collections/UserCollectionsPage` | The user's collections as tiles or a table, mine / shared with me / all; view settings remembered in the browser (#479) |
 | `/collections/:cid/overview` | `user_collections/CollectionOverviewPage` | Collection summary & stats: details incl. the users it is shared with; documents, chunks, tags, confirmed annotations and unresolved AI suggestions (`…/annotations/counts`) |
 | `/collections/:cid/documents` | `user_collections/CollectionDocumentsPage` | Documents inside a collection |

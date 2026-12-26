@@ -5,7 +5,7 @@
     @page="emit('page', $event)" @retry="refetch()"
   >
     <template #empty>
-      {{ allMentions ? 'None of the mentions is in a public document, so no document can be shown.' : 'No document mentioning this identity is known in the corpus.' }}
+      {{ allMentions ? 'No public document with a mention of this identity can be shown.' : 'No document mentioning this identity is known in the corpus.' }}
     </template>
     <template #total>{{ counted(data?.total ?? 0, 'public document') }}, by year and title. Each opens at its first mention.</template>
     <ul class="documents" data-testid="documents">

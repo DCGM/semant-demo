@@ -5,12 +5,13 @@
       <span>{{ error }}</span>
       <q-btn outline dense no-caps color="primary" icon="refresh" label="Retry" class="q-px-sm" @click="emit('retry')" />
     </div>
-    <div v-else-if="total === null" class="paged-list__state" role="status">
+    <!-- While other rows load, those before stay (dimmed); that there were none says nothing about them. -->
+    <div v-else-if="total === null || (loading && total === 0)" class="paged-list__state" role="status">
       <q-spinner size="24px" color="primary" /><span>Loading…</span>
     </div>
     <p v-else-if="total === 0" class="paged-list__state" data-testid="list-empty"><slot name="empty" /></p>
     <template v-else>
-      <p class="paged-list__total" data-testid="list-total">
+      <p class="paged-list__total" :class="{ 'paged-list__total--stale': loading }" data-testid="list-total">
         <slot name="total" />
         <template v-if="total > limit"> Only the first {{ format(limit) }} can be opened here.</template>
       </p>
@@ -74,5 +75,10 @@ const format = (n: number) => new Intl.NumberFormat('en').format(n)
 
 .paged-list__rows--stale {
   opacity: 0.5;
+}
+
+/* The words around the old number are already those of the new search. */
+.paged-list__total--stale {
+  visibility: hidden;
 }
 </style>

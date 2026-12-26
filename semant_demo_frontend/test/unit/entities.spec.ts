@@ -95,7 +95,7 @@ describe('identity presentation', () => {
   })
 
   it('leaves missing fields out of the card, and never shows the PeopleGator id', () => {
-    page = mount(EntityCard, { props: { entity: { id: 'e2', name: 'Božena', peoplegatorId: 'pg-7' } }, global: { plugins: [Quasar] } })
+    page = mount(EntityCard, { props: { entity: { id: 'e2', name: 'Božena', peoplegatorId: 'pg-7' } }, global: { plugins: [Quasar], stubs: { 'router-link': true } } })
     expect(page.text()).toBe('Božena')
   })
 
@@ -142,7 +142,7 @@ describe('identity page', () => {
   it('tells an identity without mentions from one mentioned only in restricted documents', async () => {
     mentions.mockResolvedValue(mentionPage(0))
     await open('/entities/e1')
-    expect(text('list-empty')).toBe('None of the mentions is in a public document, so none can be shown.')
+    expect(text('list-empty')).toBe('None of the mentions can be shown here: only those in public documents are.')
     page!.unmount()
     detail.mockResolvedValue(novak({ mentionCount: 0, documentCount: 0, nameVariants: [] }))
     await open('/entities/e1')
@@ -180,6 +180,7 @@ describe('identity page', () => {
     documents.mockRejectedValue(failure(422, 'Documents cannot be filtered by entityIds'))
     await open('/entities/e1?tab=documents')
     await until(() => text('list-error').includes('Documents cannot be filtered by entityIds'))
+    expect(text('list-error')).toContain('Documents cannot be filtered by entityIds')
     expect(shown('list-empty')).toBe(false)
   })
 })
@@ -197,6 +198,17 @@ describe('identity search', () => {
     expect(page!.get('[data-testid="entities"] a').attributes('href')).toBe('/entities/e1')
   })
 
+  it('does not answer a new search with the result of the one before', async () => {
+    list.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 20 })
+    await open('/entities?q=nikdo')
+    list.mockReturnValue(new Promise(() => undefined)) // the next one is still under way
+    await page!.get('input').setValue('novak')
+    await page!.get('button[type="submit"]').trigger('click')
+    await flushPromises()
+    expect(shown('list-empty')).toBe(false)
+    expect(page!.get('[role="status"]').text()).toContain('Loading')
+  })
+
   it('says when nothing matches, and why a search is refused', async () => {
     list.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 20 })
     await open('/entities?q=nikdo')
@@ -205,5 +217,6 @@ describe('identity search', () => {
     list.mockRejectedValue(failure(400, 'The search text must contain a letter or a digit'))
     await open('/entities?q=...')
     await until(() => text('list-error').includes('must contain a letter'))
+    expect(text('list-error')).toContain('must contain a letter')
   })
 })

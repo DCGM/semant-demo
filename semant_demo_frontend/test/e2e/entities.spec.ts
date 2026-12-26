@@ -49,7 +49,7 @@ test('Enter searches too, and browser back returns to the found identities', asy
 test('identities without a mention to show, and an unknown one, say so', async ({ page }) => {
   await useViewport(page, 'phone')
   await page.goto(`/#/entities/${HIDDEN}`)
-  await expect(page.getByTestId('list-empty')).toContainText('None of the mentions is in a public document')
+  await expect(page.getByTestId('list-empty')).toContainText('None of the mentions can be shown here')
   await page.goto(`/#/entities/${FORGOTTEN}`)
   await expect(page.getByTestId('list-empty')).toContainText('No mention of this identity is known')
   await page.goto('/#/entities/5e3a0000-0000-4000-8000-0000000e4199')
