@@ -4,15 +4,13 @@
   <div class="entities-page">
     <h1 class="entities-page__title">Identities</h1>
     <p class="entities-page__scope">People recognised in the texts of the corpus and told apart from others of the same name.</p>
-    <form role="search" @submit.prevent="find">
+    <form role="search" class="entities-page__search" @submit.prevent="find">
       <q-input
-        v-model="typed" outlined dense clearable label="Name, alias or description" maxlength="200"
-        hint="Whole words; case and diacritics do not matter" data-testid="entity-search" @clear="typed = ''"
-      >
-        <template #after>
-          <q-btn type="submit" unelevated no-caps color="primary" label="Find" />
-        </template>
-      </q-input>
+        v-model="typed" class="col" outlined dense clearable label="Name, alias or description" maxlength="200"
+        hint="Whole words; case and diacritics do not matter" data-testid="entity-search" @clear="open('')"
+      />
+      <!-- Not in the field's slot: Quasar cancels clicks there, and with them the submit. -->
+      <q-btn type="submit" unelevated no-caps color="primary" label="Find" class="entities-page__find" />
     </form>
 
     <PagedList
@@ -86,6 +84,16 @@ const find = () => open((typed.value ?? '').trim())
 
 .entities-page__scope {
   color: #4a5568;
+}
+
+.entities-page__search {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.entities-page__find {
+  height: 40px;
 }
 
 .entities {
