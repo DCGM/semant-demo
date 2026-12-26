@@ -36,6 +36,10 @@ identity, of ``<source>:<documentId>:<documentStartChar>:<documentEndChar>`` for
 same snapshot imported again converges to the same objects, and a changed link updates the same
 mention.
 
+The snapshot is read twice (#1043): a first pass over every covered document keeps only the
+identity values, and a document's PAGE files are parsed again right before it is planned, so memory
+grows with the number of identities, not with the text.
+
 A document ends as ``planned`` (check) / ``imported`` (write), or is not imported:
 ``missing_input`` (the snapshot does not cover it), ``incomplete_input`` (a page with a layout has
 no PAGE file or no layout file, or a PAGE file is unreadable or its ``text_entities`` malformed),
@@ -46,18 +50,19 @@ rebuilt) or ``failed`` (run the same write again; the other documents go on). Wi
 ``--clear-stale``: ``cleared``, ``not_stale``, ``not_imported``, ``blocked`` or ``failed``.
 
 The audit covers the listed documents or, without a list, the snapshot's, the recorded ones and
-those with mentions of the source: ``stale`` (the canonical text, i.e. chunk ids, positions and
+those with mentions of the source (cursor passes over all import records and all mentions): ``stale`` (the canonical text, i.e. chunk ids, positions and
 text, changed since the import, or the document is gone: re-import or ``--clear-stale`` it),
 ``cleared``, ``incomplete`` (the last import did not finish: run the write again) and
 ``outdated_copies`` (the document's visibility or year changed: import it again).
 
-``REPORT`` (a new JSON file, replaced after each document) holds the endpoint, the manifest, the
-counts, every document with its mention and identity changes and its skipped mentions, and the
-audit. Exit code 0 when every document was imported (or would be) and the audit found nothing but
+``REPORT`` (a new JSON file, replaced after each document) holds the endpoint, the manifest and
+the counts of documents, mentions, identities and audit findings; every document with its mention
+and identity changes and its skipped mentions, and every audit finding, is a line of
+``REPORT.manifest.jsonl`` (``kind`` ``document`` or ``audit``). Exit code 0 when every document was imported (or would be) and the audit found nothing but
 cleared documents, 1 otherwise, 2 when refused before anything is written: a missing collection or
 an undeclared ``Chunks.layoutStart`` (a write; ``entity_schema`` creates the collections),
 ``--source`` other than the manifest's, a snapshot from another identity instance than this
 source's earlier imports, another ``--confirm-endpoint``, a write without ``--document-ids`` or an
-existing ``REPORT``. Run while nothing else writes these documents'
+existing ``REPORT`` or ``REPORT.manifest.jsonl``. Run while nothing else writes these documents'
 chunks or mentions.
 """

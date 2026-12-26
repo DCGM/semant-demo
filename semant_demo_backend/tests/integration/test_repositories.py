@@ -10,8 +10,10 @@ from weaviate.classes.data import DataObject
 from weaviate.classes.query import Filter, QueryReference
 
 from semant_demo.adapters.weaviate import documents as document_store, user_collections as collection_store
+from semant_demo.adapters.weaviate.document_properties import DOCUMENT_PROPERTIES
 from semant_demo.core.errors import NotFoundError
 from semant_demo.features.documents import service as document_service
+from semant_demo.features.documents.schemas import Document
 from semant_demo.features.user_collections.schemas import PatchCollection
 from semant_demo.features.annotations.schemas import PatchTag, PostTag, SpanType
 from tests.fakes import fake_embedding
@@ -663,3 +665,56 @@ async def test_adjacent_chunks_of_documents_violating_consecutive_orders(documen
     assert [c.order for c in after] == [1, 1, 2] and set(duplicate_ids[1:3]) <= {c.id for c in after}
     assert [c.order for c in before] == [1, 2]
     assert {c.document for c in after + before} == {duplicate}
+
+
+##########################
+# Document properties #
+##########################
+
+async def test_document_reads_return_the_model_properties_but_not_the_identity_lists(
+        seeded_store, monkeypatch, collection_names, corpus):
+    """Every read that builds a ``Document`` requests only the model's properties the store
+    declares (#1043): never ``entityIds``, which a volume holds hundreds of."""
+    await check_document_reads(seeded_store, monkeypatch, collection_names, corpus, legacy=False)
+
+
+async def test_document_reads_skip_the_properties_a_legacy_store_lacks(
+        legacy_documents, monkeypatch, collection_names, corpus):
+    await check_document_reads(legacy_documents, monkeypatch, collection_names, corpus, legacy=True)
+
+
+async def check_document_reads(client, monkeypatch, names, corpus, legacy: bool) -> None:
+    """The eight document reads return the documents built from every stored property, requesting
+    only declared properties of the model (no ``library`` in a legacy store)."""
+    stored_documents = client.collections.get(names.document_collection_name)
+    every = (await stored_documents.query.fetch_objects(limit=100)).objects
+    if not legacy:
+        for obj in every:
+            await stored_documents.data.update(uuid=obj.uuid, properties={"entityIds": [str(UUID(int=7))]})
+    expected = {o.uuid: Document(id=o.uuid, **o.properties) for o in every}
+
+    transferred: list[set[str]] = []
+
+    def recording(**properties):
+        transferred.append(set(properties) - {"id"})
+        return Document(**properties)
+    monkeypatch.setattr(document_store, "Document", recording)
+    monkeypatch.setattr(collection_store, "Document", recording)
+    documents = document_store.DocumentRepository(client, names)
+    collections = collection_store.UserCollectionRepository(client, names, spans=None)
+    chronicle, chronicles = doc(corpus, "chronicle"), col(corpus, "chronicles")
+
+    read = [await documents.read(chronicle), (await documents.read_chunks(chronicle, chronicles)).document,
+            *(await documents.read_many(list(expected))).values(), *(await documents.browse(limit=100)).items,
+            *(await documents.browse_by_year(limit=100)).items,
+            *(await documents.read_eligible(list(expected), include_restricted=True)).values(),
+            *await collections.read_all_documents(chronicles)]
+    in_chronicles = [d for d in corpus.documents.values() if "chronicles" in d.get("collections", ())]
+    assert len(read) == 2 + 4 * len(expected) + len(in_chronicles)
+    assert all(document == expected[document.id] for document in read)
+    declared = {p.name for p in (await stored_documents.config.get()).properties}
+    assert transferred and all(names_read <= set(DOCUMENT_PROPERTIES) & declared for names_read in transferred)
+    assert ("entityIds" in declared, "library" in declared) == (not legacy, not legacy)
+
+    chunk = UUID(corpus.chunks["chronicle_1"]["id"])
+    assert await collections.read_chunk_document(chunk) == (True, chronicle)

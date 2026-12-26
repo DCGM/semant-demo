@@ -13,6 +13,7 @@ from semant_demo.adapters.weaviate import criteria
 from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.core.errors import InvalidRequestError
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
+from semant_demo.adapters.weaviate.document_properties import DocumentProperties
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.adapters.weaviate.paging import fetch_all_excluding
 from semant_demo.features.annotations.schemas import AnnotationChunk
@@ -110,6 +111,8 @@ class DocumentRepository:
         self.collectionNames = collectionNames
         self._metadata_properties: list[str] | None = None
         self._chunk_properties: set[str] | None = None
+        self._document_properties = DocumentProperties(client, collectionNames.document_collection_name)
+        """What every document read returns (``document_properties``): never ``entityIds``."""
         self.positions = False
         """``Chunks`` declares the position properties (#463): chunk text reads return them
         (set at startup; a property that is not declared cannot be read)."""
@@ -123,7 +126,8 @@ class DocumentRepository:
     async def read(self, document_id: UUID) -> Document | None:
         """The document with this id, or None if it does not exist."""
         documents = self.client.collections.get(self.collectionNames.document_collection_name)
-        response = await documents.query.fetch_object_by_id(document_id)
+        response = await documents.query.fetch_object_by_id(
+            document_id, return_properties=await self._document_properties())
         if response is None:
             return None
         return Document(id=response.uuid, **response.properties)
@@ -134,7 +138,8 @@ class DocumentRepository:
         marked with membership in the collection. None if the document does not exist.
         """
         documents = self.client.collections.get(self.collectionNames.document_collection_name)
-        document_response = await documents.query.fetch_object_by_id(document_id)
+        document_response = await documents.query.fetch_object_by_id(
+            document_id, return_properties=await self._document_properties())
         if document_response is None:
             return None
 
@@ -299,7 +304,8 @@ class DocumentRepository:
             return {}
         documents = self.client.collections.get(self.collectionNames.document_collection_name)
         response = await documents.query.fetch_objects(
-            filters=Filter.by_id().contains_any(list(document_ids)), limit=len(document_ids))
+            filters=Filter.by_id().contains_any(list(document_ids)), limit=len(document_ids),
+            return_properties=await self._document_properties())
         return {UUID(str(o.uuid)): Document(id=o.uuid, **o.properties) for o in response.objects}
 
     async def read_chunk(self, chunk_id: UUID) -> DocumentChunk | None:
@@ -358,7 +364,8 @@ class DocumentRepository:
 
         count_response = await documents.aggregate.over_all(filters=filters, total_count=True)
         response = await documents.query.fetch_objects(
-            filters=filters, limit=limit + 1, offset=offset, sort=sort)
+            filters=filters, limit=limit + 1, offset=offset, sort=sort,
+            return_properties=await self._document_properties())
 
         objects = response.objects
         has_more = len(objects) > limit
@@ -398,17 +405,20 @@ class DocumentRepository:
             dated_total = (await documents.aggregate.over_all(filters=dated_filters, total_count=True)).total_count or 0
 
         objects = []
+        properties = await self._document_properties()
         if offset < dated_total:
             response = await documents.query.fetch_objects(
                 filters=dated_filters, limit=min(limit, dated_total - offset), offset=offset,
-                sort=Sort.by_property(YEAR, ascending=not newest_first).by_property("_id", ascending=True))
+                sort=Sort.by_property(YEAR, ascending=not newest_first).by_property("_id", ascending=True),
+                return_properties=properties)
             objects.extend(response.objects)
         undated_offset = max(offset, dated_total)
         undated_limit = offset + limit - undated_offset
         if undated_limit > 0 and undated_offset < total:
             response = await documents.query.fetch_objects(
                 filters=filters, limit=undated_limit, offset=undated_offset,
-                sort=Sort.by_property(YEAR, ascending=False).by_property("_id", ascending=True))
+                sort=Sort.by_property(YEAR, ascending=False).by_property("_id", ascending=True),
+                return_properties=properties)
             objects.extend(o for o in response.objects if o.properties.get(YEAR) is None)
 
         has_more = offset + limit < total
@@ -455,7 +465,8 @@ class DocumentRepository:
         by_ids = Filter.by_id().contains_any(list(document_ids))
         scope = await self._browse_filter(collection_id, conditions, include_restricted=include_restricted)
         response = await documents.query.fetch_objects(
-            filters=by_ids if scope is None else Filter.all_of([by_ids, scope]), limit=len(document_ids))
+            filters=by_ids if scope is None else Filter.all_of([by_ids, scope]), limit=len(document_ids),
+            return_properties=await self._document_properties())
         return {UUID(str(o.uuid)): Document(id=o.uuid, **o.properties) for o in response.objects}
 
     async def _declared_chunk_properties(self) -> set[str]:

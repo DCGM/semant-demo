@@ -35,7 +35,8 @@ from weaviate.classes.config import Property
 
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
 from semant_demo.adapters.weaviate.entities import collection_properties, create_entity_collections
-from semant_demo.adapters.weaviate.entity_lists import add_property, entity_ids_property
+from semant_demo.adapters.weaviate.entities import entity_ids_property
+from semant_demo.adapters.weaviate.entity_lists import add_property
 from semant_demo.adapters.weaviate.names import CollectionNames
 
 

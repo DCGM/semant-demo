@@ -88,10 +88,10 @@ class World:
         return folder
 
     async def run(self, *ids: UUID, write: bool = False, snapshot: Path | None = None, manifest=None,
-                  clear: bool = False, audit_only: bool = False) -> dict:
+                  clear: bool = False, audit_only: bool = False, report: Path | None = None) -> dict:
         without = clear or audit_only
         return await importer.run(
-            self.client, self.names, self.assets, report=self.tmp / f"{uuid4()}.json", endpoint="test",
+            self.client, self.names, self.assets, report=report or self.tmp / f"{uuid4()}.json", endpoint="test",
             source=SOURCE, write=write, snapshot_folder=None if without else (snapshot or self.snapshot()),
             manifest=None if without else (manifest or self.manifest()), document_ids=list(ids) or None,
             clear=clear, progress=quiet)
@@ -151,12 +151,23 @@ async def world(seeded_store, collection_names, tmp_path) -> World:
     return world
 
 
+def report_lines(result: dict, kind: str) -> list[dict]:
+    """The lines of one kind (``document``, ``audit``) of the report's ``REPORT.manifest.jsonl``."""
+    path = Path(result["lines"])
+    found = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    return [{k: v for k, v in line.items() if k != "kind"} for line in found if line["kind"] == kind]
+
+
+def audit_of(result: dict) -> list[dict]:
+    return report_lines(result, "audit")
+
+
 def statuses(result: dict) -> dict[UUID, str]:
-    return {UUID(line["document"]): line["status"] for line in result["documents"]}
+    return {UUID(line["document"]): line["status"] for line in report_lines(result, "document")}
 
 
 def line_of(result: dict, document: UUID) -> dict:
-    return next(line for line in result["documents"] if line["document"] == str(document))
+    return next(line for line in report_lines(result, "document") if line["document"] == str(document))
 
 
 async def test_a_check_plans_every_document_and_writes_nothing(world):
@@ -217,7 +228,7 @@ async def test_an_import_stores_exact_mentions_identities_lists_and_records(worl
     assert line_of(again, GAZETTE)["identities"] == {"referenced": 13, "added": 0, "changed": 0}
     assert await world.mentions(GAZETTE) == stored
     check = await world.run(GAZETTE, LETTER, BLANK)
-    assert (check["audit"], importer.exit_code(check)) == ([], 0)
+    assert (audit_of(check), importer.exit_code(check)) == ([], 0)
 
 
 async def test_a_newer_snapshot_changes_links_removes_mentions_and_leaves_other_documents(world):
@@ -258,7 +269,7 @@ async def test_a_changed_text_is_reported_stale_then_re_imported_or_cleared(worl
     await world.replace_chunks(LETTER, build_chunks(letter_layouts, [LETTER_PAGE], [], 0xE100))
 
     check = await world.run(GAZETTE, LETTER, BLANK)
-    assert {(a["document"], a["status"]) for a in check["audit"]} == {(str(GAZETTE), "stale"), (str(LETTER), "stale")}
+    assert {(a["document"], a["status"]) for a in audit_of(check)} == {(str(GAZETTE), "stale"), (str(LETTER), "stale")}
     assert importer.exit_code(check) == 1
 
     reimported = await world.run(GAZETTE, write=True)  # same text, new chunks: placed again
@@ -271,7 +282,7 @@ async def test_a_changed_text_is_reported_stale_then_re_imported_or_cleared(worl
     assert await world.mentions(LETTER) == {} and await world.lists(LETTER) == set()
     assert (await world.records())[str(LETTER)]["status"] == "stale"
     after = await world.run(audit_only=True)  # the letter's text no longer fits its layout: no new plan
-    assert ([(a["document"], a["status"]) for a in after["audit"]], importer.exit_code(after)) == (
+    assert ([(a["document"], a["status"]) for a in audit_of(after)], importer.exit_code(after)) == (
         [(str(LETTER), "cleared")], 0)
 
 
@@ -279,7 +290,7 @@ async def test_an_interrupted_import_is_reported_incomplete(world):
     await world.run(GAZETTE, write=True)
     await world.collection("entity_import_collection_name").data.delete_by_id(importer.record_uuid(SOURCE, GAZETTE))
     for check in (await world.run(GAZETTE), await world.run(audit_only=True)):  # also found without a list
-        assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(GAZETTE), "incomplete")]
+        assert [(a["document"], a["status"]) for a in audit_of(check)] == [(str(GAZETTE), "incomplete")]
         assert importer.exit_code(check) == 1
 
 
@@ -289,7 +300,7 @@ async def test_changed_visibility_and_deleted_documents_are_found_and_cleared(wo
     await world.collection("chunks_collection_name").data.delete_many(where=Filter.by_ref("document").by_id().equal(BLANK))
     await world.collection("document_collection_name").data.delete_by_id(BLANK)
     check = await world.run(audit_only=True)
-    assert {(a["document"], a["status"]) for a in check["audit"]} == {(str(LETTER), "outdated_copies"),
+    assert {(a["document"], a["status"]) for a in audit_of(check)} == {(str(LETTER), "outdated_copies"),
                                                                      (str(BLANK), "stale")}
     cleared = await world.run(BLANK, write=True, clear=True)
     assert statuses(cleared) == {BLANK: "cleared"}
@@ -297,7 +308,7 @@ async def test_changed_visibility_and_deleted_documents_are_found_and_cleared(wo
     assert line_of(reimported, LETTER)["mentions"]["changed"] == 1
     assert {p["documentPublic"] for p in (await world.mentions(LETTER)).values()} == {True}
     after = await world.run(audit_only=True)
-    assert ([(a["document"], a["status"]) for a in after["audit"]], importer.exit_code(after)) == (
+    assert ([(a["document"], a["status"]) for a in audit_of(after)], importer.exit_code(after)) == (
         [(str(BLANK), "cleared")], 0)
 
 
@@ -379,7 +390,7 @@ async def test_an_unfinished_import_keeps_its_provisional_record(world, monkeypa
     assert statuses(await world.run(GAZETTE, write=True)) == {GAZETTE: "failed"}
     assert (await world.records())[str(GAZETTE)]["status"] == "importing"
     check = await world.run(audit_only=True)
-    assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(GAZETTE), "incomplete")]
+    assert [(a["document"], a["status"]) for a in audit_of(check)] == [(str(GAZETTE), "incomplete")]
     with pytest.raises(importer.Refused, match="instance A"):  # already known: the record names it
         await world.run(GAZETTE, write=True, manifest=world.manifest(instance="instance B"))
     monkeypatch.undo()
@@ -420,7 +431,7 @@ async def test_an_audit_reports_a_failing_document_and_goes_on(world, monkeypatc
     monkeypatch.setattr(importer.store, "read_chunks", failing)
     monkeypatch.setattr(importer, "_retrying", lambda call: call())
     check = await world.run(audit_only=True)
-    assert [(a["document"], a["status"]) for a in check["audit"]] == [(str(LETTER), "failed")]
+    assert [(a["document"], a["status"]) for a in audit_of(check)] == [(str(LETTER), "failed")]
     assert check["finished"] and importer.exit_code(check) == 1
 
 
@@ -434,3 +445,70 @@ async def test_an_unfinished_clear_is_finished_by_clearing_again(world):
     cleared = await world.run(LETTER, write=True, clear=True)
     assert statuses(cleared) == {LETTER: "cleared"} and await world.lists(LETTER) == set()
     assert (await world.records())[str(LETTER)]["status"] == "stale"
+
+
+async def test_the_report_keeps_counts_and_lines_and_is_never_overwritten(world):
+    """#1043: the JSON holds the counts, not the documents; each document and each audit finding is
+    a line of ``REPORT.manifest.jsonl``. An existing report or lines file is refused."""
+    await world.run(LETTER, write=True)
+    await world.collection("document_collection_name").data.update(uuid=LETTER, properties={"public": True})
+    report = world.tmp / "report.json"
+    result = await world.run(report=report)
+    saved = json.loads(report.read_text())
+    assert saved == result and saved["lines"] == str(world.tmp / "report.json.manifest.jsonl")
+    assert set(saved) == {"endpoint", "mode", "source", "snapshot", "manifest", "missing_collections",
+                          "identity_lists", "started", "finished", "counts", "audit_counts", "lines",
+                          "identity_value_conflicts"}
+    assert {k: saved["counts"][k] for k in ("planned", "missing_input", "no_chunk_positions", "mentions_imported",
+                                            "skipped")} == {"planned": 3, "missing_input": 1, "no_chunk_positions": 1,
+                                                            "mentions_imported": 17, "skipped": 5}
+    assert saved["audit_counts"] == {"outdated_copies": 1}
+    assert len(report_lines(saved, "document")) == 5
+    assert [(a["document"], a["status"]) for a in audit_of(saved)] == [(str(LETTER), "outdated_copies")]
+    assert importer.exit_code(saved) == 1
+
+    with pytest.raises(importer.Refused, match="already exists"):
+        await world.run(report=report)
+    report.unlink()  # a lines file left behind is refused as well
+    with pytest.raises(importer.Refused, match="manifest.jsonl already exists"):
+        await world.run(report=report)
+    assert not report.exists()
+
+
+async def test_an_audit_without_a_list_finds_its_documents_over_several_pages(world, monkeypatch):
+    """#1043: the recorded documents and those with the source's mentions come from cursor passes,
+    not from a grouped aggregate with a limit; records are read by id, a page of documents at a time."""
+    await world.run(GAZETTE, LETTER, BLANK, write=True)
+    await world.collection("entity_import_collection_name").data.insert(
+        {"source": "peoplegator:other", "documentId": UNPLACED, "identityInstance": "instance B"})
+    monkeypatch.setattr(importer.store, "SCAN_PAGE", 1)
+    monkeypatch.setattr(importer, "DOCUMENT_PAGE", 1)
+    names, pages = world.names, []
+
+    def counted(read):
+        async def page(*args):
+            pages.append(found := await read(*args))
+            return found
+        return page
+    monkeypatch.setattr(importer.store, "recorded_documents", counted(importer.store.recorded_documents))
+    assert await importer._scan(lambda after: importer.store.recorded_documents(
+        world.client, names.entity_import_collection_name, SOURCE, after, 1)) == {GAZETTE, LETTER, BLANK}
+    assert len(pages) == 5  # four records, one per page, and the empty last page
+    assert await importer._scan(lambda after: importer.store.source_documents(
+        world.client, names.mention_collection_name, SOURCE, after, 1)) == {GAZETTE, LETTER}
+    for document in (GAZETTE, LETTER, BLANK):
+        await world.collection("document_collection_name").data.update(uuid=document, properties={"yearIssued": 1950})
+    await world.collection("entity_import_collection_name").data.update(
+        uuid=importer.record_uuid(SOURCE, BLANK), properties={"status": "importing"})
+    check = await world.run(audit_only=True)
+    assert {(a["document"], a["status"]) for a in audit_of(check)} == {
+        (str(GAZETTE), "outdated_copies"), (str(LETTER), "outdated_copies"), (str(BLANK), "incomplete")}
+
+
+async def test_a_document_is_read_over_several_pages(world, monkeypatch):
+    await world.run(GAZETTE, write=True)
+    monkeypatch.setattr(importer.store, "DOCUMENT_CHUNK_PAGE", 1)  # three chunks and 16 mentions, one per query
+    check = await world.run(GAZETTE)
+    assert statuses(check) == {GAZETTE: "planned"}
+    assert line_of(check, GAZETTE)["mentions"] == {"imported": 16, "linked": 13, "unresolved": 3, "added": 0,
+                                                   "changed": 0, "removed": 0}

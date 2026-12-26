@@ -5,6 +5,7 @@ from uuid import UUID
 import pytest
 
 from semant_demo.maintenance.entity_import import locate as L
+from semant_demo.maintenance.entity_import import run as importer
 from semant_demo.maintenance.page_layout.convert import StoredChunk, convert_document
 from semant_demo.maintenance.page_layout.parse import NAMESPACE, PageXmlError
 from semant_demo.maintenance.page_layout.serialize import Params
@@ -201,9 +202,51 @@ def test_an_unreadable_page_file_marks_only_its_document(tmp_path):
         "schema": "semant.entity-import-manifest", "version": 1, "source": "s", "identityInstance": "i", "runId": "r",
         "producer": {"commit": "c", "model": "m", "configuration": "x", "runTime": "t"},
         "documents": [{"documentId": str(d), "inputFingerprint": "f"} for d in (good, bad)]})
-    snapshot = read_snapshot(tmp_path, manifest)
-    assert list(snapshot.unreadable) == [bad] and "LookupError" in snapshot.unreadable[bad][0]
-    assert len(snapshot.pages[good][0].mentions) == 13
+    snapshot = read_snapshot(tmp_path, manifest, progress=lambda line: None)
+    assert len(snapshot.pages(bad).unreadable) == 1 and "LookupError" in snapshot.pages(bad).unreadable[0]
+    assert snapshot.pages(good).unreadable == [] and len(snapshot.pages(good).pages[0].mentions) == 13
+    assert snapshot.identities == identities(parse_page(real_page(), REAL_PAGE).mentions)  # nothing from the bad one
+    assert not snapshot.pages(UUID(int=3)).covered and snapshot.pages(UUID(int=3)).pages is None
+
+
+def snapshot_folder(tmp_path, documents: dict[UUID, list[tuple[str, bytes]]]) -> ImportManifest:
+    """Write these documents' PAGE files under ``tmp_path``; the manifest covering them."""
+    for document, pages in documents.items():
+        (tmp_path / str(document) / "page_xml").mkdir(parents=True)
+        for page_id, data in pages:
+            (tmp_path / str(document) / "page_xml" / f"{page_id}.xml").write_bytes(data)
+    return ImportManifest.model_validate({
+        "schema": "semant.entity-import-manifest", "version": 1, "source": "s", "identityInstance": "i", "runId": "r",
+        "producer": {"commit": "c", "model": "m", "configuration": "x", "runTime": "t"},
+        "documents": [{"documentId": str(d), "inputFingerprint": "f"} for d in documents]})
+
+
+def test_the_first_pass_votes_as_one_read_of_the_whole_snapshot_and_keeps_no_pages(tmp_path, monkeypatch):
+    """#1043: the identity values are voted over every covered document, as when all pages were held
+    at once, but each document's pages are parsed only while it is read and again when it is planned."""
+    letter = page_xml("p3", [("r1", [("r1-l1", "Psal Jan Novák.", [
+        mention("m001", 5, 14, "Jan Novák", wrapper("pg-novak", "Jan Novák", description="Archivář."))])])])
+    documents = {UUID(int=1): [(REAL_PAGE, real_page()), (SYNTHETIC_PAGE, synthetic_page())],
+                 UUID(int=2): [("p3", letter)], UUID(int=3): []}
+    manifest = snapshot_folder(tmp_path, documents)
+    every = [m for pages in documents.values() for page_id, data in pages for m in parse_page(data, page_id).mentions]
+    read, progress = [], []
+    real = importer.read_pages
+
+    def counted(folder, document_id):
+        read.append(document_id)
+        return real(folder, document_id)
+    monkeypatch.setattr(importer, "read_pages", counted)
+    monkeypatch.setattr(importer, "SNAPSHOT_PROGRESS", 2)
+    snapshot = importer.read_snapshot(tmp_path, manifest, progress.append)
+    assert snapshot.identities == identities(every)
+    assert snapshot.identities.values["pg-novak"]["description"] == "Archivář."  # the letter's vote counts
+    assert read == list(documents) and progress == ["snapshot: identities of 2 of 3 documents"]
+    assert set(vars(snapshot)) == {"folder", "manifest", "identities", "covered"}  # no pages are kept
+
+    read.clear()
+    assert len(snapshot.pages(UUID(int=2)).pages) == 1 and read == [UUID(int=2)]
+    assert snapshot.pages(UUID(int=3)) == importer.DocumentPages(True, [], [])
 
 
 def test_overlapping_exact_anchors_place_nothing_ambiguously():

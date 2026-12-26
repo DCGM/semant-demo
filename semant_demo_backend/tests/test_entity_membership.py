@@ -71,6 +71,13 @@ def test_without_mentions_every_list_is_empty_also_without_positions():
     (mention(0, "Jan", JAN, start_char=None), chunks("Jan"), "no position in the document"),
     (mention(0, "Jan", JAN, end_char=None), chunks("Jan"), "no position in the document"),
     (replace(mention(0, "Jan", JAN), text=None), chunks("Jan"), "text at 0-3"),
+    # past the end of the text: an empty or missing text would compare equal to the empty slice
+    (mention(3, "", JAN, end_char=5), chunks("Jan"), "text at 3-5 is not that of mention"),
+    (mention(5, "", JAN, end_char=8), chunks("Jan"), "the text ends at 3"),
+    (replace(mention(3, "", JAN, end_char=4), text=None), chunks("Jan"), "the text ends at 3"),
+    (mention(0, "", None, start_char=7, end_char=9), chunks("Pan Jan"), "the text ends at 7"),
+    # ending past the end: the cut-off slice matches the rest of the text
+    (mention(4, "Jan", JAN, end_char=12), chunks("Pan Jan"), "the text at 4-12 is not that of mention"),
     # the same text in other chunks: the anchor is gone
     (mention(0, "Jan", JAN, UUID(int=7)), chunks("Jan"), "starts in chunk"),
     (mention(0, "Jan", JAN), [ChunkText(A, 0, "Jan"), ChunkText(B, None, "x")], "no position (startChar)"),
@@ -96,10 +103,10 @@ def test_filtering_a_store_without_the_lists_is_an_error_not_zero_results(record
 
 @pytest.mark.parametrize("ended, code", [
     ({}, 0), ({"consistent": 2, "written": 1}, 0), ({"differs": 1}, 1), ({"needs_import": 1}, 1),
-    ({"missing_document": 1}, 1), ({"failed": 1}, 1), ({"chunks_without_document": 1}, 1),
+    ({"missing_document": 1}, 1), ({"failed": 1}, 1),
 ])
 def test_exit_code(ended, code):
-    counts = dict.fromkeys([*entity_ids.STATUSES, "chunks_without_document"], 0) | ended
+    counts = dict.fromkeys(entity_ids.STATUSES, 0) | ended
     assert entity_ids.exit_code({"counts": counts}) == code
 
 

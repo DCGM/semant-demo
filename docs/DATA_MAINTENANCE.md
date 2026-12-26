@@ -777,14 +777,21 @@ python -m semant_demo.maintenance.entity_ids --write docs.json --confirm-endpoin
 
 - **Schema.** Declare the properties with `entity_schema --apply` first; without them both modes
   are refused (exit 2) before anything is written.
-- **Scope.** The listed documents, or every document that has a mention or a nonempty list. Finding
-  the latter passes once over all documents and chunks (ids and lists, no text): on a large store
-  prefer `--document-ids`.
+- **Scope.** The listed documents, or every document that has a mention or a nonempty list of its
+  own. Finding the latter passes once over the document ids of all mentions and once over the lists
+  of all documents (no chunks, no text). Chunk lists are found through their document, because the
+  rebuild keeps a document's list nonempty whenever one of its chunks has a list (below). A list
+  written on a chunk by anything else while its document's list is empty is found only with
+  `--document-ids`, and one on a chunk without a document not at all.
 - **Writing.** Replaces only the lists that differ, also emptying one that should be, and reads them
-  back. A merge of the one property: text, vectors, references and other properties are kept. Run
-  it while nothing else writes mentions or chunks.
-- **Report** (a new file name for each run): the counts and every document that did not end
-  `consistent`, with the reason:
+  back. A merge of the one property: text, vectors, references and other properties are kept. A
+  nonempty document list is written (and read back) before the chunk lists, an empty one only after
+  the chunk lists have read back; when the first step fails, the second is not done. So a rebuild
+  that stops halfway, even followed by deleting the document's mentions, leaves its chunk lists
+  findable. Run it while nothing else writes mentions or chunks.
+- **Report** (a new file name for each run): `REPORT` holds the endpoint, the collections and the
+  counts, and is replaced after each page of 100 documents; every document that did not end
+  `consistent` is a line of `REPORT.manifest.jsonl`, appended as its page finishes, with the reason:
   - `differs` (check), `written` (write);
   - `needs_import`: a mention does not match the document's current text, or a position is
     missing. The lists are **left as they are**, because old offsets would name the wrong chunks:
@@ -792,10 +799,8 @@ python -m semant_demo.maintenance.entity_ids --write docs.json --confirm-endpoin
   - `missing_document`: mentions of, or a listed id of, a document that does not exist;
   - `failed`: a read or write failed. Run the same again (with a new report): it writes only what is
     still missing.
-
-  `chunks_without_document` counts the chunks with a list but no existing document; left alone.
 - Exit code 0 when every list is as derived, 1 when something differs, failed or was reported, 2
-  when refused.
+  when refused (also for an existing `REPORT` or `REPORT.manifest.jsonl`).
 
 ## PeopleGator snapshot import (`entity_import`, #945)
 
@@ -822,7 +827,10 @@ python -m semant_demo.maintenance.entity_import --write clear.json --confirm-end
 
 It reads the page manifests and layout files of the page asset store (`PAGE_ASSETS_DIR`), the
 documents' chunks (text, positions, `layoutStart`; no vectors) and only the PAGE files and the
-manifest of the snapshot; never the run's Pickle checkpoints.
+manifest of the snapshot; never the run's Pickle checkpoints. The snapshot is read **twice**: a
+first pass over every covered document keeps only the identity values (below), and each document's
+PAGE files are parsed again right before it is planned and dropped after, so memory grows with the
+number of identities, not with the text (#1043).
 
 - **Snapshot.** `SNAPSHOT/<documentId>/page_xml/<pageId>.xml`: PeopleGator's PAGE text mentions
   ([format at 33ccb72](https://github.com/LIBCAS/PeopleGator/blob/33ccb724bc690c700facf6c32b33d418d9bb0f82/docs/OUTPUT_FORMATS.md#page-text-mentions)),
@@ -896,7 +904,9 @@ manifest of the snapshot; never the run's Pickle checkpoints.
   `failed` (a read or write failed; the other documents go on). A write is refused when `Chunks`
   does not declare `layoutStart`.
 - **Audit** (`--check`): the listed documents or, without `--document-ids`, the snapshot's, every
-  recorded one and every one with mentions of this source. It reports `stale` (the text or
+  recorded one and every one with mentions of this source (found by one pass over all import records
+  and one over all mentions, ids and source only: any number of documents). Records are read by id,
+  100 documents at a time. It reports `stale` (the text or
   chunking changed since the recorded import, or the document no longer exists), `cleared`
   (stale and already cleared; reported only), `incomplete` (see below) and `outdated_copies` (the
   document's `public` or `yearIssued` changed after the import, so the mentions' copies differ:
@@ -911,12 +921,16 @@ manifest of the snapshot; never the run's Pickle checkpoints.
   (`incomplete`: a record still `importing`, mentions without a record or of another run, or lists
   not as derived). Run the same
   write again: each step is repeated and converges.
-- **Report** (a new file name for each run): endpoint, manifest, counts, per document its mention
-  and identity additions, changes and removals, the skipped mentions with page, `mention_id`,
-  reason and name, and the audit. Exit code 0 when everything was (or would be) imported and the
-  audit found nothing, 1 otherwise, 2 when refused: a missing collection (a write), another
-  `--source` than the manifest's, another identity instance, another `--confirm-endpoint`, a write
-  without `--document-ids` or an existing report file.
+- **Report** (a new file name for each run): `REPORT` holds the endpoint, the manifest, the counts
+  of documents, mentions and identities, the identity value conflicts and the counts of audit
+  findings, and is replaced after each document; it does not grow with the documents. Each document
+  (its mention and identity additions, changes and removals, the skipped mentions with page,
+  `mention_id`, reason and name) and each audit finding is a line of `REPORT.manifest.jsonl`
+  (`"kind": "document"` or `"audit"`), appended as it finishes. Exit code 0 when everything was (or
+  would be) imported and the audit found nothing, 1 otherwise, 2 when refused: a missing collection
+  (a write), another `--source` than the manifest's, another identity instance, another
+  `--confirm-endpoint`, a write without `--document-ids` or an existing `REPORT` or
+  `REPORT.manifest.jsonl`.
 
 ## Stored named vectors on chunks (`chunk_have_vector`, #805)
 

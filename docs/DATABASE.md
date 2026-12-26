@@ -509,7 +509,10 @@ can be rebuilt at any time (`features/entities/membership.py`):
 PeopleGator import (#945) for the documents it replaced
 ([DATA_MAINTENANCE](DATA_MAINTENANCE.md#identity-lists-entity_ids-995)). It derives nothing for a document
 whose mentions do not match its current text. No other writer of documents or chunks touches the
-lists, and text that changes after the import leaves them as they were until the re-import.
+lists, and text that changes after the import leaves them as they were until the re-import. The
+rebuild keeps a document's list nonempty whenever one of its chunks has a list (a nonempty document
+list is written before the chunk lists, an empty one after them), so a full rebuild finds every
+chunk list through its document without passing over the chunks (#1043).
 
 **Stores without them.** The properties are declared by `entity_schema`. A store that does not
 declare them cannot be filtered by identity: the filter is unavailable (422), never zero results.

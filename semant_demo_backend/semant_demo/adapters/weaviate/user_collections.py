@@ -13,6 +13,7 @@ from weaviate import WeaviateAsyncClient
 from weaviate.classes.data import DataReference
 from weaviate.classes.query import Filter, QueryReference, Sort
 
+from semant_demo.adapters.weaviate.document_properties import DocumentProperties
 from semant_demo.adapters.weaviate.documents import LAYOUT_START, chunk_properties
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.adapters.weaviate.paging import fetch_all, fetch_all_excluding
@@ -83,6 +84,8 @@ class UserCollectionRepository:
         self.link = collectionNames.user_collection_link_name
         self.spans = spans
         """The ``SpanRepository``: statistics count, and deletion removes, the collection's tenant."""
+        self._document_properties = DocumentProperties(client, collectionNames.document_collection_name)
+        """What ``read_all_documents`` returns (``document_properties``): never ``entityIds``."""
 
     def _collections(self):
         return self.client.collections.get(self.collectionNames.user_collection_name)
@@ -241,7 +244,8 @@ class UserCollectionRepository:
 
     async def read_all_documents(self, collection_id: UUID) -> list[Document]:
         """All documents linked to the collection."""
-        objects = await fetch_all(self._documents(), filters=Filter.by_ref("collection").by_id().equal(collection_id))
+        objects = await fetch_all(self._documents(), filters=Filter.by_ref("collection").by_id().equal(collection_id),
+                                  return_properties=await self._document_properties())
         return [Document(id=obj.uuid, **obj.properties) for obj in objects]
 
     async def document_in_collection(self, document_id: UUID, collection_id: UUID) -> bool:
@@ -269,7 +273,7 @@ class UserCollectionRepository:
     async def read_chunk_document(self, chunk_id: UUID) -> tuple[bool, UUID | None]:
         """Whether the chunk exists, and its document (None without one)."""
         chunk = await self._chunks().query.fetch_object_by_id(
-            chunk_id, return_properties=[], return_references=[QueryReference(link_on="document")])
+            chunk_id, return_properties=[], return_references=[QueryReference(link_on="document", return_properties=[])])
         if chunk is None:
             return False, None
         documents = list(_ref_ids(chunk, "document"))

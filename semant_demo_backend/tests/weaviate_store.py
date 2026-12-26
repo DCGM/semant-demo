@@ -33,8 +33,7 @@ from weaviate.classes.tenants import TenantActivityStatus
 
 from semant_demo.features.search.filters import TASK_CLASSES
 from semant_demo.adapters.weaviate.names import CollectionNames
-from semant_demo.adapters.weaviate.entities import create_entity_collections
-from semant_demo.adapters.weaviate.entity_lists import entity_ids_property
+from semant_demo.adapters.weaviate.entities import create_entity_collections, entity_ids_property
 from semant_demo.adapters.weaviate.spans import create_annotation_collection
 from tests.fakes import SECOND_VECTOR
 from tests.fixture_profile import phase

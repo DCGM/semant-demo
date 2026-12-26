@@ -13,7 +13,8 @@ empty one mean the same.
 
 Offsets are UTF-16 code units from the document start (``features/documents/positions.py``). They
 are only meaningful for the text they were measured on, so every mention (linked or not) is checked
-against the current chunks first; one that does not fit raises ``StaleMentions`` and nothing is
+against the current chunks first: it must lie within the text (``0 <= start < end <=`` its length)
+and select its own text there. One that does not fit raises ``StaleMentions`` and nothing is
 derived: the document's text changed after the import and its mentions have to be imported again.
 """
 from bisect import bisect_left, bisect_right
@@ -75,6 +76,7 @@ def derive(mentions: Sequence[LocatedMention], chunks: Sequence[ChunkText]) -> M
         pieces.append(chunk.text.encode("utf-16-le"))
         ends.append(before + len(pieces[-1]) // 2)
     text = b"".join(pieces)
+    length = len(text) // 2
 
     in_document: set[UUID] = set()
     in_chunk: dict[UUID, set[UUID]] = {chunk.id: set() for chunk in chunks}
@@ -82,8 +84,10 @@ def derive(mentions: Sequence[LocatedMention], chunks: Sequence[ChunkText]) -> M
         start, end = mention.start_char, mention.end_char
         if start is None or end is None:
             raise StaleMentions(f"mention {mention.id} has no position in the document")
-        if not 0 <= start < end or text[2 * start:2 * end] != (mention.text or "").encode("utf-16-le"):
-            raise StaleMentions(f"the text at {start}-{end} is not that of mention {mention.id}")
+        # Within the text: a slice past its end would be cut off (or empty) and could still compare equal.
+        if not 0 <= start < end <= length or text[2 * start:2 * end] != (mention.text or "").encode("utf-16-le"):
+            raise StaleMentions(f"the text at {start}-{end} is not that of mention {mention.id}"
+                                + (f" (the text ends at {length})" if end > length else ""))
         # From the first chunk ending after the mention's start to the last starting before its end.
         overlapped = ordered[bisect_right(ends, start):bisect_left(starts, end)]
         if overlapped[0].id != mention.chunk_id:
