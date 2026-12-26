@@ -246,7 +246,7 @@ const sync = useTextScanSync({
   revealText: (at) => { textPane.value?.revealRange(at) }
 })
 
-const back = computed(() => returnLink(route.query.from))
+const back = computed(() => returnLink(route.query))
 const pageId = computed(() => typeof route.query.page === 'string' ? route.query.page : null)
 const firstOrder = computed(() => text.chunks.value[0]?.order ?? 0)
 const activeRange = computed(() =>

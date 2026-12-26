@@ -29,6 +29,21 @@ const routes: RouteRecordRaw[] = [
         component: () => import('src/features/analytics/CorpusOverviewPage.vue')
       },
       {
+        // The identities of the corpus and one of them (#948): public. In no menu until the
+        // identity selector (#996) and the reader (#997) link to them. `?q=`, `?tab=`, `?page=`.
+        name: 'entities',
+        meta: { keepScroll: true },
+        path: '/entities',
+        component: () => import('src/features/entities/EntitiesPage.vue')
+      },
+      {
+        name: 'entity',
+        meta: { keepScroll: true },
+        path: '/entities/:entityId',
+        component: () => import('src/features/entities/EntityPage.vue'),
+        props: true
+      },
+      {
         // A protected link waiting for a stored session to be verified (router/authGuard.ts).
         name: 'sessionPending',
         path: '/session-pending',
@@ -37,7 +52,7 @@ const routes: RouteRecordRaw[] = [
       {
         // The public document view (#545): a corpus document's text and scans, read-only, no
         // sign-in needed for a public document. `?page=`, `?chunk=&start=&end=`, `?view=`,
-        // `?from=search|chat`, `?collection=` (#279: a restricted document is read through it).
+        // `?from=search|chat|entity`, `?collection=` (#279: a restricted document is read through it).
         name: 'document',
         path: '/documents/:documentId',
         component: () => import('src/features/documents/workspace/PublicDocumentPage.vue'),

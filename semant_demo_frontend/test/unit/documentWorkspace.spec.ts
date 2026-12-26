@@ -53,10 +53,10 @@ describe('document links', () => {
 
   it('lead back to Search or Chat, and nowhere for another or no origin', () => {
     forgetKeptLocations()
-    expect(returnLink('search')).toMatchObject({ to: { name: 'search', query: {} }, ariaLabel: 'Back to search results' })
-    expect(returnLink('chat')).toMatchObject({ to: { name: 'rag' }, ariaLabel: 'Back to the conversation' })
-    expect(returnLink('collections')).toBeNull()
-    expect(returnLink(undefined)).toBeNull()
+    expect(returnLink({ from: 'search' })).toMatchObject({ to: { name: 'search', query: {} }, ariaLabel: 'Back to search results' })
+    expect(returnLink({ from: 'chat' })).toMatchObject({ to: { name: 'rag' }, ariaLabel: 'Back to the conversation' })
+    expect(returnLink({ from: 'collections' })).toBeNull()
+    expect(returnLink({})).toBeNull()
   })
 })
 
@@ -113,8 +113,8 @@ describe('pages kept alive', () => {
     await router.push({ name: 'document', params: { documentId: 'd1' }, query: { from: 'search' } })
 
     expect(keptLocation('search')).toEqual({ name: 'search', query: { q: 'Lhota', chunk_languages: ['ces', 'deu'] } })
-    expect(returnLink('search')?.to).toEqual(keptLocation('search'))
-    await router.push(returnLink('search')!.to)
+    expect(returnLink({ from: 'search' })?.to).toEqual(keptLocation('search'))
+    await router.push(returnLink({ from: 'search' })!.to)
     expect(router.currentRoute.value.fullPath).toBe('/search?q=Lhota&chunk_languages=ces&chunk_languages=deu')
     expect(keptLocation('rag')).toEqual({ name: 'rag', query: {} }) // never shown
   })

@@ -15,6 +15,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** The page is kept alive while other pages are shown (MainLayout). */
     keepAlive?: boolean
+    /** A change of the page's own query (a tab, a page of a list) keeps the scroll position. */
+    keepScroll?: boolean
   }
 }
 
@@ -33,8 +35,9 @@ export function keepScrollOfKeptPages (router: Router, scrollY: () => number = (
   router.beforeEach((_to, from) => {
     if (isKept(from) && typeof from.name === 'string') positions.set(from.name, scrollY())
   })
-  return (to, _from, saved) => {
+  return (to, from, saved) => {
     if (saved) return saved
+    if (to.meta.keepScroll && to.path === from.path) return false
     if (to.hash && typeof document !== 'undefined' && document.getElementById(to.hash.slice(1))) {
       return { el: to.hash, top: SECTION_OFFSET }
     }
