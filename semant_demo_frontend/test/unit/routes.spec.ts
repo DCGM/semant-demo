@@ -28,6 +28,8 @@ describe('routes', () => {
     ['/search', 'search', false],
     ['/rag', 'rag', false],
     ['/corpus', 'corpus', false],
+    ['/entities', 'entities', false],
+    ['/entities/e1', 'entity', false],
     ['/documents/d1', 'document', false],
     ['/collections', 'collections', true],
     ['/collections/c1', 'collectionOverview', true],

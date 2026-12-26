@@ -39,7 +39,8 @@ read through; links from collection-scoped results keep it.
 **Links are contracts.** `?page=<page id>` opens a page and its text; `?chunk=<id>&start=&end=`
 (public view) an exact passage in UTF-16 offsets of the chunk; `?chunk=&order=` and
 `?annotation=` (collection view) a chunk or an annotation; `?view=split|text|scan` the view;
-`?from=search|chat|annotations` the back link. Another target in the same document and access
+`?from=search|chat|annotations|entity` the back link (`entity` with `?entity=<id>`, `&entity_tab=` and
+`&entity_page=`: the identity and the list the document was opened from, #948). Another target in the same document and access
 context is followed without reading the document again. The access context is part of the
 document's identity: changing `?collection=` in the public view reads the document again and
 drops the loaded text, even for the same document id, so text read through one collection is

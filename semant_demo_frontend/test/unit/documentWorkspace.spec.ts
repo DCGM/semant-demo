@@ -51,12 +51,24 @@ describe('document links', () => {
     expect(documentLink('d1')).toEqual({ name: 'document', params: { documentId: 'd1' }, query: {} })
   })
 
+  it('lead back to the identity, at the tab and page the document was opened from (#948)', () => {
+    const link = documentLink('d1', { chunkId: 'c1', start: 0, end: 4, from: 'entity', entity: { id: 'e1', tab: 'documents', page: 3 } })
+    expect(link).toMatchObject({ query: { from: 'entity', entity: 'e1', entity_tab: 'documents', entity_page: '3' } })
+    expect(returnLink((link as { query: Record<string, string> }).query)).toEqual({
+      to: { name: 'entity', params: { entityId: 'e1' }, query: { tab: 'documents', page: '3' } },
+      label: 'Identity',
+      ariaLabel: 'Back to the identity'
+    })
+    expect(returnLink({ from: 'entity', entity: 'e1' })?.to).toEqual({ name: 'entity', params: { entityId: 'e1' }, query: {} })
+    expect(returnLink({ from: 'entity' })).toBeNull()
+  })
+
   it('lead back to Search or Chat, and nowhere for another or no origin', () => {
     forgetKeptLocations()
-    expect(returnLink('search')).toMatchObject({ to: { name: 'search', query: {} }, ariaLabel: 'Back to search results' })
-    expect(returnLink('chat')).toMatchObject({ to: { name: 'rag' }, ariaLabel: 'Back to the conversation' })
-    expect(returnLink('collections')).toBeNull()
-    expect(returnLink(undefined)).toBeNull()
+    expect(returnLink({ from: 'search' })).toMatchObject({ to: { name: 'search', query: {} }, ariaLabel: 'Back to search results' })
+    expect(returnLink({ from: 'chat' })).toMatchObject({ to: { name: 'rag' }, ariaLabel: 'Back to the conversation' })
+    expect(returnLink({ from: 'collections' })).toBeNull()
+    expect(returnLink({})).toBeNull()
   })
 })
 
@@ -80,6 +92,18 @@ describe('pages kept alive', () => {
     expect(await scroll(route('/search'), route('/documents/d1'), null)).toEqual({ left: 0, top: 640 })
     expect(await scroll(route('/about'), route('/documents/d1'), null)).toEqual({ left: 0, top: 0 })
     expect(await scroll(route('/search'), route('/documents/d1'), { left: 0, top: 12 })).toEqual({ left: 0, top: 12 })
+  })
+
+  it('stay where they are when only the query of a page of lists changes (#948)', async () => {
+    const Page = { render: () => null }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ name: 'entity', path: '/entities/:id', component: Page, meta: { keepScroll: true } }]
+    })
+    const scroll = keepScrollOfKeptPages(router, () => 0)
+    const route = (path: string) => router.resolve(path)
+    expect(await scroll(route('/entities/e1?page=2'), route('/entities/e1'), null)).toBe(false)
+    expect(await scroll(route('/entities/e2'), route('/entities/e1'), null)).toEqual({ left: 0, top: 0 })
   })
 
   it('arrive at a linked section under the header, unless it is missing or history has a position (#875)', async () => {
@@ -113,8 +137,8 @@ describe('pages kept alive', () => {
     await router.push({ name: 'document', params: { documentId: 'd1' }, query: { from: 'search' } })
 
     expect(keptLocation('search')).toEqual({ name: 'search', query: { q: 'Lhota', chunk_languages: ['ces', 'deu'] } })
-    expect(returnLink('search')?.to).toEqual(keptLocation('search'))
-    await router.push(returnLink('search')!.to)
+    expect(returnLink({ from: 'search' })?.to).toEqual(keptLocation('search'))
+    await router.push(returnLink({ from: 'search' })!.to)
     expect(router.currentRoute.value.fullPath).toBe('/search?q=Lhota&chunk_languages=ces&chunk_languages=deu')
     expect(keptLocation('rag')).toEqual({ name: 'rag', query: {} }) // never shown
   })
