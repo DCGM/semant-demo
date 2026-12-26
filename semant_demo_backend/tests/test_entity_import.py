@@ -244,6 +244,11 @@ def test_the_first_pass_votes_as_one_read_of_the_whole_snapshot_and_keeps_no_pag
     assert read == list(documents) and progress == ["snapshot: identities of 2 of 3 documents"]
     assert set(vars(snapshot)) == {"folder", "manifest", "identities", "covered"}  # no pages are kept
 
+    twice = manifest.model_copy(update={"documents": [*manifest.documents, manifest.documents[1]]})
+    read.clear()
+    assert importer.read_snapshot(tmp_path, twice, progress.append).identities == snapshot.identities
+    assert read == list(documents)  # a document listed twice is read, and votes, once
+
     read.clear()
     assert len(snapshot.pages(UUID(int=2)).pages) == 1 and read == [UUID(int=2)]
     assert snapshot.pages(UUID(int=3)) == importer.DocumentPages(True, [], [])

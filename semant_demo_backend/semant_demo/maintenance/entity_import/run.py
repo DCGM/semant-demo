@@ -169,8 +169,8 @@ class Snapshot:
 
 def read_snapshot(folder: Path, manifest: ImportManifest, progress: Callable[[str], None] = _progress) -> Snapshot:
     """The first pass: the values of every identity over the PAGE files of every covered document,
-    read one document at a time (an unreadable file gives no values)."""
-    documents = manifest.document_ids()
+    read one document at a time (an unreadable file gives no values; a document listed twice votes once)."""
+    documents = list(dict.fromkeys(manifest.document_ids()))
 
     def mentions():
         for number, document_id in enumerate(documents, 1):
