@@ -97,6 +97,8 @@ export * from './DocumentSource';
 export * from './DocumentStats';
 export * from './DocumentViewChunk';
 export * from './EntityDetail';
+export * from './EntityDocument';
+export * from './EntityDocumentPage';
 export * from './EntityItem';
 export * from './EntityList';
 export * from './EntityRef';

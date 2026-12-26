@@ -74,6 +74,7 @@ import type {
   DocumentSearchResponse,
   DocumentStats,
   EntityDetail,
+  EntityDocumentPage,
   EntityList,
   ExplainSelectionRequest,
   Explanation,
@@ -260,6 +261,8 @@ import {
     DocumentStatsToJSON,
     EntityDetailFromJSON,
     EntityDetailToJSON,
+    EntityDocumentPageFromJSON,
+    EntityDocumentPageToJSON,
     EntityListFromJSON,
     EntityListToJSON,
     ExplainSelectionRequestFromJSON,
@@ -572,6 +575,12 @@ export interface DocumentMentionsApiDocumentsDocumentIdMentionsGetRequest {
 
 export interface DownloadCollectionExportApiExportsCollectionsTokenGetRequest {
     token: string;
+}
+
+export interface EntityDocumentsApiEntitiesEntityIdDocumentsGetRequest {
+    entityId: string;
+    limit?: number;
+    offset?: number;
 }
 
 export interface EntityMentionsApiEntitiesEntityIdMentionsGetRequest {
@@ -1920,6 +1929,34 @@ export interface DefaultApiInterface {
      * Download Collection Export
      */
     downloadCollectionExportApiExportsCollectionsTokenGet(requestParameters: DownloadCollectionExportApiExportsCollectionsTokenGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
+
+    /**
+     * Creates request options for entityDocumentsApiEntitiesEntityIdDocumentsGet without sending the request
+     * @param {string} entityId 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    entityDocumentsApiEntitiesEntityIdDocumentsGetRequestOpts(requestParameters: EntityDocumentsApiEntitiesEntityIdDocumentsGetRequest): Promise<runtime.RequestOpts>;
+
+    /**
+     * The public documents mentioning the identity, each once, with the number of its mentions and the place of the first, by year (documents without one first) and title; empty when there are none. 404 for an unknown identity, 422 when this corpus database has no identity lists.
+     * @summary Entity Documents
+     * @param {string} entityId 
+     * @param {number} [limit] 
+     * @param {number} [offset] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof DefaultApiInterface
+     */
+    entityDocumentsApiEntitiesEntityIdDocumentsGetRaw(requestParameters: EntityDocumentsApiEntitiesEntityIdDocumentsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityDocumentPage>>;
+
+    /**
+     * The public documents mentioning the identity, each once, with the number of its mentions and the place of the first, by year (documents without one first) and title; empty when there are none. 404 for an unknown identity, 422 when this corpus database has no identity lists.
+     * Entity Documents
+     */
+    entityDocumentsApiEntitiesEntityIdDocumentsGet(requestParameters: EntityDocumentsApiEntitiesEntityIdDocumentsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityDocumentPage>;
 
     /**
      * Creates request options for entityMentionsApiEntitiesEntityIdMentionsGet without sending the request
@@ -6144,6 +6181,61 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
      */
     async downloadCollectionExportApiExportsCollectionsTokenGet(requestParameters: DownloadCollectionExportApiExportsCollectionsTokenGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.downloadCollectionExportApiExportsCollectionsTokenGetRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * Creates request options for entityDocumentsApiEntitiesEntityIdDocumentsGet without sending the request
+     */
+    async entityDocumentsApiEntitiesEntityIdDocumentsGetRequestOpts(requestParameters: EntityDocumentsApiEntitiesEntityIdDocumentsGetRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['entityId'] == null) {
+            throw new runtime.RequiredError(
+                'entityId',
+                'Required parameter "entityId" was null or undefined when calling entityDocumentsApiEntitiesEntityIdDocumentsGet().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['limit'] != null) {
+            queryParameters['limit'] = requestParameters['limit'];
+        }
+
+        if (requestParameters['offset'] != null) {
+            queryParameters['offset'] = requestParameters['offset'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/entities/{entity_id}/documents`;
+        urlPath = urlPath.replace(`{${"entity_id"}}`, encodeURIComponent(String(requestParameters['entityId'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * The public documents mentioning the identity, each once, with the number of its mentions and the place of the first, by year (documents without one first) and title; empty when there are none. 404 for an unknown identity, 422 when this corpus database has no identity lists.
+     * Entity Documents
+     */
+    async entityDocumentsApiEntitiesEntityIdDocumentsGetRaw(requestParameters: EntityDocumentsApiEntitiesEntityIdDocumentsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityDocumentPage>> {
+        const requestOptions = await this.entityDocumentsApiEntitiesEntityIdDocumentsGetRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => EntityDocumentPageFromJSON(jsonValue));
+    }
+
+    /**
+     * The public documents mentioning the identity, each once, with the number of its mentions and the place of the first, by year (documents without one first) and title; empty when there are none. 404 for an unknown identity, 422 when this corpus database has no identity lists.
+     * Entity Documents
+     */
+    async entityDocumentsApiEntitiesEntityIdDocumentsGet(requestParameters: EntityDocumentsApiEntitiesEntityIdDocumentsGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityDocumentPage> {
+        const response = await this.entityDocumentsApiEntitiesEntityIdDocumentsGetRaw(requestParameters, initOverrides);
+        return await response.value();
     }
 
     /**

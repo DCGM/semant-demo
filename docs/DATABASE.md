@@ -470,11 +470,16 @@ follow document access: every such read selects `documentPublic == true` inside 
 sorting, paging and counts), and the rows shown are also checked against `Documents.public` until
 #994. So an identity's mention list may be shorter than its `mention_count`, or empty.
 
+An identity's documents (`GET /api/entities/{id}/documents`, #948) are the public ones whose
+[`entityIds`](#identity-lists-entityids-995) have it, selected, sorted (year, title, id) and paged on
+`Documents`; `Mention` is read only for the page's documents: the number of mentions and the first
+one. The list is therefore as current as the identity lists, and a store without them answers 422.
+
 Reads are bounded: the list of identities is browsed by name (in Weaviate's text order, not Czech
 collation) up to 10,000 results; a text search ranks by BM25 and pages through the 1,000 best
 (`SEARCH_WINDOW`), always ranking all of them and ordering equal scores by id, because Weaviate's
 own BM25 paging repeats and skips equally relevant results, which namesakes are. A document's or an
-identity's mentions are paged up to 10,000.
+identity's mentions and an identity's documents are paged up to 10,000.
 
 #### Import records: `EntityImport` (#945)
 

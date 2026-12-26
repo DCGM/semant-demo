@@ -203,6 +203,14 @@ class Groups:
 
 
 @dataclass(frozen=True)
+class DocumentMentions:
+    """An entity's visible mentions in one document."""
+    count: int
+    first: MentionRecord
+    """The first by position in the document."""
+
+
+@dataclass(frozen=True)
 class MentionStats:
     """An entity's mentions in all documents, public or not."""
     mentions: int
@@ -374,6 +382,31 @@ class EntityRepository:
         """The entity's visible mentions per document id."""
         groups = await self._mentions_per("documentId", visible() & linked_to(entity_id))
         return Groups([(UUID(str(v)), n) for v, n in groups.counts], groups.complete)
+
+    async def mentions_in(self, entity_id: UUID, document_ids: Sequence[UUID]) -> dict[UUID, DocumentMentions]:
+        """The entity's visible mentions in each of ``document_ids`` (a page of them); a document
+        without any that can be located is left out. Two queries: the counts with the first
+        position per document, then the mentions at those positions."""
+        ids = list(dict.fromkeys(document_ids))
+        if not ids:
+            return {}
+        filters = visible() & linked_to(entity_id)
+        response = await self._mentions().aggregate.over_all(
+            filters=filters & Filter.by_property("documentId").contains_any(ids), total_count=True,
+            group_by=GroupByAggregate(prop="documentId", limit=len(ids)),
+            return_metrics=Metrics("documentStartChar").integer(minimum=True))
+        groups = {UUID(str(g.grouped_by.value)): (g.total_count or 0, _int(g.properties["documentStartChar"].minimum))
+                  for g in response.groups}
+        places = [Filter.by_property("documentId").equal(d) & Filter.by_property("documentStartChar").equal(start)
+                  for d, (_, start) in groups.items() if start is not None]
+        if not places:
+            return {}
+        found = await self._mentions().query.fetch_objects(
+            filters=filters & Filter.any_of(places), limit=GROUP_LIMIT, sort=Sort.by_property("start").by_id())
+        first: dict[UUID, MentionRecord] = {}
+        for mention in _mentions(found.objects):
+            first.setdefault(mention.document_id, mention)
+        return {d: DocumentMentions(count=groups[d][0], first=mention) for d, mention in first.items()}
 
     async def entity_mentions(self, entity_id: UUID, *, ascending: bool, offset: int, limit: int
                               ) -> tuple[int, list[MentionRecord]]:

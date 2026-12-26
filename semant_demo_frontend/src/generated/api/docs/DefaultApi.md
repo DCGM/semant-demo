@@ -40,6 +40,7 @@ All URIs are relative to *http://localhost*
 | [**discussSpanApiAiDiscussSpanPost**](DefaultApi.md#discussspanapiaidiscussspanpost) | **POST** /api/ai/discuss_span | Discuss Span |
 | [**documentMentionsApiDocumentsDocumentIdMentionsGet**](DefaultApi.md#documentmentionsapidocumentsdocumentidmentionsget) | **GET** /api/documents/{document_id}/mentions | Document Mentions |
 | [**downloadCollectionExportApiExportsCollectionsTokenGet**](DefaultApi.md#downloadcollectionexportapiexportscollectionstokenget) | **GET** /api/exports/collections/{token} | Download Collection Export |
+| [**entityDocumentsApiEntitiesEntityIdDocumentsGet**](DefaultApi.md#entitydocumentsapientitiesentityiddocumentsget) | **GET** /api/entities/{entity_id}/documents | Entity Documents |
 | [**entityMentionsApiEntitiesEntityIdMentionsGet**](DefaultApi.md#entitymentionsapientitiesentityidmentionsget) | **GET** /api/entities/{entity_id}/mentions | Entity Mentions |
 | [**explainSelectionApiRagExplainPost**](DefaultApi.md#explainselectionapiragexplainpost) | **POST** /api/rag/explain | Explain Selection |
 | [**exportCollectionAnnotationsApiUserCollectionsCollectionIdAnnotationsExportPost**](DefaultApi.md#exportcollectionannotationsapiusercollectionscollectionidannotationsexportpost) | **POST** /api/user_collections/{collection_id}/annotations/export | Export Collection Annotations |
@@ -2822,6 +2823,80 @@ No authorization required
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | The export as a ZIP of JSON files. |  -  |
+| **422** | Validation Error |  -  |
+
+[[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
+
+
+## entityDocumentsApiEntitiesEntityIdDocumentsGet
+
+> EntityDocumentPage entityDocumentsApiEntitiesEntityIdDocumentsGet(entityId, limit, offset)
+
+Entity Documents
+
+The public documents mentioning the identity, each once, with the number of its mentions and the place of the first, by year (documents without one first) and title; empty when there are none. 404 for an unknown identity, 422 when this corpus database has no identity lists.
+
+### Example
+
+```ts
+import {
+  Configuration,
+  DefaultApi,
+} from '';
+import type { EntityDocumentsApiEntitiesEntityIdDocumentsGetRequest } from '';
+
+async function example() {
+  console.log("🚀 Testing  SDK...");
+  const api = new DefaultApi();
+
+  const body = {
+    // string
+    entityId: entityId_example,
+    // number (optional)
+    limit: 56,
+    // number (optional)
+    offset: 56,
+  } satisfies EntityDocumentsApiEntitiesEntityIdDocumentsGetRequest;
+
+  try {
+    const data = await api.entityDocumentsApiEntitiesEntityIdDocumentsGet(body);
+    console.log(data);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Run the test
+example().catch(console.error);
+```
+
+### Parameters
+
+
+| Name | Type | Description  | Notes |
+|------------- | ------------- | ------------- | -------------|
+| **entityId** | `string` |  | [Defaults to `undefined`] |
+| **limit** | `number` |  | [Optional] [Defaults to `50`] |
+| **offset** | `number` |  | [Optional] [Defaults to `0`] |
+
+### Return type
+
+[**EntityDocumentPage**](EntityDocumentPage.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: `application/json`
+
+
+### HTTP response details
+| Status code | Description | Response headers |
+|-------------|-------------|------------------|
+| **200** | Successful Response |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)

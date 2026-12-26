@@ -1,4 +1,5 @@
 """Corpus documents and their chunks."""
+import asyncio
 import logging
 from collections.abc import Sequence
 from typing import Any
@@ -13,10 +14,11 @@ from semant_demo.adapters.weaviate import criteria
 from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.core.errors import InvalidRequestError
 from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
+from semant_demo.adapters.weaviate.entity_lists import PROPERTY as ENTITY_IDS
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.adapters.weaviate.paging import fetch_all_excluding
 from semant_demo.features.annotations.schemas import AnnotationChunk
-from semant_demo.features.documents.criteria import Condition
+from semant_demo.features.documents.criteria import CategoryIn, Condition
 from semant_demo.features.documents.schemas import (
     DocumentChunk, Document, DocumentBrowse, DocumentDetail, DocumentViewChunk, LayoutStart)
 
@@ -418,6 +420,24 @@ class DocumentRepository:
             next_offset=(offset + limit) if has_more else None,
             total_count=total,
         )
+
+    async def browse_of_entity(self, entity_id: UUID, *, offset: int, limit: int) -> tuple[int, list[Document]]:
+        """The number of public documents whose identity list (``entityIds``, #995) has the
+        identity, and a page of them by ``yearIssued`` (those without a year first), title and id;
+        only the title, library and year are read. Raises ``criteria.UnavailableFilter`` when the
+        store does not declare the lists."""
+        name = self.collectionNames.document_collection_name
+        types, tokenizations = await criteria.declared(self.client, name)
+        listed = criteria.where([CategoryIn(ENTITY_IDS, (str(entity_id),))], types, tokenizations)
+        filters = public_documents() & listed
+        documents = self.client.collections.get(name)
+        total, response = await asyncio.gather(
+            documents.aggregate.over_all(filters=filters, total_count=True),
+            documents.query.fetch_objects(
+                filters=filters, offset=offset, limit=limit,
+                sort=Sort.by_property(YEAR).by_property("title").by_property("_id"),
+                return_properties=[p for p in ("title", "library", YEAR) if p in types]))
+        return total.total_count or 0, [Document(id=o.uuid, **o.properties) for o in response.objects]
 
     async def count(self, collection_id: UUID | None = None, conditions: Sequence[Condition] = ()) -> int:
         """The number of documents of ``browse`` (without its substring filters): of the collection,
