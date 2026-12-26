@@ -1,11 +1,13 @@
 """HTTP routes of identities and their located mentions (#944); the rules live in ``service.py``."""
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from semant_demo.adapters.weaviate.criteria import UnavailableFilter
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.entities import EntityFilter, EntityRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.features.entities import service
-from semant_demo.features.entities.schemas import EntityDetail, EntityList, MentionOrder, MentionPage
+from semant_demo.features.entities.schemas import (
+    EntityDetail, EntityDocumentPage, EntityList, MentionOrder, MentionPage)
 from semant_demo.routes.dependencies import get_documents, get_entities, get_user_collections
 
 exp_router = APIRouter()
@@ -53,6 +55,22 @@ async def entity_mentions(entity_id: str, order: MentionOrder = Query(default="y
     document's year; empty when there are none. 404 for an unknown identity.
     """
     return await service.entity_mentions(entities, documents, entity_id, order, offset, limit)
+
+
+@exp_router.get("/api/entities/{entity_id}/documents", response_model=EntityDocumentPage)
+async def entity_documents(entity_id: str, limit: int = Query(default=50, ge=1, le=200),
+                           offset: int = Query(default=0, ge=0),
+                           entities: EntityRepository = Depends(get_entities),
+                           documents: DocumentRepository = Depends(get_documents)) -> EntityDocumentPage:
+    """
+    The public documents mentioning the identity, each once, with the number of its mentions and
+    the place of the first, by year (documents without one first) and title; empty when there are
+    none. 404 for an unknown identity, 422 when this corpus database has no identity lists.
+    """
+    try:
+        return await service.entity_documents(entities, documents, entity_id, offset, limit)
+    except UnavailableFilter as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 
 @exp_router.get("/api/documents/{document_id}/mentions", response_model=MentionPage)

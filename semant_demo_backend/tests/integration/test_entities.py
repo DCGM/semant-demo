@@ -217,6 +217,7 @@ async def test_an_identity_without_public_mentions_is_readable_with_an_empty_men
 async def test_an_unknown_identity_is_not_found(entity_store, api_client, entity):
     assert (await api_client.get(f"/api/entities/{entity}")).status_code == 404
     assert (await api_client.get(f"/api/entities/{entity}/mentions")).status_code == 404
+    assert (await api_client.get(f"/api/entities/{entity}/documents")).status_code == 404
 
 
 async def test_entity_mentions_are_sorted_and_paged_by_year(entity_store, api_client):
@@ -234,6 +235,64 @@ async def test_entity_mentions_are_sorted_and_paged_by_year(entity_store, api_cl
                                  params={"order": "year_desc", "limit": 1, "offset": 0})).json()
     assert [(m["year_issued"], m["text"]) for m in page["items"]] == [(1870, "J. Novák")]
     assert (page["total"], page["limit"]) == (3, 1)
+
+
+async def listing(client, names, *documents: UUID, entity: UUID = NOVAK) -> None:
+    """Put ``entity`` in the identity lists of ``documents`` (#995), as the import does."""
+    for document in documents:
+        await client.collections.get(names.document_collection_name).data.update(
+            uuid=document, properties={"entityIds": [str(entity)]})
+
+
+async def test_an_identitys_public_documents_are_listed_once_with_their_first_mention(
+        entity_store, api_client, collection_names, ids):
+    chronicle = ids.doc["chronicle"]
+    await listing(entity_store, collection_names, chronicle, LEDGER, SECRET)
+    body = (await api_client.get(f"/api/entities/{NOVAK}/documents")).json()
+    assert [(d["document_id"], d["title"], d["library"], d["year_issued"], d["mention_count"]) for d in body["items"]] == [
+        (str(chronicle), "Kronika obce Lhota", None, 1851, 2), (str(LEDGER), "Účetní kniha", "mzk", 1870, 1)]
+    assert body["total"] == 2  # not the restricted one
+    mentions = (await api_client.get(f"/api/entities/{NOVAK}/mentions")).json()["items"]
+    for document in body["items"]:
+        first = next(m for m in mentions if m["document_id"] == document["document_id"])
+        assert {k: document[k] for k in ("chunk_id", "start", "end")} == {k: first[k] for k in ("chunk_id", "start", "end")}
+
+    page = (await api_client.get(f"/api/entities/{NOVAK}/documents", params={"limit": 1, "offset": 1})).json()
+    assert ([d["document_id"] for d in page["items"]], page["total"]) == ([str(LEDGER)], 2)
+
+
+async def test_documents_of_an_identity_are_ordered_by_year_then_title(entity_store, api_client, collection_names, ids):
+    documents = entity_store.collections.get(collection_names.document_collection_name)
+    mentions = entity_store.collections.get(collection_names.mention_collection_name)
+    added = {title: uuid4() for title in ("Alfa", "Beta", "Gama")}
+    for title, year in (("Gama", 1870), ("Beta", None), ("Alfa", 1870)):
+        await documents.data.insert({"title": title, "public": True, "entityIds": [str(NOVAK)],
+                                     **({"yearIssued": year} if year else {})}, uuid=added[title])
+        await mentions.data.insert({"entityId": NOVAK, "documentId": added[title], "chunkId": uuid4(), "start": 0,
+                                    "end": 3, "documentStartChar": 0, "documentPublic": True, "text": "Jan"})
+    items = (await api_client.get(f"/api/entities/{NOVAK}/documents")).json()["items"]
+    assert [d["title"] for d in items] == ["Beta", "Alfa", "Gama"]
+
+
+async def test_a_listed_document_without_a_visible_mention_is_counted_but_not_shown(
+        entity_store, api_client, collection_names, ids):
+    await listing(entity_store, collection_names, ids.doc["chronicle"], ids.doc["gazette"])
+    body = (await api_client.get(f"/api/entities/{NOVAK}/documents")).json()
+    assert ([d["document_id"] for d in body["items"]], body["total"]) == ([str(ids.doc["chronicle"])], 2)
+
+
+async def test_an_identity_only_in_restricted_documents_has_no_documents(entity_store, api_client, collection_names):
+    await listing(entity_store, collection_names, SECRET, entity=SKRYTY)
+    response = await api_client.get(f"/api/entities/{SKRYTY}/documents")
+    assert (response.status_code, response.json()["items"], response.json()["total"]) == (200, [], 0)
+
+
+async def test_without_identity_lists_the_documents_are_unavailable_not_empty(
+        legacy_documents, api_client, collection_names):
+    await legacy_documents.collections.get(collection_names.entity_collection_name).data.insert(
+        {"type": "person", "name": "Jan Novák"}, uuid=NOVAK)
+    response = await api_client.get(f"/api/entities/{NOVAK}/documents")
+    assert (response.status_code, "entityIds" in response.json()["detail"]) == (422, True)
 
 
 async def test_document_mentions_include_unresolved_ones_of_public_documents_by_position(
@@ -287,8 +346,9 @@ async def test_offsets_contexts_and_positions_select_the_mention_in_the_canonica
     assert karel["right_context"] == " z Prahy."
 
 
-async def test_paging_mentions_past_the_query_window_is_refused(entity_store, api_client):
-    response = await api_client.get(f"/api/entities/{NOVAK}/mentions", params={"offset": 9_950, "limit": 100})
+@pytest.mark.parametrize("listed", ["mentions", "documents"])
+async def test_paging_past_the_query_window_is_refused(entity_store, api_client, listed):
+    response = await api_client.get(f"/api/entities/{NOVAK}/{listed}", params={"offset": 9_950, "limit": 100})
     assert response.status_code == 400
 
 

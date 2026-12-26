@@ -27,8 +27,8 @@ from semant_demo.features.documents.criteria import TITLE_WORD
 from semant_demo.features.documents.schemas import Document
 from semant_demo.features.documents.service import readable_document
 from semant_demo.features.entities.schemas import (
-    EntityDetail, EntityItem, EntityList, EntityRef, EntitySource, MentionDocument, MentionItem, MentionOrder,
-    MentionPage, NameVariant)
+    EntityDetail, EntityDocument, EntityDocumentPage, EntityItem, EntityList, EntityRef, EntitySource, MentionDocument,
+    MentionItem, MentionOrder, MentionPage, NameVariant)
 from semant_demo.features.user_collections.access import parse_id
 
 VARIANT_LIMIT = 20
@@ -124,6 +124,23 @@ async def entity_mentions(entities: EntityRepository, documents: DocumentReposit
     public = await _public(documents, [m.document_id for m in mentions])
     items = [_item(m, {record.id: record}, public[m.document_id]) for m in mentions if m.document_id in public]
     return MentionPage(items=items, total=total, offset=offset, limit=limit)
+
+
+async def entity_documents(entities: EntityRepository, documents: DocumentRepository, entity_id: str | UUID,
+                           offset: int, limit: int) -> EntityDocumentPage:
+    """A page of the public documents mentioning the identity, each once, by year and title. Which
+    documents: their identity lists (#995), so the store selects, sorts, counts and pages them;
+    ``Mention`` is read only for those of the page. Raises ``UnavailableFilter`` (adapter) in a
+    store without the lists."""
+    check_window(offset, limit)
+    record = await _entity(entities, entity_id)
+    total, page = await documents.browse_of_entity(record.id, offset=offset, limit=limit)
+    mentions = await entities.mentions_in(record.id, [document.id for document in page])
+    items = [EntityDocument(document_id=d.id, title=d.title, library=d.library, year_issued=d.yearIssued,
+                            mention_count=found.count, chunk_id=found.first.chunk_id, start=found.first.start,
+                            end=found.first.end)
+             for d in page if (found := mentions.get(d.id)) is not None]
+    return EntityDocumentPage(items=items, total=total, offset=offset, limit=limit)
 
 
 async def document_mentions(entities: EntityRepository, documents: DocumentRepository,

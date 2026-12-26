@@ -101,6 +101,8 @@ docs/DocumentSource.md
 docs/DocumentStats.md
 docs/DocumentViewChunk.md
 docs/EntityDetail.md
+docs/EntityDocument.md
+docs/EntityDocumentPage.md
 docs/EntityItem.md
 docs/EntityList.md
 docs/EntityRef.md
@@ -336,6 +338,8 @@ models/DocumentSource.ts
 models/DocumentStats.ts
 models/DocumentViewChunk.ts
 models/EntityDetail.ts
+models/EntityDocument.ts
+models/EntityDocumentPage.ts
 models/EntityItem.ts
 models/EntityList.ts
 models/EntityRef.ts

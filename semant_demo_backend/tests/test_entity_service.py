@@ -10,13 +10,13 @@ from uuid import UUID, uuid4
 import pytest
 
 from semant_demo.adapters.weaviate.entities import (
-    SEARCH_WINDOW, EntityFilter, EntityRecord, Groups, MentionRecord, MentionStats)
+    SEARCH_WINDOW, DocumentMentions, EntityFilter, EntityRecord, Groups, MentionRecord, MentionStats)
 from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.core.errors import InvalidRequestError, NotFoundError
 from semant_demo.features.documents.schemas import Document
 from semant_demo.features.entities import service
 
-PUBLIC, RESTRICTED = uuid4(), uuid4()
+PUBLIC, RESTRICTED, UNMENTIONED = uuid4(), uuid4(), uuid4()
 A, B = UUID(int=1), UUID(int=2)
 
 
@@ -38,6 +38,9 @@ class FakeDocuments:
 
     async def read_many(self, document_ids):
         return {d: Document(id=d, public=d == PUBLIC) for d in document_ids if d in (PUBLIC, RESTRICTED)}
+
+    async def browse_of_entity(self, entity_id, *, offset, limit):
+        return 2, [Document(id=PUBLIC, title="Kronika", public=True), Document(id=UNMENTIONED, public=True)]
 
 
 class FakeEntities:
@@ -78,6 +81,10 @@ class FakeEntities:
 
     async def entity_mentions(self, entity_id, *, ascending, offset, limit):
         return len(self._flagged), self._flagged
+
+    async def mentions_in(self, entity_id, document_ids):
+        found = {d: [m for m in self._flagged if m.document_id == d] for d in document_ids}
+        return {d: DocumentMentions(len(ms), ms[0]) for d, ms in found.items() if ms}
 
     async def document_mentions(self, document_id, *, offset, limit):
         self.reads.append("document_mentions")
@@ -130,6 +137,15 @@ async def test_only_documents_that_are_public_now_are_shown_as_sources_and_menti
     assert [s.document_id for s in detail.top_sources] == [PUBLIC]
     page = await service.entity_mentions(entities, FakeDocuments(), A, "year_asc", 0, 10)
     assert [(m.document_id, m.document.id, m.entity.id) for m in page.items] == [(PUBLIC, PUBLIC, A)]
+
+
+async def test_listed_documents_carry_their_mentions_and_one_without_any_is_left_out():
+    first = mention(PUBLIC)
+    entities = FakeEntities(records=[entity(A)], flagged=[first, mention(PUBLIC)])
+    page = await service.entity_documents(entities, FakeDocuments(), A, 0, 10)
+    assert [(d.document_id, d.title, d.mention_count, d.chunk_id) for d in page.items] == [
+        (PUBLIC, "Kronika", 2, first.chunk_id)]
+    assert page.total == 2
 
 
 @pytest.mark.parametrize("beyond, complete", [(0, True), (1, False)])

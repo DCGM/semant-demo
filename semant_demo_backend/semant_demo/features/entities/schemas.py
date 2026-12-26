@@ -53,6 +53,24 @@ class EntitySource(BaseModel):
     mention_count: int
 
 
+class EntityDocument(EntitySource):
+    """A public document mentioning the entity, with the place of its first mention there."""
+    chunk_id: UUID
+    """The first mention's anchor chunk; ``start`` / ``end`` as in ``MentionItem``."""
+    start: int
+    end: int
+
+
+class EntityDocumentPage(BaseModel):
+    items: list[EntityDocument]
+    total: int
+    """Public documents whose identity list has the entity. A document of which no public mention
+    is found (a list or flag not updated yet, #994) is counted, but no page shows it (a page may be
+    short)."""
+    offset: int
+    limit: int
+
+
 class EntityDetail(EntityItem):
     """An identity with statistics of its mentions. ``mention_count`` to ``name_variants`` cover
     all documents, also restricted ones, so they may exceed what the mention list shows."""
