@@ -2,7 +2,7 @@
 import json
 from bisect import bisect_right
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
@@ -24,7 +24,7 @@ from semant_demo.features.annotations.derivation import (
 from semant_demo.features.entities.membership import ChunkText, StaleMentions
 from semant_demo.features.entities.membership import derive as derive_lists
 from semant_demo.maintenance import entity_ids
-from semant_demo.maintenance.chunk_year import _now, _progress, _retrying, _write_json
+from semant_demo.maintenance.chunk_year import _append, _now, _progress, _retrying, _write_json, manifest_path
 from semant_demo.maintenance.entity_import.locate import (
     AMBIGUOUS_ANCHOR, NO_EXACT_ANCHOR, Document, Located, Skipped, line_map, locate_all,
 )
@@ -39,6 +39,8 @@ NO_PAGES, NO_CHUNK_POSITIONS, FAILED = "no_pages", "no_chunk_positions", "failed
 NOT_IMPORTED, NOT_STALE = "not_imported", "not_stale"
 NO_EXACT_ANCHORS, BLOCKED = "no_exact_anchors", "blocked"
 DONE = (PLANNED, IMPORTED, CLEARED)
+STATUSES = (PLANNED, IMPORTED, CLEARED, MISSING_DOCUMENT, MISSING_INPUT, INCOMPLETE_INPUT, NO_PAGES,
+            NO_CHUNK_POSITIONS, FAILED, NOT_IMPORTED, NOT_STALE, NO_EXACT_ANCHORS, BLOCKED)
 
 # Import record states and audit findings.
 COMPLETE, STALE, INCOMPLETE, OUTDATED_COPIES = "complete", "stale", "incomplete", "outdated_copies"
@@ -48,6 +50,8 @@ a document whose import did not finish keeps it."""
 
 
 QUERY_TIMEOUT = 600
+DOCUMENT_PAGE = 100
+"""Documents whose import records are read in one query (an audit, a clearing)."""
 
 
 class Refused(LookupError):
@@ -118,34 +122,63 @@ async def open_stores(client: WeaviateAsyncClient, names: CollectionNames, *, wr
 # --- the snapshot ---
 
 
+@dataclass(frozen=True)
+class DocumentPages:
+    """One document's PAGE files in the snapshot."""
+    covered: bool
+    """The manifest names the document."""
+    pages: list[SourcePage] | None
+    """The readable PAGE files; None when the document's folder is missing."""
+    unreadable: list[str]
+    """The PAGE files that could not be read, each with why."""
+
+
+def read_pages(folder: Path, document_id: UUID) -> DocumentPages:
+    """The PAGE files of one document (``<folder>/<documentId>/page_xml/<pageId>.xml``)."""
+    directory = folder / str(document_id) / "page_xml"
+    if not directory.is_dir():
+        return DocumentPages(True, None, [])
+    pages, unreadable = [], []
+    for path in sorted(directory.glob("*.xml")):
+        try:
+            pages.append(parse_page(path.read_bytes(), path.stem))
+        except Exception as e:  # e.g. not XML, an unknown encoding: this document only
+            unreadable.append(f"{path.name}: {type(e).__name__}: {e}")
+    return DocumentPages(True, pages, unreadable)
+
+
+SNAPSHOT_PROGRESS = 1000
+"""Documents between two progress lines of the first pass over the snapshot."""
+
+
 @dataclass
 class Snapshot:
+    """A snapshot read in two passes (#1043), so that memory does not grow with its text: the first
+    (``read_snapshot``) keeps only the identity values, voted over every covered document; ``pages``
+    parses one document's PAGE files again when it is planned."""
+    folder: Path
     manifest: ImportManifest
-    pages: dict[UUID, list[SourcePage] | None]
-    """Per covered document its PAGE files; None when its folder is missing."""
-    unreadable: dict[UUID, list[str]] = field(default_factory=dict)
-    """Per document the PAGE files that could not be read."""
-    identities: Identities | None = None
+    identities: Identities
+    covered: frozenset[UUID]
+
+    def pages(self, document_id: UUID) -> DocumentPages:
+        if document_id not in self.covered:
+            return DocumentPages(False, None, [])
+        return read_pages(self.folder, document_id)
 
 
-def read_snapshot(folder: Path, manifest: ImportManifest) -> Snapshot:
-    """The PAGE files of every covered document (``<folder>/<documentId>/page_xml/<pageId>.xml``) and
-    the values of every identity, over all of them."""
-    snapshot = Snapshot(manifest, {})
-    for document_id in manifest.document_ids():
-        directory = folder / str(document_id) / "page_xml"
-        if not directory.is_dir():
-            snapshot.pages[document_id] = None
-            continue
-        pages = []
-        for path in sorted(directory.glob("*.xml")):
-            try:
-                pages.append(parse_page(path.read_bytes(), path.stem))
-            except Exception as e:  # e.g. not XML, an unknown encoding: this document only
-                snapshot.unreadable.setdefault(document_id, []).append(f"{path.name}: {type(e).__name__}: {e}")
-        snapshot.pages[document_id] = pages
-    snapshot.identities = identities(m for pages in snapshot.pages.values() for page in pages or () for m in page.mentions)
-    return snapshot
+def read_snapshot(folder: Path, manifest: ImportManifest, progress: Callable[[str], None] = _progress) -> Snapshot:
+    """The first pass: the values of every identity over the PAGE files of every covered document,
+    read one document at a time (an unreadable file gives no values; a document listed twice votes once)."""
+    documents = list(dict.fromkeys(manifest.document_ids()))
+
+    def mentions():
+        for number, document_id in enumerate(documents, 1):
+            for page in read_pages(folder, document_id).pages or ():
+                yield from page.mentions
+            if number % SNAPSHOT_PROGRESS == 0:
+                progress(f"snapshot: identities of {number} of {len(documents)} documents")
+    return Snapshot(folder, manifest, identities(mentions()), frozenset(documents))
 
 
 # --- one document ---
@@ -273,12 +306,13 @@ async def plan_document(client: WeaviateAsyncClient, stores: Stores, assets: Pag
                         document_id: UUID) -> Plan:
     """Read what importing the document needs and compare the result with the store."""
     manifest = snapshot.manifest
-    source_pages = snapshot.pages.get(document_id)
-    if document_id not in snapshot.pages or source_pages is None:
-        return Plan(document_id, MISSING_INPUT, "the snapshot does not cover the document" if document_id
-                    not in snapshot.pages else "the snapshot has no page_xml folder for the document")
-    if document_id in snapshot.unreadable:
-        return Plan(document_id, INCOMPLETE_INPUT, "unreadable PAGE files: " + "; ".join(snapshot.unreadable[document_id]))
+    read = snapshot.pages(document_id)
+    source_pages = read.pages
+    if source_pages is None:
+        return Plan(document_id, MISSING_INPUT, "the snapshot has no page_xml folder for the document" if read.covered
+                    else "the snapshot does not cover the document")
+    if read.unreadable:
+        return Plan(document_id, INCOMPLETE_INPUT, "unreadable PAGE files: " + "; ".join(read.unreadable))
     document = await _retrying(lambda: store.read_document(client, stores.documents, document_id))
     if document is None:
         return Plan(document_id, MISSING_DOCUMENT, "no such document")
@@ -329,7 +363,7 @@ async def plan_document(client: WeaviateAsyncClient, stores: Stores, assets: Pag
         plan.mentions[mention_id] = _mention(item, chunks, starts, document, document_id, manifest.source,
                                              manifest.runId)
         plan.sources[mention_id] = item.mention
-    values = snapshot.identities.values if snapshot.identities else {}
+    values = snapshot.identities.values
     for peoplegator_id in sorted({i.mention.peoplegator_id for i in located if i.mention.peoplegator_id}):
         plan.entities[entity_uuid(manifest.source, peoplegator_id)] = _entity(
             peoplegator_id, values.get(peoplegator_id, {}), manifest.source, manifest.runId)
@@ -424,21 +458,41 @@ async def _audit_document(client: WeaviateAsyncClient, stores: Stores, source: s
     return None
 
 
-async def audit(client: WeaviateAsyncClient, stores: Stores, source: str, records: dict[UUID, dict[str, Any]],
-                document_ids: Sequence[UUID]) -> list[dict[str, Any]]:
-    """What is wrong with these documents' imports from ``source``: ``stale`` (recorded, but the text
-    or its chunks changed since, or the document is gone), ``cleared`` (stale and already cleared),
-    ``incomplete`` (the last import did not finish: mentions without a record, of another run, or
-    identity lists not as derived) or ``outdated_copies`` (the document's visibility or year
-    changed after the import: the mentions' copies differ; import it again)."""
-    found = []
-    for document_id in document_ids:
+async def _records(client: WeaviateAsyncClient, stores: Stores, source: str,
+                   document_ids: Sequence[UUID]) -> dict[UUID, dict[str, Any]]:
+    """The import records of ``source`` for these documents, by document id: read by their
+    deterministic ids, never all of the source's."""
+    if stores.imports in stores.missing:
+        return {}
+    ids = {record_uuid(source, document_id): document_id for document_id in document_ids}
+    found = await _retrying(lambda: store.read_records(client, stores.imports, list(ids)))
+    return {ids[record_id]: record for record_id, record in found.items()}
+
+
+async def audit(client: WeaviateAsyncClient, stores: Stores, source: str,
+                document_ids: Sequence[UUID]) -> AsyncIterator[dict[str, Any]]:
+    """What is wrong with these documents' imports from ``source``, one finding per document that
+    has one: ``stale`` (recorded, but the text or its chunks changed since, or the document is gone),
+    ``cleared`` (stale and already cleared), ``incomplete`` (the last import did not finish: mentions
+    without a record, of another run, or identity lists not as derived) or ``outdated_copies`` (the
+    document's visibility or year changed after the import: the mentions' copies differ; import it
+    again). The records are read a page of documents at a time."""
+    ids = list(dict.fromkeys(document_ids))
+    for start in range(0, len(ids), DOCUMENT_PAGE):
+        part = ids[start:start + DOCUMENT_PAGE]
         try:
-            if line := await _audit_document(client, stores, source, records.get(document_id), document_id):
-                found.append(line)
-        except Exception as e:  # one document's failure does not stop the audit
-            found.append({"document": str(document_id), "status": FAILED, "reason": f"{type(e).__name__}: {e}"})
-    return found
+            records = await _records(client, stores, source, part)
+        except Exception as e:  # this page's documents fail; the audit goes on
+            for document_id in part:
+                yield {"document": str(document_id), "status": FAILED, "reason": f"{type(e).__name__}: {e}"}
+            continue
+        for document_id in part:
+            try:
+                line = await _audit_document(client, stores, source, records.get(document_id), document_id)
+            except Exception as e:  # one document's failure does not stop the audit
+                line = {"document": str(document_id), "status": FAILED, "reason": f"{type(e).__name__}: {e}"}
+            if line:
+                yield line
 
 
 async def clear_stale(client: WeaviateAsyncClient, stores: Stores, source: str, record: dict[str, Any] | None,
@@ -479,15 +533,26 @@ async def clear_stale(client: WeaviateAsyncClient, stores: Stores, source: str, 
 # --- a run ---
 
 
-def _counts(lines: list[dict[str, Any]]) -> dict[str, int]:
-    counts = Counter(line["status"] for line in lines)
-    for line in lines:
-        for key, value in (line.get("mentions") or {}).items():
-            counts[f"mentions_{key}"] += value
-        for key, value in (line.get("identities") or {}).items():
-            counts[f"identities_{key}"] += value
-        counts["skipped"] += sum((line.get("skipped") or {}).values())
-    return dict(sorted(counts.items()))
+async def _scan(read) -> set[UUID]:
+    """The documents of every page of a cursor pass (``read(after)`` gives a page and the next
+    cursor), each page retried on its own."""
+    found: set[UUID] = set()
+    after = None
+    while True:
+        page, after = await _retrying(lambda: read(after))
+        found |= page
+        if after is None:
+            return found
+
+
+def _count(counts: Counter, line: dict[str, Any]) -> None:
+    """Add one document's line to the counts of a run."""
+    counts[line["status"]] += 1
+    for key, value in (line.get("mentions") or {}).items():
+        counts[f"mentions_{key}"] += value
+    for key, value in (line.get("identities") or {}).items():
+        counts[f"identities_{key}"] += value
+    counts["skipped"] += sum((line.get("skipped") or {}).values())
 
 
 async def run(client: WeaviateAsyncClient, names: CollectionNames, assets: PageAssetStore, *, report: Path,
@@ -496,39 +561,58 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, assets: PageA
               clear: bool = False, progress: Callable[[str], None] = _progress) -> dict[str, Any]:
     """One check, import or clearing (the package docstring); returns the report. Raises ``Refused``
     before writing anything."""
-    if report.exists():
-        raise Refused(f"The report {report} already exists; give a new file name")
+    lines_file = manifest_path(report)
+    for existing in (report, lines_file):
+        if existing.exists():
+            raise Refused(f"The report {existing} already exists; give a new file name")
     if write and not document_ids:
         raise Refused("A write needs --document-ids")
     if manifest is not None and manifest.source != source:
         raise Refused(f"--source {source} is not the manifest's source {manifest.source}")
     stores = await open_stores(client, names, write=write)
-    records = {} if stores.imports in stores.missing else await _retrying(
-        lambda: store.read_imports(client, stores.imports, source))
-    if manifest is not None:
-        others = sorted({r.get("identityInstance") for r in records.values()} - {manifest.identityInstance})
-        if others:
-            raise Refused(f"The source {source} holds identities minted by {others[0]}, the snapshot's by "
+    if manifest is not None and stores.imports not in stores.missing:
+        other = await _retrying(lambda: store.other_instance(client, stores.imports, source,
+                                                             manifest.identityInstance))
+        if other is not None:
+            raise Refused(f"The source {source} holds identities minted by {other}, the snapshot's by "
                           f"{manifest.identityInstance}: the same person would get two identities. Import it under "
                           "its own source namespace or into a fresh store. Nothing was written")
     mode = ("clear-stale" if clear else "write") if write else "check"
+    counts: Counter = Counter(skipped=0)
+    audit_counts: Counter = Counter()
     state: dict[str, Any] = {
         "endpoint": endpoint, "mode": mode, "source": source, "snapshot": str(snapshot_folder) if snapshot_folder else None,
         "manifest": manifest.model_dump(by_alias=True, mode="json", exclude={"documents"}) if manifest else None,
         "missing_collections": list(stores.missing), "identity_lists": stores.lists is not None,
-        "started": _now(), "finished": None, "counts": {}, "documents": [], "audit": []}
-    _write_json(report, state)
+        "started": _now(), "finished": None, "counts": {}, "audit_counts": {}, "lines": str(lines_file)}
+
+    def save() -> None:
+        state["counts"], state["audit_counts"] = dict(sorted(counts.items())), dict(sorted(audit_counts.items()))
+        _write_json(report, state)
+
+    def document_done(line: dict[str, Any]) -> None:
+        _count(counts, line)
+        _append(lines_file, [{"kind": "document", **line}])
+        save()
+    save()
 
     if clear:
-        for document_id in dict.fromkeys(document_ids or ()):
-            state["documents"].append(await clear_stale(client, stores, source, records.get(document_id), document_id))
-            state["counts"] = _counts(state["documents"])
-            _write_json(report, state)
+        selected = list(dict.fromkeys(document_ids or ()))
+        for start in range(0, len(selected), DOCUMENT_PAGE):
+            part = selected[start:start + DOCUMENT_PAGE]
+            try:
+                records = await _records(client, stores, source, part)
+            except Exception as e:  # this page's documents fail; the others go on
+                for document_id in part:
+                    document_done({"document": str(document_id), "status": FAILED,
+                                   "reason": f"{type(e).__name__}: {e}"})
+                continue
+            for document_id in part:
+                document_done(await clear_stale(client, stores, source, records.get(document_id), document_id))
     elif manifest is not None and snapshot_folder is not None:
-        progress("Reading the snapshot")
-        snapshot = read_snapshot(snapshot_folder, manifest)
-        conflicts = snapshot.identities.conflicts if snapshot.identities else Counter()
-        state["identity_value_conflicts"] = dict(conflicts)
+        progress("Reading the identities of the snapshot")
+        snapshot = read_snapshot(snapshot_folder, manifest, progress)
+        state["identity_value_conflicts"] = dict(snapshot.identities.conflicts)
         selected = list(dict.fromkeys(document_ids or manifest.document_ids()))
         for number, document_id in enumerate(selected, 1):
             try:
@@ -537,24 +621,27 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, assets: PageA
                 plan = Plan(document_id, FAILED, f"{type(e).__name__}: {e}")
             if write and plan.status == PLANNED:
                 plan = await apply(client, stores, manifest, plan)
-            state["documents"].append(plan.summary() | ({"fingerprint": plan.fingerprint} if plan.fingerprint else {}))
-            state["counts"] = _counts(state["documents"])
-            _write_json(report, state)
+            document_done(plan.summary() | ({"fingerprint": plan.fingerprint} if plan.fingerprint else {}))
             progress(f"document {number} of {len(selected)}: {document_id} {plan.status}")
     if not write:
         audited = list(document_ids or ())
         if not audited:  # the snapshot's documents, every recorded one and every one with this source's mentions
-            mentioned = [] if stores.mentions in stores.missing else await _retrying(
-                lambda: store.source_documents(client, stores.mentions, source))
-            audited = [*(manifest.document_ids() if manifest else ()), *sorted({*records, *mentioned})]
-        state["audit"] = await audit(client, stores, source, records, list(dict.fromkeys(audited)))
+            recorded = set() if stores.imports in stores.missing else await _scan(
+                lambda after: store.recorded_documents(client, stores.imports, source, after, store.SCAN_PAGE))
+            mentioned = set() if stores.mentions in stores.missing else await _scan(
+                lambda after: store.source_documents(client, stores.mentions, source, after, store.SCAN_PAGE))
+            audited = [*(manifest.document_ids() if manifest else ()), *sorted(recorded | mentioned)]
+        async for line in audit(client, stores, source, audited):
+            audit_counts[line["status"]] += 1
+            _append(lines_file, [{"kind": "audit", **line}])
+            save()
     state["finished"] = _now()
-    _write_json(report, state)
+    save()
     return state
 
 
 def exit_code(result: dict[str, Any]) -> int:
     """0 when every document was imported or cleared (a write) or can be imported and nothing is
     stale or incomplete (a check; documents already cleared are reported only); 1 otherwise."""
-    return 1 if any(line["status"] != CLEARED for line in result["audit"]) \
-        or any(line["status"] not in DONE for line in result["documents"]) else 0
+    return 1 if any(n for status, n in result["audit_counts"].items() if status != CLEARED) \
+        or any(result["counts"].get(status) for status in STATUSES if status not in DONE) else 0

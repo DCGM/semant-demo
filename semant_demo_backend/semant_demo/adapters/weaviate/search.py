@@ -18,6 +18,7 @@ from weaviate.classes.query import Filter, QueryReference
 from semant_demo.adapters.weaviate import criteria
 from semant_demo.adapters.weaviate.analytics import READ_BATCH
 from semant_demo.adapters.weaviate.chunk_visibility import PROPERTY as DOCUMENT_PUBLIC_FLAG
+from semant_demo.adapters.weaviate.document_properties import DocumentProperties
 from semant_demo.adapters.weaviate.documents import chunk_properties, public_documents
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.features.search.filters import TASK_CLASSES
@@ -37,29 +38,14 @@ DOCUMENT_FIELDS = {
 # on the chunk's own copy, not through the reference (#153).
 CHUNK_COPIES = {"yearIssued"}
 
-# Document properties returned with each hit: the fields of the document model that the store's
-# document collection has (``ChunkSearchRepository._document_properties``). Weaviate 1.40 refuses
-# a query naming a property the schema lacks (1.34 ignored it), and stores differ (#312).
-DOCUMENT_PROPERTIES = [name for name in Document.model_fields if name != "id"]
 
 class ChunkSearchRepository:
     def __init__(self, client: WeaviateAsyncClient, collectionNames: CollectionNames):
         self.client = client
         self.collectionNames = collectionNames
-        self._returned_document_properties: list[str] | None = None
+        self._document_properties = DocumentProperties(client, collectionNames.document_collection_name)
+        """The document properties returned with each hit (``document_properties``)."""
         self._schema: tuple[dict[str, str], dict[str, str], dict[str, str], dict[str, str]] | None = None
-
-    async def _document_properties(self) -> list[str]:
-        """``DOCUMENT_PROPERTIES`` that the document collection has; read once, then cached.
-
-        A property added to the schema later is returned after the application restarts.
-        """
-        if self._returned_document_properties is None:
-            config = await self.client.collections.get(self.collectionNames.document_collection_name).config.get(
-                simple=True)
-            stored = {p.name for p in config.properties}
-            self._returned_document_properties = [name for name in DOCUMENT_PROPERTIES if name in stored]
-        return self._returned_document_properties
 
     async def _declared(self) -> tuple[dict[str, str], dict[str, str], dict[str, str], dict[str, str]]:
         """(document data types, document tokenizations, chunk data types, chunk tokenizations) by

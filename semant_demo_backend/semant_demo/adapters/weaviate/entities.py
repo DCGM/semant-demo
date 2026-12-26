@@ -45,6 +45,18 @@ SEARCHED = ("name^3", "aliases^2", "description")
 """The text properties of ``Entity`` a lookup searches, with their BM25 weights."""
 
 
+ENTITY_IDS = "entityIds"
+"""The identity lists of ``Documents`` and ``Chunks`` (#995, ``entity_lists``)."""
+
+
+def entity_ids_property() -> Property:
+    """The declaration of ``Documents.entityIds`` and ``Chunks.entityIds``: entity ids matched as
+    whole values. Here, not in ``entity_lists``, so that the test stores can declare it without
+    importing the configuration."""
+    return Property(name=ENTITY_IDS, data_type=DataType.TEXT_ARRAY, tokenization=Tokenization.FIELD,
+                    index_filterable=True, index_searchable=False)
+
+
 def _keyword(name: str) -> Property:
     """A text matched as a whole value: filterable, not searchable."""
     return Property(name=name, data_type=DataType.TEXT, tokenization=Tokenization.FIELD,

@@ -12,20 +12,19 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from weaviate import WeaviateAsyncClient
-from weaviate.classes.config import DataType, Property, Tokenization
-from weaviate.classes.query import Filter, QueryReference
+from weaviate.classes.query import Filter
 
+from semant_demo.adapters.weaviate.entities import ENTITY_IDS as PROPERTY, entity_ids_property
 from semant_demo.adapters.weaviate.paging import fetch_all_excluding
+from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.features.entities.membership import ChunkText, LocatedMention
 
-PROPERTY = "entityIds"
 DOCUMENT_LINK = "document"
-PAGE_SIZE = 500
-
-
-def entity_ids_property() -> Property:
-    return Property(name=PROPERTY, data_type=DataType.TEXT_ARRAY, tokenization=Tokenization.FIELD,
-                    index_filterable=True, index_searchable=False)
+DOCUMENT_CHUNK_PAGE = MAX_QUERY_RESULTS
+"""Mentions or chunks per query of one document's reads (``paging.fetch_all_excluding``): every
+query excludes the ids already read, so the work grows with the square of the number of pages."""
+ID_BATCH = 500
+"""Ids per query (``contains_any``)."""
 
 
 async def add_property(client: WeaviateAsyncClient, collection: str) -> None:
@@ -53,7 +52,7 @@ async def read_mentions(client: WeaviateAsyncClient, collection: str, document_i
     """All mentions of the document, linked or not, whatever their source and visibility."""
     objects = await fetch_all_excluding(
         client.collections.get(collection), filters=Filter.by_property("documentId").equal(document_id),
-        page_size=PAGE_SIZE,
+        page_size=DOCUMENT_CHUNK_PAGE,
         return_properties=["entityId", "chunkId", "documentStartChar", "documentEndChar", "text"])
     return [LocatedMention(id=o.uuid, entity_id=_uuid(p.get("entityId")), chunk_id=_uuid(p.get("chunkId")),
                            start_char=p.get("documentStartChar"), end_char=p.get("documentEndChar"),
@@ -65,7 +64,7 @@ async def read_chunks(client: WeaviateAsyncClient, collection: str, document_id:
     """All chunks of the document, in no particular order."""
     objects = await fetch_all_excluding(
         client.collections.get(collection), filters=Filter.by_ref(DOCUMENT_LINK).by_id().equal(document_id),
-        page_size=PAGE_SIZE, return_properties=["startChar", "text", PROPERTY])
+        page_size=DOCUMENT_CHUNK_PAGE, return_properties=["startChar", "text", PROPERTY])
     return [StoredChunk(ChunkText(o.uuid, o.properties.get("startChar"), o.properties.get("text") or ""), _listed(o))
             for o in objects]
 
@@ -73,8 +72,8 @@ async def read_chunks(client: WeaviateAsyncClient, collection: str, document_id:
 async def read_listed(client: WeaviateAsyncClient, collection: str, ids: Sequence[UUID]) -> dict[UUID, tuple[str, ...]]:
     """The stored lists of the objects with these ids that exist."""
     found: dict[UUID, tuple[str, ...]] = {}
-    for start in range(0, len(ids), PAGE_SIZE):
-        part = list(ids[start:start + PAGE_SIZE])
+    for start in range(0, len(ids), ID_BATCH):
+        part = list(ids[start:start + ID_BATCH])
         response = await client.collections.get(collection).query.fetch_objects(
             filters=Filter.by_id().contains_any(part), limit=len(part), return_properties=[PROPERTY])
         found.update((o.uuid, _listed(o)) for o in response.objects)
@@ -107,21 +106,6 @@ async def listing_documents(client: WeaviateAsyncClient, documents: str, after: 
     response = await client.collections.get(documents).query.fetch_objects(
         limit=limit, after=after, return_properties=[PROPERTY])
     return [o.uuid for o in response.objects if _listed(o)], _cursor(response.objects, limit)
-
-
-async def listing_chunks(client: WeaviateAsyncClient, chunks: str, after: UUID | None,
-                         limit: int) -> tuple[list[tuple[UUID, UUID | None]], UUID | None]:
-    """(chunk id, document id) of those of up to ``limit`` chunks following ``after`` whose list is
-    not empty, and the cursor. The document id is None for a chunk without an existing document."""
-    response = await client.collections.get(chunks).query.fetch_objects(
-        limit=limit, after=after, return_properties=[PROPERTY],
-        return_references=QueryReference(link_on=DOCUMENT_LINK, return_properties=[]))
-    found = []
-    for obj in response.objects:
-        if _listed(obj):
-            reference = (obj.references or {}).get(DOCUMENT_LINK)
-            found.append((obj.uuid, reference.objects[0].uuid if reference and reference.objects else None))
-    return found, _cursor(response.objects, limit)
 
 
 def _cursor(objects: list, limit: int) -> UUID | None:

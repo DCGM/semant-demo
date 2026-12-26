@@ -63,7 +63,7 @@ async def _main(argv: list[str]) -> int:
                            write=bool(args.write), snapshot_folder=args.snapshot, manifest=manifest,
                            document_ids=read_document_ids(args.document_ids) if args.document_ids else None,
                            clear=args.clear_stale)
-        print(json.dumps({k: result[k] for k in ("mode", "source", "counts", "audit")}, indent=2))
+        print(json.dumps({k: result[k] for k in ("mode", "source", "counts", "audit_counts", "lines")}, indent=2))
         return exit_code(result)
     except Refused as e:
         print(e, file=sys.stderr)

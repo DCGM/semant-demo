@@ -17,10 +17,17 @@ Write::
         [--document-ids FILE]
 
 ``FILE`` has one document UUID per line. Without it, every document that has a mention or a nonempty
-list (its own or on one of its chunks) is taken; finding them passes once over the ids and lists of
-all documents and chunks. Per document it reads the mentions and the chunks' text, positions and
-lists (never vectors), and ``--write`` then replaces only the lists that differ, also clearing one
-that should be empty, and reads them back. Nothing but ``entityIds`` is changed.
+list of its own is taken; finding them passes once over the document ids of all mentions and once
+over the lists of all documents (not over the chunks). Per document it reads the mentions and the
+chunks' text, positions and lists (never vectors), and ``--write`` then replaces only the lists that
+differ, also clearing one that should be empty, and reads them back. Nothing but ``entityIds`` is
+changed.
+
+The writes keep a document's own list nonempty whenever one of its chunks has a list, so that a full
+run finds every chunk list through its document: a nonempty document list is written (and read back)
+before the chunk lists, an empty one only after the chunk lists have read back; when the first step
+fails, the second is not done. A list on a chunk written by something else while its document's
+list is empty is found only with ``--document-ids``; a list on a chunk without a document, not at all.
 
 Each document ends as one of:
 
@@ -32,15 +39,16 @@ Each document ends as one of:
 * ``missing_document``: no such document;
 * ``failed``: a read or write failed, or a list did not read back. Run the same again.
 
-``REPORT`` (a new JSON file, replaced after each page of documents) holds the endpoint, the counts
-and every document that did not end ``consistent``. A run repeated after an interruption or a failure
-writes only what is still missing. Lists of chunks without an existing document are counted
-(``chunks_without_document``) and left alone.
+``REPORT`` (a new JSON file, replaced after each page of documents) holds the endpoint, the
+collections and the counts; every document that did not end ``consistent`` gets a line in
+``REPORT.manifest.jsonl``, appended as its page finishes: the JSON does not grow with the number of
+documents, the manifest only with those reported. A run repeated after an interruption or a failure
+writes only what is still missing.
 
 Exit code 0 when every list is as derived (a check: nothing differs), 1 otherwise, 2 when refused:
 a missing collection or property (``entity_schema`` declares it; this command never changes the
-schema), another ``--confirm-endpoint`` or an existing ``REPORT``. Run while nothing else writes
-mentions or chunks.
+schema), another ``--confirm-endpoint`` or an existing ``REPORT`` or manifest. Run while nothing
+else writes mentions or chunks.
 """
 import argparse
 import asyncio
@@ -60,7 +68,7 @@ from semant_demo.adapters.weaviate.document_cleanup import resolve_collection
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.features.entities.membership import StaleMentions, derive
 from semant_demo.maintenance.chunk_document_public import read_document_ids
-from semant_demo.maintenance.chunk_year import _gather, _now, _progress, _retrying, _write_json
+from semant_demo.maintenance.chunk_year import _append, _gather, _now, _progress, _retrying, _write_json, manifest_path
 from semant_demo.maintenance.entity_schema import property_differences
 
 CONCURRENCY = 8
@@ -155,9 +163,13 @@ async def _rebuild_document(client: WeaviateAsyncClient, stores: Stores, documen
         return Outcome(document_id, CONSISTENT)
     status, reason = DIFFERS, None
     if write:
-        reasons = [await _write(client, stores.chunks, of_chunks, writes) if of_chunks else None,
-                   await _write(client, stores.documents, of_document, writes) if of_document else None]
-        reason = "; ".join(filter(None, reasons)) or None
+        # The document's list stays nonempty while a chunk has a list (the module docstring): a
+        # nonempty one goes first, an empty one last, and a failed step stops the rest.
+        steps = [(stores.documents, of_document if expected.document else {}), (stores.chunks, of_chunks),
+                 (stores.documents, {} if expected.document else of_document)]
+        for collection, lists in steps:
+            if lists and (reason := await _write(client, collection, lists, writes)):
+                break
         status = FAILED if reason else WRITTEN
     return Outcome(document_id, status, bool(of_document), len(of_chunks), reason)
 
@@ -179,24 +191,24 @@ async def rebuild(client: WeaviateAsyncClient, stores: Stores, document_ids: Seq
     return await _gather(list(dict.fromkeys(document_ids)), concurrency, one)
 
 
-async def _scan(read) -> list:
-    """Everything a cursor pass returns; ``read(after)`` gives a page and the next cursor."""
-    found, after = [], None
+async def _scan(read, found: set[UUID]) -> None:
+    """Add the ids of every page of a cursor pass to ``found``; ``read(after)`` gives a page and
+    the next cursor."""
+    after = None
     while True:
         page, after = await _retrying(lambda: read(after))
-        found += page
+        found.update(page)
         if after is None:
-            return found
+            return
 
 
-async def find_documents(client: WeaviateAsyncClient, stores: Stores) -> tuple[list[UUID], list[UUID]]:
-    """Every document with a mention or a nonempty list, sorted; and the chunks with a nonempty
-    list but no existing document."""
-    mentioned = await _scan(lambda after: store.mentioned_documents(client, stores.mentions, after, SCAN_PAGE))
-    listing = await _scan(lambda after: store.listing_documents(client, stores.documents, after, SCAN_PAGE))
-    chunks = await _scan(lambda after: store.listing_chunks(client, stores.chunks, after, SCAN_PAGE))
-    documents = {*mentioned, *listing, *(document for _, document in chunks if document is not None)}
-    return sorted(documents), [chunk for chunk, document in chunks if document is None]
+async def find_documents(client: WeaviateAsyncClient, stores: Stores) -> list[UUID]:
+    """Every document with a mention or a nonempty list of its own, sorted. Chunk lists need no
+    pass of their own: a document's list is nonempty whenever one of its chunks has a list."""
+    found: set[UUID] = set()
+    await _scan(lambda after: store.mentioned_documents(client, stores.mentions, after, SCAN_PAGE), found)
+    await _scan(lambda after: store.listing_documents(client, stores.documents, after, SCAN_PAGE), found)
+    return sorted(found)
 
 
 async def run(client: WeaviateAsyncClient, names: CollectionNames, *, report: Path, endpoint: str, write: bool,
@@ -204,20 +216,20 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, report: Pa
               progress=_progress) -> dict[str, Any]:
     """One check or rebuild (see the module docstring) of these documents, or of all; returns the
     report. Raises ``LookupError`` before writing anything when refused."""
-    if report.exists():
-        raise LookupError(f"The report {report} already exists; give a new file name")
+    manifest = manifest_path(report)
+    for existing in (report, manifest):
+        if existing.exists():
+            raise LookupError(f"The report {existing} already exists; give a new file name")
     stores = await open_stores(client, names)
-    counts = dict.fromkeys(STATUSES, 0) | {"document_lists": 0, "chunk_lists": 0, "chunks_without_document": 0}
+    counts = dict.fromkeys(STATUSES, 0) | {"document_lists": 0, "chunk_lists": 0}
     state: dict[str, Any] = {
         "endpoint": endpoint, **vars(stores), "mode": "write" if write else "check",
         "scope": "all" if document_ids is None else "listed", "started": _now(), "finished": None,
-        "total": None, "counts": counts, "reported": []}
+        "total": None, "counts": counts, "manifest": str(manifest)}
     _write_json(report, state)
     if document_ids is None:
         progress("Finding the documents with mentions or lists")
-        document_ids, orphans = await find_documents(client, stores)
-        counts["chunks_without_document"] = len(orphans)
-        state["reported"] += [{"chunk": str(i), "status": "chunk_without_document"} for i in orphans]
+        document_ids = await find_documents(client, stores)
     ids = list(dict.fromkeys(document_ids))
     state["total"] = len(ids)
     for start in range(0, len(ids), DOCUMENT_PAGE):
@@ -228,9 +240,9 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, report: Pa
         for o in outcomes:
             counts["document_lists"] += o.document
             counts["chunk_lists"] += o.chunks
-            if o.status != CONSISTENT:
-                state["reported"].append({"document": str(o.document_id), "status": o.status, "reason": o.reason,
-                                          "document_list": o.document, "chunk_lists": o.chunks})
+        _append(manifest, [{"document": str(o.document_id), "status": o.status, "reason": o.reason,
+                            "document_list": o.document, "chunk_lists": o.chunks}
+                           for o in outcomes if o.status != CONSISTENT])
         _write_json(report, state)
         progress(f"documents {min(start + DOCUMENT_PAGE, len(ids))} of {len(ids)} "
                  + " ".join(f"{s} {counts[s]}" for s in STATUSES if counts[s]))
@@ -242,8 +254,7 @@ async def run(client: WeaviateAsyncClient, names: CollectionNames, *, report: Pa
 def exit_code(result: dict[str, Any]) -> int:
     """0 only when every list is stored as derived."""
     counts = result["counts"]
-    return 1 if counts["chunks_without_document"] or any(
-        counts[s] for s in STATUSES if s not in (CONSISTENT, WRITTEN)) else 0
+    return 1 if any(counts[s] for s in STATUSES if s not in (CONSISTENT, WRITTEN)) else 0
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -276,7 +287,7 @@ async def _main(argv: list[str]) -> int:
     try:
         result = await run(client, config.collectionNames, report=args.write or args.check, endpoint=endpoint,
                            write=bool(args.write), document_ids=ids, concurrency=args.concurrency)
-        print(json.dumps({k: v for k, v in result.items() if k != "reported"}, indent=2))
+        print(json.dumps(result, indent=2))
         return exit_code(result)
     except LookupError as e:
         print(e, file=sys.stderr)

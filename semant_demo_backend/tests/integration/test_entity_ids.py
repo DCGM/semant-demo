@@ -4,6 +4,7 @@
 the fixture corpus, whose own documents have no mentions.
 """
 import json
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -102,8 +103,14 @@ async def rebuild(client, names, *ids) -> list[entity_ids.Outcome]:
     return await entity_ids.rebuild(client, await entity_ids.open_stores(client, names), ids, write=True)
 
 
+def reported(result: dict) -> list[dict]:
+    """The manifest's lines: the documents that did not end ``consistent``."""
+    manifest = Path(result["manifest"])
+    return [json.loads(line) for line in manifest.read_text().splitlines()] if manifest.exists() else []
+
+
 def statuses(result: dict) -> dict[str, str]:
-    return {line["document"]: line["status"] for line in result["reported"]}
+    return {line["document"]: line["status"] for line in reported(result)}
 
 
 async def test_check_write_and_check_again(store, collection_names, tmp_path):
@@ -120,7 +127,7 @@ async def test_check_write_and_check_again(store, collection_names, tmp_path):
 
     for write in (True, False):  # nothing left to change
         again = await run(store, collection_names, tmp_path, write=write)
-        assert (again["counts"]["consistent"], again["reported"], entity_ids.exit_code(again)) == (2, [], 0)
+        assert (again["counts"]["consistent"], reported(again), entity_ids.exit_code(again)) == (2, [], 0)
 
 
 async def test_only_the_lists_change(store, collection_names):
@@ -189,15 +196,86 @@ async def test_a_replaced_document_is_rebuilt_alone_and_ends_as_by_a_full_rebuil
     assert await stored_lists(store, collection_names) == as_lists(expected)
 
     full = await run(store, collection_names, tmp_path)
-    assert (full["reported"], await stored_lists(store, collection_names)) == ([], as_lists(expected))
+    assert (reported(full), await stored_lists(store, collection_names)) == ([], as_lists(expected))
 
 
-async def test_a_list_left_on_a_chunk_alone_is_found_and_cleared(store, collection_names, ids, tmp_path):
+async def test_a_list_left_on_a_chunk_alone_is_cleared_through_its_listed_document(store, collection_names, ids,
+                                                                                    tmp_path):
+    """Written by something else than a rebuild while its document's list is empty: a full run does
+    not pass over the chunks, so only ``--document-ids`` finds it."""
     await rebuild(store, collection_names, LEDGER, LETTER)
-    stray = UUID(str(ids.chunk["letters_1"]))
+    stray, letters = UUID(str(ids.chunk["letters_1"])), UUID(str(ids.doc["letters"]))
     await lists.write_listed(store, collection_names.chunks_collection_name, stray, [str(KAREL)])
-    result = await run(store, collection_names, tmp_path)
-    assert statuses(result) == {str(ids.doc["letters"]): "written"}
+    full = await run(store, collection_names, tmp_path)
+    assert (reported(full), full["total"], entity_ids.exit_code(full)) == ([], 2, 0)
+    assert (await stored_lists(store, collection_names))[stray] == (str(KAREL),)
+
+    listed = await run(store, collection_names, tmp_path, document_ids=[letters])
+    assert statuses(listed) == {str(letters): "written"}
+    assert await stored_lists(store, collection_names) == as_lists(IMPORTED)
+
+
+async def test_an_interrupted_rebuild_then_a_rollback_of_the_mentions_is_found_by_a_full_run(
+        store, collection_names, mentions, monkeypatch, tmp_path):
+    """The document's list is written before its chunk lists, so the chunk lists of a rebuild that
+    stopped after its first step stay findable after the document's mentions are deleted."""
+    real = lists.write_listed
+
+    async def interrupted(client, collection, object_id, ids):
+        if object_id == TWO:
+            raise ConnectionError("lost")
+        await real(client, collection, object_id, ids)
+
+    async def once(call):
+        return await call()
+    monkeypatch.setattr(entity_ids, "_retrying", once)
+    monkeypatch.setattr(lists, "write_listed", interrupted)
+    assert [o.status for o in await rebuild(store, collection_names, LEDGER)] == ["failed"]
+    assert await stored_lists(store, collection_names) == as_lists({LEDGER: IMPORTED[LEDGER], ONE: IMPORTED[ONE]})
+
+    monkeypatch.setattr(lists, "write_listed", real)
+    await remove_all(mentions)  # the documented rollback
+    full = await run(store, collection_names, tmp_path)
+    assert statuses(full) == {str(LEDGER): "written", str(LETTER): "written"}
+    assert await stored_lists(store, collection_names) == as_lists({LETTER: {NAMESAKE}, THREE: {NAMESAKE}})
+
+
+async def test_a_failed_first_step_leaves_the_second_undone(store, collection_names, mentions, monkeypatch):
+    """A nonempty document list that does not store leaves the chunk lists unwritten; chunk lists
+    that do not clear leave the document's list nonempty."""
+    real, attempted = lists.write_listed, []
+
+    def failing(on: UUID):
+        async def write(client, collection, object_id, ids):
+            attempted.append(object_id)
+            if object_id == on:
+                raise ConnectionError("lost")
+            await real(client, collection, object_id, ids)
+        return write
+
+    async def once(call):
+        return await call()
+    monkeypatch.setattr(entity_ids, "_retrying", once)
+    monkeypatch.setattr(lists, "write_listed", failing(LEDGER))
+    outcome, = await rebuild(store, collection_names, LEDGER)
+    assert (outcome.status, attempted, await stored_lists(store, collection_names)) == ("failed", [LEDGER], {})
+
+    monkeypatch.setattr(lists, "write_listed", real)
+    await rebuild(store, collection_names, LEDGER)
+    await remove_all(mentions)
+    attempted.clear()
+    monkeypatch.setattr(lists, "write_listed", failing(ONE))
+    outcome, = await rebuild(store, collection_names, LEDGER)
+    assert (outcome.status, set(attempted)) == ("failed", {ONE, TWO})
+    assert await stored_lists(store, collection_names) == as_lists({LEDGER: IMPORTED[LEDGER], ONE: IMPORTED[ONE]})
+
+
+async def test_a_document_is_read_over_several_pages(store, collection_names, monkeypatch):
+    monkeypatch.setattr(lists, "DOCUMENT_CHUNK_PAGE", 1)  # LEDGER: two chunks and four mentions, one per query
+    read = await entity_ids.open_stores(store, collection_names)
+    assert len(await lists.read_chunks(store, read.chunks, LEDGER)) == 2
+    assert len(await lists.read_mentions(store, read.mentions, LEDGER)) == 4
+    await rebuild(store, collection_names, LEDGER, LETTER)
     assert await stored_lists(store, collection_names) == as_lists(IMPORTED)
 
 
@@ -208,7 +286,7 @@ async def test_a_document_whose_text_changed_is_reported_and_left_as_it_is(store
     for write in (False, True):
         result = await run(store, collection_names, tmp_path, write=write)
         assert statuses(result) == {str(LEDGER): "needs_import"}
-        assert "is not that of mention" in result["reported"][0]["reason"]
+        assert "is not that of mention" in reported(result)[0]["reason"]
         assert entity_ids.exit_code(result) == 1
     assert await stored_lists(store, collection_names) == as_lists(IMPORTED)
 
@@ -221,15 +299,15 @@ async def test_a_mentioned_document_that_does_not_exist_is_reported(store, colle
     assert entity_ids.exit_code(result) == 1
 
 
-async def test_a_chunk_without_a_document_is_counted_not_changed(store, collection_names, tmp_path):
+async def test_a_chunk_without_a_document_is_neither_reported_nor_changed(store, collection_names, tmp_path):
     orphan = uuid4()
     await store.collections.get(collection_names.chunks_collection_name).data.insert(
         uuid=orphan, properties={"text": "x", "entityIds": [str(KAREL)]},
         vector={"default": fake_embedding("x"), SECOND_VECTOR: second_embedding("x")})
     result = await run(store, collection_names, tmp_path)
-    assert result["counts"]["chunks_without_document"] == 1
-    assert {"chunk": str(orphan), "status": "chunk_without_document"} in result["reported"]
-    assert entity_ids.exit_code(result) == 1
+    assert "chunks_without_document" not in result["counts"]
+    assert str(orphan) not in json.dumps(reported(result))
+    assert entity_ids.exit_code(result) == 0
     assert (await stored_lists(store, collection_names))[orphan] == (str(KAREL),)
 
 
@@ -247,7 +325,7 @@ async def test_a_failed_document_is_named_and_a_rerun_repairs_it(store, collecti
     monkeypatch.setattr(lists, "write_listed", failing)
     failed = await run(store, collection_names, tmp_path)
     assert statuses(failed) == {str(LEDGER): "failed", str(LETTER): "written"}
-    assert "lost" in next(line["reason"] for line in failed["reported"] if line["status"] == "failed")
+    assert "lost" in next(line["reason"] for line in reported(failed) if line["status"] == "failed")
     assert entity_ids.exit_code(failed) == 1
 
     monkeypatch.setattr(lists, "write_listed", real)
@@ -303,10 +381,29 @@ async def test_the_report_names_the_run_and_is_never_overwritten(store, collecti
     assert saved == result
     assert (saved["endpoint"], saved["mode"], saved["scope"], saved["total"]) == ("host:1", "write", "listed", 1)
     assert saved["finished"]
+    assert saved["manifest"] == str(tmp_path / "report.json.manifest.jsonl")
+    assert reported(saved) == [{"document": str(LETTER), "status": "written", "reason": None, "document_list": True,
+                                "chunk_lists": 1}]
     assert await stored_lists(store, collection_names) == as_lists({LETTER: {NAMESAKE}, THREE: {NAMESAKE}})
     with pytest.raises(LookupError, match="already exists"):
         await entity_ids.run(store, collection_names, report=report, endpoint="host:1", write=True, progress=quiet)
     assert json.loads(report.read_text()) == saved
+
+    report.unlink()  # a manifest left behind is refused as well
+    with pytest.raises(LookupError, match="manifest.jsonl already exists"):
+        await entity_ids.run(store, collection_names, report=report, endpoint="host:1", write=True, progress=quiet)
+    assert not report.exists()
+
+
+async def test_the_report_does_not_grow_with_the_documents(store, collection_names, tmp_path):
+    """Consistent documents add nothing to either file; reported ones only a manifest line each."""
+    await rebuild(store, collection_names, LEDGER, LETTER)
+    many = [LEDGER, LETTER, *(uuid4() for _ in range(5))]
+    result = await run(store, collection_names, tmp_path, write=False, document_ids=many)
+    assert (result["counts"]["consistent"], result["counts"]["missing_document"]) == (2, 5)
+    assert sorted(statuses(result).values()) == ["missing_document"] * 5
+    assert set(result) == {"endpoint", "documents", "chunks", "mentions", "mode", "scope", "started", "finished",
+                           "total", "counts", "manifest"}
 
 
 @pytest.fixture
