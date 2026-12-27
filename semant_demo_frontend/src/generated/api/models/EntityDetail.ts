@@ -106,12 +106,6 @@ export interface EntityDetail {
      * @type {number}
      * @memberof EntityDetail
      */
-    documentCount: number;
-    /**
-     * 
-     * @type {number}
-     * @memberof EntityDetail
-     */
     firstYear?: number | null;
     /**
      * 
@@ -119,6 +113,12 @@ export interface EntityDetail {
      * @memberof EntityDetail
      */
     lastYear?: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EntityDetail
+     */
+    documentCount: number;
     /**
      * 
      * @type {Array<NameVariant>}
@@ -173,9 +173,9 @@ export function EntityDetailFromJSONTyped(json: any, ignoreDiscriminator: boolea
         'nkcrId': json['nkcr_id'] == null ? undefined : json['nkcr_id'],
         'peoplegatorId': json['peoplegator_id'] == null ? undefined : json['peoplegator_id'],
         'mentionCount': json['mention_count'],
-        'documentCount': json['document_count'],
         'firstYear': json['first_year'] == null ? undefined : json['first_year'],
         'lastYear': json['last_year'] == null ? undefined : json['last_year'],
+        'documentCount': json['document_count'],
         'nameVariants': ((json['name_variants'] as Array<any>).map(NameVariantFromJSON)),
         'topSources': ((json['top_sources'] as Array<any>).map(EntitySourceFromJSON)),
         'complete': json['complete'],
@@ -204,9 +204,9 @@ export function EntityDetailToJSONTyped(value?: EntityDetail | null, ignoreDiscr
         'nkcr_id': value['nkcrId'],
         'peoplegator_id': value['peoplegatorId'],
         'mention_count': value['mentionCount'],
-        'document_count': value['documentCount'],
         'first_year': value['firstYear'],
         'last_year': value['lastYear'],
+        'document_count': value['documentCount'],
         'name_variants': ((value['nameVariants'] as Array<any>).map(NameVariantToJSON)),
         'top_sources': ((value['topSources'] as Array<any>).map(EntitySourceToJSON)),
         'complete': value['complete'],

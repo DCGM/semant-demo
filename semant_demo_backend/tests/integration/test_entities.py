@@ -98,7 +98,8 @@ async def test_the_list_holds_every_identity_by_name_also_without_public_mention
     novak = next(r for r in body["items"] if r["id"] == str(NOVAK))
     assert novak == {"id": str(NOVAK), "type": "person", "name": "Jan Novák", "aliases": ["J. Novák", "Johann Nowak"],
                      "description": "kronikář ve Lhotě", "birth_year": 1800, "death_year": 1875,
-                     "wikidata_id": "Q1", "nkcr_id": "jk1", "peoplegator_id": "pg-1"}
+                     "wikidata_id": "Q1", "nkcr_id": "jk1", "peoplegator_id": "pg-1",
+                     "mention_count": None, "first_year": None, "last_year": None}  # not asked for
     assert body["items"][-1]["peoplegator_id"] is None  # an identity without external ids is normal
 
     page = (await api_client.get("/api/entities", params={"type": "person", "limit": 2, "offset": 2})).json()
@@ -119,6 +120,54 @@ async def test_the_list_holds_every_identity_by_name_also_without_public_mention
 ])
 async def test_identities_are_found_by_words_of_name_alias_and_description(entity_store, api_client, q, found):
     assert set(await listed(api_client, q=q)) == {str(i) for i in found}
+
+
+@pytest.mark.parametrize("q, found", [
+    ("nov", [NOVAK, NAMESAKE]),  # of a name; not of a description ("novinář")
+    ("Nová", [NOVAK, NAMESAKE]),
+    ("now", [NOVAK]),  # of an alias
+    ("jan no", [NOVAK, NAMESAKE]),
+    ("no jan", []),  # only the last word is being typed
+    ("n", []),  # one letter alone is not searched as a beginning ...
+    ("jan n", [NOVAK, NAMESAKE]),  # ... but after another word
+    ("novak lekar", [NAMESAKE]),  # a whole word of the description is still found
+    ("novak leka", []),
+])
+async def test_identities_are_found_while_their_name_is_typed(entity_store, api_client, q, found):
+    assert set(await listed(api_client, q=q, prefix=True)) == {str(i) for i in found}
+
+
+async def test_whole_words_come_before_words_only_begun_and_pages_join_them(entity_store, api_client, collection_names):
+    whole, *begun = [uuid4() for _ in range(6)]
+    await entity_store.collections.get(collection_names.entity_collection_name).data.insert_many(
+        [DataObject(uuid=whole, properties={"type": "person", "name": "Zikmund Král"}),
+         *(DataObject(uuid=i, properties={"type": "person", "name": f"Adam Králík {n}"}) for n, i in enumerate(begun))])
+    seen: list[str] = []
+    for offset in (0, 2, 4):
+        page = (await api_client.get("/api/entities", params={
+            "q": "král", "prefix": True, "limit": 2, "offset": offset})).json()
+        assert page["total"] == 6
+        seen += [r["id"] for r in page["items"]]
+    assert seen == [str(i) for i in (whole, *begun)]
+
+
+async def test_named_identities_are_read_by_id_and_unknown_ones_left_out(entity_store, api_client):
+    ids = [str(ZDENKA), str(PRAHA), str(uuid4())]
+    assert set(await listed(api_client, ids=ids)) == {str(ZDENKA), str(PRAHA)}
+    assert await listed(api_client, ids=ids, type="person") == [str(ZDENKA)]
+    for refused in (["x"], [str(uuid4()) for _ in range(51)]):
+        assert (await api_client.get("/api/entities", params={"ids": refused})).status_code == 422
+
+
+async def test_figures_cover_the_mentions_in_all_documents(entity_store, api_client):
+    body = (await api_client.get("/api/entities", params={"type": "person", "figures": True})).json()
+    figures = {r["id"]: (r["mention_count"], r["first_year"], r["last_year"]) for r in body["items"]}
+    assert figures == {
+        str(NOVAK): (4, 1851, 1870),  # one of them in a restricted document
+        str(NAMESAKE): (0, None, None), str(KAREL): (2, 1851, 1870), str(SKRYTY): (1, 1860, 1860),
+        str(ZDENKA): (1, 1902, 1902)}
+    detail = (await api_client.get(f"/api/entities/{NOVAK}")).json()
+    assert (detail["mention_count"], detail["first_year"], detail["last_year"]) == figures[str(NOVAK)]
 
 
 async def test_a_name_with_a_mark_that_has_no_composed_form_is_found(entity_store, api_client, collection_names):

@@ -18,7 +18,7 @@ as one without entities: ``available`` is checked per read until both exist.
 import asyncio
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
 
@@ -154,6 +154,11 @@ class EntityFilter:
     words: tuple[str, ...] = ()
     """Each occurs as a whole word in the name, an alias or the description, not necessarily all
     in the same one ("Čapek spisovatel")."""
+    prefix: bool = False
+    """The last of ``words`` may also be the beginning of a word of the name or an alias (typing);
+    not of the description, where "nov" would find every "novinář"."""
+    ids: tuple[UUID, ...] = ()
+    """Only these identities; empty: any."""
     birth_year_min: int | None = None
     birth_year_max: int | None = None
     death_year_min: int | None = None
@@ -208,6 +213,14 @@ class DocumentMentions:
     count: int
     first: MentionRecord
     """The first by position in the document."""
+
+
+@dataclass(frozen=True)
+class MentionFigures:
+    """An entity's mentions in all documents, public or not, without their documents."""
+    mentions: int
+    first_year: int | None
+    last_year: int | None
 
 
 @dataclass(frozen=True)
@@ -269,6 +282,8 @@ def _mention(obj) -> MentionRecord:
 def _where(selected: EntityFilter) -> Filter | None:
     """The Weaviate filter of ``selected``; None selects every identity."""
     conditions: list[Any] = []
+    if selected.ids:
+        conditions.append(Filter.by_id().contains_any(list(selected.ids)))
     if selected.type is not None:
         conditions.append(Filter.by_property("type").equal(selected.type))
     for name, minimum, maximum in (("birthYear", selected.birth_year_min, selected.birth_year_max),
@@ -279,7 +294,11 @@ def _where(selected: EntityFilter) -> Filter | None:
             conditions.append(Filter.by_property(name).less_or_equal(maximum))
     # BM25's own "all words" operator wants them all in one property, so this is a filter.
     properties = [weighted.partition("^")[0] for weighted in SEARCHED]
-    conditions += [Filter.any_of([Filter.by_property(p).equal(word) for p in properties]) for word in selected.words]
+    for i, word in enumerate(selected.words):
+        places = [Filter.by_property(p).equal(word) for p in properties]
+        if selected.prefix and i == len(selected.words) - 1:  # words are letters and digits: no wildcard of their own
+            places += [Filter.by_property(p).like(f"{word}*") for p in ("name", "aliases")]
+        conditions.append(Filter.any_of(places))
     return Filter.all_of(conditions) if conditions else None
 
 
@@ -348,12 +367,21 @@ class EntityRepository:
         """A page of the identities matching ``selected.words``, most relevant first, within the
         first ``SEARCH_WINDOW``. Always ranks that whole window and orders equal scores by id:
         Weaviate's own BM25 paging repeats and skips equally relevant results (1.40.1), which
-        namesakes are."""
+        namesakes are.
+
+        With ``selected.prefix`` the identities that only begin with the last word follow, by name:
+        BM25 scores whole words and would not return them."""
+        exact = replace(selected, prefix=False)
         response = await self._entities().query.bm25(
-            query=" ".join(selected.words), query_properties=list(SEARCHED), filters=_where(selected),
+            query=" ".join(selected.words), query_properties=list(SEARCHED), filters=_where(exact),
             limit=SEARCH_WINDOW, return_properties=[], return_metadata=MetadataQuery(score=True))
         ranked = sorted(response.objects, key=lambda obj: (-(obj.metadata.score or 0.0), str(obj.uuid)))
-        page = [UUID(str(obj.uuid)) for obj in ranked[offset:offset + limit]]
+        found = [UUID(str(obj.uuid)) for obj in ranked]
+        if selected.prefix and len(found) < offset + limit:
+            begun = await self._entities().query.fetch_objects(
+                filters=_where(selected), limit=SEARCH_WINDOW, sort=Sort.by_property("name").by_id(), return_properties=[])
+            found = list(dict.fromkeys([*found, *(UUID(str(obj.uuid)) for obj in begun.objects)]))[:SEARCH_WINDOW]
+        page = found[offset:offset + limit]
         records = await self.read_entities(page)
         return [records[i] for i in page if i in records]
 
@@ -373,6 +401,20 @@ class EntityRepository:
         return MentionStats(mentions=totals.total_count or 0, documents=len(documents.counts),
                             first_year=_int(years.minimum), last_year=_int(years.maximum),
                             complete=documents.complete)
+
+    async def figures(self, entity_ids: Sequence[UUID]) -> dict[UUID, MentionFigures]:
+        """The number of mentions and the first / last ``yearIssued`` of each of ``entity_ids`` (a page
+        of them), in one query; an entity without mentions is left out."""
+        ids = list(dict.fromkeys(entity_ids))
+        if not ids:
+            return {}
+        response = await self._mentions().aggregate.over_all(
+            filters=Filter.by_property("entityId").contains_any(ids), total_count=True,
+            group_by=GroupByAggregate(prop="entityId", limit=len(ids)),
+            return_metrics=Metrics("yearIssued").integer(minimum=True, maximum=True))
+        return {UUID(str(g.grouped_by.value)): MentionFigures(
+            mentions=g.total_count or 0, first_year=_int(g.properties["yearIssued"].minimum),
+            last_year=_int(g.properties["yearIssued"].maximum)) for g in response.groups}
 
     async def name_variants(self, entity_id: UUID) -> Groups:
         """The entity's mentions per spelling (``text``)."""

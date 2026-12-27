@@ -19,7 +19,7 @@ from uuid import UUID
 
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.entities import (
-    SEARCH_WINDOW, EntityFilter, EntityRecord, EntityRepository, MentionRecord)
+    SEARCH_WINDOW, EntityFilter, EntityRecord, EntityRepository, MentionFigures, MentionRecord)
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.config import MAX_QUERY_RESULTS
 from semant_demo.core.errors import InvalidRequestError, NotFoundError
@@ -36,6 +36,8 @@ SOURCE_LIMIT = 10
 SOURCE_CANDIDATES = 100
 """The documents with most mentions among which the first ``SOURCE_LIMIT`` public ones are shown."""
 MAX_SEARCH_WORDS = 10
+MIN_PREFIX_LENGTH = 2
+"""The shortest beginning of a word that is searched alone; a shorter one must match whole."""
 
 
 def check_window(offset: int, limit: int, window: int = MAX_QUERY_RESULTS) -> None:
@@ -59,14 +61,22 @@ def search_words(text: str) -> tuple[str, ...]:
     return words
 
 
+def begins(words: Sequence[str]) -> bool:
+    """Whether the last of ``words`` is searched as the beginning of a word: one letter only after
+    another word ("Karel H"), which keeps the matches few."""
+    return len(words) > 1 or (bool(words) and len(words[0]) >= MIN_PREFIX_LENGTH)
+
+
 def _fields(entity: EntityRecord) -> dict:
     return dict(id=entity.id, type=entity.type, name=entity.name, aliases=list(entity.aliases),
                 description=entity.description, birth_year=entity.birth_year, death_year=entity.death_year,
                 wikidata_id=entity.wikidata_id, nkcr_id=entity.nkcr_id, peoplegator_id=entity.peoplegator_id)
 
 
-async def list_entities(entities: EntityRepository, selected: EntityFilter, offset: int, limit: int) -> EntityList:
-    """A page of the selected identities: by relevance when words are searched, else by name."""
+async def list_entities(entities: EntityRepository, selected: EntityFilter, offset: int, limit: int, *,
+                        figures: bool = False) -> EntityList:
+    """A page of the selected identities: by relevance when words are searched, else by name; with
+    ``figures``, the number and years of their mentions."""
     for minimum, maximum in ((selected.birth_year_min, selected.birth_year_max),
                              (selected.death_year_min, selected.death_year_max)):
         if minimum is not None and maximum is not None and minimum > maximum:
@@ -77,7 +87,14 @@ async def list_entities(entities: EntityRepository, selected: EntityFilter, offs
     read = entities.search if selected.words else entities.browse
     total, records = await asyncio.gather(
         entities.count_entities(selected), read(selected, offset=offset, limit=limit))
-    return EntityList(items=[EntityItem(**_fields(r)) for r in records], total=total, offset=offset, limit=limit)
+    found = await entities.figures([r.id for r in records]) if figures else {}
+
+    def item(record: EntityRecord) -> EntityItem:
+        if not figures:
+            return EntityItem(**_fields(record))
+        f = found.get(record.id, MentionFigures(0, None, None))
+        return EntityItem(**_fields(record), mention_count=f.mentions, first_year=f.first_year, last_year=f.last_year)
+    return EntityList(items=[item(r) for r in records], total=total, offset=offset, limit=limit)
 
 
 async def _entity(entities: EntityRepository, entity_id: str | UUID) -> EntityRecord:

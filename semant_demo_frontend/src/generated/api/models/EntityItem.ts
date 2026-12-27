@@ -79,6 +79,24 @@ export interface EntityItem {
      * @memberof EntityItem
      */
     peoplegatorId?: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EntityItem
+     */
+    mentionCount?: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EntityItem
+     */
+    firstYear?: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EntityItem
+     */
+    lastYear?: number | null;
 }
 
 /**
@@ -109,6 +127,9 @@ export function EntityItemFromJSONTyped(json: any, ignoreDiscriminator: boolean)
         'wikidataId': json['wikidata_id'] == null ? undefined : json['wikidata_id'],
         'nkcrId': json['nkcr_id'] == null ? undefined : json['nkcr_id'],
         'peoplegatorId': json['peoplegator_id'] == null ? undefined : json['peoplegator_id'],
+        'mentionCount': json['mention_count'] == null ? undefined : json['mention_count'],
+        'firstYear': json['first_year'] == null ? undefined : json['first_year'],
+        'lastYear': json['last_year'] == null ? undefined : json['last_year'],
     };
 }
 
@@ -133,6 +154,9 @@ export function EntityItemToJSONTyped(value?: EntityItem | null, ignoreDiscrimin
         'wikidata_id': value['wikidataId'],
         'nkcr_id': value['nkcrId'],
         'peoplegator_id': value['peoplegatorId'],
+        'mention_count': value['mentionCount'],
+        'first_year': value['firstYear'],
+        'last_year': value['lastYear'],
     };
 }
 

@@ -1,10 +1,13 @@
 """HTTP routes of identities and their located mentions (#944); the rules live in ``service.py``."""
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from semant_demo.adapters.weaviate.criteria import UnavailableFilter
 from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.adapters.weaviate.entities import EntityFilter, EntityRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
+from semant_demo.features.documents.criteria import MAX_FILTER_VALUES
 from semant_demo.features.entities import service
 from semant_demo.features.entities.schemas import (
     EntityDetail, EntityDocumentPage, EntityList, MentionOrder, MentionPage)
@@ -17,6 +20,11 @@ exp_router = APIRouter()
 async def list_entities(q: str = Query(default="", max_length=200,
                                        description="words of the name, an alias or the description"),
                         type: str | None = Query(default=None, description="e.g. person; all types without it"),
+                        prefix: bool = Query(default=False, description="search while typing: the last word of q may "
+                                                                        "be the beginning of a word"),
+                        ids: list[UUID] = Query(default=[], max_length=MAX_FILTER_VALUES,
+                                                description="only these identities; all without it"),
+                        figures: bool = Query(default=False, description="with the number and years of the mentions"),
                         birth_year_min: int | None = None, birth_year_max: int | None = None,
                         death_year_min: int | None = None, death_year_max: int | None = None,
                         limit: int = Query(default=50, ge=1, le=200),
@@ -27,11 +35,18 @@ async def list_entities(q: str = Query(default="", max_length=200,
     the name, an alias or the description (whole words, ignoring case and diacritics), most
     relevant first; its first 1,000 results can be paged through. The year ranges are inclusive;
     an identity whose year is not known matches none.
+
+    With ``prefix`` the last word of ``q`` (a single one from two letters) also finds names and
+    aliases (not descriptions) with a word that begins with it; they follow the whole-word matches, by name.
+    ``ids`` reads the given identities, e.g. to name those of a saved filter; an id that does not
+    exist is left out. ``figures`` adds ``mention_count``, ``first_year`` and ``last_year``, over
+    all documents of the corpus.
     """
+    words = service.search_words(q)
     selected = EntityFilter(
-        type=type, words=service.search_words(q), birth_year_min=birth_year_min, birth_year_max=birth_year_max,
+        type=type, words=words, prefix=prefix and service.begins(words), ids=tuple(ids), birth_year_min=birth_year_min, birth_year_max=birth_year_max,
         death_year_min=death_year_min, death_year_max=death_year_max)
-    return await service.list_entities(entities, selected, offset, limit)
+    return await service.list_entities(entities, selected, offset, limit, figures=figures)
 
 
 @exp_router.get("/api/entities/{entity_id}", response_model=EntityDetail)

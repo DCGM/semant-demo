@@ -18,9 +18,9 @@ Name | Type
 `nkcrId` | string
 `peoplegatorId` | string
 `mentionCount` | number
-`documentCount` | number
 `firstYear` | number
 `lastYear` | number
+`documentCount` | number
 `nameVariants` | [Array&lt;NameVariant&gt;](NameVariant.md)
 `topSources` | [Array&lt;EntitySource&gt;](EntitySource.md)
 `complete` | boolean
@@ -43,9 +43,9 @@ const example = {
   "nkcrId": null,
   "peoplegatorId": null,
   "mentionCount": null,
-  "documentCount": null,
   "firstYear": null,
   "lastYear": null,
+  "documentCount": null,
   "nameVariants": null,
   "topSources": null,
   "complete": null,

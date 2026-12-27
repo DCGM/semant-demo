@@ -470,6 +470,12 @@ follow document access: every such read selects `documentPublic == true` inside 
 sorting, paging and counts), and the rows shown are also checked against `Documents.public` until
 #994. So an identity's mention list may be shorter than its `mention_count`, or empty.
 
+`GET /api/entities` searches whole words (BM25 over name, aliases and description). For a field
+that searches while typing (#996), `prefix=true` lets the last word, from two letters, also begin a
+word of the name or an alias; those follow the whole-word matches, by name. `ids=` reads given
+identities, and `figures=true` adds the number and years of their mentions in all documents, with
+one grouped query per page.
+
 An identity's documents (`GET /api/entities/{id}/documents`, #948) are the public ones whose
 [`entityIds`](#identity-lists-entityids-995) have it, selected, sorted (year, title, id) and paged on
 `Documents`; `Mention` is read only for the page's documents: the number of mentions and the first

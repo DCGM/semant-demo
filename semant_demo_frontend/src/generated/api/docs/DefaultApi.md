@@ -5041,11 +5041,11 @@ example().catch(console.error);
 
 ## listEntitiesApiEntitiesGet
 
-> EntityList listEntitiesApiEntitiesGet(q, type, birthYearMin, birthYearMax, deathYearMin, deathYearMax, limit, offset)
+> EntityList listEntitiesApiEntitiesGet(q, type, prefix, ids, figures, birthYearMin, birthYearMax, deathYearMin, deathYearMax, limit, offset)
 
 List Entities
 
-Identities, also those without mentions, by name. With &#x60;&#x60;q&#x60;&#x60;, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
+Identities, also those without mentions, by name. With &#x60;&#x60;q&#x60;&#x60;, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.  With &#x60;&#x60;prefix&#x60;&#x60; the last word of &#x60;&#x60;q&#x60;&#x60; (a single one from two letters) also finds names and aliases (not descriptions) with a word that begins with it; they follow the whole-word matches, by name. &#x60;&#x60;ids&#x60;&#x60; reads the given identities, e.g. to name those of a saved filter; an id that does not exist is left out. &#x60;&#x60;figures&#x60;&#x60; adds &#x60;&#x60;mention_count&#x60;&#x60;, &#x60;&#x60;first_year&#x60;&#x60; and &#x60;&#x60;last_year&#x60;&#x60;, over all documents of the corpus.
 
 ### Example
 
@@ -5065,6 +5065,12 @@ async function example() {
     q: q_example,
     // string | e.g. person; all types without it (optional)
     type: type_example,
+    // boolean | search while typing: the last word of q may be the beginning of a word (optional)
+    prefix: true,
+    // Array<string> | only these identities; all without it (optional)
+    ids: ...,
+    // boolean | with the number and years of the mentions (optional)
+    figures: true,
     // number (optional)
     birthYearMin: 56,
     // number (optional)
@@ -5098,6 +5104,9 @@ example().catch(console.error);
 |------------- | ------------- | ------------- | -------------|
 | **q** | `string` | words of the name, an alias or the description | [Optional] [Defaults to `&#39;&#39;`] |
 | **type** | `string` | e.g. person; all types without it | [Optional] [Defaults to `undefined`] |
+| **prefix** | `boolean` | search while typing: the last word of q may be the beginning of a word | [Optional] [Defaults to `false`] |
+| **ids** | `Array<string>` | only these identities; all without it | [Optional] |
+| **figures** | `boolean` | with the number and years of the mentions | [Optional] [Defaults to `false`] |
 | **birthYearMin** | `number` |  | [Optional] [Defaults to `undefined`] |
 | **birthYearMax** | `number` |  | [Optional] [Defaults to `undefined`] |
 | **deathYearMin** | `number` |  | [Optional] [Defaults to `undefined`] |
