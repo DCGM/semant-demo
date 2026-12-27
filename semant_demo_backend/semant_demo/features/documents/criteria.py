@@ -5,9 +5,9 @@ mean (docs/EXPLORATION.md).
 * ``DocumentFilters`` restrict documents by their bibliographic metadata: publication year,
   title, source library and **document language** (``Documents.language``).
 * ``ChunkFilters`` restrict text chunks by their stored values: **chunk language**
-  (``Chunks.language``) and the configured classifications (``Chunks.<dimension>``,
-  ``features/search/filters.TASK_CLASSES``). No year (the chunk year is a copy of the
-  document's, #153) and no named entities.
+  (``Chunks.language``), the configured classifications (``Chunks.<dimension>``,
+  ``features/search/filters.TASK_CLASSES``) and the **identities** mentioned in them
+  (``Chunks.entityIds``, #996). No year (the chunk year is a copy of the document's, #153).
 * ``SearchCriteria`` is an optional text query with both. Retrieval settings (method, limit,
   vectors) belong to each endpoint's own request; user collections, tags and annotations are
   not search criteria.
@@ -24,6 +24,8 @@ may be met by different chunks. They match the document's chunk-value summaries
 last recomputed by ``maintenance/chunk_summaries.py``; these are ``field``-tokenized, so
 values match whole. A document never recomputed has no summaries and matches no chunk filter;
 a store without the properties rejects chunk filters (422), never ignores them or answers 0.
+Identities need no summary: ``Documents.entityIds`` lists those mentioned anywhere in the document
+(#995), so the passage that matches a text query need not be the one that mentions them.
 
 ``document_conditions``, ``chunk_conditions`` and ``document_chunk_conditions`` translate the
 filters into neutral predicates on application property names. The Weaviate adapters render them for the
@@ -36,6 +38,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Annotated
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
@@ -58,6 +61,8 @@ TITLE_PROPERTY = "title"
 LIBRARY_PROPERTY = "library"
 LANGUAGE_PROPERTY = "language"
 """``Documents.language`` in document conditions, ``Chunks.language`` in chunk conditions."""
+ENTITIES_PROPERTY = "entityIds"
+"""The identities a chunk or a document mentions, on both under this name (#995)."""
 SUMMARY_PREFIX = "chunk_"
 """Of the document's chunk-value summary properties: ``chunk_language``, ``chunk_complexity``, ... (#529)."""
 SUMMARIES_COMPUTED_AT = "chunk_summaries_computed_at"
@@ -165,6 +170,9 @@ class ChunkFilters(BaseModel):
     classifications: dict[str, list[str]] = Field(default_factory=dict)
     """Configured classification (``GET /api/search/filters``, e.g. ``complexity``) -> accepted
     values (e.g. ``["easy"]``); each listed classification needs at least one value."""
+    entities: list[UUID] = Field(default_factory=list, max_length=MAX_FILTER_VALUES)
+    """Ids of identities (``GET /api/entities``), at least one of which is mentioned (#996). An id
+    that does not exist matches nothing."""
 
     @field_validator("languages")
     @classmethod
@@ -183,14 +191,20 @@ class ChunkFilters(BaseModel):
             normalized[name.strip()] = _normalized_values(values)
         return dict(sorted(normalized.items()))
 
+    @field_validator("entities")
+    @classmethod
+    def _entities(cls, entities: list[UUID]) -> list[UUID]:
+        return sorted(set(entities))
+
     def is_empty(self) -> bool:
-        return not self.languages and not self.classifications
+        return not self.languages and not self.classifications and not self.entities
 
     @classmethod
-    def from_query(cls, languages: Sequence[str], classifications: Sequence[str]) -> "ChunkFilters":
-        """The chunk filters of a GET request (document browsing): repeated ``chunk_languages``
-        values and repeated ``chunk_classifications`` values of the form ``<classification>:<value>``
-        (``complexity:easy``); several values of one classification are alternatives. Raises
+    def from_query(cls, languages: Sequence[str], classifications: Sequence[str],
+                   entities: Sequence[UUID] = ()) -> "ChunkFilters":
+        """The chunk filters of a GET request (document browsing): repeated ``entities`` ids,
+        repeated ``chunk_languages`` values and repeated ``chunk_classifications`` values of the
+        form ``<classification>:<value>`` (``complexity:easy``); several values of one classification are alternatives. Raises
         ``ValueError`` for an item without a classification or value, and ``ValidationError`` as
         the model does."""
         by_name: dict[str, list[str]] = {}
@@ -200,7 +214,7 @@ class ChunkFilters(BaseModel):
                 raise ValueError(
                     f"A chunk classification filter must have the form <classification>:<value>, not '{item}'.")
             by_name.setdefault(name.strip(), []).append(value)
-        return cls(languages=list(languages), classifications=by_name)
+        return cls(languages=list(languages), classifications=by_name, entities=list(entities))
 
 
 class SearchCriteria(BaseModel):
@@ -239,7 +253,8 @@ class InvalidChunkFilterError(InvalidRequestError):
 
 def validate_chunk_filters(filters: ChunkFilters, vocabulary: ChunkVocabulary) -> ChunkFilters:
     """``filters`` with every value in its configured spelling; raises ``InvalidChunkFilterError``
-    for a classification or value that is not configured. Values are compared ignoring case."""
+    for a classification or value that is not configured. Values are compared ignoring case.
+    Identities are not configured values: they are kept as they are."""
     def canonical(name: str, values: Sequence[str], allowed: Sequence[str]) -> list[str]:
         by_key = {value.casefold(): value for value in allowed}
         for value in values:
@@ -257,7 +272,8 @@ def validate_chunk_filters(filters: ChunkFilters, vocabulary: ChunkVocabulary) -
     return ChunkFilters(
         languages=canonical("languages", filters.languages, vocabulary.languages),
         classifications={name: canonical(name, values, vocabulary.classifications[name])
-                         for name, values in filters.classifications.items()})
+                         for name, values in filters.classifications.items()},
+        entities=filters.entities)
 
 
 ##############
@@ -332,6 +348,8 @@ def chunk_conditions(filters: ChunkFilters, vocabulary: ChunkVocabulary) -> list
         conditions.append(category(LANGUAGE_PROPERTY, filters.languages, vocabulary.languages))
     for name, values in filters.classifications.items():
         conditions.append(category(name, values, vocabulary.classifications.get(name, ())))
+    if filters.entities:
+        conditions.append(CategoryIn(ENTITIES_PROPERTY, tuple(map(str, filters.entities))))
     return conditions
 
 
@@ -341,9 +359,10 @@ def summary_property(dimension: str) -> str:
 
 
 def document_chunk_conditions(filters: ChunkFilters, vocabulary: ChunkVocabulary) -> list[CategoryIn]:
-    """The predicates on the document's chunk-value summaries that validated ``filters`` mean:
-    one per dimension, each met by some chunk of the document (per-dimension semantics)."""
-    return [replace(condition, prop=summary_property(condition.prop))
+    """The predicates on the document's chunk-value summaries, and on its own list of identities,
+    that validated ``filters`` mean: one per dimension, each met by some chunk of the document
+    (per-dimension semantics)."""
+    return [condition if condition.prop == ENTITIES_PROPERTY else replace(condition, prop=summary_property(condition.prop))
             for condition in chunk_conditions(filters, vocabulary)]
 
 

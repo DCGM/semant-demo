@@ -5,7 +5,7 @@ from semant_demo.adapters.weaviate.documents import DocumentRepository
 from semant_demo.config import MAX_QUERY_RESULTS, Config
 from semant_demo.features.documents.criteria import ChunkVocabulary
 from semant_demo.features.search.schemas import (
-    DocumentReadRequest, DocumentReadResponse, DocumentSearchRequest, DocumentSearchResponse, PassageReadRequest, PassageReadResponse, PassageSearchRequest, PassageSearchResponse, SearchFiltersResponse,
+    AvailableSearchFilters, DocumentReadRequest, DocumentReadResponse, DocumentSearchRequest, DocumentSearchResponse, PassageReadRequest, PassageReadResponse, PassageSearchRequest, PassageSearchResponse, SearchFiltersResponse,
     SearchRequest, SearchResponse,
     SearchVectorsResponse)
 
@@ -23,11 +23,14 @@ from semant_demo.users.models import User
 exp_router = APIRouter()
 
 
-@exp_router.get("/api/search/filters", response_model=SearchFiltersResponse)
+@exp_router.get("/api/search/filters", response_model=AvailableSearchFilters)
 async def get_available_search_filters(
     filters_response: SearchFiltersResponse = Depends(get_search_filters),
-) -> SearchFiltersResponse:
-    return filters_response
+    backends: SearchBackends = Depends(get_search_backends),
+) -> AvailableSearchFilters:
+    """The configured search filters, and whether passages and documents can be filtered by the
+    identities they mention (``entities``)."""
+    return AvailableSearchFilters(filters=filters_response.filters, entities=await service.entity_filter_available(backends))
 
 
 @exp_router.get("/api/search/vectors", response_model=SearchVectorsResponse)

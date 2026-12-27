@@ -391,7 +391,7 @@ async def test_chunk_filters_count_documents_by_their_chunk_value_summaries(tmp_
         "filters": {"libraries": ["mzk"]}, "chunk_filters": {"languages": ["CES"], "classifications": {"complexity": ["easy"]}}}))
 
     assert response.status_code == 200, response.text
-    assert response.json()["chunk_filters"] == {"languages": ["ces"], "classifications": {"complexity": ["easy"]}}
+    assert response.json()["chunk_filters"] == {"languages": ["ces"], "classifications": {"complexity": ["easy"]}, "entities": []}
     conditions = analytics.calls[0][-1]
     assert [(c.prop, c.values) for c in conditions] == [
         ("library", ("mzk",)), ("chunk_language", ("ces",)), ("chunk_complexity", ("easy",))]

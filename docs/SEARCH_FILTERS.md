@@ -28,7 +28,7 @@ The script then writes these dynamically discovered values, along with static cl
 *If the YAML file is missing at runtime, `load_search_filters_config()` writes and returns the static defaults (`generate_default_filters()`); it does not query the database.*
 
 ## 3. Exposing Filters via the API
-The frontend can request the currently available filters via the GET `/api/search/filters` endpoint (defined in `features/search/routes.py`). This endpoint simply reads the active configuration and returns the `SearchFiltersResponse` schema. This allows the UI to dynamically render dropdowns, sliders, and checkboxes without hardcoding filter logic on the client.
+The frontend can request the currently available filters via the GET `/api/search/filters` endpoint (defined in `features/search/routes.py`). This endpoint simply reads the active configuration and returns the `SearchFiltersResponse` schema. This allows the UI to dynamically render dropdowns, sliders, and checkboxes without hardcoding filter logic on the client. Its `entities` field is not configuration: it says whether this corpus database can filter by identity (both `Documents.entityIds` and `Chunks.entityIds` are declared, read once per process).
 
 ## 4. Applying Filters in Search
 When a user submits a search request to the POST `/api/search` endpoint, they include their desired filters. The pipeline works as follows:
@@ -77,6 +77,9 @@ store is queried.
   (`Documents.chunk_<dimension>`, `field`-tokenized, whole values, exact), per dimension.
   Browse takes them as `chunk_languages` and repeated
   `chunk_classifications=<classification>:<value>` (e.g. `complexity:easy`).
+- **Identities** (`ChunkFilters.entities`, at most 50 ids; Browse: repeated `entities=<id>`) are
+  matched as whole values on `Chunks.entityIds` or `Documents.entityIds` (`field`-tokenized). They
+  have no configured values: a malformed id is 422, an unknown one matches nothing.
 - **Years** (`year_min`/`year_max`): whole years, inclusive,
   `1 ≤ min ≤ max ≤` the current year. A document without a year never matches. Passages are
   filtered on the chunk's copy `Chunks.yearIssued` (see section 4), documents on

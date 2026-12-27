@@ -427,11 +427,11 @@ example().catch(console.error);
 
 ## browseDocumentsApiDocumentsBrowseGet
 
-> DocumentBrowse browseDocumentsApiDocumentsBrowseGet(collectionId, limit, offset, sortBy, sortDesc, title, author, publisher, documentType, yearMin, yearMax, titleContains, libraries, languages, chunkLanguages, chunkClassifications)
+> DocumentBrowse browseDocumentsApiDocumentsBrowseGet(collectionId, limit, offset, sortBy, sortDesc, title, author, publisher, documentType, yearMin, yearMax, titleContains, libraries, languages, chunkLanguages, chunkClassifications, entities)
 
 Browse Documents
 
-Browses the corpus with pagination, filtering and sorting options. With &#x60;&#x60;collection_id&#x60;&#x60; only that collection\&#39;s documents are browsed, which needs read access to it.  &#x60;&#x60;year_min&#x60;&#x60;, &#x60;&#x60;year_max&#x60;&#x60;, &#x60;&#x60;title_contains&#x60;&#x60;, &#x60;&#x60;libraries&#x60;&#x60; and &#x60;&#x60;languages&#x60;&#x60; are the shared document filters (&#x60;&#x60;DocumentFilters&#x60;&#x60;; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. &#x60;&#x60;title&#x60;&#x60;, &#x60;&#x60;author&#x60;&#x60;, &#x60;&#x60;publisher&#x60;&#x60; and &#x60;&#x60;document_type&#x60;&#x60; are older substring filters. A filter on a property this corpus database does not record is rejected (422).  &#x60;&#x60;chunk_languages&#x60;&#x60; and &#x60;&#x60;chunk_classifications&#x60;&#x60; are the shared chunk filters (&#x60;&#x60;ChunkFilters&#x60;&#x60;): chunk languages, and &#x60;&#x60;&lt;classification&gt;:&lt;value&gt;&#x60;&#x60; pairs such as &#x60;&#x60;complexity:easy&#x60;&#x60; (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\&#39; chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).
+Browses the corpus with pagination, filtering and sorting options. With &#x60;&#x60;collection_id&#x60;&#x60; only that collection\&#39;s documents are browsed, which needs read access to it.  &#x60;&#x60;year_min&#x60;&#x60;, &#x60;&#x60;year_max&#x60;&#x60;, &#x60;&#x60;title_contains&#x60;&#x60;, &#x60;&#x60;libraries&#x60;&#x60; and &#x60;&#x60;languages&#x60;&#x60; are the shared document filters (&#x60;&#x60;DocumentFilters&#x60;&#x60;; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. &#x60;&#x60;title&#x60;&#x60;, &#x60;&#x60;author&#x60;&#x60;, &#x60;&#x60;publisher&#x60;&#x60; and &#x60;&#x60;document_type&#x60;&#x60; are older substring filters. A filter on a property this corpus database does not record is rejected (422).  &#x60;&#x60;chunk_languages&#x60;&#x60; and &#x60;&#x60;chunk_classifications&#x60;&#x60; are the shared chunk filters (&#x60;&#x60;ChunkFilters&#x60;&#x60;): chunk languages, and &#x60;&#x60;&lt;classification&gt;:&lt;value&gt;&#x60;&#x60; pairs such as &#x60;&#x60;complexity:easy&#x60;&#x60; (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\&#39; chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).  &#x60;&#x60;entities&#x60;&#x60; are ids of identities (&#x60;&#x60;GET /api/entities&#x60;&#x60;), also a chunk filter: a document matches when at least one of them is mentioned anywhere in it (#996). A corpus database without the documents\&#39; identity lists rejects it (422).
 
 ### Example
 
@@ -483,6 +483,8 @@ async function example() {
     chunkLanguages: ...,
     // Array<string> (optional)
     chunkClassifications: ...,
+    // Array<string> (optional)
+    entities: ...,
   } satisfies BrowseDocumentsApiDocumentsBrowseGetRequest;
 
   try {
@@ -518,6 +520,7 @@ example().catch(console.error);
 | **languages** | `Array<string>` |  | [Optional] |
 | **chunkLanguages** | `Array<string>` |  | [Optional] |
 | **chunkClassifications** | `Array<string>` |  | [Optional] |
+| **entities** | `Array<string>` |  | [Optional] |
 
 ### Return type
 
@@ -3487,9 +3490,11 @@ example().catch(console.error);
 
 ## getAvailableSearchFiltersApiSearchFiltersGet
 
-> SearchFiltersResponse getAvailableSearchFiltersApiSearchFiltersGet()
+> AvailableSearchFilters getAvailableSearchFiltersApiSearchFiltersGet()
 
 Get Available Search Filters
+
+The configured search filters, and whether passages and documents can be filtered by the identities they mention (&#x60;&#x60;entities&#x60;&#x60;).
 
 ### Example
 
@@ -3522,7 +3527,7 @@ This endpoint does not need any parameter.
 
 ### Return type
 
-[**SearchFiltersResponse**](SearchFiltersResponse.md)
+[**AvailableSearchFilters**](AvailableSearchFilters.md)
 
 ### Authorization
 

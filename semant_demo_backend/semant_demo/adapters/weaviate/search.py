@@ -20,6 +20,7 @@ from semant_demo.adapters.weaviate.analytics import READ_BATCH
 from semant_demo.adapters.weaviate.chunk_visibility import PROPERTY as DOCUMENT_PUBLIC_FLAG
 from semant_demo.adapters.weaviate.documents import chunk_properties, public_documents
 from semant_demo.adapters.weaviate.names import CollectionNames
+from semant_demo.features.documents.criteria import ENTITIES_PROPERTY
 from semant_demo.features.search.filters import TASK_CLASSES
 from semant_demo.features.search.schemas import ChunkQuery, FieldCondition, Op, SearchType, SearchResultChunk
 from semant_demo.features.documents.schemas import Document
@@ -64,7 +65,7 @@ class ChunkSearchRepository:
     async def _declared(self) -> tuple[dict[str, str], dict[str, str], dict[str, str], dict[str, str]]:
         """(document data types, document tokenizations, chunk data types, chunk tokenizations) by
         property name, as the store declares them; read once, then cached (a schema change needs a
-        restart)."""
+        restart, except the identity lists: ``lists_entities``)."""
         if self._schema is None:
             document_types, document_tokenizations = await criteria.declared(
                 self.client, self.collectionNames.document_collection_name)
@@ -72,6 +73,16 @@ class ChunkSearchRepository:
                 self.client, self.collectionNames.chunks_collection_name)
             self._schema = (document_types, document_tokenizations, chunk_types, chunk_tokenizations)
         return self._schema
+
+    async def lists_entities(self) -> bool:
+        """Whether both documents and chunks declare their lists of identities (#995). Missing lists
+        are looked for again on every call, as ``entity_schema`` adds them to a running application."""
+        def declared(schema) -> bool:
+            return ENTITIES_PROPERTY in schema[0] and ENTITIES_PROPERTY in schema[2]
+        if declared(await self._declared()):
+            return True
+        self._schema = None
+        return declared(await self._declared())
 
     async def search(self, query: ChunkQuery) -> list[SearchResultChunk]:
         """Top ``query.limit`` chunks matching every condition, best first.
@@ -216,6 +227,8 @@ class ChunkSearchRepository:
         return Filter.all_of(filters) if len(filters) > 1 else filters[0]
 
     async def _criteria_filters(self, query: ChunkQuery) -> list:
+        if any(c.prop == ENTITIES_PROPERTY for c in query.chunk_conditions):
+            await self.lists_entities()  # declared since the schema was read?
         document_types, document_tokenizations, chunk_types, chunk_tokenizations = await self._declared()
         copied = [c for c in query.document_conditions if c.prop in CHUNK_COPIES]
         referenced = [c for c in query.document_conditions if c.prop not in CHUNK_COPIES]

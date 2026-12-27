@@ -89,10 +89,12 @@ reseeds it.
 **Identities.** The store also gets synthetic identities and their mentions
 (`tests/entity_seed.py`, #948): two people named Jan Novák, one with an alias and external ids,
 identities without any mention or mentioned only in a restricted document, an unresolved mention.
-They come with the restricted document *Důvěrná smlouva* and a fourth public one, *Paměti kupce*
+They come with the restricted document *Důvěrná smlouva* and two more public ones: *Paměti kupce*
 (mentions over two lines and across a chunk boundary, and more of them than one page of a list
-holds). The browser-test server has the same without *Paměti kupce*; the integration tests' shared
-corpus has none of it. A store seeded before #948 has no identities: `make dev-verify` reports
+holds) and *Pamětní kniha města* (#996: 26 people in one passage, two of them also in *Paměti
+kupce*, and a passage about a flood that mentions nobody). The browser-test server has the same
+without these two; the integration tests' shared
+corpus has none of it. A store seeded before #948 or #996 lacks some of them: `make dev-verify` reports
 them as differences and `make dev-reset CONFIRM=yes` reseeds it.
 
 **More documents.** For the corpus overview (`/corpus`) four documents are too few:
