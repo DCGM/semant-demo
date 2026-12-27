@@ -55,53 +55,58 @@
         :disable="running || checkBusy"
         data-testid="check-selection"
       >
-        <q-tooltip>Check the {{ selectedCount }} selected with AI: which may need another look</q-tooltip>
         <q-menu anchor="bottom left" self="top left">
-        <q-list dense class="check-menu" role="menu" aria-label="Check the selected annotations">
-          <q-item-label header class="check-menu__note">
-            Check {{ selectedCount }} selected with AI: which may need another look. Nothing is changed.
-          </q-item-label>
-          <q-item-label header>Tag fit</q-item-label>
-          <q-item
-            v-for="tag in checkTags"
-            :key="tag.id"
-            v-close-popup
-            clickable
-            role="menuitem"
-            data-testid="check-tag-fit"
-            @click="emit('check', { kind: CheckKind.tagFit, tagId: tag.id })"
-          >
-            <q-item-section side>
-              <span class="check-menu__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
-            </q-item-section>
-            <q-item-section>{{ tag.name }}</q-item-section>
-          </q-item>
-          <template v-if="checkAttributes.length">
-            <q-separator spaced />
-            <q-item-label header>Attribute values</q-item-label>
+          <q-list dense class="check-menu" role="menu" aria-label="Check the selected annotations">
+            <q-item-label header class="check-menu__note">
+              Check {{ selectedCount }} selected with AI: which may need another look. Nothing is changed.
+            </q-item-label>
+            <q-item-label header>Tag fit</q-item-label>
+            <q-item-label v-if="!checkTags.length" caption class="q-px-md q-pb-sm" data-testid="check-no-tags">
+              All the selected are rejected; a tag check leaves those out.
+            </q-item-label>
             <q-item
-              v-if="checkAttributes.length > 1"
+              v-for="tag in checkTags"
+              :key="tag.id"
               v-close-popup
               clickable
               role="menuitem"
-              data-testid="check-attributes-all"
-              @click="emit('check', { kind: CheckKind.attributes, attributeIds: checkAttributes.map(a => a.id) })"
+              data-testid="check-tag-fit"
+              @click="emit('check', { kind: CheckKind.tagFit, tagId: tag.id })"
             >
-              <q-item-section>All attributes</q-item-section>
+              <q-item-section side>
+                <span class="check-menu__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
+              </q-item-section>
+              <q-item-section>{{ tag.name }}</q-item-section>
+              <q-item-section v-if="checkTagCounts" side class="text-caption" data-testid="check-tag-count">
+                {{ checkTagCounts.get(tag.id) ?? 0 }}
+              </q-item-section>
             </q-item>
-            <q-item
-              v-for="attribute in checkAttributes"
-              :key="attribute.id"
-              v-close-popup
-              clickable
-              role="menuitem"
-              data-testid="check-attribute"
-              @click="emit('check', { kind: CheckKind.attributes, attributeIds: [attribute.id] })"
-            >
-              <q-item-section>{{ attribute.name }}</q-item-section>
-            </q-item>
-          </template>
-        </q-list>
+            <template v-if="checkAttributes.length">
+              <q-separator spaced />
+              <q-item-label header>Attribute values</q-item-label>
+              <q-item
+                v-if="checkAttributes.length > 1"
+                v-close-popup
+                clickable
+                role="menuitem"
+                data-testid="check-attributes-all"
+                @click="emit('check', { kind: CheckKind.attributes, attributeIds: checkAttributes.map(a => a.id) })"
+              >
+                <q-item-section>All attributes</q-item-section>
+              </q-item>
+              <q-item
+                v-for="attribute in checkAttributes"
+                :key="attribute.id"
+                v-close-popup
+                clickable
+                role="menuitem"
+                data-testid="check-attribute"
+                @click="emit('check', { kind: CheckKind.attributes, attributeIds: [attribute.id] })"
+              >
+                <q-item-section>{{ attribute.name }}</q-item-section>
+              </q-item>
+            </template>
+          </q-list>
         </q-menu>
       </q-btn>
     </div>
@@ -320,11 +325,14 @@ const props = withDefaults(defineProps<{
   assignAttribute?: Attribute | null
   /** The tags a quality check can be about, the selection's first (#980). */
   checkTags?: Tag[]
+  /** How many of the selected annotations a check of each tag would review; null when unknown (some
+   * are not listed on this page). */
+  checkTagCounts?: Map<string, number> | null
   /** The attributes whose values a quality check can review. */
   checkAttributes?: Attribute[]
   /** A quality check is being planned or run. */
   checkBusy?: boolean
-}>(), { checkTags: () => [], checkAttributes: () => [] })
+}>(), { checkTags: () => [], checkTagCounts: null, checkAttributes: () => [] })
 
 const emit = defineEmits<{
   'select-all': []

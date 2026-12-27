@@ -1818,7 +1818,7 @@ test('a quality check of the selection in its own panel: started from the batch 
   await row(page, text).getByRole('checkbox').click()
   await page.getByTestId('check-selection').click()
   await page.getByRole('menu', { name: 'Check the selected annotations' })
-    .getByRole('menuitem', { name: fixture.tag('person').name, exact: true }).click()
+    .getByRole('menuitem', { name: `${fixture.tag('person').name} 1`, exact: true }).click() // with its count
   await expect(sidebarPanelButton(page, 'Check')).toHaveAttribute('aria-current', 'true')
   await expect(panel.getByTestId('annotation-check-label')).toHaveText(`Tag fit: ${fixture.tag('person').name} · 1 selected annotation`)
   await expect(panel.getByTestId('annotation-check-session-note')).toContainText('lost when you reload')
@@ -1854,4 +1854,31 @@ test('a quality check of the selection in its own panel: started from the batch 
   await expect(page.getByTestId('only-bar')).toContainText('Check findings')
   await panel.getByTestId('annotation-check-close').click()
   await expect(sidebarPanelButton(page, 'Check')).toHaveCount(0)
+})
+
+test('a quality check on a phone: picking a finding opens it, and leaving with unreviewed findings asks first (#980)', async ({ page, request }) => {
+  const text = fixture.chunk('chronicle_2').text.slice(0, 8)
+  await createSpan(request, 'chronicle_2', 0, 8)
+  await useViewport(page, 'phone')
+  await openWorkspace(page)
+  await row(page, text).getByRole('checkbox').click()
+  await page.getByTestId('check-selection').click()
+  await page.getByTestId('check-tag-fit').click()
+
+  // The panel covers the list here, so highlighting the row alone would show nothing.
+  await page.getByTestId('annotation-check-finding').click()
+  await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByTestId('check-finding-notice')).toContainText('Fake review')
+  await expect(page.getByTestId('check-finding-next')).toBeDisabled() // the only finding
+
+  const annotations = page.url()
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Leave the quality check' })
+  await page.evaluate(() => { window.location.hash = '#/collections' })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(annotations)
+  await expect(page.getByTestId('check-finding-notice')).toBeVisible()
+  await page.evaluate(() => { window.location.hash = '#/collections' })
+  await dialog.getByRole('button', { name: 'Leave' }).click()
+  await expect(page).toHaveURL(/#\/collections$/)
 })

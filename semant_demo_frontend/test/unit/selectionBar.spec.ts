@@ -188,6 +188,21 @@ describe('SelectionBar', () => {
     wrapper.unmount()
   })
 
+  it('shows how many of the selection a tag check would review, or that none is left to check', async () => {
+    const texts = async (props: Record<string, unknown>, id: string) => {
+      const wrapper = mount(SelectionBar, { props: { ...base, selectedCount: 4, ...props }, global: { plugins: [[Quasar, {}]] }, attachTo: document.body })
+      await byTestId(wrapper, 'check-selection').trigger('click')
+      await flushPromises()
+      const found = Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)).map(i => i.textContent?.trim())
+      wrapper.unmount()
+      return found
+    }
+    const checkTags = [{ id: 't1', name: 'Reform', color: '#f00' }] as Tag[]
+    expect(await texts({ checkTags, checkTagCounts: new Map([['t1', 3]]) }, 'check-tag-count')).toEqual(['3'])
+    expect(await texts({ checkTags, checkTagCounts: null }, 'check-tag-count')).toEqual([])
+    expect(await texts({ checkTags: [], checkTagCounts: new Map() }, 'check-no-tags')).toHaveLength(1)
+  })
+
   it('disables the check while one is planned or run', () => {
     const wrapper = mountBar({ selectedCount: 4, checkBusy: true })
     expect(byTestId(wrapper, 'check-selection').attributes('disabled')).toBeDefined()

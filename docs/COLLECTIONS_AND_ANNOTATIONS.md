@@ -489,7 +489,8 @@ stored; persisted dismissals and applicable corrections are #981.
 - **Checks.** *Tag fit*: the set's annotations of one tag (not rejected) against its definition and
   examples; an alternative may name another tag. *Attribute values*: confirmed annotations holding an
   accepted value of a chosen attribute that applies to their tag, against the value definitions; an
-  alternative may name another value of that attribute. Other methods (embedding outliers, neighbour
+  alternative may name another value of that attribute. When the other tags' definitions are too long
+  for one prompt, fewer of them are offered as alternatives. Other methods (embedding outliers, neighbour
   disagreement) are not implemented and not offered.
 - **Plan first.** `POST /api/ai/check_annotations/plan` (no model call, no allowance) checks access,
   reads the set by id (`set_chat.read_readable`: ids that are gone or whose source left are counted,
@@ -517,7 +518,8 @@ stored; persisted dismissals and applicable corrections are #981.
   findings" means none found by this method in the checked annotations.
 
 In the workspace a check starts from the batch bar: *Check with AI*, in its first line (so the
-batch actions keep their line when the sidebar opens), offers *Tag fit* for a tag (the selection's tags first) and *Attribute
+batch actions keep their line when the sidebar opens), offers *Tag fit* for a tag (the selection's tags first; when all
+of it is listed on the page, only its tags, with their counts) and *Attribute
 values* for one or all attributes; to check all filtered annotations, select all matches first. The
 check has its own right-sidebar panel, *Check*, registered while a check exists; the *AI Chat* stays a
 chat. The panel keeps a steady layout: what is checked and the session note at the top, then one slot
@@ -527,9 +529,11 @@ its share of today's AI allowance and waits for *Check N annotations*, and one o
 bounded or sampled choice. Findings arrive per batch and *Stop* keeps them. Picking a finding opens
 its row (highlighted, scrolled to where the list shows it) and the panel stays, as does *Next*;
 *Open* shows the annotation in *Annotation*, where the finding is shown above the existing controls
-with *Next*, *Dismiss* and a way back to the panel. *Show in list* lists the findings' annotations
+with *Next*, *Dismiss* and a way back to the panel; on narrow screens, where the panel covers the
+list, picking a finding opens it so at once. *Next* skips dismissed and changed findings. *Show in list* lists the findings' annotations
 (#821). The queue (`useAnnotationCheck.ts`) is in memory only. A finding whose annotation's versions
-moved since the check is marked *Changed since check*. Dismissing is for the session. A new check, or
+moved since the check is marked *Changed since check*. Dismissing is for the session, and *Restore* brings the dismissed
+ones back. A failed plan can be tried again, and a run that did not complete checked again. A new check, or
 closing the panel, forgets unreviewed findings only after a confirmation; another collection or
 account forgets the check, and leaving or reloading the page with unreviewed findings or a running
 check asks first.

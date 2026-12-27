@@ -156,7 +156,8 @@ class CheckLimits:
     text_chars: int = 1_500
     """Characters of one annotation's text at most (longer: shortened, marked)."""
     definitions_chars: int = 12_000
-    """Characters of the definitions section at most (a check of more attributes is refused)."""
+    """Characters of the definitions section at most (a tag check offers fewer other tags as
+    alternatives; a check of more attributes is refused)."""
 
 
 @dataclass
@@ -506,6 +507,9 @@ async def prepare_check(store: AnnotationStore, definitions: AttributeRepository
             raise InvalidRequestError("Attributes are not available in this collection.")
         attributes = await definitions.read_all(cid)
     subject = build_subject(request, tags, attributes)
+    # Many or long other tags: fewer alternatives are offered; the checked tag always fits.
+    while subject.tag_labels and len(definitions_section(subject)) > limits.definitions_chars:
+        subject.tag_labels.popitem()
     if len(definitions_section(subject)) > limits.definitions_chars:
         raise InvalidRequestError("The definitions of these attributes are too long for one check; check fewer.")
 

@@ -1,7 +1,7 @@
 <template>
   <div class="annotation-check-panel column no-wrap" data-testid="annotation-check-panel">
     <!-- 1. What is checked: fixed at the top. -->
-    <header class="q-px-md q-pt-sm q-pb-xs" data-testid="annotation-check-subject">
+    <header class="q-px-sm q-pb-xs" data-testid="annotation-check-subject">
       <div class="row items-center no-wrap">
         <div class="col text-subtitle2 ellipsis" data-testid="annotation-check-label">{{ subjectLabel }}</div>
         <q-btn
@@ -25,14 +25,14 @@
 
     <!-- 2. The run's state: plan, progress and outcome take turns in one slot of a steady height,
          so nothing below moves while a check runs. -->
-    <section class="status q-mx-md q-mb-sm" aria-label="Run" aria-live="polite" data-testid="annotation-check-status">
-      <div v-if="check.planning.value" class="text-caption text-grey-7" role="status">Planning…</div>
+    <section class="status q-px-sm q-mb-sm" aria-label="Run" aria-live="polite" data-testid="annotation-check-status">
+      <div v-if="check.planning.value && !plan" class="text-caption text-grey-7" role="status">Planning…</div>
 
       <template v-else-if="plan && !started">
         <div class="text-caption" data-testid="annotation-check-plan-text">{{ planText }}</div>
         <div v-if="plan.needsBound" class="q-mt-xs" data-testid="annotation-check-bound">
           <div class="text-caption text-weight-medium">
-            {{ n(plan.checkable) }} annotations are more than one check reviews ({{ n(plan.maxAnnotations) }}). Choose:
+            One check reviews at most {{ n(plan.maxAnnotations) }}. Choose which:
           </div>
           <q-option-group
             :model-value="bound"
@@ -56,15 +56,18 @@
             @change="(value: string | number) => changeBound(bound === CheckBound.all ? CheckBound.first : bound, clampLimit(value))"
           />
         </div>
+        <div v-if="runText" class="text-caption q-mt-xs" data-testid="annotation-check-run-text">{{ runText }}</div>
         <q-btn
+          v-if="plan.checkable"
           unelevated
           dense
           no-caps
           color="primary"
           icon="play_arrow"
-          :label="`Check ${plan.toCheck ? n(plan.toCheck) : ''} annotations`"
+          :label="plan.toCheck ? `Check ${plural(plan.toCheck, 'annotation')}` : 'Check'"
           :disable="!plan.toCheck"
-          class="q-mt-xs"
+          :loading="check.planning.value"
+          class="q-mt-xs q-pr-sm"
           data-testid="annotation-check-start"
           @click="check.start()"
         />
@@ -85,6 +88,18 @@
         <div class="summary text-caption" :class="`summary--${check.summary.value?.outcome}`" role="status" data-testid="annotation-check-summary">
           {{ summaryText }}
         </div>
+        <q-btn
+          v-if="check.summary.value?.outcome !== 'complete'"
+          flat
+          dense
+          no-caps
+          size="sm"
+          color="primary"
+          icon="refresh"
+          label="Check again"
+          data-testid="annotation-check-again"
+          @click="emit('again')"
+        />
         <div v-if="configurationText" class="text-caption text-grey-7 q-mt-xs" data-testid="annotation-check-configuration">
           {{ configurationText }}
         </div>
@@ -92,18 +107,21 @@
 
       <q-banner v-if="check.error.value" dense class="bg-red-1 text-negative q-mt-xs text-caption" role="alert" data-testid="annotation-check-error">
         {{ check.error.value }}
+        <template v-if="!plan" #action>
+          <q-btn flat dense no-caps size="sm" label="Try again" data-testid="annotation-check-retry-plan" @click="check.retryPlan()" />
+        </template>
       </q-banner>
-      <div v-if="setStale" class="stale-notice text-caption q-mt-xs" role="status">
+      <div v-if="setStale && plan && !started" class="stale-notice text-caption q-mt-xs" role="status">
         The selection changed since this check was planned; it is still about the annotations above.
       </div>
     </section>
 
     <q-separator />
 
-    <!-- 3. The findings: picking one highlights its row and the panel stays; *Open* shows it in
-         Annotation to act on it. -->
+    <!-- 3. The findings: picking one highlights its row and the panel stays (on a phone,
+         where the panel covers the list, it opens); *Open* shows it in Annotation to act on it. -->
     <section v-if="started" class="col column no-wrap" aria-label="Findings" data-testid="annotation-check-findings">
-      <div class="row items-center no-wrap q-px-md q-py-xs">
+      <div class="row items-center no-wrap q-px-sm q-py-xs">
         <div class="col text-subtitle2">Review suggested ({{ n(check.visible.value.length) }})</div>
         <q-btn
           flat
@@ -113,10 +131,12 @@
           color="primary"
           icon="skip_next"
           label="Next"
-          :disable="!check.visible.value.length"
+          :disable="!check.next(activeKey)"
           data-testid="annotation-check-next"
           @click="focusNext"
-        />
+        >
+          <q-tooltip>The next finding not reviewed yet</q-tooltip>
+        </q-btn>
         <q-btn
           flat
           dense
@@ -132,8 +152,24 @@
           <q-tooltip>List only the findings' annotations (Back to your filters returns)</q-tooltip>
         </q-btn>
       </div>
+      <div v-if="countsText" class="row items-center no-wrap q-px-sm q-pb-xs text-caption text-grey-8" data-testid="annotation-check-counts">
+        <span>{{ countsText }}</span>
+        <q-btn
+          v-if="dismissedCount"
+          flat
+          dense
+          no-caps
+          size="sm"
+          color="primary"
+          label="Restore"
+          :aria-label="`Restore ${plural(dismissedCount, 'dismissed finding')}`"
+          class="q-ml-xs"
+          data-testid="annotation-check-restore"
+          @click="check.restoreDismissed()"
+        />
+      </div>
       <div class="col scroll">
-        <div v-if="!check.visible.value.length && !check.running.value" class="q-px-md text-caption text-grey-8" data-testid="annotation-check-none">
+        <div v-if="!check.visible.value.length && !check.running.value" class="q-px-sm text-caption text-grey-8" data-testid="annotation-check-none">
           {{ check.findings.value.length
             ? 'Every finding was dismissed.'
             : `None found by this method in the ${n(check.progress.value.checked)} checked annotations. This does not mean they are all correct.` }}
@@ -201,8 +237,8 @@ import { useQuotaStore } from 'src/features/quota/quotaStore'
 import type { AnnotationCheck, QueuedFinding } from './useAnnotationCheck'
 
 /**
- * The quality check's card at the top of the workspace's *AI Chat* panel (#980): a session-only,
- * read-only check of a fixed set, started from the batch bar (*Check N*). It shows what is checked,
+ * The quality check's own sidebar panel, *Check* (#980): a session-only, read-only check of a
+ * fixed set, started from the batch bar (*Check with AI*). It shows what is checked,
  * the plan (how many, in how many batches, about what share of today's AI allowance) when the run
  * waits for confirmation or, over the limit, for the first annotations or a sample; then progress,
  * the outcome and the method. The findings are reviewed in the list (a filter of their
@@ -224,6 +260,8 @@ const emit = defineEmits<{
   /** Show the finding's annotation in the Annotation panel. */
   open: [finding: QueuedFinding]
   'show-in-list': [ids: string[]]
+  /** Run the same check once more (it did not complete). */
+  again: []
   close: []
 }>()
 
@@ -274,19 +312,43 @@ const costText = computed(() => {
   const share = p.estimatedUsd / limitUsd * 100
   const shown = share < 1 ? 'less than 1%' : `about ${Math.round(share)}%`
   const left = quota.status ? Math.max(0, quota.status.remainingUsd / limitUsd * 100) : null
-  return ` It uses ${shown} of today’s AI allowance` + (left != null ? ` (${Math.round(left)}% left).` : '.')
+  return `It uses ${shown} of today’s AI allowance` + (left != null ? ` (${Math.round(left)}% left).` : '.')
+})
+
+/** Why some of the set is not checked: the check is about one tag, or about accepted values. */
+const notCheckedText = computed(() => {
+  const p = plan.value
+  if (!p) return ''
+  const others = p.requested - (p.missing ?? 0) - (p.unavailable ?? 0) - p.checkable
+  if (others <= 0) return ''
+  const why = props.check.options.value?.kind === CheckKind.tagFit
+    ? 'another tag, or rejected'
+    : 'not confirmed, or without a value to check'
+  return `${n(others)} not checked: ${why}.`
 })
 
 const planText = computed(() => {
   const p = plan.value
   if (!p) return ''
   const unread = (p.missing ?? 0) + (p.unavailable ?? 0)
-  const parts = [`${plural(p.checkable, 'annotation')} of the ${n(p.requested)} can be checked.`]
+  const parts = [`${n(p.checkable)} of ${plural(p.requested, 'annotation')} can be checked.`, notCheckedText.value]
   if (unread) parts.push(`${n(unread)} can no longer be read and ${unread === 1 ? 'is' : 'are'} left out.`)
-  if (p.toCheck) {
-    parts.push(`Checks ${plural(p.toCheck, 'annotation')} in ${plural(p.batches, 'batch', 'batches')} of up to ${n(p.batchSize)}.` + costText.value)
-  }
-  return parts.join(' ')
+  return parts.filter(Boolean).join(' ')
+})
+
+const runText = computed(() => {
+  const p = plan.value
+  if (!p?.toCheck) return ''
+  return [`Checks ${plural(p.toCheck, 'annotation')} in ${plural(p.batches, 'batch', 'batches')} of up to ${n(p.batchSize)}.`, costText.value].filter(Boolean).join(' ')
+})
+
+const dismissedCount = computed(() => props.check.findings.value.length - props.check.visible.value.length)
+/** How far the review of the findings is; nothing until one was changed or dismissed. */
+const countsText = computed(() => {
+  const changed = props.check.visible.value.length - props.check.unreviewed.value
+  if (!changed && !dismissedCount.value) return ''
+  return [`${n(props.check.unreviewed.value)} left to review`, changed ? `${n(changed)} changed` : '',
+    dismissedCount.value ? `${n(dismissedCount.value)} dismissed` : ''].filter(Boolean).join(' · ')
 })
 
 const progressValue = computed(() => {
@@ -299,6 +361,7 @@ const summaryText = computed(() => {
   if (!s) return ''
   const checked = `Checked ${n(s.checked)} of ${n(s.total)}.`
   const extra = [
+    notCheckedText.value,
     s.failedBatches.length ? `${plural(s.failedBatches.length, 'batch', 'batches')} failed (${s.failedBatches.join(', ')}).` : '',
     s.invalid ? `${plural(s.invalid, 'invalid item')} of the model’s output ${s.invalid === 1 ? 'was' : 'were'} dropped.` : '',
     s.skipped ? `${plural(s.skipped, 'annotation')} changed, deleted or left the collection during the check and ${s.skipped === 1 ? 'was' : 'were'} not reviewed.` : '',
@@ -370,12 +433,13 @@ function focusNext () {
 }
 
 .finding {
-  padding-left: 4px;
-  padding-right: 4px;
+  padding: 6px 8px;
 }
 
+/* The text keeps its colour (Quasar paints an active item's text primary). */
 .finding--active {
   background: #e8f0fe;
+  color: inherit;
 }
 
 .finding__text {

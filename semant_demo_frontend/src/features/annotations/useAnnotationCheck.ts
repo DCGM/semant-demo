@@ -25,9 +25,7 @@ export interface CheckOptions {
   limit: number | null
 }
 
-/** Stream events are not in the OpenAPI schema: keep these in step with the backend's
- * `schemas.CheckFinding`, `CheckConfiguration` and `AnnotationCheckEvent`. */
-/** What the batch bar's *Check N* menu chose: one tag's fit, or the values of the given attributes. */
+/** What the batch bar's *Check with AI* menu chose: one tag's fit, or the values of the given attributes. */
 export type CheckChoice =
   | { kind: typeof CheckKind.tagFit, tagId: string }
   | { kind: typeof CheckKind.attributes, attributeIds: string[] }
@@ -36,6 +34,8 @@ export type CheckChoice =
  * shows its plan first. */
 export const AUTO_START_BATCHES = 2
 
+/** Stream events are not in the OpenAPI schema: keep these in step with the backend's
+ * `schemas.CheckFinding`, `CheckConfiguration` and `AnnotationCheckEvent`. */
 export interface CheckFinding {
   annotation_id: string
   tag_id?: string | null
@@ -147,17 +147,32 @@ export function useAnnotationCheck () {
   let abort: AbortController | null = null
   let cancelled = false
 
+  /** Forgets the results of a run (not its set and options). */
+  function forgetResults () {
+    findings.value = []
+    summary.value = null
+    configuration.value = null
+    progress.value = { batches: 0, checked: 0 }
+    error.value = null
+  }
+
   /** Plans a check of `forSet` with `forOptions`: what it would check, in how many batches, at what
-   * estimate. No model call. */
-  async function prepare (forSet: AnnotationSet, forOptions: CheckOptions) {
+   * estimate. No model call. An earlier check's results are forgotten, so its outcome is never shown
+   * as the new one's. */
+  function prepare (forSet: AnnotationSet, forOptions: CheckOptions) {
+    plan.value = null
+    return replan(forSet, forOptions)
+  }
+
+  async function replan (forSet: AnnotationSet, forOptions: CheckOptions) {
     stopRun()
     current.enter()
     const isCurrent = current.capture()
+    running.value = false
+    forgetResults()
     set.value = forSet
     options.value = forOptions
     seed.value = newSeed()
-    plan.value = null
-    error.value = null
     planning.value = true
     try {
       const planned = await api.planAnnotationCheckApiAiCheckAnnotationsPlanPost({
@@ -165,31 +180,37 @@ export function useAnnotationCheck () {
       })
       if (isCurrent()) plan.value = planned
     } catch (e) {
-      if (isCurrent()) error.value = await aiErrorMessage(e, 'The check could not be planned.')
+      const message = await aiErrorMessage(e, 'The check could not be planned.')
+      if (isCurrent()) {
+        plan.value = null
+        error.value = message
+      }
     } finally {
       if (isCurrent()) planning.value = false
     }
   }
 
-  /** Changes the bound of the planned check (over the limit) and plans it again. */
+  /** Changes the bound of the planned check (over the limit) and plans it again; the earlier plan
+   * stays shown meanwhile, so the choice keeps its place and focus. */
   async function rebound (bound: CheckBound, limit: number | null) {
     if (!set.value || !options.value) return
-    await prepare(set.value, { ...options.value, bound, limit })
+    await replan(set.value, { ...options.value, bound, limit })
+  }
+
+  /** Plans the same check again after planning failed. */
+  async function retryPlan () {
+    if (set.value && options.value) await prepare(set.value, options.value)
   }
 
   /** Runs the planned check: findings arrive per batch; the earlier findings are replaced. */
   async function start () {
-    if (!set.value || !options.value || !plan.value || running.value) return
+    if (!set.value || !options.value || !plan.value || planning.value || running.value) return
     stopRun()
     current.enter()
     const isCurrent = current.capture()
     const inSession = captureSession()
     const live = () => isCurrent() && inSession()
-    findings.value = []
-    summary.value = null
-    configuration.value = null
-    progress.value = { batches: 0, checked: 0 }
-    error.value = null
+    forgetResults()
     running.value = true
     cancelled = false
     const controller = new AbortController()
@@ -268,18 +289,8 @@ export function useAnnotationCheck () {
     set.value = null
     options.value = null
     plan.value = null
-    error.value = null
-    configuration.value = null
-    findings.value = []
-    summary.value = null
+    forgetResults()
     seen.value = {}
-  }
-
-  /** Goes back to choosing a check; the earlier findings are forgotten. */
-  function reset () {
-    const kept = seen.value
-    clear()
-    seen.value = kept
   }
 
   /** Records the versions the page shows for annotations (rows read, edited or opened). */
@@ -300,16 +311,24 @@ export function useAnnotationCheck () {
     if (finding) finding.dismissed = true
   }
 
+  /** Brings the dismissed findings back. */
+  function restoreDismissed () {
+    for (const finding of findings.value) finding.dismissed = false
+  }
+
   /** Findings left to review: not dismissed and not changed since the check. */
   const open = computed(() => findings.value.filter(f => !f.dismissed && !changed(f)))
   const visible = computed(() => findings.value.filter(f => !f.dismissed))
 
-  /** The finding after `key` among those not dismissed (wrapping), or the first. */
-  function next (key: string | null): QueuedFinding | null {
-    const list = visible.value
-    if (!list.length) return null
+  /** The next finding left to review after `key` (wrapping), or the first; null when no other is
+   * left. With `otherAnnotation` also not about the same annotation, whose findings are shown together. */
+  function next (key: string | null, { otherAnnotation = false } = {}): QueuedFinding | null {
+    const list = findings.value
     const at = key ? list.findIndex(f => f.key === key) : -1
-    return list[(at + 1) % list.length] ?? null
+    const from = list[at]
+    const following = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0))]
+    return following.find(f => !f.dismissed && !changed(f) &&
+      !(otherAnnotation && f.annotation_id === from?.annotation_id)) ?? null
   }
 
   /** The findings about an annotation (not dismissed). */
@@ -333,13 +352,14 @@ export function useAnnotationCheck () {
     unreviewed: computed(() => open.value.length),
     prepare,
     rebound,
+    retryPlan,
     start,
     cancel,
     clear,
-    reset,
     observe,
     changed,
     dismiss,
+    restoreDismissed,
     next,
     about
   }

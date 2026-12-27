@@ -69,6 +69,10 @@
       :assign-busy="assign.running || assign.pending.size > 0"
       :assign-report="assign.report"
       :assign-attribute="assignReportAttribute"
+      :check-tags="checkTags"
+      :check-tag-counts="checkTagCounts"
+      :check-attributes="checkAttributes"
+      :check-busy="qualityCheck.running.value || qualityCheck.planning.value"
       @select-all="selectAllMatches"
       @clear="clearSelection"
       @show-only="showOnlySelected"
@@ -80,9 +84,6 @@
       @dismiss="review.dismiss"
       @undo="undoLast"
       @assign="assignSelection"
-      :check-tags="checkTags"
-      :check-attributes="checkAttributes"
-      :check-busy="qualityCheck.running.value || qualityCheck.planning.value"
       @check="runCheck"
       @assign-retry="retryAssign"
       @assign-show-changed="showChangedAssign"
@@ -297,6 +298,7 @@
               v-if="!selection.focusedGone"
               :findings="focusedFindings"
               :changed="focusedFindings.some(f => qualityCheck.changed(f))"
+              :has-next="!!nextToOpen"
               :attributes="attributesStore.attributes"
               @dismiss="qualityCheck.dismiss"
               @next="nextFinding"
@@ -583,6 +585,7 @@
         @focus="focusFinding"
         @open="openFinding"
         @show-in-list="showFindingsInList"
+        @again="repeatCheck"
         @close="closeCheck"
       />
     </RightSidebarPanel>
@@ -622,7 +625,7 @@
 import { plural } from 'src/shared/plural'
 import { computed, defineComponent, h, nextTick, onActivated, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from 'quasar'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
   CheckBound, MemberState, ResultKind, RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type ComparisonPart, type Attribute, type AttributeAssignResult
@@ -1154,16 +1157,25 @@ watch(() => [userStore.getUserId ?? null, collectionId.value] as const, (now, ol
 })
 onBeforeUnmount(() => qualityCheck.cancel())
 
-/** The tags the batch bar offers to check, those of the selected annotations listed here first. */
-const checkTags = computed(() => {
+const selectedRows = computed(() => store.rows.filter(r => selection.ids.has(r.id)))
+/** Per tag, the selected annotations listed here that a tag check reviews (rejected ones are not). */
+const listedTagCounts = computed(() => {
   const counts = new Map<string, number>()
-  for (const r of store.rows) if (r.tagId && selection.ids.has(r.id)) counts.set(r.tagId, (counts.get(r.tagId) ?? 0) + 1)
-  return [...tags.value].sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))
+  for (const r of selectedRows.value) if (r.tagId && r.type !== SpanType.neg) counts.set(r.tagId, (counts.get(r.tagId) ?? 0) + 1)
+  return counts
+})
+/** Shown in the menu only when the whole selection is listed here, so that they are true. */
+const checkTagCounts = computed(() => selectedRows.value.length === selection.size ? listedTagCounts.value : null)
+/** The tags the batch bar offers to check, the selection's first; without those it surely lacks. */
+const checkTags = computed(() => {
+  const counts = listedTagCounts.value
+  return tags.value.filter(t => !checkTagCounts.value || counts.has(t.id))
+    .sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))
 })
 const checkAttributes = computed(() => attributesStore.attributes.filter(a => !a.retired))
 
-/** Checks the selection (the batch bar's *Check N*): plans it, and starts at once when it is small;
- * a larger run, or one over the limit, waits in the card for confirmation or a bounded choice.
+/** Checks the selection (the batch bar's *Check with AI*): plans it, and starts at once when it is small;
+ * a larger run, or one over the limit, waits in the panel for confirmation or a bounded choice.
  * Unreviewed findings of an earlier check are replaced only when the user agrees. */
 async function runCheck (choice: CheckChoice) {
   if (qualityCheck.unreviewed.value && !await confirmReplaceCheck()) return
@@ -1186,6 +1198,12 @@ async function runCheck (choice: CheckChoice) {
   await planning
   const plan = qualityCheck.plan.value
   if (plan?.toCheck && !plan.needsBound && plan.batches <= AUTO_START_BATCHES) void qualityCheck.start()
+}
+/** Runs a check that did not complete once more; its unreviewed findings go only when the user agrees. */
+async function repeatCheck () {
+  if (qualityCheck.unreviewed.value && !await confirmReplaceCheck()) return
+  activeFindingKey.value = null
+  void qualityCheck.start()
 }
 function confirmDiscardCheck () {
   return new Promise<boolean>(resolve => {
@@ -1219,8 +1237,9 @@ async function showCheckPanel () {
 }
 /** Picks a finding in the Check panel: its annotation becomes the open row (highlighted and scrolled
  * to where the list shows it) and the Check panel stays, so going through findings moves nothing
- * else. */
+ * else. On narrow screens the panel covers the list, so the annotation opens instead. */
 async function focusFinding (finding: QueuedFinding) {
+  if ($q.screen.lt.md) return openFinding(finding)
   activeFindingKey.value = finding.key
   await openById(finding.annotation_id, 'finding', store.rows.find(r => r.id === finding.annotation_id), { stay: true })
 }
@@ -1230,15 +1249,34 @@ async function openFinding (finding: QueuedFinding) {
   await openById(finding.annotation_id, 'finding', store.rows.find(r => r.id === finding.annotation_id))
   if (selection.focused?.id === finding.annotation_id) rightSidebar.activate(CONTEXT_PANEL_ID)
 }
+/** The finding *Next* opens from the open annotation (all of whose findings are shown together). */
+const nextToOpen = computed(() => {
+  const shown = focusedFindings.value
+  const from = shown.find(f => f.key === activeFindingKey.value) ?? shown[0]
+  return qualityCheck.next(from?.key ?? null, { otherAnnotation: true })
+})
 function nextFinding () {
-  const next = qualityCheck.next(activeFindingKey.value ?? focusedFindings.value[0]?.key ?? null)
-  if (next) void openFinding(next)
+  if (nextToOpen.value) void openFinding(nextToOpen.value)
 }
-/** Lists the findings' annotations in the list, with the other filters kept for going back (#821). */
+/** Lists the findings' annotations in the list, with the other filters kept for going back (#821).
+ * On narrow screens the sidebar covering the list closes, so the result is seen. */
 function showFindingsInList (ids: string[]) {
+  if ($q.screen.lt.md) rightSidebar.open = false
   void store.setFilters(onlyChange(ids, 'Check findings', store.filters))
 }
-const LEAVE_WITH_FINDINGS = 'The quality check has findings you have not reviewed; they are lost when you leave. Leave anyway?'
+const LEAVE_WITH_FINDINGS = 'The quality check is running or has findings you have not reviewed; they are lost when you leave.'
+/** Asks before another page or collection loses the check (a signed-out user has lost it already). */
+function confirmLeaveCheck () {
+  if (!userStore.getUserId || (!qualityCheck.unreviewed.value && !qualityCheck.running.value)) return true
+  return new Promise<boolean>(resolve => {
+    $q.dialog({
+      title: 'Leave the quality check',
+      message: LEAVE_WITH_FINDINGS,
+      cancel: true,
+      ok: { label: 'Leave', color: 'primary', flat: false }
+    }).onOk(() => resolve(true)).onCancel(() => resolve(false)).onDismiss(() => resolve(false))
+  })
+}
 function warnBeforeUnload (event: BeforeUnloadEvent) {
   if (!qualityCheck.unreviewed.value && !qualityCheck.running.value) return
   event.preventDefault()
@@ -2022,11 +2060,12 @@ onMounted(() => window.addEventListener('keydown', onReviewShortcut))
 onBeforeUnmount(() => window.removeEventListener('keydown', onReviewShortcut))
 
 // ── Workspace state across navigation ──
-onBeforeRouteLeave((to) => {
-  // Within the workspace (e.g. the query in the URL) nothing is lost; elsewhere unreviewed findings are.
-  if (to.name !== route.name && (qualityCheck.unreviewed.value || qualityCheck.running.value) &&
-    !window.confirm(LEAVE_WITH_FINDINGS)) return false
-  store.scrollY = window.scrollY
+// Within the workspace (e.g. the query in the URL) nothing is lost; in another collection the check is.
+onBeforeRouteUpdate((to, from) => to.params.collectionId === from.params.collectionId || confirmLeaveCheck())
+onBeforeRouteLeave(async () => {
+  const scrollY = window.scrollY // before a dialog, which holds the page still
+  if (!await confirmLeaveCheck()) return false
+  store.scrollY = scrollY
 })
 
 // The attribute facets follow the collection's attributes (#667); read again when they arrive.

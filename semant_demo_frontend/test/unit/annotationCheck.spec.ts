@@ -32,6 +32,8 @@ const finding = (id: string, extra: Record<string, unknown> = {}) => ({
 
 let runs: { body: Record<string, unknown>, controller: ReadableStreamDefaultController<Uint8Array>, signal?: AbortSignal | null }[]
 let planBodies: Record<string, unknown>[]
+/** Answers the plans instead of the default (a failure, or one held back). */
+let planAnswer: (() => Promise<Response>) | null
 const originalFetch = globalThis.fetch
 
 function send (run: number, value: unknown) {
@@ -42,11 +44,13 @@ beforeEach(() => {
   setActivePinia(createPinia())
   runs = []
   planBodies = []
+  planAnswer = null
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input)
     const body = JSON.parse(String(init?.body ?? (input instanceof Request ? await input.text() : '{}')))
     if (url.endsWith('/api/ai/check_annotations/plan')) {
       planBodies.push(body)
+      if (planAnswer) return planAnswer()
       return new Response(JSON.stringify({ ...PLAN, needs_bound: body.bound === 'all' && body.annotation_ids.length > 100 }),
         { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
@@ -139,15 +143,66 @@ describe('useAnnotationCheck', () => {
     check.dismiss(third!.key)
     expect(check.visible.value.map(f => f.annotation_id)).toEqual(['a1', 'a2'])
     expect(check.unreviewed.value).toBe(1)
-    // Next steps through the findings not dismissed, wrapping.
+    // Next steps through the findings left to review (not dismissed, not changed), wrapping.
     expect(check.next(null)?.annotation_id).toBe('a1')
-    expect(check.next(first!.key)?.annotation_id).toBe('a2')
     expect(check.next(second!.key)?.annotation_id).toBe('a1')
+    expect(check.next(first!.key)).toBeNull() // no other is left
+    check.restoreDismissed()
+    expect(check.next(first!.key)?.annotation_id).toBe('a3')
+    expect(check.next(third!.key)?.annotation_id).toBe('a1')
+    check.dismiss(third!.key)
     expect(check.about('a2')).toHaveLength(1)
 
     check.clear()
     expect(check.findings.value).toEqual([])
     expect(check.set.value).toBeNull()
+  })
+
+  /** Runs `check` over `SET` with these findings in one batch. */
+  async function runWith (check: ReturnType<typeof useAnnotationCheck>, findings: unknown[], end: Record<string, unknown> = {}) {
+    await check.prepare(SET, TAG_FIT)
+    const running = check.start()
+    await flushPromises()
+    const at = runs.length - 1
+    send(at, { event: 'batch', batch: 1, checked: 3, findings, invalid: 0, skipped: 0 })
+    send(at, { event: 'end', outcome: 'complete', checked: 3, total: 3, invalid: 0, skipped: 0, failed_batches: [], ...end })
+    runs[at]!.controller.close()
+    await running
+  }
+
+  it('forgets an earlier check\'s results when a new one is planned', async () => {
+    const check = useAnnotationCheck()
+    await runWith(check, [finding('a1')])
+    await check.prepare({ ...SET, ids: ['b1'] }, TAG_FIT)
+    expect(check.plan.value?.toCheck).toBe(3)
+    expect(check.findings.value).toEqual([])
+    expect(check.summary.value).toBeNull()
+    expect(check.configuration.value).toBeNull()
+  })
+
+  it('steps past the other findings of the same annotation when asked', async () => {
+    const check = useAnnotationCheck()
+    await runWith(check, [finding('a1', { attribute_id: 'x' }), finding('a1', { attribute_id: 'y' }), finding('a2')])
+    const first = check.findings.value[0]!
+    expect(check.next(first.key)?.attribute_id).toBe('y')
+    expect(check.next(first.key, { otherAnnotation: true })?.annotation_id).toBe('a2')
+  })
+
+  it('keeps the plan shown while another bound is planned, and does not start meanwhile', async () => {
+    const check = useAnnotationCheck()
+    await check.prepare(SET, TAG_FIT)
+    let answer!: (r: Response) => void
+    planAnswer = () => new Promise(resolve => { answer = resolve })
+    const planning = check.rebound('sample', 2)
+    await flushPromises()
+    expect(check.planning.value).toBe(true)
+    expect(check.plan.value?.toCheck).toBe(3)
+    await check.start()
+    expect(runs).toHaveLength(0)
+    answer(new Response(JSON.stringify({ ...PLAN, to_check: 2 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await planning
+    expect(check.plan.value?.toCheck).toBe(2)
+    expect(planBodies[1]).toMatchObject({ bound: 'sample', limit: 2 })
   })
 
   it('drops the events of a check cleared meanwhile (another collection or account)', async () => {
@@ -183,11 +238,56 @@ describe('AnnotationCheckPanel', () => {
     await flushPromises()
     expect(planBodies[0]).toMatchObject({ check: 'tag_fit', tag_id: 't1', scope: 'selection' })
     expect(wrapper.find('[data-testid="annotation-check-label"]').text()).toBe('Tag fit: Reform · 3 selected annotations')
-    expect(wrapper.find('[data-testid="annotation-check-plan-text"]').text()).toContain('Checks 3 annotations in 2 batches of up to 2.')
+    expect(wrapper.find('[data-testid="annotation-check-plan-text"]').text()).toContain('3 of 3 annotations can be checked.')
+    expect(wrapper.find('[data-testid="annotation-check-run-text"]').text()).toContain('Checks 3 annotations in 2 batches of up to 2.')
     expect(wrapper.find('[data-testid="annotation-check-session-note"]').text()).toContain('lost when you reload')
     expect(wrapper.find('[data-testid="annotation-check-start"]').exists()).toBe(true)
     await wrapper.find('[data-testid="annotation-check-close"]').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('offers to plan again when planning failed', async () => {
+    const check = useAnnotationCheck()
+    planAnswer = async () => new Response('{}', { status: 500, headers: { 'Content-Type': 'application/json' } })
+    await check.prepare(SET, TAG_FIT)
+    const wrapper = mountPanel(check)
+    expect(wrapper.find('[data-testid="annotation-check-error"]').exists()).toBe(true)
+    planAnswer = null
+    await wrapper.find('[data-testid="annotation-check-retry-plan"]').trigger('click')
+    await flushPromises()
+    expect(planBodies[1]).toMatchObject({ annotation_ids: ['a1', 'a2', 'a3'], tag_id: 't1' })
+    expect(wrapper.find('[data-testid="annotation-check-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="annotation-check-start"]').exists()).toBe(true)
+  })
+
+  it('says how many of the set are not checked and why', async () => {
+    const check = useAnnotationCheck()
+    planAnswer = async () => new Response(JSON.stringify({ ...PLAN, checkable: 1, to_check: 1, batches: 1, missing: 1 }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } })
+    await check.prepare(SET, TAG_FIT)
+    const text = mountPanel(check).find('[data-testid="annotation-check-plan-text"]').text()
+    expect(text).toBe('1 of 3 annotations can be checked. 1 not checked: another tag, or rejected. 1 can no longer be read and is left out.')
+  })
+
+  it('offers a stopped check again, and dismissed findings back', async () => {
+    const check = useAnnotationCheck()
+    await check.prepare(SET, TAG_FIT)
+    const running = check.start()
+    await flushPromises()
+    send(0, { event: 'batch', batch: 1, checked: 2, findings: [finding('a1'), finding('a2')], invalid: 0, skipped: 0 })
+    await flushPromises()
+    check.cancel()
+    await running
+    const wrapper = mountPanel(check, { setStale: true })
+    // Changing the selection after the run is ordinary work, not worth a notice.
+    expect(wrapper.find('.stale-notice').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="annotation-check-counts"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="annotation-check-again"]').trigger('click')
+    expect(wrapper.emitted('again')).toHaveLength(1)
+    await wrapper.find('[data-testid="annotation-check-dismiss"]').trigger('click')
+    expect(wrapper.find('[data-testid="annotation-check-counts"]').text()).toContain('1 left to review · 1 dismissed')
+    await wrapper.find('[data-testid="annotation-check-restore"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="annotation-check-finding"]')).toHaveLength(2)
   })
 
   it('says that no findings means none found by this method', async () => {

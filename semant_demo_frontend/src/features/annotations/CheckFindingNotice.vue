@@ -7,7 +7,7 @@
         <q-badge v-if="changed" color="positive" outline label="Changed since check" class="q-ml-xs" data-testid="check-finding-changed" />
       </div>
       <q-btn flat dense no-caps size="sm" color="primary" icon="list" label="Findings" data-testid="check-finding-back" @click="emit('back')" />
-      <q-btn flat dense no-caps size="sm" color="primary" icon="skip_next" label="Next" data-testid="check-finding-next" @click="emit('next')" />
+      <q-btn flat dense no-caps size="sm" color="primary" icon="skip_next" label="Next" :disable="!hasNext" data-testid="check-finding-next" @click="emit('next')" />
     </div>
     <div v-for="finding in findings" :key="finding.key" class="row items-start no-wrap q-mt-xs">
       <div class="col text-caption">
@@ -34,6 +34,8 @@ import type { QueuedFinding } from './useAnnotationCheck'
 const props = defineProps<{
   findings: QueuedFinding[]
   changed: boolean
+  /** Another annotation has a finding left to review. */
+  hasNext: boolean
   attributes: Attribute[]
 }>()
 

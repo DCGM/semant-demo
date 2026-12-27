@@ -98,6 +98,23 @@ def labels_in(prompt: str) -> list[str]:
     return re.findall(r"^\[(A[0-9]+)]", prompt.rsplit("<annotations>", 1)[1], re.MULTILINE)
 
 
+async def test_a_tag_check_offers_fewer_alternatives_when_the_other_tags_are_too_long():
+    """A collection with many described tags can still be checked: the definitions stay within their limit."""
+    class ManyTags(Store):
+        async def _tags(self, cid):
+            return [*await super()._tags(cid),
+                    *(Tag(id=uuid4(), name=f"Tag {i}", shorthand="X", color="#000", pictogram="",
+                          definition="d" * 400, examples=[]) for i in range(80))]
+
+    limits = CheckLimits(definitions_chars=2_000)
+    rows = [row("text")]
+    run = await prepare(ManyTags(rows), request([rows[0].id]), limits=limits)
+    section = quality_check.definitions_section(run.subject)
+    assert len(section) <= limits.definitions_chars
+    assert "[T1] Reform" in section and "[T2] Tradition" in section
+    assert run.plan.to_check == 1
+
+
 async def test_a_tag_check_plans_the_tags_annotations_and_reports_findings_per_batch():
     rows = [row(f"text {i}") for i in range(5)]
     rows.append(row("rejected", type=SpanType.neg))
