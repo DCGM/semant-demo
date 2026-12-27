@@ -61,12 +61,21 @@ the filter chips show what is active. Removing a chip applies that change immedi
 
 ![Document search for “Lhota” with the chip “Language: Czech” above the passages it found, each showing its source, year and pages.](image:search-filtered-passages)
 
+To find what mentions a person, type at least two letters of the name in **People** and choose
+from the list; the field is offered where the corpus has linked people. Life years, the
+description and the years of the mentions tell people of the same name apart. The list counts
+mentions in the whole corpus, also in documents you cannot open. With several people chosen,
+a result mentions at least one of them. The links between names and people were made
+automatically, so check the passage before you rely on them.
+
 Keep these distinctions in mind:
 
 - **Year Range** filters by the source's publication year, not the date of an event it
   mentions.
 - **Language** in the search filter form describes a passage. A document's bibliographic
   language can differ, especially in multilingual material.
+- **People** in **Passages** keeps passages that mention the person themselves; in
+  **Documents** it keeps documents that mention the person anywhere.
 - In **Passages**, all passage filters must match that same passage. In **Documents**, a
   different passage may satisfy each filter. A document with Czech text and a separate
   narrative passage can qualify even when the narrative is not in Czech.

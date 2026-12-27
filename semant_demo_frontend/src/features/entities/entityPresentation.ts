@@ -36,6 +36,12 @@ export function lifeYears (entity: Pick<EntityItem, 'birthYear' | 'deathYear'>):
   return deathYear != null ? `died ${deathYear}` : ''
 }
 
+/** "Jan Novák (1801–1875)": the name on one line, with what is known of the life years. */
+export function nameWithYears (entity: Pick<EntityItem, 'name' | 'birthYear' | 'deathYear'>): string {
+  const years = lifeYears(entity)
+  return years ? `${entityName(entity)} (${years})` : entityName(entity)
+}
+
 /** The type as shown; `person` is the only one imported now. */
 export function typeLabel (type: string | null | undefined): string {
   return type ? type.charAt(0).toUpperCase() + type.slice(1) : ''
@@ -48,4 +54,10 @@ export const oneLine = (text: string) => text.replace(/\s+/g, ' ')
 
 const numbers = new Intl.NumberFormat('en')
 /** "1 mention", "1,204 mentions". */
-export const counted = (n: number, noun: string) => `${numbers.format(n)} ${noun}${n === 1 ? '' : 's'}`
+export const counted = (n: number, noun: string, plural = `${noun}s`) => `${numbers.format(n)} ${n === 1 ? noun : plural}`
+
+/** The years of the documents with an identity's mentions: "published 1851–1860"; empty without any. */
+export function mentionYears ({ firstYear, lastYear }: Pick<EntityItem, 'firstYear' | 'lastYear'>): string {
+  if (firstYear == null || lastYear == null) return ''
+  return firstYear === lastYear ? `published in ${firstYear}` : `published ${firstYear}–${lastYear}`
+}

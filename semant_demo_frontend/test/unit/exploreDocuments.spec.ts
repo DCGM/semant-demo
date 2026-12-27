@@ -36,7 +36,7 @@ const query = (yearMin: number, userCollectionId: string | null = null): Documen
 const sentCriteria = (yearMin: number) => ({
   text_query: null,
   document_filters: { year_min: yearMin, year_max: null, title_contains: [], libraries: [], languages: [] },
-  chunk_filters: { languages: ['ces'], classifications: {} }
+  chunk_filters: { languages: ['ces'], classifications: {}, entities: [] }
 })
 const page = (items: string[], offset: number, total: number, { retrievalLimit = 10000, nextOffset }: { retrievalLimit?: number, nextOffset?: number | null } = {}) => ({
   items: items.map(doc),

@@ -1,4 +1,5 @@
 import { SearchType, type SearchFilter, type SearchFilterInput, type SearchRequest, type SearchVectorInfo } from 'src/generated/api'
+import { isEntityId } from 'src/features/explore/criteria'
 import type { HistoryCriteria } from 'src/shared/searchHistory/history'
 import { formatFilterLabel, intervalBounds, nominalLabel, type IntervalValue } from './searchFilters'
 
@@ -13,14 +14,18 @@ export type SearchHistoryCriteria = Required<Pick<SearchRequest, 'type'>> & {
   vector: string | null
   userCollectionId: string | null
   filters: SearchFilterInput[]
+  /** Ids of the people the search was filtered by (#996); their names are read when shown. */
+  entities: string[]
 }
 
 /**
  * The format of {@link SearchHistoryCriteria} as stored. Raise it when what a stored
  * snapshot means changes, and convert or leave out older ones in `parseCriteria`; a tab
  * still running the previous version then asks the user to reload instead of reading them.
+ *
+ * 2 (#996): `entities`. A format 1 search had no people.
  */
-export const SEARCH_CRITERIA_VERSION = 1
+export const SEARCH_CRITERIA_VERSION = 2
 
 const MAX_ID_LENGTH = 200
 const MAX_VALUES = 200
@@ -56,22 +61,23 @@ function parseFilter (raw: unknown): SearchFilterInput | null {
   return null
 }
 
-/** Stored criteria, validated (stored data is untrusted). Format 1 is the only one so far. */
+/** Stored criteria, validated (stored data is untrusted); those of format 1 are converted. */
 function parseCriteria (raw: unknown, version: number): SearchHistoryCriteria | null {
-  if (version !== SEARCH_CRITERIA_VERSION) return null
   if (typeof raw !== 'object' || raw === null) return null
-  const { type, vector, userCollectionId, filters } = raw as Record<string, unknown>
+  const { type, vector, userCollectionId, filters, entities } = { ...raw, ...(version === 1 ? { entities: [] } : {}) } as Record<string, unknown>
   if (typeof type !== 'string' || !SEARCH_TYPES.includes(type)) return null
   const parsedVector = optionalId(vector)
   const parsedCollection = optionalId(userCollectionId)
   if (parsedVector === undefined || parsedCollection === undefined || !Array.isArray(filters)) return null
+  // An entry whose people cannot be read is left out: without them it would be another search.
+  if (!Array.isArray(entities) || !entities.every(id => typeof id === 'string' && isEntityId(id))) return null
   const parsedFilters: SearchFilterInput[] = []
   for (const filter of filters as unknown[]) {
     const parsed = parseFilter(filter)
     if (!parsed || parsedFilters.some(f => f.id === parsed.id)) return null
     parsedFilters.push(parsed)
   }
-  return { type: type as SearchType, vector: parsedVector, userCollectionId: parsedCollection, filters: parsedFilters }
+  return { type: type as SearchType, vector: parsedVector, userCollectionId: parsedCollection, filters: parsedFilters, entities: [...new Set(entities as string[])].sort() }
 }
 
 /** Filters in a canonical order (by id, values sorted), so equal searches compare equal. */
@@ -88,11 +94,11 @@ export const searchHistoryCriteria: HistoryCriteria<SearchHistoryCriteria> = {
   namespace: 'search',
   version: SEARCH_CRITERIA_VERSION,
   parse: parseCriteria,
-  key: (c) => JSON.stringify([c.type, c.vector, c.userCollectionId, canonicalFilters(c.filters)])
+  key: (c) => JSON.stringify([c.type, c.vector, c.userCollectionId, canonicalFilters(c.filters), [...c.entities].sort()])
 }
 
-/** The criteria of a search request as the Search page sends it. */
-export function criteriaOfRequest (request: SearchRequest): SearchHistoryCriteria {
+/** The criteria of a search request as the Search page sends it, and the people it is filtered by. */
+export function criteriaOfRequest (request: SearchRequest, entities: readonly string[] = []): SearchHistoryCriteria {
   const filters: SearchFilterInput[] = []
   for (const filter of request.filters ?? []) {
     const values = filterValuesOf(filter)
@@ -108,7 +114,8 @@ export function criteriaOfRequest (request: SearchRequest): SearchHistoryCriteri
     type: request.type ?? SearchType.hybrid,
     vector: request.vector ?? null,
     userCollectionId: request.userCollectionId ?? null,
-    filters: canonicalFilters(filters)
+    filters: canonicalFilters(filters),
+    entities: [...entities].sort()
   }
 }
 
@@ -118,6 +125,8 @@ export interface SearchOptions {
   vectors: SearchVectorInfo[]
   /** Collections the signed-in user may search (none when signed out). */
   collections: { id: string, name: string }[]
+  /** The name of a person by id, as far as it is known. */
+  nameOf?: (entityId: string) => string
 }
 
 export interface RestoredSearch {
@@ -126,6 +135,8 @@ export interface RestoredSearch {
   userCollectionId: string | null
   /** Values for every offered filter: the stored ones, the others reset (full range, nothing chosen). */
   filterValues: Record<string, IntervalValue | string[]>
+  /** The people of the stored search, also those that no longer exist (the page says so). */
+  entities: string[]
   /** Labels of the stored criteria that are no longer available and were left out. */
   dropped: string[]
 }
@@ -186,7 +197,7 @@ export function restoreSearch (criteria: SearchHistoryCriteria, options: SearchO
     }
   }
 
-  return { type: criteria.type, vector, userCollectionId, filterValues, dropped }
+  return { type: criteria.type, vector, userCollectionId, filterValues, entities: criteria.entities, dropped }
 }
 
 /**
@@ -201,6 +212,10 @@ export function describeCriteria (criteria: SearchHistoryCriteria, options: Sear
   }
   if (criteria.vector) {
     parts.push(`Embedding: ${options.vectors.find(v => v.id === criteria.vector)?.name ?? criteria.vector}`)
+  }
+  if (criteria.entities.length) {
+    const nameOf = options.nameOf ?? ((id: string) => id)
+    parts.push(`${criteria.entities.length === 1 ? 'Person' : 'People'}: ${criteria.entities.map(nameOf).join(', ')}`)
   }
   for (const stored of criteria.filters) {
     const label = formatFilterLabel(stored.id)

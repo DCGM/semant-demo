@@ -31,6 +31,8 @@ export interface ChunkCriteria {
   languages: string[]
   /** Configured classification (stored property name) -> accepted values. */
   classifications: Record<string, string[]>
+  /** Ids of identities mentioned (#996): in the passage itself, or anywhere in the document. */
+  entities: string[]
 }
 
 export interface Criteria {
@@ -60,11 +62,15 @@ const MAX_TITLES = 10
 const MAX_ID_LENGTH = 200
 const CLASSIFICATION_SEPARATOR = ':'
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** Whether `value` can be the id of an identity; whether there is one only the server knows. */
+export const isEntityId = (value: string) => UUID.test(value)
+
 export function emptyCriteria (): Criteria {
   return {
     textQuery: null,
     documentFilters: { yearMin: null, yearMax: null, titleContains: [], libraries: [], languages: [] },
-    chunkFilters: { languages: [], classifications: {} }
+    chunkFilters: { languages: [], classifications: {}, entities: [] }
   }
 }
 
@@ -93,7 +99,11 @@ export function normalizeCriteria (criteria: {
       libraries: values(documents.libraries),
       languages: values(documents.languages)
     },
-    chunkFilters: { languages: values(chunks.languages), classifications }
+    chunkFilters: {
+      languages: values(chunks.languages),
+      classifications,
+      entities: values(chunks.entities?.map(id => id.toLowerCase()))
+    }
   }
 }
 
@@ -110,7 +120,8 @@ export function hasFilters (criteria: Criteria): boolean {
   const d = criteria.documentFilters
   const c = criteria.chunkFilters
   return d.yearMin !== null || d.yearMax !== null || d.titleContains.length > 0 || d.libraries.length > 0 ||
-    d.languages.length > 0 || c.languages.length > 0 || Object.keys(c.classifications).length > 0
+    d.languages.length > 0 || c.languages.length > 0 || Object.keys(c.classifications).length > 0 ||
+    c.entities.length > 0
 }
 
 /** The request form of the criteria. */
@@ -171,6 +182,7 @@ export function locationQuery (location: ExploreLocation): LocationQueryRaw {
   const classified = Object.entries(c.chunkFilters.classifications)
     .flatMap(([name, chosen]) => chosen.map(value => `${name}${CLASSIFICATION_SEPARATOR}${value}`))
   if (classified.length) query.chunk_classifications = classified
+  if (c.chunkFilters.entities.length) query.entities = c.chunkFilters.entities
   if (location.mode) query.mode = location.mode
   if (location.view) query.view = location.view
   if (location.vector) query.vector = location.vector
@@ -253,6 +265,10 @@ export function parseLocationQuery (query: LocationQuery, now: Date = new Date()
     if (chosen.length >= MAX_VALUES) invalid.push(`Passage filter: ${item}`)
     else chosen.push(value)
   }
+
+  const people = list('entities', 'People')
+  criteria.chunkFilters.entities = people.filter(isEntityId)
+  if (people.length > criteria.chunkFilters.entities.length) invalid.push('People')
 
   const mode = single('mode', 'Results mode')
   if (mode !== null) {

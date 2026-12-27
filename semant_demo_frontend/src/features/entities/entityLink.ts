@@ -1,4 +1,5 @@
 import type { RouteLocationRaw } from 'vue-router'
+import { emptyLocation, locationQuery, normalizeCriteria } from 'src/features/explore/criteria'
 
 // The addresses of the identity pages (#948): the tab and the page of a list are in the URL.
 
@@ -24,6 +25,12 @@ export type EntityTab = 'mentions' | 'documents'
 
 /** The tab of a `?tab=` value; the mentions unless it names the documents. */
 export const entityTab = (value: unknown): EntityTab => value === 'documents' ? 'documents' : 'mentions'
+
+/** Explore filtered by an identity: the documents that mention it, to which a query can be added. */
+export function entitySearchLink (entityId: string): RouteLocationRaw {
+  const criteria = normalizeCriteria({ chunkFilters: { entities: [entityId] } })
+  return { name: 'search', query: locationQuery({ ...emptyLocation(), criteria }) }
+}
 
 /** The page of an identity at a tab and its page; the defaults are left out of the URL. */
 export function entityLink (entityId: string, tab: EntityTab = 'mentions', page = 1): RouteLocationRaw {

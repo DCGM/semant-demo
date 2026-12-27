@@ -101,7 +101,7 @@ describe('chartsAvailability', () => {
   it('send the document filters and the chunk filters of the criteria, without the text query', () => {
     expect(chartFilters(filtered('Brno'))).toEqual({
       filters: { yearMin: 1900, yearMax: null, titleContains: [], libraries: ['mzk'], languages: [] },
-      chunkFilters: { languages: ['ces'], classifications: { complexity: ['easy'] } }
+      chunkFilters: { languages: ['ces'], classifications: { complexity: ['easy'] }, entities: [] }
     })
   })
 })
@@ -115,7 +115,7 @@ describe('useExploreCharts', () => {
     expect(requests.map(r => r.path)).toEqual(['/api/analytics/corpus/distributions'])
     expect(requests[0].body).toEqual({
       filters: { year_min: 1900, year_max: null, title_contains: [], libraries: ['mzk'], languages: [] },
-      chunk_filters: { languages: ['ces'], classifications: { complexity: ['easy'] } }
+      chunk_filters: { languages: ['ces'], classifications: { complexity: ['easy'] }, entities: [] }
     })
     // Shown again (a view switch) while counting and once counted: no new request.
     charts.show(filtered(), null)

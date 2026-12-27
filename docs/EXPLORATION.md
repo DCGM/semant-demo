@@ -63,6 +63,10 @@ returned as `SearchResultChunk`. Keep **Chunk** in the database, backend schemas
   no longer offered are left out with a notice. The collection scope, the ranking and
   retrieved text are never put in the URL; the text query is, and may itself be sensitive
   when a link is shared. A later search from a link is a new search, not a frozen result set.
+- **People** (#996). `entities` holds identity ids; names are read by id (`usePeople`). A person
+  without an identity stays applied as "Unknown person" and finds nothing: dropping the filter
+  would show unfiltered results as filtered. Every place that rebuilds the criteria field by
+  field must keep it (`exploreResults.spec.ts` lists them).
 - **Collection scope.** The scope is a page setting, not part of the URL. The collection page
   hands it over in memory (`exploreHandoff`, #795: user and collection for one navigation,
   never in the URL, history state or local storage). It is used only once the user's
@@ -93,7 +97,7 @@ returned as `SearchResultChunk`. Keep **Chunk** in the database, backend schemas
   implement another reader.
 - **Recent searches** (`shared/searchHistory/`, #558) are kept in this browser, one list per
   signed-in user and one for signed-out use, never merged and kept after sign-out. An entry
-  holds what decides the results (query, type, vector, collection, filters), not generated
+  holds what decides the results (query, type, vector, collection, filters, people), not generated
   text. It is run only once filters, vectors and the user's collections are loaded; criteria
   no longer available are left out and named. The list records its own format and its
   criteria's version: older criteria are converted or dropped, and a list written by a newer

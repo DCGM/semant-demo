@@ -97,6 +97,7 @@
               >
                 <q-icon :name="chip.icon" size="16px" class="q-mr-xs" />
                 {{ chip.label }}
+                <q-tooltip v-if="chipNote(chip)" max-width="320px">{{ chipNote(chip) }}</q-tooltip>
               </q-chip>
               <q-btn flat dense no-caps color="primary" label="Clear all" data-testid="search-clear-all" @click="clearAllApplied" />
             </div>
@@ -172,7 +173,10 @@
                     <q-spinner color="primary" size="1.5em" class="q-mr-sm" />
                     Loading available search filters...
                   </div>
-                  <template v-else>
+                  <div v-if="peopleOffered || draftFilters.chunkFilters.entities.length" class="col-12 col-sm-6 col-md-4">
+                    <EntitySelect v-model="draftPeople" :name-of="people.nameOf" @chosen="people.remember" />
+                  </div>
+                  <template v-if="!loadingFilters">
                     <div
                       v-for="filter in offeredFilters"
                       :key="filter.id"
@@ -516,6 +520,8 @@ import {
   criteriaChips, criteriaOfFilterValues, filterTarget, formatFilterLabel, historyFiltersOf, intervalBounds,
   nominalValuesOf, offeredCriteria, withNominalValues, withYearRange, yearRangeOf, type CriterionChip, type IntervalValue
 } from './searchFilters'
+import EntitySelect from 'src/features/entities/EntitySelect.vue'
+import { usePeople } from 'src/features/entities/usePeople'
 import { criteriaOfRequest, describeCriteria, restoreSearch, searchHistoryCriteria, type SearchHistoryCriteria, type SearchOptions } from './searchHistoryCriteria'
 import SearchHistoryDropdown from 'src/shared/searchHistory/SearchHistoryDropdown.vue'
 import { useSearchHistory } from 'src/shared/searchHistory/useSearchHistory'
@@ -611,6 +617,16 @@ const draftNominal = (filter: SearchFilter) => nominalValuesOf(draftFilters.valu
 const setDraftNominal = (filter: SearchFilter, values: string[] | null) => {
   draftFilters.value = withNominalValues(draftFilters.value, filter, values)
 }
+
+// People (#996): a filter of the corpus database's own identities, not a configured one. The
+// criteria hold their ids; the names are read for the form, the chips and the recent searches.
+const peopleOffered = ref(false)
+const draftPeople = computed({
+  get: () => draftFilters.value.chunkFilters.entities,
+  set: (entities: string[]) => {
+    draftFilters.value = normalizeCriteria({ ...draftFilters.value, chunkFilters: { ...draftFilters.value.chunkFilters, entities } })
+  }
+})
 
 // Results: the passages or the documents of the applied search, as loaded so far.
 const mode = computed<ResultsMode>(() => effectiveMode(applied.value))
@@ -1015,10 +1031,18 @@ const historyAudience = computed<HistoryAudience | null>(() => {
 })
 const history = useSearchHistory(searchHistoryCriteria, historyAudience, queryInput, (entry) => runFromHistory(entry))
 
+// The people of the form, the applied chips and the recent searches shown.
+const people = usePeople(computed(() => [
+  ...draftFilters.value.chunkFilters.entities,
+  ...applied.value.criteria.chunkFilters.entities,
+  ...(history.shown.value ? history.suggestions.value.flatMap(entry => entry.criteria.entities) : [])
+]))
+
 const searchOptions = computed<SearchOptions>(() => ({
   filters: availableSearchFilters.value,
   vectors: availableVectors.value,
-  collections: userStore.isLoggedIn ? collectionOptions.value.map(o => ({ id: o.value, name: o.label })) : []
+  collections: userStore.isLoggedIn ? collectionOptions.value.map(o => ({ id: o.value, name: o.label })) : [],
+  nameOf: people.nameOf
 }))
 
 const historyItems = computed<SearchHistoryItem[]>(() => history.suggestions.value.map(entry => ({
@@ -1122,7 +1146,8 @@ function runFromHistory (entry: HistoryEntry<SearchHistoryCriteria>) {
   queryInput.value = entry.query
   draftVector.value = restored.vector
   draftCollection.value = restored.userCollectionId
-  draftFilters.value = criteriaOfFilterValues('', restored.filterValues, availableSearchFilters.value)
+  const filters = criteriaOfFilterValues('', restored.filterValues, availableSearchFilters.value)
+  draftFilters.value = normalizeCriteria({ ...filters, chunkFilters: { ...filters.chunkFilters, entities: restored.entities } })
   if (restored.dropped.length) {
     Notify.create({
       message: `Left out of this search because they are no longer available: ${restored.dropped.join(', ')}`,
@@ -1145,8 +1170,13 @@ const appliedChips = computed<AppliedChip[]>(() => {
   if (applied.value.vector) {
     chips.push({ key: 'vector', icon: 'hub', label: vectorLabel(applied.value.vector), without: null })
   }
-  return [...chips, ...criteriaChips(applied.value.criteria, availableSearchFilters.value)]
+  return [...chips, ...criteriaChips(applied.value.criteria, availableSearchFilters.value, people.nameOf)]
 })
+
+/** What a person's chip adds on hover: the description, which tells people of one name apart. */
+function chipNote (chip: AppliedChip): string {
+  return chip.key.startsWith('entities:') ? people.personOf(chip.key.slice('entities:'.length))?.description ?? '' : ''
+}
 
 function removeChip (chip: AppliedChip) {
   const location: ExploreLocation = { ...applied.value }
@@ -1207,6 +1237,7 @@ async function fetchAvailableFilters () {
   try {
     const data = await api.getAvailableSearchFiltersApiSearchFiltersGet()
     availableSearchFilters.value = data.filters || []
+    peopleOffered.value = data.entities
     filtersStatus.value = 'ready'
   } catch (e) {
     filtersStatus.value = 'failed'
@@ -1265,6 +1296,7 @@ function resultsCurrent (location: ExploreLocation): boolean {
  * changed collection scope), which searches or counts again.
  */
 function onApplied (location: ExploreLocation, { reason, invalid }: { reason: AppliedReason, invalid: string[] }, again = false) {
+  if (reason === 'apply') people.retry()
   if (invalid.length) {
     Notify.create({ message: `Left out of the search because they are not valid: ${invalid.join(', ')}`, position: 'top', color: 'warning' })
   }
@@ -1346,7 +1378,7 @@ async function runApplied ({ force = false } = {}) {
     vector: location.vector,
     userCollectionId: query.userCollectionId,
     filters: historyFiltersOf(location.criteria, availableSearchFilters.value)
-  }))
+  }, location.criteria.chunkFilters.entities))
   if (recorded === 'tooLong') {
     Notify.create({
       message: `Not added to recent searches: the query is longer than ${MAX_QUERY_LENGTH.toLocaleString('en')} characters.`,

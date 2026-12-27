@@ -100,7 +100,7 @@ describe('useResultCharts', () => {
       criteria: {
         text_query: 'Lhota',
         document_filters: { year_min: null, year_max: null, title_contains: [], libraries: [], languages: [] },
-        chunk_filters: { languages: ['ces'], classifications: {} }
+        chunk_filters: { languages: ['ces'], classifications: {}, entities: [] }
       },
       user_collection_id: 'c1',
       ranking: { type: 'hybrid', vector: null, bounded: true }

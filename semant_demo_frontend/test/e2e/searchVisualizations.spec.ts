@@ -50,7 +50,7 @@ for (const viewport of ['wide', 'phone'] as const) {
     await viewTab(page, 'visualizations').click()
     expect((await counted).postDataJSON()).toEqual({
       filters: { year_min: null, year_max: 1900, title_contains: [], libraries: [], languages: [] },
-      chunk_filters: { languages: ['ces'], classifications: {} }
+      chunk_filters: { languages: ['ces'], classifications: {}, entities: [] }
     })
     await expect(page.getByTestId('charts-total')).toHaveText('1')
     await expect(page.getByTestId('charts-scope')).toContainText('1 document matches the applied filters.')
@@ -162,7 +162,7 @@ for (const viewport of ['wide', 'phone'] as const) {
     await viewTab(page, 'visualizations').click()
     expect((await counted).postDataJSON()).toEqual({
       filters: { year_min: null, year_max: null, title_contains: [], libraries: [], languages: [] },
-      chunk_filters: { languages: ['ces'], classifications: {} },
+      chunk_filters: { languages: ['ces'], classifications: {}, entities: [] },
       user_collection_id: collection
     })
     // The chronicle and the letters, as in the collection's Documents Results.
@@ -180,7 +180,7 @@ for (const viewport of ['wide', 'phone'] as const) {
     await logOut(page)
     expect((await corpus).postDataJSON()).toEqual({
       filters: { year_min: null, year_max: null, title_contains: [], libraries: [], languages: [] },
-      chunk_filters: { languages: ['ces'], classifications: {} }
+      chunk_filters: { languages: ['ces'], classifications: {}, entities: [] }
     })
     await expect(page.getByTestId('charts-total')).toHaveText('3')
     await expect(page.getByTestId('charts-scope')).toContainText('3 documents match the applied filters.')
