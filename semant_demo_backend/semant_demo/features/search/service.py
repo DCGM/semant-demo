@@ -25,9 +25,10 @@ metadata matches first, then by their best chunk, which need not satisfy the chu
 """
 import asyncio
 import logging
+import unicodedata
 from dataclasses import dataclass, replace
 from time import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -35,6 +36,7 @@ import httpx
 
 from semant_demo.adapters.llm.usage import OperationBudget
 from semant_demo.adapters.weaviate.documents import DocumentRepository
+from semant_demo.adapters.weaviate.entities import EntityRecord, EntityRepository
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.adapters.weaviate.search import ChunkSearchRepository
 from semant_demo.core.errors import InvalidRequestError, ServiceUnavailableError
@@ -48,6 +50,7 @@ from semant_demo.features.documents.service import DocumentScope
 from semant_demo.features.documents.criteria import (
     MAX_TEXT_QUERY_LENGTH, ChunkFilters, ChunkVocabulary, Condition, DocumentFilters, SearchCriteria, chunk_conditions, document_conditions,
     validate_chunk_filters)
+from semant_demo.features.entities.schemas import EntityRef
 from semant_demo.features.search.filters import (
     InvalidSearchFilterError, chunk_vocabulary, parse_and_validate_search_filters)
 from semant_demo.features.search.schemas import (
@@ -80,6 +83,8 @@ class SearchBackends:
     chunks: ChunkSearchRepository
     collections: UserCollectionRepository
     vectors: SearchVectors
+    entities: EntityRepository | None = None
+    """Names the identities in the answers of passage and document search; None: none are named."""
 
 
 async def entity_filter_available(backends: SearchBackends) -> bool:
@@ -90,6 +95,38 @@ async def entity_filter_available(backends: SearchBackends) -> bool:
     except Exception as e:
         logger.warning("Could not read whether the store lists identities: %s", type(e).__name__)
         return True
+
+
+def _refs(ids: Collection[UUID], known: dict[UUID, EntityRecord], selected: Collection[UUID]) -> list[EntityRef]:
+    """The identities ``ids`` that exist: the ``selected`` ones first, then by name, ignoring case and
+    diacritics."""
+    def order(entity: EntityRecord) -> tuple:
+        name = "".join(c for c in unicodedata.normalize("NFD", entity.name or "") if unicodedata.category(c) != "Mn")
+        return entity.id not in selected, not name, name.casefold(), entity.name or "", str(entity.id)
+    return [EntityRef(id=e.id, name=e.name, type=e.type) for e in sorted((known[i] for i in ids if i in known), key=order)]
+
+
+async def _name_entities(backends: SearchBackends, chunks: Sequence[SearchResultChunk], selected: Collection[UUID],
+                         documents: Sequence[DocumentHit] = ()) -> None:
+    """Fill in the identities that ``chunks`` and ``documents`` of an answer mention (#996), all of
+    them named by one read, so that a result needs no request of its own."""
+    if backends.entities is None:
+        return
+    listed = await backends.chunks.document_entities([d.document.id for d in documents]) if documents else None
+    mentioned = {}
+    if listed is not None:
+        for hit in documents:
+            ids = listed.get(hit.document.id, ())
+            hit.entity_count = len(ids)
+            mentioned[hit.document.id] = [i for i in ids if i in selected]
+    wanted = {i for chunk in chunks for i in chunk._entity_ids} | {i for ids in mentioned.values() for i in ids}
+    if not wanted or not await backends.entities.available():
+        return
+    known = await backends.entities.read_entities(sorted(wanted))
+    for chunk in chunks:
+        chunk.entities = _refs(chunk._entity_ids, known, selected)
+    for hit in documents:
+        hit.entities = _refs(mentioned.get(hit.document.id, ()), known, selected)
 
 
 async def retrieve(backends: SearchBackends, user: Principal | None, request: SearchRequest,
@@ -210,6 +247,7 @@ async def search_passages(backends: SearchBackends, user: Principal | None, requ
     items = await backends.chunks.read_hits(ranked[:read_count], query)
     for item in items:
         _show(item)
+    await _name_entities(backends, items, criteria.chunk_filters.entities)
     return PassageSearchResponse(
         ranked_ids=ranked,
         items=items,
@@ -237,6 +275,7 @@ async def read_passages(backends: SearchBackends, user: Principal | None, reques
     start = time()
     items = await read_search_hits(backends, user, request.ids, request.criteria, request.user_collection_id,
                                    filter_definitions)
+    await _name_entities(backends, items, request.criteria.chunk_filters.entities)
     return PassageReadResponse(items=items, time_spent=time() - start)
 
 
@@ -545,6 +584,7 @@ async def search_documents(documents: DocumentRepository, backends: SearchBacken
     else:
         response = await _rank_documents(documents, backends, user, request, criteria, vocabulary, limits,
                                          hybrid_alpha(request.hybrid_search_alpha, default_alpha))
+    await _name_entities(backends, [d.chunk for d in response.items if d.chunk], chunk_filters.entities, response.items)
     response.time_spent = time() - start
     return response
 
@@ -655,6 +695,7 @@ async def read_documents(documents: DocumentRepository, backends: SearchBackends
         backends.collections, user, request.user_collection_id, criteria.document_filters, criteria.chunk_filters,
         vocabulary)
     items = await _read_ranked(documents, backends.chunks, request.ranked, scope, conditions)
+    await _name_entities(backends, [d.chunk for d in items if d.chunk], criteria.chunk_filters.entities, items)
     return DocumentReadResponse(items=items, time_spent=time() - start)
 
 

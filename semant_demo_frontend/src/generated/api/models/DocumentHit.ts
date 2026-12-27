@@ -27,6 +27,13 @@ import {
     DocumentToJSON,
     DocumentToJSONTyped,
 } from './Document';
+import type { EntityRef } from './EntityRef';
+import {
+    EntityRefFromJSON,
+    EntityRefFromJSONTyped,
+    EntityRefToJSON,
+    EntityRefToJSONTyped,
+} from './EntityRef';
 
 /**
  * A document result: the document, and for a text query why it matched and its best chunk.
@@ -52,6 +59,18 @@ export interface DocumentHit {
      * @memberof DocumentHit
      */
     chunk?: SearchResultChunk | null;
+    /**
+     * 
+     * @type {Array<EntityRef>}
+     * @memberof DocumentHit
+     */
+    entities?: Array<EntityRef>;
+    /**
+     * 
+     * @type {number}
+     * @memberof DocumentHit
+     */
+    entityCount?: number | null;
 }
 
 
@@ -86,6 +105,8 @@ export function DocumentHitFromJSONTyped(json: any, ignoreDiscriminator: boolean
         'document': DocumentFromJSON(json['document']),
         'match': json['match'] == null ? undefined : json['match'],
         'chunk': json['chunk'] == null ? undefined : SearchResultChunkFromJSON(json['chunk']),
+        'entities': json['entities'] == null ? undefined : ((json['entities'] as Array<any>).map(EntityRefFromJSON)),
+        'entityCount': json['entity_count'] == null ? undefined : json['entity_count'],
     };
 }
 
@@ -103,6 +124,8 @@ export function DocumentHitToJSONTyped(value?: DocumentHit | null, ignoreDiscrim
         'document': DocumentToJSON(value['document']),
         'match': value['match'],
         'chunk': SearchResultChunkToJSON(value['chunk']),
+        'entities': value['entities'] == null ? undefined : ((value['entities'] as Array<any>).map(EntityRefToJSON)),
+        'entity_count': value['entityCount'],
     };
 }
 

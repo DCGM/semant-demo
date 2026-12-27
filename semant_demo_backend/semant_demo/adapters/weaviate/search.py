@@ -15,7 +15,7 @@ from weaviate import WeaviateAsyncClient
 from weaviate.classes.aggregate import Metrics
 from weaviate.classes.query import Filter, QueryReference
 
-from semant_demo.adapters.weaviate import criteria
+from semant_demo.adapters.weaviate import criteria, entity_lists
 from semant_demo.adapters.weaviate.analytics import READ_BATCH
 from semant_demo.adapters.weaviate.chunk_visibility import PROPERTY as DOCUMENT_PUBLIC_FLAG
 from semant_demo.adapters.weaviate.documents import chunk_properties, public_documents
@@ -83,6 +83,14 @@ class ChunkSearchRepository:
             return True
         self._schema = None
         return declared(await self._declared())
+
+    async def document_entities(self, ids: Sequence[UUID]) -> dict[UUID, tuple[UUID, ...]] | None:
+        """The identities listed by each of the documents ``ids`` that exists; None when the store
+        does not declare the lists."""
+        if not await self.lists_entities():
+            return None
+        listed = await entity_lists.read_listed(self.client, self.collectionNames.document_collection_name, ids)
+        return {document: tuple(UUID(str(i)) for i in entities) for document, entities in listed.items()}
 
     async def search(self, query: ChunkQuery) -> list[SearchResultChunk]:
         """Top ``query.limit`` chunks matching every condition, best first.
@@ -264,13 +272,15 @@ def _hit(obj) -> SearchResultChunk | None:
     if not doc_objs:
         return None
     first_doc = doc_objs[0]
-    return SearchResultChunk(
+    hit = SearchResultChunk(
         id=obj.uuid,
         **chunk_properties(obj.properties),
         document_object=Document(id=first_doc.uuid, **first_doc.properties),
         document=first_doc.uuid,
         metadata=classifications(obj.properties),
     )
+    hit._entity_ids = tuple(UUID(str(i)) for i in obj.properties.get(ENTITIES_PROPERTY) or ())
+    return hit
 
 
 def classifications(properties: Mapping[str, Any]) -> dict[str, list[str]]:

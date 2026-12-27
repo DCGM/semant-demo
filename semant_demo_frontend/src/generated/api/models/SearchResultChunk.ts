@@ -20,6 +20,13 @@ import {
     DocumentToJSON,
     DocumentToJSONTyped,
 } from './Document';
+import type { EntityRef } from './EntityRef';
+import {
+    EntityRefFromJSON,
+    EntityRefFromJSONTyped,
+    EntityRefToJSON,
+    EntityRefToJSONTyped,
+} from './EntityRef';
 import type { LayoutStart } from './LayoutStart';
 import {
     LayoutStartFromJSON,
@@ -45,6 +52,9 @@ import {
  * where a hyphenated line break was joined, in order; empty when none was (#925). The
  * stored text is two words there, as BM25 indexed it, so the browser marks the query's
  * words with the words split at these offsets.
+ * 
+ * ``entities`` are the identities mentioned in the chunk (#996), those the search was filtered
+ * by first, then by name. Only passage and document search name them; empty elsewhere.
  * @export
  * @interface SearchResultChunk
  */
@@ -199,6 +209,12 @@ export interface SearchResultChunk {
      * @memberof SearchResultChunk
      */
     textJoins?: Array<number>;
+    /**
+     * 
+     * @type {Array<EntityRef>}
+     * @memberof SearchResultChunk
+     */
+    entities?: Array<EntityRef>;
 }
 
 
@@ -259,6 +275,7 @@ export function SearchResultChunkFromJSONTyped(json: any, ignoreDiscriminator: b
         'metadata': json['metadata'] == null ? undefined : json['metadata'],
         'origin': json['origin'] == null ? undefined : json['origin'],
         'textJoins': json['text_joins'] == null ? undefined : json['text_joins'],
+        'entities': json['entities'] == null ? undefined : ((json['entities'] as Array<any>).map(EntityRefFromJSON)),
     };
 }
 
@@ -298,6 +315,7 @@ export function SearchResultChunkToJSONTyped(value?: SearchResultChunk | null, i
         'metadata': value['metadata'],
         'origin': value['origin'],
         'text_joins': value['textJoins'],
+        'entities': value['entities'] == null ? undefined : ((value['entities'] as Array<any>).map(EntityRefToJSON)),
     };
 }
 

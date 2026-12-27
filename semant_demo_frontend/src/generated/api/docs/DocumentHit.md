@@ -10,6 +10,8 @@ Name | Type
 `document` | [Document](Document.md)
 `match` | string
 `chunk` | [SearchResultChunk](SearchResultChunk.md)
+`entities` | [Array&lt;EntityRef&gt;](EntityRef.md)
+`entityCount` | number
 
 ## Example
 
@@ -21,6 +23,8 @@ const example = {
   "document": null,
   "match": null,
   "chunk": null,
+  "entities": null,
+  "entityCount": null,
 } satisfies DocumentHit
 
 console.log(example)

@@ -10,11 +10,12 @@ from enum import Enum
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from semant_demo.features.documents.criteria import ChunkFilters, Condition, DocumentFilters, SearchCriteria
 from semant_demo.features.documents.schemas import DocumentChunk, Document
+from semant_demo.features.entities.schemas import EntityRef
 from semant_demo.features.quota.schemas import QuotaExhaustedResponse
 
 
@@ -166,6 +167,9 @@ class SearchResultChunk(DocumentChunk):
     where a hyphenated line break was joined, in order; empty when none was (#925). The
     stored text is two words there, as BM25 indexed it, so the browser marks the query's
     words with the words split at these offsets.
+
+    ``entities`` are the identities mentioned in the chunk (#996), those the search was filtered
+    by first, then by name. Only passage and document search name them; empty elsewhere.
     """
     query_title: str | None = None
     query_summary: str | None = None
@@ -174,6 +178,9 @@ class SearchResultChunk(DocumentChunk):
     metadata: dict[str, list[str]] = {}
     origin: Literal["corpus", "web"] = "corpus"
     text_joins: list[int] = []
+    entities: list[EntityRef] = []
+    _entity_ids: tuple[UUID, ...] = PrivateAttr(())
+    """The chunk's stored identity list, from which ``entities`` is named; not part of an answer."""
 
 
 HYBRID_ALPHA_DESCRIPTION = ("Vector weight of hybrid search (1: vector only, 0: keywords only); omitted or null: "
@@ -346,6 +353,11 @@ class DocumentHit(BaseModel):
     chunk: SearchResultChunk | None = None
     """The best-matching chunk (``RankedDocument.chunk_id``), when there is one and it can still be
     read; display text, as in passage results."""
+    entities: list[EntityRef] = []
+    """The identities the search was filtered by that are mentioned anywhere in the document, by
+    name (#996); ``chunk`` need not mention them."""
+    entity_count: int | None = None
+    """How many identities the document mentions; None when the store does not list them."""
 
 
 class DocumentRetrieval(BaseModel):

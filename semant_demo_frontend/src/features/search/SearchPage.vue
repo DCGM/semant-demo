@@ -344,6 +344,8 @@
               :number="index + 1"
               :collection-id="documents.results.value?.query.userCollectionId ?? null"
               :query-terms="documentTerms"
+              :filtered-people="applied.criteria.chunkFilters.entities"
+              @filter-person="filterByPerson"
             />
           </div>
           <div class="column items-center q-mt-xl q-gutter-y-sm">
@@ -405,6 +407,8 @@
               :highlighted="highlightedDocNumber === index + 1"
               :context-shown="contextChunkId === chunk.id"
               :query-terms="passageTerms"
+              :filtered-people="applied.criteria.chunkFilters.entities"
+              @filter-person="filterByPerson"
               @update:selected="setSelected(chunk.id, $event)"
               @view-context="openResultContext(chunk)"
             />
@@ -490,7 +494,7 @@
 import { storeToRefs } from 'pinia'
 import { ref, computed, onMounted, nextTick, onBeforeUnmount, reactive, shallowRef, watch } from 'vue'
 import { QPage, QForm, QInput, QBtn, QBtnToggle, QCard, QCardSection, QSeparator, QSelect, QRange, QItem, QItemSection, QItemLabel, QBanner, QSpinner, QTabs, QTab, Notify, useQuasar } from 'quasar'
-import { SearchType, WriteOutcome, type SearchFilter, type SearchVectorInfo } from 'src/generated/api'
+import { SearchType, WriteOutcome, type EntityItem, type SearchFilter, type SearchVectorInfo } from 'src/generated/api'
 import { captureSession, useApi } from 'src/shared/api'
 import { useUserStore } from 'src/features/auth/userStore'
 import { useUserCollectionsStore } from 'src/features/user_collections/userCollectionsStore'
@@ -1194,6 +1198,19 @@ function removeChip (chip: AppliedChip) {
   // Without its last filter, a documents search lists every document rather than nothing.
   if (isIdleLocation(location) && mode.value === 'documents') location.mode = 'documents'
   void explore.apply(location)
+}
+
+/**
+ * Adds a person of a result to the applied search at once, like removing a chip; other changes of
+ * the form stay a draft. Several people mean any of them, as in the form.
+ */
+function filterByPerson (person: EntityItem) {
+  people.remember(person)
+  const withPerson = (criteria: Criteria) => normalizeCriteria({
+    ...criteria, chunkFilters: { ...criteria.chunkFilters, entities: [...criteria.chunkFilters.entities, person.id] }
+  })
+  draftFilters.value = withPerson(draftFilters.value)
+  void explore.apply({ ...applied.value, criteria: withPerson(applied.value.criteria) })
 }
 
 /**

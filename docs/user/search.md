@@ -68,6 +68,10 @@ mentions in the whole corpus, also in documents you cannot open. With several pe
 a result mentions at least one of them. The links between names and people were made
 automatically, so check the passage before you rely on them.
 
+Results show the people they mention under the text. Select a name to see who it is, open the
+person's page or add the person to the filter. In **Documents**, the people you filter by are
+listed separately when the document mentions them, because its best passage may not.
+
 Keep these distinctions in mind:
 
 - **Year Range** filters by the source's publication year, not the date of an event it
