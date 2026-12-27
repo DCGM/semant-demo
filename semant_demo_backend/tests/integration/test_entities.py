@@ -128,7 +128,8 @@ async def test_identities_are_found_by_words_of_name_alias_and_description(entit
     ("now", [NOVAK]),  # of an alias
     ("jan no", [NOVAK, NAMESAKE]),
     ("no jan", []),  # only the last word is being typed
-    ("n", []),  # one letter is not searched as a beginning
+    ("n", []),  # one letter alone is not searched as a beginning ...
+    ("jan n", [NOVAK, NAMESAKE]),  # ... but after another word
     ("novak lekar", [NAMESAKE]),  # a whole word of the description is still found
     ("novak leka", []),
 ])

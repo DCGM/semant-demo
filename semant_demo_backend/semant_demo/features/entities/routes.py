@@ -36,8 +36,8 @@ async def list_entities(q: str = Query(default="", max_length=200,
     relevant first; its first 1,000 results can be paged through. The year ranges are inclusive;
     an identity whose year is not known matches none.
 
-    With ``prefix`` the last word of ``q``, from two letters, also finds names and aliases (not
-    descriptions) with a word that begins with it; they follow the whole-word matches, by name.
+    With ``prefix`` the last word of ``q`` (a single one from two letters) also finds names and
+    aliases (not descriptions) with a word that begins with it; they follow the whole-word matches, by name.
     ``ids`` reads the given identities, e.g. to name those of a saved filter; an id that does not
     exist is left out. ``figures`` adds ``mention_count``, ``first_year`` and ``last_year``, over
     all documents of the corpus.

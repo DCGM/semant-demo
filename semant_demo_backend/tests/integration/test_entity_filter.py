@@ -4,6 +4,7 @@ and Karel Havlíček in its first chunk and a flood ("povodeň") in its last; *P
 both in other chunks.
 """
 import pytest
+from weaviate.classes.config import DataType, Property
 
 from tests import entity_seed as seed
 
@@ -102,6 +103,16 @@ async def test_a_store_without_the_lists_says_so_and_refuses_the_filter(legacy_d
     assert (await api_client.get("/api/search/filters")).json()["entities"] is False
     for text in (None, "x"):
         assert "entityIds" in (await post("search/documents", text, [seed.ANNA], status=422))["detail"]
+
+
+async def test_lists_declared_while_the_application_runs_are_noticed(
+        legacy_documents, post, api_client, collection_names):
+    assert (await api_client.get("/api/search/filters")).json()["entities"] is False
+    await legacy_documents.collections.get(collection_names.document_collection_name).config.add_property(
+        Property(name="entityIds", data_type=DataType.UUID_ARRAY))
+    # Without asking for the offered filters first: a passage search looks for itself.
+    await post("search/passages", "povodeň", [seed.ANNA])
+    assert (await api_client.get("/api/search/filters")).json()["entities"] is True
 
 
 async def test_a_store_with_the_lists_offers_the_filter(identities, api_client):

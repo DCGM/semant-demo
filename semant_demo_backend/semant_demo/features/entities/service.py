@@ -37,7 +37,7 @@ SOURCE_CANDIDATES = 100
 """The documents with most mentions among which the first ``SOURCE_LIMIT`` public ones are shown."""
 MAX_SEARCH_WORDS = 10
 MIN_PREFIX_LENGTH = 2
-"""The shortest beginning of a word that is searched; a shorter last word must match whole."""
+"""The shortest beginning of a word that is searched alone; a shorter one must match whole."""
 
 
 def check_window(offset: int, limit: int, window: int = MAX_QUERY_RESULTS) -> None:
@@ -62,8 +62,9 @@ def search_words(text: str) -> tuple[str, ...]:
 
 
 def begins(words: Sequence[str]) -> bool:
-    """Whether the last of ``words`` is long enough to be searched as the beginning of a word."""
-    return bool(words) and len(words[-1]) >= MIN_PREFIX_LENGTH
+    """Whether the last of ``words`` is searched as the beginning of a word: one letter only after
+    another word ("Karel H"), which keeps the matches few."""
+    return len(words) > 1 or (bool(words) and len(words[0]) >= MIN_PREFIX_LENGTH)
 
 
 def _fields(entity: EntityRecord) -> dict:
