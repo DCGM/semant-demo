@@ -109,9 +109,18 @@ def _refs(ids: Collection[UUID], known: dict[UUID, EntityRecord], selected: Coll
 async def _name_entities(backends: SearchBackends, chunks: Sequence[SearchResultChunk], selected: Collection[UUID],
                          documents: Sequence[DocumentHit] = ()) -> None:
     """Fill in the identities that ``chunks`` and ``documents`` of an answer mention (#996), all of
-    them named by one read, so that a result needs no request of its own."""
+    them named by one read, so that a result needs no request of its own. The results stand without
+    them: a failure is logged and leaves the answer without identities."""
     if backends.entities is None:
         return
+    try:
+        await _read_and_name(backends, backends.entities, chunks, selected, documents)
+    except Exception as e:
+        logger.warning("Could not name the identities of search results: %s", type(e).__name__)
+
+
+async def _read_and_name(backends: SearchBackends, entities: EntityRepository, chunks: Sequence[SearchResultChunk],
+                         selected: Collection[UUID], documents: Sequence[DocumentHit]) -> None:
     listed = await backends.chunks.document_entities([d.document.id for d in documents]) if documents else None
     mentioned = {}
     if listed is not None:
@@ -120,9 +129,9 @@ async def _name_entities(backends: SearchBackends, chunks: Sequence[SearchResult
             hit.entity_count = len(ids)
             mentioned[hit.document.id] = [i for i in ids if i in selected]
     wanted = {i for chunk in chunks for i in chunk._entity_ids} | {i for ids in mentioned.values() for i in ids}
-    if not wanted or not await backends.entities.available():
+    if not wanted or not await entities.available():
         return
-    known = await backends.entities.read_entities(sorted(wanted))
+    known = await entities.read_entities(sorted(wanted))
     for chunk in chunks:
         chunk.entities = _refs(chunk._entity_ids, known, selected)
     for hit in documents:

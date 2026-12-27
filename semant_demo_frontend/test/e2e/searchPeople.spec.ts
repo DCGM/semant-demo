@@ -74,6 +74,22 @@ test('a recent search runs again with its person', async ({ page }) => {
   await expect(page.locator('.search-result')).toHaveCount(2)
 })
 
+test('a card opened at the bottom of the window is shown whole once it is loaded', async ({ page }) => {
+  await useViewport(page, 'wide')
+  await page.goto('/#/search?q=hejtman')
+  const chip = page.locator('.search-result').first().getByTestId('entity-chip').first()
+  await chip.scrollIntoViewIfNeeded()
+  const { y, height } = (await chip.boundingBox())!
+  // The window ends below the loading line, not below the loaded card.
+  await page.setViewportSize({ width: 1440, height: Math.ceil(y + height + 70) })
+  await page.route(`**/api/entities/${NOVAK}`, async route => {
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await route.continue()
+  })
+  await chip.click()
+  await expect(page.getByTestId('entity-popover').getByRole('button', { name: 'Filter by this person' })).toBeInViewport({ ratio: 1 })
+})
+
 test('the page of a person leads to their documents; a person that no longer exists finds none', async ({ page }) => {
   await page.goto(`/#/entities/${NOVAK}`)
   await page.getByRole('link', { name: 'Search with this person' }).click()

@@ -24,7 +24,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, toRef } from 'vue'
+import { computed, toRef, watch } from 'vue'
 import { QBtn, QSpinner } from 'quasar'
 import type { EntityItem } from 'src/generated/api'
 import { errorStatus } from 'src/shared/api'
@@ -38,9 +38,11 @@ const props = defineProps<{
   /** The search is filtered by this person already. */
   filtered: boolean
 }>()
-const emit = defineEmits<{ filter: [entity: EntityItem] }>()
+/** `resized`: the card or an error replaced the loading line, so the popover may need another place. */
+const emit = defineEmits<{ filter: [entity: EntityItem], resized: [] }>()
 
 const { data: entity, error, refetch } = useEntityDetail(toRef(props, 'entityId'))
+watch([entity, error], () => { emit('resized') }, { flush: 'post' })
 const figures = computed(() => {
   const e = entity.value
   if (!e?.mentionCount) return ''

@@ -15,12 +15,12 @@
       +{{ hidden }} more
     </button>
     <q-menu
-      v-if="opened" :key="opened.id" :model-value="true" :target="opened.target" no-parent-event max-width="360px"
+      v-if="opened" ref="menu" :key="opened.id" :model-value="true" :target="opened.target" no-parent-event max-width="360px"
       @before-hide="opened = null"
     >
       <EntityPopover
         :entity-id="opened.id" :filtered="filtered.includes(opened.id)" class="q-pa-md"
-        @filter="emit('filter', $event); opened = null"
+        @filter="emit('filter', $event); opened = null" @resized="menu?.updatePosition()"
       />
     </q-menu>
   </div>
@@ -48,6 +48,7 @@ const limit = ref(STEP)
 const shown = computed(() => props.entities.slice(0, limit.value))
 const hidden = computed(() => Math.max(0, props.entities.length - limit.value))
 
+const menu = ref<InstanceType<typeof QMenu> | null>(null)
 const opened = shallowRef<{ id: string, target: HTMLElement } | null>(null)
 // Cleared when hiding starts: `hide` comes after the animation and would close a card reopened meanwhile.
 function open (id: string, event: MouseEvent) {

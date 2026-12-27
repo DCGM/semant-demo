@@ -158,3 +158,15 @@ async def test_identities_that_no_longer_exist_are_not_named(identities, post, s
     await seeded_store.collections.get(collection_names.entity_collection_name).data.delete_by_id(seed.ANNA)
     found = (await post("search/passages", "Seznam obyvatel", []))["items"][0]["entities"]
     assert len(found) == 1 + len(seed.RESIDENTS) and "Anna Králová" not in names(found)
+
+
+async def test_results_stand_when_their_people_cannot_be_read(identities, post, api_app):
+    async def fail(ids):
+        raise RuntimeError("no answer")
+    entities = api_app.state.resources.weaviate.entities
+    entities.read_entities = fail
+    try:
+        assert (await post("search/passages", "Seznam obyvatel", []))["items"][0]["entities"] == []
+        assert documents(await post("search/documents", "povodeň", [seed.KAREL])) >= {str(seed.TOWN_BOOK)}
+    finally:
+        del entities.read_entities
