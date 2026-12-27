@@ -217,10 +217,6 @@ describe('AnnotationCheckPanel', () => {
     check.observe([{ id: 'a2', editVersion: 5, attributeVersion: 0 }])
     const wrapper = mountPanel(check)
     await flushPromises()
-    // Reviewed in the list first; the reasons are folded below.
-    expect(wrapper.find('[data-testid="annotation-check-show-list"]').text()).toContain('Review 2 findings in the list')
-    await wrapper.find('[data-testid="annotation-check-reasons"] .q-item').trigger('click')
-    await flushPromises()
 
     const items = wrapper.findAll('[data-testid="annotation-check-finding"]')
     expect(items).toHaveLength(2)
@@ -228,8 +224,13 @@ describe('AnnotationCheckPanel', () => {
     expect(items[0]!.find('[data-testid="annotation-check-suggestion"]').text()).toContain('Tradition')
     expect(items[1]!.find('[data-testid="annotation-check-changed"]').exists()).toBe(true)
 
+    // Picking a finding only highlights its row (the panel stays); *Open* shows it in Annotation.
     await items[0]!.trigger('click')
-    expect(wrapper.emitted('open')?.[0]?.[0]).toMatchObject({ annotation_id: 'a1' })
+    expect(wrapper.emitted('focus')?.[0]?.[0]).toMatchObject({ annotation_id: 'a1' })
+    expect(wrapper.emitted('open')).toBeUndefined()
+    await items[1]!.find('[data-testid="annotation-check-open"]').trigger('click')
+    expect(wrapper.emitted('open')?.[0]?.[0]).toMatchObject({ annotation_id: 'a2' })
+    expect(wrapper.emitted('focus')).toHaveLength(1)
     await wrapper.find('[data-testid="annotation-check-show-list"]').trigger('click')
     expect(wrapper.emitted('show-in-list')?.[0]?.[0]).toEqual(['a1', 'a2'])
     await items[0]!.find('[data-testid="annotation-check-dismiss"]').trigger('click')

@@ -1,37 +1,36 @@
 <template>
-  <div class="annotation-check-panel" data-testid="annotation-check-panel">
-    <div class="check-card q-px-md q-py-sm">
-        <!-- What is checked, and the plan before any model call. -->
-        <section aria-label="Quality check" data-testid="annotation-check-subject">
-          <div class="row items-center no-wrap">
-            <q-icon name="fact_check" color="primary" size="18px" class="q-mr-xs" aria-hidden="true" />
-            <div class="col text-subtitle2 ellipsis" data-testid="annotation-check-label">{{ subjectLabel }}</div>
-            <q-btn
-              v-if="!check.running.value && !check.planning.value"
-              flat
-              round
-              dense
-              size="sm"
-              icon="close"
-              aria-label="Close the check"
-              data-testid="annotation-check-close"
-              @click="emit('close')"
-            >
-              <q-tooltip>Close the check (its findings are forgotten)</q-tooltip>
-            </q-btn>
-          </div>
-          <div v-if="check.planning.value" class="text-caption text-grey-7" role="status">Planning…</div>
-          <div v-if="plan" class="text-caption text-grey-8 q-mt-xs" data-testid="annotation-check-plan-text">
-            {{ planText }}
-          </div>
-          <div v-if="setStale && check.set.value" class="stale-notice text-caption q-mt-xs" role="status">
-            {{ check.set.value.scope === 'selection' ? 'The selection' : 'The filters' }} changed since this
-            check was planned; it is still about the annotations above.
-          </div>
-        </section>
+  <div class="annotation-check-panel column no-wrap" data-testid="annotation-check-panel">
+    <!-- 1. What is checked: fixed at the top. -->
+    <header class="q-px-md q-pt-sm q-pb-xs" data-testid="annotation-check-subject">
+      <div class="row items-center no-wrap">
+        <div class="col text-subtitle2 ellipsis" data-testid="annotation-check-label">{{ subjectLabel }}</div>
+        <q-btn
+          flat
+          round
+          dense
+          size="sm"
+          icon="close"
+          aria-label="Close the check"
+          :disable="check.running.value || check.planning.value"
+          data-testid="annotation-check-close"
+          @click="emit('close')"
+        >
+          <q-tooltip>Close the check (its findings are forgotten)</q-tooltip>
+        </q-btn>
+      </div>
+      <div class="text-caption text-grey-7" data-testid="annotation-check-session-note">
+        Session only: suggestions to review, nothing is changed; lost when you reload or leave the page.
+      </div>
+    </header>
 
-        <!-- Over the limit: an explicit bounded or sampled choice. -->
-        <section v-if="plan && plan.needsBound && !started" class="q-mt-sm bound" aria-label="Which annotations" data-testid="annotation-check-bound">
+    <!-- 2. The run's state: plan, progress and outcome take turns in one slot of a steady height,
+         so nothing below moves while a check runs. -->
+    <section class="status q-mx-md q-mb-sm" aria-label="Run" aria-live="polite" data-testid="annotation-check-status">
+      <div v-if="check.planning.value" class="text-caption text-grey-7" role="status">Planning…</div>
+
+      <template v-else-if="plan && !started">
+        <div class="text-caption" data-testid="annotation-check-plan-text">{{ planText }}</div>
+        <div v-if="plan.needsBound" class="q-mt-xs" data-testid="annotation-check-bound">
           <div class="text-caption text-weight-medium">
             {{ n(plan.checkable) }} annotations are more than one check reviews ({{ n(plan.maxAnnotations) }}). Choose:
           </div>
@@ -39,6 +38,8 @@
             :model-value="bound"
             :options="boundOptions"
             dense
+            size="sm"
+            class="text-caption"
             @update:model-value="(value: CheckBound) => changeBound(value, limit)"
           />
           <q-input
@@ -54,147 +55,147 @@
             data-testid="annotation-check-limit"
             @change="(value: string | number) => changeBound(bound === CheckBound.all ? CheckBound.first : bound, clampLimit(value))"
           />
-        </section>
-
-        <div v-if="plan && !started" class="row q-gutter-sm q-mt-sm">
-          <q-btn
-            unelevated
-            no-caps
-            color="primary"
-            icon="play_arrow"
-            :label="`Check ${plan.toCheck ? n(plan.toCheck) : ''} annotations`"
-            :disable="!plan.toCheck"
-            data-testid="annotation-check-start"
-            @click="check.start()"
-          />
         </div>
+        <q-btn
+          unelevated
+          dense
+          no-caps
+          color="primary"
+          icon="play_arrow"
+          :label="`Check ${plan.toCheck ? n(plan.toCheck) : ''} annotations`"
+          :disable="!plan.toCheck"
+          class="q-mt-xs"
+          data-testid="annotation-check-start"
+          @click="check.start()"
+        />
+      </template>
 
-        <q-banner v-if="check.error.value" dense class="bg-red-1 text-negative q-mt-sm" role="alert" data-testid="annotation-check-error">
-          {{ check.error.value }}
-        </q-banner>
-
-        <!-- Progress and the end of the run (ADR 0003): findings arrive per batch. -->
-        <section v-if="check.running.value" class="q-mt-sm" aria-label="Progress" data-testid="annotation-check-progress">
-          <q-linear-progress :value="progressValue" color="primary" rounded class="q-mb-xs" />
-          <div class="row items-center no-wrap">
-            <div class="col text-caption" role="status">
-              Checked {{ n(check.progress.value.checked) }} of {{ n(plan?.toCheck ?? 0) }} ·
-              batch {{ n(check.progress.value.batches) }} of {{ n(plan?.batches ?? 0) }}
-            </div>
-            <q-btn flat dense no-caps color="negative" icon="stop" label="Stop" data-testid="annotation-check-stop" @click="check.cancel()" />
+      <template v-else-if="check.running.value">
+        <q-linear-progress :value="progressValue" color="primary" rounded class="q-mb-xs" />
+        <div class="row items-center no-wrap" data-testid="annotation-check-progress">
+          <div class="col text-caption" role="status">
+            Checked {{ n(check.progress.value.checked) }} of {{ n(plan?.toCheck ?? 0) }} ·
+            batch {{ n(check.progress.value.batches) }} of {{ n(plan?.batches ?? 0) }}
           </div>
-        </section>
-        <div
-          v-if="summaryText"
-          class="summary text-caption q-mt-sm"
-          :class="`summary--${check.summary.value?.outcome}`"
-          role="status"
-          data-testid="annotation-check-summary"
-        >
+          <q-btn flat dense no-caps size="sm" color="negative" icon="stop" label="Stop" data-testid="annotation-check-stop" @click="check.cancel()" />
+        </div>
+      </template>
+
+      <template v-else-if="summaryText">
+        <div class="summary text-caption" :class="`summary--${check.summary.value?.outcome}`" role="status" data-testid="annotation-check-summary">
           {{ summaryText }}
         </div>
         <div v-if="configurationText" class="text-caption text-grey-7 q-mt-xs" data-testid="annotation-check-configuration">
           {{ configurationText }}
         </div>
+      </template>
 
-        <!-- The queue: reviewed in the list (filter of the findings' annotations), each opening
-             in the Annotation panel; the reasons can also be read here. -->
-        <section v-if="started" class="q-mt-sm" aria-label="Findings" data-testid="annotation-check-findings">
-          <div v-if="check.visible.value.length" class="row items-center q-gutter-xs">
-            <q-btn
-              unelevated
-              dense
-              no-caps
-              color="primary"
-              icon="list"
-              :label="`Review ${plural(check.visible.value.length, 'finding')} in the list`"
-              data-testid="annotation-check-show-list"
-              @click="emit('show-in-list', [...new Set(check.visible.value.map(f => f.annotation_id))])"
-            />
-            <q-btn
-              flat
-              dense
-              no-caps
-              color="primary"
-              icon="skip_next"
-              label="Next"
-              data-testid="annotation-check-next"
-              @click="openNext"
-            />
-          </div>
-          <div v-else-if="!check.running.value" class="text-caption text-grey-8" data-testid="annotation-check-none">
-            {{ check.findings.value.length
-              ? 'Every finding was dismissed.'
-              : `None found by this method in the ${n(check.progress.value.checked)} checked annotations. This does not mean they are all correct.` }}
-          </div>
-          <q-expansion-item
-            v-if="check.visible.value.length"
-            v-model="listOpen"
-            dense
-            dense-toggle
-            switch-toggle-side
-            header-class="findings-toggle text-caption q-px-none"
-            :label="`Reasons (${n(check.visible.value.length)})`"
-            data-testid="annotation-check-reasons"
-          >
-          <q-list separator dense class="findings">
-            <q-item
-              v-for="finding in check.visible.value"
-              :key="finding.key"
-              clickable
-              :active="finding.key === activeKey"
-              active-class="finding--active"
-              class="finding"
-              data-testid="annotation-check-finding"
-              @click="openFinding(finding)"
-            >
-              <q-item-section>
-                <q-item-label class="finding__text">“{{ finding.text }}”</q-item-label>
-                <q-item-label caption class="row items-center q-gutter-x-xs">
-                  <span class="text-weight-medium">{{ tagName(finding.tag_id) }}</span>
-                  <template v-if="finding.attribute_id">
-                    <span>· {{ attributeName(finding.attribute_id) }}: {{ finding.values?.join(', ') || 'no value' }}</span>
-                  </template>
-                  <q-badge
-                    v-if="check.changed(finding)"
-                    color="positive"
-                    outline
-                    label="Changed since check"
-                    data-testid="annotation-check-changed"
-                  />
-                </q-item-label>
-                <q-item-label class="finding__reason">{{ finding.reason }}</q-item-label>
-                <q-item-label v-if="finding.suggestion" caption data-testid="annotation-check-suggestion">
-                  Might fit better: <span class="text-weight-medium">{{ finding.suggestion }}</span>
-                </q-item-label>
-              </q-item-section>
-              <q-item-section side top>
-                <q-btn
-                  flat
-                  round
-                  dense
-                  size="sm"
-                  icon="close"
-                  aria-label="Dismiss for this session"
-                  data-testid="annotation-check-dismiss"
-                  @click.stop="check.dismiss(finding.key)"
-                >
-                  <q-tooltip>Dismiss for this session</q-tooltip>
-                </q-btn>
-              </q-item-section>
-            </q-item>
-          </q-list>
-          </q-expansion-item>
-        </section>
-        <div class="text-caption text-grey-7 q-mt-xs" data-testid="annotation-check-session-note">
-          Session only: suggestions to review, nothing is changed; lost when you reload or leave the page.
+      <q-banner v-if="check.error.value" dense class="bg-red-1 text-negative q-mt-xs text-caption" role="alert" data-testid="annotation-check-error">
+        {{ check.error.value }}
+      </q-banner>
+      <div v-if="setStale" class="stale-notice text-caption q-mt-xs" role="status">
+        The selection changed since this check was planned; it is still about the annotations above.
+      </div>
+    </section>
+
+    <q-separator />
+
+    <!-- 3. The findings: picking one highlights its row and the panel stays; *Open* shows it in
+         Annotation to act on it. -->
+    <section v-if="started" class="col column no-wrap" aria-label="Findings" data-testid="annotation-check-findings">
+      <div class="row items-center no-wrap q-px-md q-py-xs">
+        <div class="col text-subtitle2">Review suggested ({{ n(check.visible.value.length) }})</div>
+        <q-btn
+          flat
+          dense
+          no-caps
+          size="sm"
+          color="primary"
+          icon="skip_next"
+          label="Next"
+          :disable="!check.visible.value.length"
+          data-testid="annotation-check-next"
+          @click="focusNext"
+        />
+        <q-btn
+          flat
+          dense
+          no-caps
+          size="sm"
+          color="primary"
+          icon="filter_list"
+          label="Show in list"
+          :disable="!check.visible.value.length"
+          data-testid="annotation-check-show-list"
+          @click="emit('show-in-list', [...new Set(check.visible.value.map(f => f.annotation_id))])"
+        >
+          <q-tooltip>List only the findings' annotations (Back to your filters returns)</q-tooltip>
+        </q-btn>
+      </div>
+      <div class="col scroll">
+        <div v-if="!check.visible.value.length && !check.running.value" class="q-px-md text-caption text-grey-8" data-testid="annotation-check-none">
+          {{ check.findings.value.length
+            ? 'Every finding was dismissed.'
+            : `None found by this method in the ${n(check.progress.value.checked)} checked annotations. This does not mean they are all correct.` }}
         </div>
-    </div>
+        <q-list separator dense class="findings">
+          <q-item
+            v-for="finding in check.visible.value"
+            :key="finding.key"
+            clickable
+            :active="finding.key === activeKey"
+            active-class="finding--active"
+            class="finding"
+            data-testid="annotation-check-finding"
+            @click="emit('focus', finding)"
+          >
+            <q-item-section>
+              <q-item-label class="finding__text">“{{ finding.text }}”</q-item-label>
+              <q-item-label caption class="row items-center q-gutter-x-xs">
+                <span class="text-weight-medium">{{ tagName(finding.tag_id) }}</span>
+                <span v-if="finding.attribute_id">· {{ attributeName(finding.attribute_id) }}: {{ finding.values?.join(', ') || 'no value' }}</span>
+                <q-badge v-if="check.changed(finding)" color="positive" outline label="Changed since check" data-testid="annotation-check-changed" />
+              </q-item-label>
+              <q-item-label class="finding__reason">{{ finding.reason }}</q-item-label>
+              <q-item-label v-if="finding.suggestion" caption data-testid="annotation-check-suggestion">
+                Might fit better: <span class="text-weight-medium">{{ finding.suggestion }}</span>
+              </q-item-label>
+            </q-item-section>
+            <q-item-section side top class="finding__actions">
+              <q-btn
+                flat
+                dense
+                no-caps
+                size="sm"
+                color="primary"
+                label="Open"
+                data-testid="annotation-check-open"
+                @click.stop="emit('open', finding)"
+              >
+                <q-tooltip>Show it in the Annotation panel to change it</q-tooltip>
+              </q-btn>
+              <q-btn
+                flat
+                round
+                dense
+                size="sm"
+                icon="close"
+                aria-label="Dismiss for this session"
+                data-testid="annotation-check-dismiss"
+                @click.stop="check.dismiss(finding.key)"
+              >
+                <q-tooltip>Dismiss for this session</q-tooltip>
+              </q-btn>
+            </q-item-section>
+          </q-item>
+        </q-list>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { CheckBound, CheckKind, type Attribute, type Tag } from 'src/generated/api'
 import { useQuotaStore } from 'src/features/quota/quotaStore'
 import type { AnnotationCheck, QueuedFinding } from './useAnnotationCheck'
@@ -218,6 +219,9 @@ const props = withDefaults(defineProps<{
 }>(), { setStale: false, activeKey: null })
 
 const emit = defineEmits<{
+  /** Highlight the finding's annotation; the panel stays. */
+  focus: [finding: QueuedFinding]
+  /** Show the finding's annotation in the Annotation panel. */
   open: [finding: QueuedFinding]
   'show-in-list': [ids: string[]]
   close: []
@@ -227,7 +231,6 @@ const quota = useQuotaStore()
 const n = (count: number) => count.toLocaleString('en')
 const plural = (count: number, word: string, words = `${word}s`) => `${n(count)} ${count === 1 ? word : words}`
 
-const listOpen = ref(false)
 const started = computed(() => props.check.running.value || !!props.check.summary.value || props.check.findings.value.length > 0)
 const plan = computed(() => props.check.plan.value)
 
@@ -319,30 +322,22 @@ const configurationText = computed(() => {
   return `Method: LLM review${model ? ` (${model})` : ''}, batches of ${c.batch_size}${sample}.`
 })
 
-function openFinding (finding: QueuedFinding) {
-  emit('open', finding)
-}
-
-function openNext () {
+function focusNext () {
   const next = props.check.next(props.activeKey)
-  if (next) emit('open', next)
+  if (next) emit('focus', next)
 }
 </script>
 
 <style scoped>
 .annotation-check-panel {
-  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
-  background: #fafbfc;
+  height: 100%;
+  min-height: 0;
 }
 
-/* A card, not a page: long reasons scroll inside, the chat below keeps its room. */
-.check-card {
-  max-height: 45vh;
-  overflow-y: auto;
-}
-
-.findings-toggle {
-  min-height: 28px;
+/* One slot for plan, progress and outcome: a steady minimum height, so the findings below do
+   not move as the run goes from one to the next. */
+.status {
+  min-height: 72px;
 }
 
 .stale-notice {
@@ -350,12 +345,6 @@ function openNext () {
   background: #fff8e1;
   border-radius: 4px;
   padding: 4px 8px;
-}
-
-.bound {
-  background: #f5f7fa;
-  border-radius: 4px;
-  padding: 6px 8px;
 }
 
 .limit-input {
@@ -395,6 +384,11 @@ function openNext () {
   line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.finding__actions {
+  flex-direction: row;
+  align-items: center;
 }
 
 .finding__reason {

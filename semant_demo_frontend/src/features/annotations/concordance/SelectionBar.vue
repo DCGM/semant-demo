@@ -106,19 +106,22 @@
         data-testid="assign-attribute"
         @click="emit('assign')"
       />
-      <q-btn-dropdown
+      <!-- Compact (an icon), so the actions keep to one line (#980). -->
+      <q-btn
         dense
         flat
-        no-caps
+        round
         color="primary"
         icon="fact_check"
-        :label="`Check ${selectedCount}`"
+        :aria-label="`Check the ${selectedCount} selected with AI`"
         :disable="running || checkBusy"
         data-testid="check-selection"
       >
+        <q-tooltip>Check the {{ selectedCount }} selected with AI: which may need another look</q-tooltip>
+        <q-menu anchor="bottom right" self="top right">
         <q-list dense class="check-menu" role="menu" aria-label="Check the selected annotations">
           <q-item-label header class="check-menu__note">
-            Ask AI which of them may need another look. Nothing is changed.
+            Check {{ selectedCount }} selected with AI: which may need another look. Nothing is changed.
           </q-item-label>
           <q-item-label header>Tag fit</q-item-label>
           <q-item
@@ -161,7 +164,8 @@
             </q-item>
           </template>
         </q-list>
-      </q-btn-dropdown>
+        </q-menu>
+      </q-btn>
       <span v-if="running" class="selection-bar__progress" role="status" aria-live="polite">
         <q-spinner size="1.1em" color="primary" />
         {{ runningTarget ? `Saving ${progress} / ${runningTarget}…` : 'Updating search…' }}
@@ -276,7 +280,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ClosePopup as vClosePopup, QBtn, QBtnDropdown, QIcon, QItem, QItemLabel, QItemSection, QList, QSeparator, QSpace, QSpinner, QTooltip } from 'quasar'
+import { ClosePopup as vClosePopup, QBtn, QIcon, QItem, QItemLabel, QItemSection, QList, QMenu, QSeparator, QSpace, QSpinner, QTooltip } from 'quasar'
 import { CheckKind, ReviewAction, type Attribute, type Tag } from 'src/generated/api'
 import type { CheckChoice } from '../useAnnotationCheck'
 import { assignReportHasProblems, assignReportSummary } from 'src/features/attributes/assignment'

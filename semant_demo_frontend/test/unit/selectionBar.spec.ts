@@ -168,7 +168,7 @@ describe('SelectionBar', () => {
       global: { plugins: [[Quasar, {}]] },
       attachTo: document.body
     })
-    expect(byTestId(wrapper, 'check-selection').text()).toContain('Check 4')
+    expect(byTestId(wrapper, 'check-selection').attributes('aria-label')).toBe('Check the 4 selected with AI')
     await byTestId(wrapper, 'check-selection').trigger('click')
     await flushPromises()
     const items = (id: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))

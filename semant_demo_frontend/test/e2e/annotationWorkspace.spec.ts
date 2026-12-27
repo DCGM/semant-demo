@@ -1805,38 +1805,40 @@ test('the AI Chat asks about selected annotations and a citation opens one outsi
   await expect(ai.getByTestId('span-discussion-answer')).toContainText('Fake answer about 2 annotation(s)')
 })
 
-test('a quality check of the selection: started from the batch bar, reviewed in the list, retagged, marked changed (#980)', async ({ page, request }) => {
+test('a quality check of the selection in its own panel: started from the batch bar, findings picked and opened, retagged, marked changed (#980)', async ({ page, request }) => {
   const text = fixture.chunk('chronicle_2').text.slice(0, 8)
   await createSpan(request, 'chronicle_2', 0, 8)
   await useViewport(page, 'wide')
   await openWorkspace(page)
-  const ai = page.locator('[data-sidebar-panel="annotation-ai"]')
+  const panel = page.locator('[data-sidebar-panel="annotation-check"]')
+  await expect(sidebarPanelButton(page, 'Check')).toHaveCount(0)
 
-  // One click from the batch bar: a check this small starts without a separate plan step.
+  // One click from the batch bar: a check this small starts without a separate plan step, in its
+  // own panel (registered while the check exists); the AI Chat stays a chat.
   await row(page, text).getByRole('checkbox').click()
   await page.getByTestId('check-selection').click()
   await page.getByRole('menu', { name: 'Check the selected annotations' })
     .getByRole('menuitem', { name: fixture.tag('person').name, exact: true }).click()
-  const card = ai.getByTestId('annotation-check-panel')
-  await expect(card).toBeVisible()
-  await expect(card.getByTestId('annotation-check-label')).toHaveText(`Tag fit: ${fixture.tag('person').name} · 1 selected annotation`)
-  await expect(card.getByTestId('annotation-check-plan-text')).toContainText('Checks 1 annotation in 1 batch')
-  await expect(card.getByTestId('annotation-check-session-note')).toContainText('lost when you reload')
+  await expect(sidebarPanelButton(page, 'Check')).toHaveAttribute('aria-current', 'true')
+  await expect(panel.getByTestId('annotation-check-label')).toHaveText(`Tag fit: ${fixture.tag('person').name} · 1 selected annotation`)
+  await expect(panel.getByTestId('annotation-check-session-note')).toContainText('lost when you reload')
   // The e2e profile's fake LLM (tests/fake_providers.py::fake_check) flags each batch's first annotation.
-  await expect(card.getByTestId('annotation-check-summary')).toContainText('Check complete. Checked 1 of 1.')
-  await expect(card.getByTestId('annotation-check-configuration')).toContainText('Method: LLM review')
-  // The conversation stays below the card: one AI panel, no second mode.
-  await expect(ai.getByTestId('ai-panel-mode')).toHaveCount(0)
+  await expect(panel.getByTestId('annotation-check-summary')).toContainText('Check complete. Checked 1 of 1.')
+  await expect(panel.getByTestId('annotation-check-configuration')).toContainText('Method: LLM review')
+  const finding = panel.getByTestId('annotation-check-finding')
+  await expect(finding).toHaveCount(1)
+  await expect(finding).toContainText('Fake review')
+  await expect(finding.getByTestId('annotation-check-changed')).toHaveCount(0)
 
-  // Reviewing in the list: the findings' annotations are listed and the first opens with its reason.
-  await card.getByTestId('annotation-check-show-list').click()
-  await expect(page.getByTestId('only-bar')).toContainText('Check findings')
+  // Picking a finding opens its row and keeps the panel; *Open* shows it in Annotation.
+  await finding.click()
+  await expect(sidebarPanelButton(page, 'Check')).toHaveAttribute('aria-current', 'true')
+  await finding.getByTestId('annotation-check-open').click()
   await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-current', 'true')
   const notice = page.getByTestId('check-finding-notice')
   await expect(notice).toContainText('Fake review')
   const chip = page.getByTestId('row-retag')
   await expect(chip).toHaveAccessibleName(`Tag: ${fixture.tag('person').name}. Change tag`)
-  await expect(notice.getByTestId('check-finding-changed')).toHaveCount(0)
 
   // Acting with the existing control marks the finding changed since the check.
   await chip.click()
@@ -1844,6 +1846,12 @@ test('a quality check of the selection: started from the batch bar, reviewed in 
   await expect(chip).toHaveAccessibleName(`Tag: ${fixture.tag('place').name}. Change tag`)
   await expect(notice.getByTestId('check-finding-changed')).toBeVisible()
   await notice.getByTestId('check-finding-back').click()
-  await card.getByTestId('annotation-check-reasons').getByText('Reasons (1)').click()
-  await expect(card.getByTestId('annotation-check-finding').getByTestId('annotation-check-changed')).toBeVisible()
+  await expect(sidebarPanelButton(page, 'Check')).toHaveAttribute('aria-current', 'true')
+  await expect(finding.getByTestId('annotation-check-changed')).toBeVisible()
+
+  // The findings can be listed alone, and closing the check removes its panel.
+  await panel.getByTestId('annotation-check-show-list').click()
+  await expect(page.getByTestId('only-bar')).toContainText('Check findings')
+  await panel.getByTestId('annotation-check-close').click()
+  await expect(sidebarPanelButton(page, 'Check')).toHaveCount(0)
 })

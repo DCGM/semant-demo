@@ -547,27 +547,12 @@
     </RightSidebarPanel>
 
     <!-- Asking AI (#679, #978): about the open annotation (one conversation per annotation), the
-         checked annotations or every filtered annotation. The workspace's only AI panel; a quality
-         check of the selection (#980) shows its card above the conversation. -->
+         checked annotations or every filtered annotation. The workspace's only AI panel. -->
     <RightSidebarPanel :id="AI_PANEL_ID" label="AI Chat" icon="forum" :order="2"
-      :disabled="!selection.focused && !selection.size && !store.total && !setChat.set('selection') && !setChat.set('filters') && !qualityCheck.set.value"
+      :disabled="!selection.focused && !selection.size && !store.total && !setChat.set('selection') && !setChat.set('filters')"
       :not-default="!selection.focused"
-      :busy="discussion.isStreaming.value || setChat.isStreaming.value || qualityCheck.running.value" fill>
-      <div class="ai-panel column no-wrap">
-      <!-- The quality check (#980), started from the batch bar: a card above the conversation. -->
-      <AnnotationCheckPanel
-        v-if="qualityCheck.set.value"
-        :check="qualityCheck"
-        :set-stale="checkStale"
-        :tags="tags"
-        :attributes="attributesStore.attributes"
-        :active-key="activeFindingKey"
-        @open="openFinding"
-        @show-in-list="showFindingsInList"
-        @close="closeCheck"
-      />
+      :busy="discussion.isStreaming.value || setChat.isStreaming.value" fill>
       <AnnotationChatPanel
-        class="col"
         v-model:scope="chatScope"
         :open-discussion="discussion"
         :set-chat="setChat"
@@ -582,7 +567,24 @@
         :empty-text="discussionEmptyText"
         @cite="openCited"
       />
-      </div>
+    </RightSidebarPanel>
+
+    <!-- The quality check (#980): registered while a check exists (started from the batch bar's
+         *Check*). Its own panel, not a chat: plan, progress and outcome in one place, then the
+         findings; picking one highlights its row and the panel stays. -->
+    <RightSidebarPanel v-if="qualityCheck.set.value" :id="CHECK_PANEL_ID" label="Check" icon="fact_check" :order="2.5"
+      :busy="qualityCheck.running.value || qualityCheck.planning.value" fill>
+      <AnnotationCheckPanel
+        :check="qualityCheck"
+        :set-stale="checkStale"
+        :tags="tags"
+        :attributes="attributesStore.attributes"
+        :active-key="activeFindingKey"
+        @focus="focusFinding"
+        @open="openFinding"
+        @show-in-list="showFindingsInList"
+        @close="closeCheck"
+      />
     </RightSidebarPanel>
 
     <!-- Always registered (#680): the counts of the list beside it; read only while shown. -->
@@ -686,6 +688,7 @@ import type { SelectionEntry } from 'src/features/annotations/annotationSelectio
 
 const CONTEXT_PANEL_ID = 'annotation-context'
 const AI_PANEL_ID = 'annotation-ai'
+const CHECK_PANEL_ID = 'annotation-check'
 const STATISTICS_PANEL_ID = 'annotation-statistics'
 const EXPORT_PANEL_ID = 'annotation-export'
 
@@ -1165,7 +1168,6 @@ const checkAttributes = computed(() => attributesStore.attributes.filter(a => !a
 async function runCheck (choice: CheckChoice) {
   if (qualityCheck.unreviewed.value && !await confirmReplaceCheck()) return
   activeFindingKey.value = null
-  showCheckPanel()
   let set: AnnotationSet
   try {
     set = await resolveChatSet('selection')
@@ -1173,15 +1175,27 @@ async function runCheck (choice: CheckChoice) {
     $q.notify({ type: 'negative', message: await apiErrorMessage(e, 'The selected annotations could not be resolved.') })
     return
   }
-  await qualityCheck.prepare(set, {
+  const planning = qualityCheck.prepare(set, {
     kind: choice.kind,
     tagId: 'tagId' in choice ? choice.tagId : null,
     attributeIds: 'attributeIds' in choice ? choice.attributeIds : [],
     bound: CheckBound.all,
     limit: null
   })
+  void showCheckPanel()
+  await planning
   const plan = qualityCheck.plan.value
   if (plan?.toCheck && !plan.needsBound && plan.batches <= AUTO_START_BATCHES) void qualityCheck.start()
+}
+function confirmDiscardCheck () {
+  return new Promise<boolean>(resolve => {
+    $q.dialog({
+      title: 'Close the quality check',
+      message: `The check has ${plural(qualityCheck.unreviewed.value, 'finding')} you have not reviewed; closing forgets them.`,
+      cancel: true,
+      ok: { label: 'Close', color: 'primary', flat: false }
+    }).onOk(() => resolve(true)).onCancel(() => resolve(false)).onDismiss(() => resolve(false))
+  })
 }
 function confirmReplaceCheck () {
   return new Promise<boolean>(resolve => {
@@ -1193,16 +1207,24 @@ function confirmReplaceCheck () {
     }).onOk(() => resolve(true)).onCancel(() => resolve(false)).onDismiss(() => resolve(false))
   })
 }
-function closeCheck () {
+async function closeCheck () {
+  if (qualityCheck.unreviewed.value && !await confirmDiscardCheck()) return
   qualityCheck.clear()
   activeFindingKey.value = null
 }
-function showCheckPanel () {
-  rightSidebar.open = true
-  rightSidebar.activate(AI_PANEL_ID)
+/** Shows the Check panel (registered once the check's set exists, so after a tick). */
+async function showCheckPanel () {
+  await nextTick()
+  if (qualityCheck.set.value) rightSidebar.activate(CHECK_PANEL_ID)
 }
-/** Opens a finding's annotation in *Annotation* (also from the AI panel, which a conversation about
- * the open annotation would keep in view): the finding is shown there above the controls. */
+/** Picks a finding in the Check panel: its annotation becomes the open row (highlighted and scrolled
+ * to where the list shows it) and the Check panel stays, so going through findings moves nothing
+ * else. */
+async function focusFinding (finding: QueuedFinding) {
+  activeFindingKey.value = finding.key
+  await openById(finding.annotation_id, 'finding', store.rows.find(r => r.id === finding.annotation_id), { stay: true })
+}
+/** Opens a finding's annotation in *Annotation*, where the finding is shown above the controls. */
 async function openFinding (finding: QueuedFinding) {
   activeFindingKey.value = finding.key
   await openById(finding.annotation_id, 'finding', store.rows.find(r => r.id === finding.annotation_id))
@@ -1212,11 +1234,9 @@ function nextFinding () {
   const next = qualityCheck.next(activeFindingKey.value ?? focusedFindings.value[0]?.key ?? null)
   if (next) void openFinding(next)
 }
-/** Lists the findings' annotations in the list, with the other filters kept for going back (#821),
- * and opens the first finding (or the next after the open one). */
-async function showFindingsInList (ids: string[]) {
-  await store.setFilters(onlyChange(ids, 'Check findings', store.filters))
-  nextFinding()
+/** Lists the findings' annotations in the list, with the other filters kept for going back (#821). */
+function showFindingsInList (ids: string[]) {
+  void store.setFilters(onlyChange(ids, 'Check findings', store.filters))
 }
 const LEAVE_WITH_FINDINGS = 'The quality check has findings you have not reviewed; they are lost when you leave. Leave anyway?'
 function warnBeforeUnload (event: BeforeUnloadEvent) {
@@ -1306,7 +1326,7 @@ function showContext (row: AnnotationListRow) {
 }
 
 /** Opens the row in the sidebar; viewing context never changes the selection. */
-async function openContext (row: AnnotationListRow) {
+async function openContext (row: AnnotationListRow, { stay = false }: { stay?: boolean } = {}) {
   if (row.id !== selection.focused?.id) {
     focusedConflict.value = null
     boundary.value = null
@@ -1321,7 +1341,8 @@ async function openContext (row: AnnotationListRow) {
   const inView = (id: string) => rightSidebar.activePanelId === id && rightSidebar.open && !rightSidebar.miniState
   // A set conversation (#978) is not about the opened row: Annotation shows it.
   const keepChat = inView(AI_PANEL_ID) && chatScope.value === 'open'
-  if (!(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !keepChat) rightSidebar.activate(CONTEXT_PANEL_ID)
+  // Going through the quality check's findings (#980) keeps its panel.
+  if (!stay && !(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !keepChat) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
 
@@ -1332,10 +1353,10 @@ function openNeighbor (id: string) {
 }
 
 /** Opens the annotation `id` (`listed`, or read as it is now); says so when it no longer exists. */
-async function openById (id: string, what: string, listed?: AnnotationListRow) {
+async function openById (id: string, what: string, listed?: AnnotationListRow, options: { stay?: boolean } = {}) {
   try {
     const row = listed ?? await store.readRow(id)
-    if (row) await openContext(row)
+    if (row) await openContext(row, options)
     else $q.notify({ type: 'warning', message: 'This annotation no longer exists.' })
   } catch (e) {
     console.error(`Reading the ${what} annotation failed`, e)
@@ -2047,11 +2068,6 @@ watch(collectionId, async (id) => {
 
 .collection-annotations__view :deep(.q-btn) {
   padding: 0 12px;
-}
-
-.ai-panel {
-  height: 100%;
-  min-height: 0;
 }
 
 .sr-only {
