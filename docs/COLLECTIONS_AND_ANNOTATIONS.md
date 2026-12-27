@@ -469,6 +469,23 @@ does not fit is skipped (a ranked set stops there, so a less relevant one never 
 The set's description, tags and frame count towards `ANNOTATION_CHAT_INPUT_CHARS`. The server labels the annotations `A1…An`; their text is fenced as quoted
 data. Events, citations and limits: [CHAT.md](CHAT.md#events-and-citations).
 
+**Computed statistics** (#979, `set_facts.py`): every question is also given exact statistics of
+the whole readable set, also when its annotations are sampled. They are counted in memory from the
+annotations the server has just read and checked (at most 5,000) and their documents' metadata
+(read in pages of 500, once for the statistics and the evidence); no query is made per value. The
+population and denominators are those of the Statistics view (#334, the facets of #667 with every
+status and without self-exclusion, which the tests compare them with): status, tag, every current
+attribute (its confirmed annotations of tags it applies to; every value, *Unknown* and *Not
+applicable* included, and *not assigned* on lines of their own; values kept after the attribute
+stopped applying, #500, left out), year, library, language and document. One fixed group is sent
+with every question, at most `ANNOTATION_CHAT_FACTS_CHARS` of the input characters, in that order
+(a distribution that does not fit is left out whole, so the long document list goes first), so
+there is no planning call and a question stays one model call. Every label is quoted as a JSON
+string and the lines without a value are in parentheses (`(not assigned): 3`), so no label can
+read as another count. The model is told to take numbers only from these statistics, not to add
+overlapping values of a multi-valued attribute, and to say when a number is not among them. The
+panel shows them collapsed under the answer (*Computed statistics*).
+
 In the workspace the *AI Chat* panel switches between *Open annotation*, *Selected (N)* and *All
 filtered (N)* (*Top N* for a ranked query; more than 5,000 matches cannot be asked about and
 the panel says so before a question); it follows the workspace until the user picks a scope.
