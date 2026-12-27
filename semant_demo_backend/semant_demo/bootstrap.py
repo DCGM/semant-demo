@@ -231,6 +231,7 @@ class AppResources:
     llm: LlmGateway
     span_chat: FeatureChat
     annotation_chat: FeatureChat
+    annotation_check: FeatureChat
     corpus_overview: OverviewCache
     quota_ledger: QuotaLedger
     quota_policy: QuotaPolicy
@@ -273,6 +274,9 @@ class AppResources:
                                          max_tokens=config.SPAN_CHAT_MAX_TOKENS),
                    annotation_chat=FeatureChat(llm, "annotation_chat", temperature=config.ANNOTATION_CHAT_TEMPERATURE,
                                                max_tokens=config.ANNOTATION_CHAT_MAX_TOKENS),
+                   annotation_check=FeatureChat(llm, "annotation_check",
+                                                temperature=config.ANNOTATION_CHECK_TEMPERATURE,
+                                                max_tokens=config.ANNOTATION_CHECK_MAX_TOKENS),
                    corpus_overview=OverviewCache(config.CORPUS_OVERVIEW_MAX_AGE),
                    quota_ledger=QuotaLedger(session_maker), quota_policy=quota_policy,
                    tenant_activity=TenantActivity(session_maker, config.ANNOTATION_TENANT_TOUCH_SECONDS),

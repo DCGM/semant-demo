@@ -1804,3 +1804,81 @@ test('the AI Chat asks about selected annotations and a citation opens one outsi
   await expect(ai.getByTestId('annotation-set-label')).toHaveText('About 2 selected annotations')
   await expect(ai.getByTestId('span-discussion-answer')).toContainText('Fake answer about 2 annotation(s)')
 })
+
+test('a quality check of the selection in its own panel: started from the batch bar, findings picked and opened, retagged, marked changed (#980)', async ({ page, request }) => {
+  const text = fixture.chunk('chronicle_2').text.slice(0, 8)
+  await createSpan(request, 'chronicle_2', 0, 8)
+  await useViewport(page, 'wide')
+  await openWorkspace(page)
+  const panel = page.locator('[data-sidebar-panel="annotation-check"]')
+  await expect(sidebarPanelButton(page, 'Check')).toHaveCount(0)
+
+  // One click from the batch bar: a check this small starts without a separate plan step, in its
+  // own panel (registered while the check exists); the AI Chat stays a chat.
+  await row(page, text).getByRole('checkbox').click()
+  await page.getByTestId('check-selection').click()
+  await page.getByRole('menu', { name: 'Check the selected annotations' })
+    .getByRole('menuitem', { name: `${fixture.tag('person').name} 1`, exact: true }).click() // with its count
+  await expect(sidebarPanelButton(page, 'Check')).toHaveAttribute('aria-current', 'true')
+  await expect(panel.getByTestId('annotation-check-label')).toHaveText(`Tag fit: ${fixture.tag('person').name} · 1 selected annotation`)
+  await expect(panel.getByTestId('annotation-check-session-note')).toContainText('lost when you reload')
+  // The e2e profile's fake LLM (tests/fake_providers.py::fake_check) flags each batch's first annotation.
+  await expect(panel.getByTestId('annotation-check-summary')).toContainText('Check complete. Checked 1 of 1.')
+  await expect(panel.getByTestId('annotation-check-configuration')).toContainText('Method: LLM review')
+  const finding = panel.getByTestId('annotation-check-finding')
+  await expect(finding).toHaveCount(1)
+  await expect(finding).toContainText('Fake review')
+  await expect(finding.getByTestId('annotation-check-changed')).toHaveCount(0)
+
+  // Picking a finding opens its row and keeps the panel; *Open* shows it in Annotation.
+  await finding.click()
+  await expect(sidebarPanelButton(page, 'Check')).toHaveAttribute('aria-current', 'true')
+  await finding.getByTestId('annotation-check-open').click()
+  await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-current', 'true')
+  const notice = page.getByTestId('check-finding-notice')
+  await expect(notice).toContainText('Fake review')
+  const chip = page.getByTestId('row-retag')
+  await expect(chip).toHaveAccessibleName(`Tag: ${fixture.tag('person').name}. Change tag`)
+
+  // Acting with the existing control marks the finding changed since the check.
+  await chip.click()
+  await page.getByRole('menu', { name: 'Change tag' }).getByRole('menuitem', { name: fixture.tag('place').name }).click()
+  await expect(chip).toHaveAccessibleName(`Tag: ${fixture.tag('place').name}. Change tag`)
+  await expect(notice.getByTestId('check-finding-changed')).toBeVisible()
+  await notice.getByTestId('check-finding-back').click()
+  await expect(sidebarPanelButton(page, 'Check')).toHaveAttribute('aria-current', 'true')
+  await expect(finding.getByTestId('annotation-check-changed')).toBeVisible()
+
+  // The findings can be listed alone, and closing the check removes its panel.
+  await panel.getByTestId('annotation-check-show-list').click()
+  await expect(page.getByTestId('only-bar')).toContainText('Check findings')
+  await panel.getByTestId('annotation-check-close').click()
+  await expect(sidebarPanelButton(page, 'Check')).toHaveCount(0)
+})
+
+test('a quality check on a phone: picking a finding opens it, and leaving with unreviewed findings asks first (#980)', async ({ page, request }) => {
+  const text = fixture.chunk('chronicle_2').text.slice(0, 8)
+  await createSpan(request, 'chronicle_2', 0, 8)
+  await useViewport(page, 'phone')
+  await openWorkspace(page)
+  await row(page, text).getByRole('checkbox').click()
+  await page.getByTestId('check-selection').click()
+  await page.getByTestId('check-tag-fit').click()
+
+  // The panel covers the list here, so highlighting the row alone would show nothing.
+  await page.getByTestId('annotation-check-finding').click()
+  await expect(sidebarPanelButton(page, 'Annotation')).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByTestId('check-finding-notice')).toContainText('Fake review')
+  await expect(page.getByTestId('check-finding-next')).toBeDisabled() // the only finding
+
+  const annotations = page.url()
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Leave the quality check' })
+  await page.evaluate(() => { window.location.hash = '#/collections' })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(annotations)
+  await expect(page.getByTestId('check-finding-notice')).toBeVisible()
+  await page.evaluate(() => { window.location.hash = '#/collections' })
+  await dialog.getByRole('button', { name: 'Leave' }).click()
+  await expect(page).toHaveURL(/#\/collections$/)
+})

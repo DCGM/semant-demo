@@ -229,11 +229,23 @@ async def _read_rows(store: AnnotationStore, cid: UUID, ids: list[UUID]) -> dict
     return found
 
 
-async def assemble_evidence(store: AnnotationStore, definitions: AttributeRepository | None, cid: UUID,
-                            request: DiscussAnnotationsRequest, budget: SetChatBudget) -> Evidence:
-    """Reads the set's annotations (in an authorized collection ``cid``) and builds the evidence
-    within ``budget``. Raises ``ResourceNotFound`` when none can be read."""
-    ids = list(dict.fromkeys(request.annotation_ids))
+@dataclass
+class ReadableSet:
+    """A set's annotations as they can be read now (#978, shared with the quality check #980)."""
+    ids: list[UUID]
+    """The set without repeats, in its order."""
+    rows: list[AnnotationRow]
+    """The readable ones, in the set's order."""
+    missing: int
+    """Ids that are no annotation of the collection (deleted, or another collection's)."""
+    unavailable: int
+    """Annotations whose source left the collection, or whose text is not current."""
+
+
+async def read_readable(store: AnnotationStore, cid: UUID, annotation_ids: list[UUID]) -> ReadableSet:
+    """Reads a set's annotations by id from an authorized collection ``cid``'s tenant and keeps those
+    whose chunk is still linked to the collection and whose text is current; never replaces any."""
+    ids = list(dict.fromkeys(annotation_ids))
     found = await _read_rows(store, cid, ids)
     rows = [found[i] for i in ids if i in found]
     chunks = list({r.chunkId for r in rows if r.chunkId is not None})
@@ -241,7 +253,15 @@ async def assemble_evidence(store: AnnotationStore, definitions: AttributeReposi
     for offset in range(0, len(chunks), READ_PAGE):
         linked |= await store.collections.chunk_ids_in_collection(chunks[offset:offset + READ_PAGE], cid)
     readable = [r for r in rows if r.chunkId in linked and text_current(r) and r.text]
-    missing, unavailable = len(ids) - len(rows), len(rows) - len(readable)
+    return ReadableSet(ids=ids, rows=readable, missing=len(ids) - len(rows), unavailable=len(rows) - len(readable))
+
+
+async def assemble_evidence(store: AnnotationStore, definitions: AttributeRepository | None, cid: UUID,
+                            request: DiscussAnnotationsRequest, budget: SetChatBudget) -> Evidence:
+    """Reads the set's annotations (in an authorized collection ``cid``) and builds the evidence
+    within ``budget``. Raises ``ResourceNotFound`` when none can be read."""
+    read = await read_readable(store, cid, request.annotation_ids)
+    ids, readable, missing, unavailable = read.ids, read.rows, read.missing, read.unavailable
     if not readable:
         raise ResourceNotFound(NOTHING_READABLE)
 

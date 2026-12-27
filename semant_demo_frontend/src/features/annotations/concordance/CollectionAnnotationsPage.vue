@@ -69,6 +69,10 @@
       :assign-busy="assign.running || assign.pending.size > 0"
       :assign-report="assign.report"
       :assign-attribute="assignReportAttribute"
+      :check-tags="checkTags"
+      :check-tag-counts="checkTagCounts"
+      :check-attributes="checkAttributes"
+      :check-busy="qualityCheck.running.value || qualityCheck.planning.value"
       @select-all="selectAllMatches"
       @clear="clearSelection"
       @show-only="showOnlySelected"
@@ -80,6 +84,7 @@
       @dismiss="review.dismiss"
       @undo="undoLast"
       @assign="assignSelection"
+      @check="runCheck"
       @assign-retry="retryAssign"
       @assign-show-changed="showChangedAssign"
       @assign-dismiss="assign.dismiss"
@@ -289,6 +294,16 @@
           <!-- The open annotation (#659): what it is and what can be done with it first, then its
                attributes and origin (scrolled within a capped height), then its document. -->
           <div class="annotation-context" data-testid="annotation-context">
+            <CheckFindingNotice
+              v-if="!selection.focusedGone"
+              :findings="focusedFindings"
+              :changed="focusedFindings.some(f => qualityCheck.changed(f))"
+              :has-next="!!nextToOpen"
+              :attributes="attributesStore.attributes"
+              @dismiss="qualityCheck.dismiss"
+              @next="nextFinding"
+              @back="showCheckPanel"
+            />
             <section class="annotation-context__main" aria-label="Annotation">
               <!-- Its tag (choosing another one retags it) and its place in the result (#690). -->
               <div class="annotation-context__head">
@@ -556,6 +571,25 @@
       />
     </RightSidebarPanel>
 
+    <!-- The quality check (#980): registered while a check exists (started from the batch bar's
+         *Check*). Its own panel, not a chat: plan, progress and outcome in one place, then the
+         findings; picking one highlights its row and the panel stays. -->
+    <RightSidebarPanel v-if="qualityCheck.set.value" :id="CHECK_PANEL_ID" label="Check" icon="fact_check" :order="2.5"
+      :busy="qualityCheck.running.value || qualityCheck.planning.value" fill>
+      <AnnotationCheckPanel
+        :check="qualityCheck"
+        :set-stale="checkStale"
+        :tags="tags"
+        :attributes="attributesStore.attributes"
+        :active-key="activeFindingKey"
+        @focus="focusFinding"
+        @open="openFinding"
+        @show-in-list="showFindingsInList"
+        @again="repeatCheck"
+        @close="closeCheck"
+      />
+    </RightSidebarPanel>
+
     <!-- Always registered (#680): the counts of the list beside it; read only while shown. -->
     <RightSidebarPanel :id="STATISTICS_PANEL_ID" label="Statistics" icon="bar_chart" :order="3" v-slot="{ visible }">
       <AnnotationStatisticsSidebar
@@ -591,10 +625,10 @@
 import { plural } from 'src/shared/plural'
 import { computed, defineComponent, h, nextTick, onActivated, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from 'quasar'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
-  MemberState, ResultKind, RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type ComparisonPart, type Attribute, type AttributeAssignResult
+  CheckBound, MemberState, ResultKind, RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type ComparisonPart, type Attribute, type AttributeAssignResult
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, errorStatus } from 'src/shared/api'
 import { spanWriteWarning } from 'src/shared/writeOutcome'
@@ -604,6 +638,9 @@ import RightSidebarPanel from 'src/app/sidebar/RightSidebarPanel.vue'
 import { useRightSidebarStore } from 'src/app/sidebar/rightSidebarStore'
 import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
 import AnnotationChatPanel, { type ChatScope } from 'src/features/annotations/AnnotationChatPanel.vue'
+import AnnotationCheckPanel from 'src/features/annotations/AnnotationCheckPanel.vue'
+import CheckFindingNotice from 'src/features/annotations/CheckFindingNotice.vue'
+import { AUTO_START_BATCHES, useAnnotationCheck, type CheckChoice, type QueuedFinding } from 'src/features/annotations/useAnnotationCheck'
 import { useAnnotationSetChat, type AnnotationSet, type SetScope } from 'src/features/annotations/useAnnotationSetChat'
 import useSpanDiscussion from 'src/features/annotations/useSpanDiscussion'
 import { useSpanConversations } from 'src/features/annotations/spanConversations'
@@ -654,6 +691,7 @@ import type { SelectionEntry } from 'src/features/annotations/annotationSelectio
 
 const CONTEXT_PANEL_ID = 'annotation-context'
 const AI_PANEL_ID = 'annotation-ai'
+const CHECK_PANEL_ID = 'annotation-check'
 const STATISTICS_PANEL_ID = 'annotation-statistics'
 const EXPORT_PANEL_ID = 'annotation-export'
 
@@ -1092,6 +1130,161 @@ watch(() => [userStore.getUserId ?? null, collectionId.value] as const, (now, ol
 })
 onBeforeUnmount(() => setChat.cancel())
 
+// The quality check (#980): session-only findings about a fixed set, reviewed with the existing
+// controls. Opening a finding shows its annotation (with the finding above its controls); a finding
+// whose annotation's versions moved since the check is marked changed. Another collection or account
+// forgets it; leaving or reloading the page with unreviewed findings asks first.
+const qualityCheck = useAnnotationCheck()
+const activeFindingKey = ref<string | null>(null)
+const focusedFindings = computed(() => qualityCheck.about(selection.focused?.id))
+const checkStale = computed(() => {
+  const set = qualityCheck.set.value
+  if (!set) return false
+  return set.scope === 'selection' ? !sameMembers(set.ids, selection.ids) : set.source !== store.queryKey
+})
+watch(() => [store.rows, selection.focused] as const, ([rows, focused]) => {
+  qualityCheck.observe(focused ? [...rows, focused] : rows)
+}, { deep: true })
+watch(() => qualityCheck.findings.value.length, () => {
+  const focused = selection.focused
+  qualityCheck.observe(focused ? [...store.rows, focused] : store.rows)
+})
+watch(() => [userStore.getUserId ?? null, collectionId.value] as const, (now, old) => {
+  if (old && (now[0] !== old[0] || now[1] !== old[1])) {
+    qualityCheck.clear()
+    activeFindingKey.value = null
+  }
+})
+onBeforeUnmount(() => qualityCheck.cancel())
+
+const selectedRows = computed(() => store.rows.filter(r => selection.ids.has(r.id)))
+/** Per tag, the selected annotations listed here that a tag check reviews (rejected ones are not). */
+const listedTagCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const r of selectedRows.value) if (r.tagId && r.type !== SpanType.neg) counts.set(r.tagId, (counts.get(r.tagId) ?? 0) + 1)
+  return counts
+})
+/** Shown in the menu only when the whole selection is listed here, so that they are true. */
+const checkTagCounts = computed(() => selectedRows.value.length === selection.size ? listedTagCounts.value : null)
+/** The tags the batch bar offers to check, the selection's first; without those it surely lacks. */
+const checkTags = computed(() => {
+  const counts = listedTagCounts.value
+  return tags.value.filter(t => !checkTagCounts.value || counts.has(t.id))
+    .sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))
+})
+const checkAttributes = computed(() => attributesStore.attributes.filter(a => !a.retired))
+
+/** Checks the selection (the batch bar's *Check with AI*): plans it, and starts at once when it is small;
+ * a larger run, or one over the limit, waits in the panel for confirmation or a bounded choice.
+ * Unreviewed findings of an earlier check are replaced only when the user agrees. */
+async function runCheck (choice: CheckChoice) {
+  if (qualityCheck.unreviewed.value && !await confirmReplaceCheck()) return
+  activeFindingKey.value = null
+  let set: AnnotationSet
+  try {
+    set = await resolveChatSet('selection')
+  } catch (e) {
+    $q.notify({ type: 'negative', message: await apiErrorMessage(e, 'The selected annotations could not be resolved.') })
+    return
+  }
+  const planning = qualityCheck.prepare(set, {
+    kind: choice.kind,
+    tagId: 'tagId' in choice ? choice.tagId : null,
+    attributeIds: 'attributeIds' in choice ? choice.attributeIds : [],
+    bound: CheckBound.all,
+    limit: null
+  })
+  void showCheckPanel()
+  await planning
+  const plan = qualityCheck.plan.value
+  if (plan?.toCheck && !plan.needsBound && plan.batches <= AUTO_START_BATCHES) void qualityCheck.start()
+}
+/** Runs a check that did not complete once more; its unreviewed findings go only when the user agrees. */
+async function repeatCheck () {
+  if (qualityCheck.unreviewed.value && !await confirmReplaceCheck()) return
+  activeFindingKey.value = null
+  void qualityCheck.start()
+}
+function confirmDiscardCheck () {
+  return new Promise<boolean>(resolve => {
+    $q.dialog({
+      title: 'Close the quality check',
+      message: `The check has ${plural(qualityCheck.unreviewed.value, 'finding')} you have not reviewed; closing forgets them.`,
+      cancel: true,
+      ok: { label: 'Close', color: 'primary', flat: false }
+    }).onOk(() => resolve(true)).onCancel(() => resolve(false)).onDismiss(() => resolve(false))
+  })
+}
+function confirmReplaceCheck () {
+  return new Promise<boolean>(resolve => {
+    $q.dialog({
+      title: 'Replace the quality check',
+      message: `The current check has ${plural(qualityCheck.unreviewed.value, 'finding')} you have not reviewed; a new check replaces them.`,
+      cancel: true,
+      ok: { label: 'Check again', color: 'primary', flat: false }
+    }).onOk(() => resolve(true)).onCancel(() => resolve(false)).onDismiss(() => resolve(false))
+  })
+}
+async function closeCheck () {
+  if (qualityCheck.unreviewed.value && !await confirmDiscardCheck()) return
+  qualityCheck.clear()
+  activeFindingKey.value = null
+}
+/** Shows the Check panel (registered once the check's set exists, so after a tick). */
+async function showCheckPanel () {
+  await nextTick()
+  if (qualityCheck.set.value) rightSidebar.activate(CHECK_PANEL_ID)
+}
+/** Picks a finding in the Check panel: its annotation becomes the open row (highlighted and scrolled
+ * to where the list shows it) and the Check panel stays, so going through findings moves nothing
+ * else. On narrow screens the panel covers the list, so the annotation opens instead. */
+async function focusFinding (finding: QueuedFinding) {
+  if ($q.screen.lt.md) return openFinding(finding)
+  activeFindingKey.value = finding.key
+  await openById(finding.annotation_id, 'finding', store.rows.find(r => r.id === finding.annotation_id), { stay: true })
+}
+/** Opens a finding's annotation in *Annotation*, where the finding is shown above the controls. */
+async function openFinding (finding: QueuedFinding) {
+  activeFindingKey.value = finding.key
+  await openById(finding.annotation_id, 'finding', store.rows.find(r => r.id === finding.annotation_id))
+  if (selection.focused?.id === finding.annotation_id) rightSidebar.activate(CONTEXT_PANEL_ID)
+}
+/** The finding *Next* opens from the open annotation (all of whose findings are shown together). */
+const nextToOpen = computed(() => {
+  const shown = focusedFindings.value
+  const from = shown.find(f => f.key === activeFindingKey.value) ?? shown[0]
+  return qualityCheck.next(from?.key ?? null, { otherAnnotation: true })
+})
+function nextFinding () {
+  if (nextToOpen.value) void openFinding(nextToOpen.value)
+}
+/** Lists the findings' annotations in the list, with the other filters kept for going back (#821).
+ * On narrow screens the sidebar covering the list closes, so the result is seen. */
+function showFindingsInList (ids: string[]) {
+  if ($q.screen.lt.md) rightSidebar.open = false
+  void store.setFilters(onlyChange(ids, 'Check findings', store.filters))
+}
+const LEAVE_WITH_FINDINGS = 'The quality check is running or has findings you have not reviewed; they are lost when you leave.'
+/** Asks before another page or collection loses the check (a signed-out user has lost it already). */
+function confirmLeaveCheck () {
+  if (!userStore.getUserId || (!qualityCheck.unreviewed.value && !qualityCheck.running.value)) return true
+  return new Promise<boolean>(resolve => {
+    $q.dialog({
+      title: 'Leave the quality check',
+      message: LEAVE_WITH_FINDINGS,
+      cancel: true,
+      ok: { label: 'Leave', color: 'primary', flat: false }
+    }).onOk(() => resolve(true)).onCancel(() => resolve(false)).onDismiss(() => resolve(false))
+  })
+}
+function warnBeforeUnload (event: BeforeUnloadEvent) {
+  if (!qualityCheck.unreviewed.value && !qualityCheck.running.value) return
+  event.preventDefault()
+  event.returnValue = LEAVE_WITH_FINDINGS
+}
+onMounted(() => window.addEventListener('beforeunload', warnBeforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnBeforeUnload))
+
 /** Opens an annotation an answer cites in the Annotation panel (the chat shows a set scope, so
  * `openContext` shows Annotation), as listed on this page or read as it is now when the page or
  * the filters do not list it; the selection, filters, page and conversation stay (#978). */
@@ -1171,7 +1364,7 @@ function showContext (row: AnnotationListRow) {
 }
 
 /** Opens the row in the sidebar; viewing context never changes the selection. */
-async function openContext (row: AnnotationListRow) {
+async function openContext (row: AnnotationListRow, { stay = false }: { stay?: boolean } = {}) {
   if (row.id !== selection.focused?.id) {
     focusedConflict.value = null
     boundary.value = null
@@ -1186,7 +1379,8 @@ async function openContext (row: AnnotationListRow) {
   const inView = (id: string) => rightSidebar.activePanelId === id && rightSidebar.open && !rightSidebar.miniState
   // A set conversation (#978) is not about the opened row: Annotation shows it.
   const keepChat = inView(AI_PANEL_ID) && chatScope.value === 'open'
-  if (!(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !keepChat) rightSidebar.activate(CONTEXT_PANEL_ID)
+  // Going through the quality check's findings (#980) keeps its panel.
+  if (!stay && !(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !keepChat) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
 
@@ -1197,10 +1391,10 @@ function openNeighbor (id: string) {
 }
 
 /** Opens the annotation `id` (`listed`, or read as it is now); says so when it no longer exists. */
-async function openById (id: string, what: string, listed?: AnnotationListRow) {
+async function openById (id: string, what: string, listed?: AnnotationListRow, options: { stay?: boolean } = {}) {
   try {
     const row = listed ?? await store.readRow(id)
-    if (row) await openContext(row)
+    if (row) await openContext(row, options)
     else $q.notify({ type: 'warning', message: 'This annotation no longer exists.' })
   } catch (e) {
     console.error(`Reading the ${what} annotation failed`, e)
@@ -1866,8 +2060,12 @@ onMounted(() => window.addEventListener('keydown', onReviewShortcut))
 onBeforeUnmount(() => window.removeEventListener('keydown', onReviewShortcut))
 
 // ── Workspace state across navigation ──
-onBeforeRouteLeave(() => {
-  store.scrollY = window.scrollY
+// Within the workspace (e.g. the query in the URL) nothing is lost; in another collection the check is.
+onBeforeRouteUpdate((to, from) => to.params.collectionId === from.params.collectionId || confirmLeaveCheck())
+onBeforeRouteLeave(async () => {
+  const scrollY = window.scrollY // before a dialog, which holds the page still
+  if (!await confirmLeaveCheck()) return false
+  store.scrollY = scrollY
 })
 
 // The attribute facets follow the collection's attributes (#667); read again when they arrive.

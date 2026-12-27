@@ -41,6 +41,74 @@
         data-testid="clear-selection"
         @click="emit('clear')"
       />
+      <!-- In the first line, which has room: the batch actions below keep their line when the
+           sidebar opens beside the list for the check (#980). -->
+      <q-btn
+        v-if="selectedCount"
+        dense
+        flat
+        no-caps
+        color="primary"
+        icon="fact_check"
+        label="Check with AI"
+        :aria-label="`Check the ${selectedCount} selected with AI`"
+        :disable="running || checkBusy"
+        data-testid="check-selection"
+      >
+        <q-menu anchor="bottom left" self="top left">
+          <q-list dense class="check-menu" role="menu" aria-label="Check the selected annotations">
+            <q-item-label header class="check-menu__note">
+              Check {{ selectedCount }} selected with AI: which may need another look. Nothing is changed.
+            </q-item-label>
+            <q-item-label header>Tag fit</q-item-label>
+            <q-item-label v-if="!checkTags.length" caption class="q-px-md q-pb-sm" data-testid="check-no-tags">
+              {{ tags.length ? 'All the selected are rejected; a tag check leaves those out.' : 'This collection has no tags.' }}
+            </q-item-label>
+            <q-item
+              v-for="tag in checkTags"
+              :key="tag.id"
+              v-close-popup
+              clickable
+              role="menuitem"
+              data-testid="check-tag-fit"
+              @click="emit('check', { kind: CheckKind.tagFit, tagId: tag.id })"
+            >
+              <q-item-section side>
+                <span class="check-menu__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
+              </q-item-section>
+              <q-item-section>{{ tag.name }}</q-item-section>
+              <q-item-section v-if="checkTagCounts" side class="text-caption" data-testid="check-tag-count">
+                {{ checkTagCounts.get(tag.id) ?? 0 }}
+              </q-item-section>
+            </q-item>
+            <template v-if="checkAttributes.length">
+              <q-separator spaced />
+              <q-item-label header>Attribute values</q-item-label>
+              <q-item
+                v-if="checkAttributes.length > 1"
+                v-close-popup
+                clickable
+                role="menuitem"
+                data-testid="check-attributes-all"
+                @click="emit('check', { kind: CheckKind.attributes, attributeIds: checkAttributes.map(a => a.id) })"
+              >
+                <q-item-section>All attributes</q-item-section>
+              </q-item>
+              <q-item
+                v-for="attribute in checkAttributes"
+                :key="attribute.id"
+                v-close-popup
+                clickable
+                role="menuitem"
+                data-testid="check-attribute"
+                @click="emit('check', { kind: CheckKind.attributes, attributeIds: [attribute.id] })"
+              >
+                <q-item-section>{{ attribute.name }}</q-item-section>
+              </q-item>
+            </template>
+          </q-list>
+        </q-menu>
+      </q-btn>
     </div>
 
     <div v-if="hiddenSelected" class="selection-bar__hidden" role="status" data-testid="hidden-selected">
@@ -220,15 +288,16 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { QBtn, QIcon, QSpace, QSpinner, QTooltip } from 'quasar'
-import { ReviewAction, type Attribute, type Tag } from 'src/generated/api'
+import { ClosePopup as vClosePopup, QBtn, QIcon, QItem, QItemLabel, QItemSection, QList, QMenu, QSeparator, QSpace, QSpinner, QTooltip } from 'quasar'
+import { CheckKind, ReviewAction, type Attribute, type Tag } from 'src/generated/api'
+import type { CheckChoice } from '../useAnnotationCheck'
 import { assignReportHasProblems, assignReportSummary } from 'src/features/attributes/assignment'
 import type { AssignReport } from 'src/features/attributes/attributeAssignStore'
 import { plural } from 'src/shared/plural'
 import ReviewTagMenu from './ReviewTagMenu.vue'
 import type { ChangeKind, ReportAction, ReviewReport, UndoableChange } from './annotationReviewStore'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   selectedCount: number
   /** Matches of the current filters, or the annotations of a ranked top k. */
   total: number
@@ -254,7 +323,16 @@ const props = defineProps<{
   assignReport?: AssignReport | null
   /** The attribute of `assignReport`. */
   assignAttribute?: Attribute | null
-}>()
+  /** The tags a quality check can be about, the selection's first (#980). */
+  checkTags?: Tag[]
+  /** How many of the selected annotations a check of each tag would review; null when unknown (some
+   * are not listed on this page). */
+  checkTagCounts?: Map<string, number> | null
+  /** The attributes whose values a quality check can review. */
+  checkAttributes?: Attribute[]
+  /** A quality check is being planned or run. */
+  checkBusy?: boolean
+}>(), { checkTags: () => [], checkTagCounts: null, checkAttributes: () => [] })
 
 const emit = defineEmits<{
   'select-all': []
@@ -269,6 +347,8 @@ const emit = defineEmits<{
   dismiss: []
   undo: []
   assign: []
+  /** Run the AI quality check of the selection (#980). */
+  check: [choice: CheckChoice]
   'assign-retry': []
   'assign-show-changed': []
   'assign-dismiss': []
@@ -334,6 +414,25 @@ const reportText = computed(() => {
 </script>
 
 <style scoped>
+.check-menu {
+  max-height: 60vh;
+  overflow-y: auto;
+  min-width: 220px;
+}
+
+.check-menu__note {
+  max-width: 260px;
+  white-space: normal;
+  font-size: 12px;
+}
+
+.check-menu__dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
 .selection-bar {
   display: flex;
   flex-direction: column;

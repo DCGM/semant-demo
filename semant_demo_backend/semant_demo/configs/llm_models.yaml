@@ -143,6 +143,18 @@ features:
       max_calls: 1
       # About one call of the full input and output at the medium tier's list prices.
       reserve_usd: 0.06
+  annotation_check:
+    # Session-only quality check of an annotation set (#980): one call per batch of
+    # ANNOTATION_CHECK_BATCH_SIZE (20) annotations of at most 1500 + 2 x 160 characters, with the
+    # definitions (at most 12000 characters): at most ~13000 tokens in. Each batch is an operation.
+    default: medium
+    allowed: [medium]
+    limits:
+      max_output_tokens: 2048
+      max_input_tokens: 24000
+      max_calls: 1
+      # About one batch's full input and output at the medium tier's list prices.
+      reserve_usd: 0.05
   rag:
     default: medium
     allowed: [small, medium, large]

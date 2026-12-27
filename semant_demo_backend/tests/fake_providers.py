@@ -29,6 +29,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from semant_demo.benchmarks.search_relevance import prompts as benchmark_prompts
+from semant_demo.features.annotations.check_prompts import CHECK_REQUEST
 from semant_demo.features.translation.prompts import TRANSLATION_REQUEST
 from semant_demo.maintenance.chunk_titles import EXCERPT_BLOCK, LANGUAGE_BLOCK
 from tests.corpus import Corpus
@@ -163,6 +164,27 @@ def fake_judgement(prompt: str) -> str:
     return "2" if query <= words else "1" if query & words else "0"
 
 
+def fake_check(prompt: str) -> str:
+    """A quality check's batch (#980): suggests reviewing its first annotation (an attribute check:
+    for its first attribute), with the last other tag or value offered as the alternative."""
+    annotations = prompt.rsplit("<annotations>", 1)[1]
+    first = re.search(r"^\[(A[0-9]+)]", annotations, re.MULTILINE)
+    if first is None:
+        return '{"findings": []}'
+    finding: dict[str, Any] = {"annotation": first.group(1), "reason": "Fake review: the text may not match the definition."}
+    attribute = re.search(r"^values: \[(B[0-9]+)]", annotations, re.MULTILINE)
+    if attribute is not None:
+        finding["attribute"] = attribute.group(1)
+        values = re.findall(rf"^\[({attribute.group(1)}\.[0-9]+)]", prompt, re.MULTILINE)
+        if len(values) > 1:
+            finding["suggestion"] = values[-1]
+    else:
+        others = re.findall(r"^\[(T[0-9]+)]", prompt, re.MULTILINE)
+        if others:
+            finding["suggestion"] = others[-1]
+    return json.dumps({"findings": [finding]})
+
+
 def fake_chat_answer(messages: list[dict[str, Any]]) -> str:
     """Names how many ``[docN]`` passages the last user message holds and cites the last
     one, so a test can tell which subset of results was sent (citations are numbered per
@@ -174,6 +196,8 @@ def fake_chat_answer(messages: list[dict[str, Any]]) -> str:
     user_messages = [m for m in messages if m.get("role") == "user"]
     prompt = str(user_messages[-1].get("content", "")) if user_messages else ""
     system = next((str(m.get("content", "")) for m in messages if m.get("role") == "system"), "")
+    if prompt.endswith(CHECK_REQUEST):
+        return fake_check(prompt)
     if "\n<annotations>\n" in system:  # an annotation-set discussion (#978): cites its first and last label
         annotations = re.findall(r"^\[(A[0-9]+)]", system.rsplit("\n<annotations>\n", 1)[1], re.MULTILINE)
         return f"Fake answer about {len(annotations)} annotation(s); first [{annotations[0]}], last [{annotations[-1]}]."

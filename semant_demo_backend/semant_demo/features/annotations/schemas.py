@@ -1325,6 +1325,140 @@ class AnnotationChatEvent(BaseModel):
     error: str | None = None
 
 
+class CheckKind(str, Enum):
+    """What a quality check of an annotation set reviews (#980)."""
+    tag_fit = "tag_fit"
+    """One tag's annotations against its definition and examples."""
+    attributes = "attributes"
+    """Accepted values of the chosen attributes against their value definitions."""
+
+
+class CheckBound(str, Enum):
+    """Which of the checkable annotations a quality check reviews (#980)."""
+    all = "all"
+    """All of them; refused when they exceed the run's limit."""
+    first = "first"
+    """The first ``limit`` in the set's order (a ranked set: the most relevant)."""
+    sample = "sample"
+    """A seeded sample of ``limit`` spread over documents."""
+
+
+class CheckAnnotationsRequest(BaseModel):
+    """
+    Request body of ``POST /api/ai/check_annotations`` and its ``/plan`` (#980): a bounded LLM
+    review of a fixed set of the collection's annotations. Nothing is changed and nothing is stored.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    collection_id: UUID
+    scope: AnnotationChatScope
+    annotation_ids: list[UUID] = Field(min_length=1, max_length=MAX_RESOLVED_IDS)
+    """The set; for a ranked (top-k) set in relevance order."""
+    result: AnnotationResultSet = Field(default_factory=AnnotationResultSet)
+    check: CheckKind
+    tag_id: UUID | None = None
+    """``tag_fit``: the tag whose annotations of the set are checked."""
+    attribute_ids: list[UUID] = Field(default=[], max_length=50)
+    """``attributes``: the attributes whose accepted values are checked."""
+    bound: CheckBound = CheckBound.all
+    limit: int | None = Field(default=None, ge=1)
+    """``first`` / ``sample``: annotations checked at most (capped by the run's limit)."""
+    seed: int = Field(default=0, ge=0, le=2**31 - 1)
+
+    @model_validator(mode="after")
+    def check_subject(self) -> "CheckAnnotationsRequest":
+        if self.check == CheckKind.tag_fit and self.tag_id is None:
+            raise ValueError("a tag check needs tag_id")
+        if self.check == CheckKind.attributes and not self.attribute_ids:
+            raise ValueError("an attribute check needs attribute_ids")
+        return self
+
+
+class CheckPlan(BaseModel):
+    """What a quality check would review (#980), before any model call or quota use."""
+    requested: int
+    """Annotations in the set."""
+    missing: int = 0
+    """No annotation of the collection any more."""
+    unavailable: int = 0
+    """Their source left the collection, or their text is not available: not read."""
+    checkable: int
+    """Readable annotations the check applies to: of the tag (not rejected), or confirmed with an
+    accepted value of a chosen attribute that applies to their tag."""
+    max_annotations: int
+    """Annotations one run checks at most; more need ``first`` or ``sample``."""
+    needs_bound: bool
+    """``checkable`` exceeds ``max_annotations``: ``bound: all`` is refused."""
+    to_check: int
+    """Annotations the run checks with the request's bound."""
+    batch_size: int
+    batches: int
+    estimated_usd: float
+    """The run's reservation estimate (per batch: the feature's ``reserve_usd``); not a bill."""
+
+
+class CheckConfiguration(BaseModel):
+    """The method and model of a check (#980), recorded with its result."""
+    method: str = "llm_review"
+    feature: str = "annotation_check"
+    model: str | None = None
+    tier: str | None = None
+    provider: str | None = None
+    temperature: float | None = None
+    batch_size: int
+    sample_seed: int | None = None
+
+
+class CheckFinding(BaseModel):
+    """An annotation the check suggests reviewing (#980). Text only: nothing is applied."""
+    annotation_id: UUID
+    tag_id: UUID | None = None
+    """The annotation's tag when checked."""
+    attribute_id: UUID | None = None
+    """``attributes``: the attribute whose values seem inconsistent."""
+    values: list[str] = []
+    """``attributes``: the attribute's accepted value labels when checked."""
+    text: str = ""
+    """The annotation's text when checked (shortened)."""
+    reason: str
+    suggestion: str | None = None
+    """A tag name or value label that might fit better, as text only."""
+    edit_version: int | None = None
+    attribute_version: int | None = None
+    """The annotation's versions when checked, to tell a later change."""
+
+
+class CheckOutcome(str, Enum):
+    complete = "complete"
+    partial = "partial"
+    failed = "failed"
+
+
+class AnnotationCheckEvent(BaseModel):
+    """One NDJSON event of a quality check (#980): ``start`` (plan and configuration), a ``batch``
+    per batch with its findings or its error, then ``end``. No ``end``: interrupted."""
+    event: Literal["start", "batch", "end"]
+    plan: CheckPlan | None = None
+    configuration: CheckConfiguration | None = None
+    batch: int | None = None
+    """``batch``: its number, from 1."""
+    checked: int | None = None
+    """``batch``: annotations of the batch reviewed; ``end``: of the whole run."""
+    findings: list[CheckFinding] | None = None
+    invalid: int | None = None
+    """Items of the model's output dropped: unknown labels, disallowed tags or values, duplicates."""
+    skipped: int | None = None
+    """Annotations no longer readable or checkable when their batch was read (deleted, source left
+    the collection, retagged, values changed): not reviewed."""
+    error: str | None = None
+    """``batch``: the batch failed and none of it was reviewed; ``end``: why the run stopped."""
+    outcome: CheckOutcome | None = None
+    total: int | None = None
+    """``end``: annotations the run was to check."""
+    failed_batches: list[int] | None = None
+    stop_reason: Literal["quota_exhausted", "access_revoked"] | None = None
+
+
 ##########################
 # CSV export (#719)      #
 ##########################

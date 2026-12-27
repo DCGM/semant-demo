@@ -140,6 +140,9 @@ def get_span_chat(connection: HTTPConnection) -> FeatureChat:
 def get_annotation_chat(connection: HTTPConnection) -> FeatureChat:
     return get_resources(connection).annotation_chat
 
+def get_annotation_check(connection: HTTPConnection) -> FeatureChat:
+    return get_resources(connection).annotation_check
+
 def get_llm(connection: HTTPConnection) -> LlmGateway:
     return get_resources(connection).llm
 
