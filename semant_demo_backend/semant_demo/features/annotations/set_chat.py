@@ -22,10 +22,11 @@ input budget (``SetChatBudget``), a bounded sample is used: in turn from each do
 drawn with the request's seed (``stratified``), or for a ranked top-k set its most relevant first
 (``ranked``). The coverage event states "used N of M" and the method before the reply.
 
-Computed facts (#979, ``set_facts.py``): exact counts over the whole readable set (status, tag,
-document, year, library, language, attributes), counted by the facets service of #667, sent in a
-``<counts>`` block before the annotations and listed in the stream's last events. The instructions
-tell the model to take numbers only from them and to say when one is not available.
+Computed statistics (#979, ``set_facts.py``): exact counts over the whole readable set (status, tag,
+attributes, year, library, language, document), counted in memory from the annotations read here and
+their documents' metadata, sent in a ``<counts>`` block before the annotations and listed in the
+stream's last events. The instructions tell the model to take numbers only from them and to say when
+one is not available.
 
 Annotation text is quoted data: it is fenced in the evidence block, the block's own delimiters are
 neutralized inside it, and the instructions say that nothing in it is an instruction.
@@ -51,7 +52,7 @@ from semant_demo.features.annotations.schemas import (
     DiscussAnnotationsRequest, ResultKind, SamplingMethod, SpanChatMessage, SpanType, Tag,
 )
 from semant_demo.features.annotations.service import AnnotationStore
-from semant_demo.features.annotations.set_facts import FactCounter, count_set_facts, facts_block
+from semant_demo.features.annotations.set_facts import count_set_facts, facts_block, read_documents
 from semant_demo.features.annotations.span_chat import ChatProvider
 from semant_demo.features.attributes import service as attributes_service
 from semant_demo.features.attributes.schemas import Attribute
@@ -74,7 +75,7 @@ SYSTEM_PROMPT = (
     "You are a research assistant helping a scholar study a set of annotations (tagged passages) "
     "from historical and scholarly documents.\n\n"
     "Always respond in the same language as the user's last message.\n\n"
-    "You are given exact counts computed over the whole set between <counts> and </counts>, then the "
+    "You are given exact statistics computed over the whole set between <counts> and </counts>, then the "
     "set's tag definitions and annotations between <annotations> and </annotations>. "
     "Each annotation starts with its label in square brackets (e.g. [A3]), then its tag, status, "
     "origin, attribute values and document, then its text between <<< and >>> with some surrounding "
@@ -91,12 +92,15 @@ SYSTEM_PROMPT = (
     "- If only a sample of the set is given (stated below), say so when it matters and do not "
     "present your observations as covering the whole set.\n"
     "- For numbers about the set (how many, per tag, status, document, year, library, language or "
-    "attribute value, shares and comparisons of these), use only the counts between <counts> and "
+    "attribute value, shares and comparisons of these), use only the statistics between <counts> and "
     "</counts>, which cover the whole set; you may add, subtract and compare them and compute shares. "
+    "The values of an attribute with several values per annotation overlap: never add them to get a "
+    "number of annotations. These statistics need no citation of individual annotations. "
     "Never count, estimate or extrapolate from the annotations you were given. When the sample is "
     "smaller than the set, make clear which statements are counted over all of the set and which come "
-    "from the annotations you read. 'not assigned', 'unknown ...' and every value (e.g. Unknown, Not "
-    "applicable) are separate lines: never merge them.\n"
+    "from the annotations you read. Each quoted value (e.g. \"Unknown\", \"Not applicable\") and each "
+    "line in parentheses, such as (not assigned) or (unknown year), is a separate count: never merge "
+    "them.\n"
     "- If a number the question needs is not among the counts (e.g. a combination of two values, or a "
     "count of words), say that it is not available here instead of giving one.\n"
     "- You only explain. Do not propose edits, retagging or other changes unless asked what could "
@@ -135,10 +139,6 @@ class Evidence:
     sources: list[AnnotationCitation]
     coverage: AnnotationSetCoverage
     facts: list[AnnotationSetFact] = field(default_factory=list)
-
-
-SetFacts = Callable[[list[UUID]], Awaitable[list[AnnotationSetFact]]]
-"""The computed facts of the readable annotations with these ids."""
 
 
 def _neutral(text: str | None) -> str:
@@ -253,11 +253,10 @@ async def _read_rows(store: AnnotationStore, cid: UUID, ids: list[UUID]) -> dict
 
 
 async def assemble_evidence(store: AnnotationStore, definitions: AttributeRepository | None, cid: UUID,
-                            request: DiscussAnnotationsRequest, budget: SetChatBudget,
-                            set_facts: SetFacts | None = None) -> Evidence:
+                            request: DiscussAnnotationsRequest, budget: SetChatBudget) -> Evidence:
     """Reads the set's annotations (in an authorized collection ``cid``) and builds the evidence
-    within ``budget``: the facts ``set_facts`` computes over the readable ones (none: no counts), then
-    the annotations. Raises ``ResourceNotFound`` when none can be read."""
+    within ``budget``: the statistics of the readable ones (counted from what is read here), then the
+    annotations. Raises ``ResourceNotFound`` when none can be read."""
     ids = list(dict.fromkeys(request.annotation_ids))
     found = await _read_rows(store, cid, ids)
     rows = [found[i] for i in ids if i in found]
@@ -270,16 +269,17 @@ async def assemble_evidence(store: AnnotationStore, definitions: AttributeReposi
     if not readable:
         raise ResourceNotFound(NOTHING_READABLE)
 
-    counted = await set_facts([r.id for r in readable]) if set_facts is not None else []
-    counts, facts = facts_block(counted, len(readable), min(budget.facts_chars, budget.input_chars))
     ranked = request.result.kind == ResultKind.top_k
     tags = {t.id: t for t in await store.tags.read_by_collection(cid)}
     attributes = await definitions.read_all(cid) if definitions is not None and store.spans.attributes else []
+    # The documents of the whole readable set: its statistics count their year, library and language.
+    documents = await read_documents(store, list({r.documentId for r in readable if r.documentId}))
+    counts, facts = facts_block(count_set_facts(readable, tags, documents, attributes), len(readable),
+                                min(budget.facts_chars, budget.input_chars))
     # In the set's order when all of it fits; otherwise a sample (``sample_order``), at most
     # ``max_annotations`` of it.
     whole = readable if len(readable) <= budget.max_annotations else []
     sample = sample_order(readable, ranked=ranked, seed=request.seed)[:budget.max_annotations] if not whole else []
-    documents = await store.documents.read_many(list({r.documentId for r in whole or sample if r.documentId}))
 
     # A label is the annotation's place in the conversation's fixed set, so it means the same
     # annotation in every turn (earlier answers in the history keep their meaning); annotations
@@ -408,8 +408,7 @@ class SetDiscussion:
 async def prepare_set_discussion(store: AnnotationStore, definitions: AttributeRepository | None,
                                  user: Principal | None, request: DiscussAnnotationsRequest,
                                  provider: ChatProvider, budget: SetChatBudget,
-                                 before_reading: Callable[[], Awaitable[None]] | None = None,
-                                 count_facts: FactCounter = count_set_facts) -> SetDiscussion:
+                                 before_reading: Callable[[], Awaitable[None]] | None = None) -> SetDiscussion:
     """
     Validate the request, check that the user may read the collection and read the evidence, before
     anything is streamed or admitted: a denied request (401/404) or a set of which nothing can be
@@ -422,10 +421,6 @@ async def prepare_set_discussion(store: AnnotationStore, definitions: AttributeR
     cid = await service.use_tenant(store, grant)
     if before_reading is not None:
         await before_reading()
-
-    async def set_facts(ids: list[UUID]) -> list[AnnotationSetFact]:
-        return await count_facts(store, definitions, user, cid, ids)
-
-    evidence = await assemble_evidence(store, definitions, cid, request, budget, set_facts)
+    evidence = await assemble_evidence(store, definitions, cid, request, budget)
     return SetDiscussion(provider=provider, evidence=evidence, messages=list(request.messages),
                          history_limit=budget.history_limit, history_chars=budget.history_chars)

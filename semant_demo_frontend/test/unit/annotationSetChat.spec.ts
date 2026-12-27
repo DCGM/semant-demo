@@ -362,7 +362,7 @@ describe('the AI Chat about an annotation set', () => {
     await flushPromises()
 
     const facts = find('annotation-set-facts')!
-    expect(facts.textContent).toContain('Counts used: over all 40 annotations of the set')
+    expect(facts.textContent).toContain('Computed statistics: over all 40 annotations of the set')
     facts.querySelector<HTMLElement>('.q-item')!.click()
     await flushPromises()
     const shown = Array.from(panel().querySelectorAll<HTMLElement>('[data-testid="annotation-set-fact"]'))

@@ -56,7 +56,7 @@ async def test_a_mixed_set_is_read_reported_and_labeled(store, ids, corpus, api_
                                     "clipped": 0}
     assert events[0]["sources"] == [{"label": "A1", "annotation_id": str(cross)}]
     assert events[-2]["citations"] == {"cited": ["A1"], "dropped": 1} and events[-1] == {"done": True}
-    # The computed facts (#979) are the facets of the same (readable) ids.
+    # The computed statistics (#979), counted from the rows read, are the facets of the same (readable) ids.
     facts = {f["facet"]: f for f in events[-2]["facts"]}
     counted = await api_client.post(f"/api/user_collections/{ids.col['chronicles']}/annotations/facets",
                                     headers=await login("annotator"),
@@ -77,7 +77,7 @@ async def test_a_mixed_set_is_read_reported_and_labeled(store, ids, corpus, api_
     instructions, turns = chat.calls[0]
     assert f"<<<{stored.text}>>>" in instructions
     assert 'document: "Kronika obce Lhota"' in instructions
-    assert "<counts>\nCOUNTS (computed exactly over all 1 readable annotations" in instructions
+    assert "<counts>\nCOMPUTED STATISTICS (exact, over all 1 readable annotations" in instructions
     assert turns == [{"role": "user", "content": "Co mají společného?"}]
 
 

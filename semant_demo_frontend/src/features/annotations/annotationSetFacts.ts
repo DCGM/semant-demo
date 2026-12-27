@@ -4,8 +4,8 @@ import type { AnnotationSetFact } from './useSpanDiscussion'
 export function factsSummary (facts: readonly AnnotationSetFact[]): string {
   const total = facts.find(f => !f.attribute)?.total
   return total == null
-    ? 'Counts used'
-    : `Counts used: over all ${total} ${total === 1 ? 'annotation' : 'annotations'} of the set`
+    ? 'Computed statistics'
+    : `Computed statistics: over all ${total} ${total === 1 ? 'annotation' : 'annotations'} of the set`
 }
 
 /** What one fact counts: a dimension over the set, or an attribute over its confirmed annotations (#334). */
