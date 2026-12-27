@@ -199,13 +199,15 @@
               </q-item-label>
             </q-item-section>
             <q-item-section side top class="finding__actions">
+              <!-- A full-size target: the main way to act on a finding. -->
               <q-btn
-                flat
+                outline
                 dense
                 no-caps
-                size="sm"
                 color="primary"
+                icon="open_in_new"
                 label="Open"
+                class="finding__open"
                 data-testid="annotation-check-open"
                 @click.stop="emit('open', finding)"
               >
@@ -454,6 +456,12 @@ function focusNext () {
 .finding__actions {
   flex-direction: row;
   align-items: center;
+  gap: 4px;
+}
+
+.finding__open {
+  min-height: 32px;
+  padding: 0 10px;
 }
 
 .finding__reason {
