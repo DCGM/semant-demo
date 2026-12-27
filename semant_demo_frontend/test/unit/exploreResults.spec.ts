@@ -6,9 +6,11 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { FilterType, type SearchFilter, type SearchResultChunk } from 'src/generated/api'
 import { classificationBadges } from 'src/features/search/classifications'
 import {
-  criteriaKey, effectiveMode, emptyLocation, locationQuery, normalizeCriteria, parseLocationQuery, sameCriteria,
-  textQueryTooLong, type ExploreLocation
+  criteriaKey, effectiveMode, emptyLocation, fromSearchCriteria, hasFilters, locationQuery, normalizeCriteria,
+  parseLocationQuery, sameCriteria, textQueryTooLong, toSearchCriteria, type ExploreLocation
 } from 'src/features/explore/criteria'
+import { hasChunkFilters } from 'src/features/analytics/corpusOverview'
+import { chartFilters } from 'src/features/explore/useExploreCharts'
 import { useExploreLocation, type AppliedReason } from 'src/features/explore/useExploreLocation'
 import { hasMorePassages, passageCoverage, usePassageSearch, type PassageQuery, type PassageResults } from 'src/features/explore/usePassageSearch'
 import {
@@ -42,6 +44,7 @@ const COMPLEXITY: SearchFilter = {
   values: [{ userForm: 'Easy', backendForm: 'easy' }, { userForm: 'Very Easy', backendForm: 'very_easy' }]
 }
 const FILTERS = [YEAR, LANGUAGE, COMPLEXITY]
+const [NOVAK, NAMESAKE] = ['5e3a0000-0000-4000-8000-0000000e4101', '5e3a0000-0000-4000-8000-0000000e4102']
 
 describe('search criteria', () => {
   it('are canonical: order, repeats, blanks and empty lists do not make them differ', () => {
@@ -60,13 +63,42 @@ describe('search criteria', () => {
   })
 })
 
+describe('people in the criteria (#996)', () => {
+  const novak = criteria({ chunkFilters: { entities: [NOVAK.toUpperCase(), NOVAK] } })
+
+  // Each of these rebuilds or tests the filters by field: a filter lost there would show
+  // unfiltered results as filtered.
+  it('are a filter that no step on the way to a request loses', () => {
+    expect(novak.chunkFilters.entities).toEqual([NOVAK])
+    expect(sameCriteria(novak, criteria())).toBe(false)
+    expect(hasFilters(novak)).toBe(true)
+    expect(toSearchCriteria(novak).chunkFilters?.entities).toEqual([NOVAK])
+    expect(fromSearchCriteria(toSearchCriteria(novak))).toEqual(novak)
+    expect(chartFilters(novak).chunkFilters.entities).toEqual([NOVAK])
+    expect(hasChunkFilters({ entities: [NOVAK] })).toBe(true)
+    expect(withNominalValues(novak, COMPLEXITY, ['easy']).chunkFilters.entities).toEqual([NOVAK])
+    expect(offeredCriteria(novak, [])).toEqual({ criteria: novak, dropped: [] })
+  })
+
+  it('that cannot be ids are left out of a link and named', () => {
+    const { location: parsed, invalid } = parseLocationQuery({ entities: [NOVAK, 'Jan Novák'] }, NOW)
+    expect([parsed.criteria.chunkFilters.entities, invalid]).toEqual([[NOVAK], ['People']])
+  })
+
+  it('have a chip each, by name, which removes only that person', () => {
+    const chips = criteriaChips(criteria({ chunkFilters: { entities: [NOVAK, NAMESAKE] } }), FILTERS, id => id === NOVAK ? 'Jan Novák' : 'Unknown person')
+    expect(chips.map(c => c.label)).toEqual(['Person: Jan Novák', 'Person: Unknown person'])
+    expect(chips[1].without).toEqual(novak)
+  })
+})
+
 describe('the Explore URL', () => {
   it('round-trips the applied criteria, mode, view and search vector', () => {
     const applied = location({
       criteria: criteria({
         textQuery: 'požár v Lhotě',
         documentFilters: { yearMin: 1850, yearMax: 1900, titleContains: ['Kronika'], libraries: ['mzk'], languages: ['ces'] },
-        chunkFilters: { languages: ['ces', 'deu'], classifications: { complexity: ['easy'], style: ['formal', 'informal'] } }
+        chunkFilters: { languages: ['ces', 'deu'], classifications: { complexity: ['easy'], style: ['formal', 'informal'] }, entities: [NOVAK, NAMESAKE] }
       }),
       mode: 'passages',
       view: 'results',
@@ -82,6 +114,7 @@ describe('the Explore URL', () => {
       languages: ['ces'],
       chunk_languages: ['ces', 'deu'],
       chunk_classifications: ['complexity:easy', 'style:formal', 'style:informal'],
+      entities: [NOVAK, NAMESAKE],
       mode: 'passages',
       view: 'results',
       vector: 'second'
@@ -149,7 +182,7 @@ describe('configured filters as criteria', () => {
   it('edit the passage language and the classifications by stored property', () => {
     let c = withNominalValues(criteria(), LANGUAGE, ['deu', 'ces'])
     c = withNominalValues(c, COMPLEXITY, ['easy'])
-    expect(c.chunkFilters).toEqual({ languages: ['ces', 'deu'], classifications: { complexity: ['easy'] } })
+    expect(c.chunkFilters).toEqual({ languages: ['ces', 'deu'], classifications: { complexity: ['easy'] }, entities: [] })
     expect(c.documentFilters.languages).toEqual([]) // not the document language
     expect(nominalValuesOf(c, COMPLEXITY)).toEqual(['easy'])
     expect(withNominalValues(c, COMPLEXITY, null).chunkFilters.classifications).toEqual({})
@@ -341,7 +374,7 @@ describe('usePassageSearch', () => {
   const query = (text: string, userCollectionId: string | null = null): PassageQuery => ({
     criteria: criteria({ textQuery: text, chunkFilters: { languages: ['ces'] } }), vector: null, userCollectionId
   })
-  const sentCriteria = (text: string) => ({ text_query: text, document_filters: { year_min: null, year_max: null, title_contains: [], libraries: [], languages: [] }, chunk_filters: { languages: ['ces'], classifications: {} } })
+  const sentCriteria = (text: string) => ({ text_query: text, document_filters: { year_min: null, year_max: null, title_contains: [], libraries: [], languages: [] }, chunk_filters: { languages: ['ces'], classifications: {}, entities: [] } })
 
   it('ranks once, then Load more reads the next 100 ranked ids under the same search', async () => {
     serve()

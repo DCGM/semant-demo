@@ -101,7 +101,8 @@ export function withNominalValues (criteria: Criteria, filter: SearchFilter, val
 /**
  * The criteria restricted to the passage filters the page offers, in their configured
  * spelling (compared ignoring case, as the server does); the others are left out and named in
- * `dropped`. Document filters are kept: the server checks them.
+ * `dropped`. Document filters and people are kept: the server checks them. A person that no
+ * longer exists, or a store that cannot filter by people, must not turn into a search without them.
  */
 export function offeredCriteria (criteria: Criteria, filters: SearchFilter[]): { criteria: Criteria, dropped: string[] } {
   const dropped: string[] = []
@@ -123,7 +124,7 @@ export function offeredCriteria (criteria: Criteria, filters: SearchFilter[]): {
     const filter = byTarget.get(name)
     classifications[name] = pick(formatFilterLabel(name), chosen, filter)
   }
-  return { criteria: normalizeCriteria({ ...criteria, chunkFilters: { languages, classifications } }), dropped }
+  return { criteria: normalizeCriteria({ ...criteria, chunkFilters: { ...criteria.chunkFilters, languages, classifications } }), dropped }
 }
 
 /** The criteria of a search restored from the history: its query and the filter values of `restoreSearch`. */
@@ -169,8 +170,8 @@ export interface CriterionChip {
   without: Criteria
 }
 
-/** Chips of the criteria's filters (not the text query), labelled with the configured names. */
-export function criteriaChips (criteria: Criteria, filters: SearchFilter[]): CriterionChip[] {
+/** Chips of the criteria's filters (not the text query), labelled with the configured names; `nameOf` names people. */
+export function criteriaChips (criteria: Criteria, filters: SearchFilter[], nameOf: (entityId: string) => string = id => id): CriterionChip[] {
   const chips: CriterionChip[] = []
   const d = criteria.documentFilters
   const yearFilter = filters.find(f => filterTarget(f)?.kind === 'year')
@@ -189,6 +190,14 @@ export function criteriaChips (criteria: Criteria, filters: SearchFilter[]): Cri
   listChips('languages', 'Document language', 'translate')
 
   const c = criteria.chunkFilters
+  for (const id of c.entities) {
+    chips.push({
+      key: `entities:${id}`,
+      icon: 'person',
+      label: `Person: ${nameOf(id)}`,
+      without: normalizeCriteria({ ...criteria, chunkFilters: { ...c, entities: c.entities.filter(v => v !== id) } })
+    })
+  }
   const languageFilter = filters.find(f => filterTarget(f)?.kind === 'chunkLanguage')
   for (const value of c.languages) {
     chips.push({

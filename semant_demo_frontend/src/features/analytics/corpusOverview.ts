@@ -112,7 +112,7 @@ const LISTS: Record<ListKey, { field: 'titleContains' | 'libraries' | 'languages
 /** Whether any chunk filter is set (a document then needs, per filter, a chunk with one of its values). */
 export function hasChunkFilters (filters: ChunkFilters | null | undefined): boolean {
   if (!filters) return false
-  return (filters.languages?.length ?? 0) > 0 || Object.values(filters.classifications ?? {}).some(values => values.length > 0)
+  return (filters.languages?.length ?? 0) > 0 || (filters.entities?.length ?? 0) > 0 || Object.values(filters.classifications ?? {}).some(values => values.length > 0)
 }
 
 /** True when the filters select every document. */

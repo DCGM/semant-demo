@@ -26,6 +26,11 @@
           <span class="text-grey-8">Counted over the whole corpus, also documents that are not public; the lists below show public ones only.</span>
         </p>
         <p v-else class="q-mb-xs">No mention of this identity is known in the corpus.</p>
+        <q-btn
+          v-if="entity.mentionCount && searchFilters?.entities !== false"
+          outline no-caps color="primary" icon="search" label="Search with this person" class="q-my-sm"
+          :to="entitySearchLink(entityId)" data-testid="entity-search"
+        />
         <div v-if="entity.nameVariants.length" class="entity-page__variants" data-testid="entity-variants">
           <span class="text-grey-8">As written in the documents:</span>
           <span v-for="variant in entity.nameVariants" :key="variant.text" class="entity-page__variant">
@@ -58,8 +63,9 @@ import BackLink from 'src/shared/ui/BackLink.vue'
 import EntityCard from './EntityCard.vue'
 import EntityDocuments from './EntityDocuments.vue'
 import EntityMentions from './EntityMentions.vue'
-import { counted, oneLine } from './entityPresentation'
-import { entityLink, entityTab, pageOf, type EntityTab } from './entityLink'
+import { counted, mentionYears, oneLine } from './entityPresentation'
+import { useSearchFilters } from 'src/features/search/useSearchFilters'
+import { entityLink, entitySearchLink, entityTab, pageOf, type EntityTab } from './entityLink'
 import { useEntityDetail } from './useEntities'
 
 const props = defineProps<{ entityId: string }>()
@@ -76,11 +82,10 @@ function show (next: EntityTab, nextPage = 1) {
   void router.push(entityLink(props.entityId, next, nextPage))
 }
 
-const years = computed(() => {
-  const { firstYear, lastYear } = entity.value ?? {}
-  if (firstYear == null || lastYear == null) return ''
-  return firstYear === lastYear ? `published in ${firstYear}` : `published ${firstYear}–${lastYear}`
-})
+const years = computed(() => entity.value ? mentionYears(entity.value) : '')
+
+// Offered unless the server says that this corpus database cannot filter by identity.
+const { data: searchFilters } = useSearchFilters()
 </script>
 
 <style scoped lang="scss">

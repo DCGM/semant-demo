@@ -28,7 +28,7 @@ export function chartsAvailability (criteria: Criteria, mode: ResultsMode): Char
 /** The request form of the criteria's filters (the text query aside). */
 export function chartFilters (criteria: Criteria): { filters: DocumentFilters, chunkFilters: ChunkFilters } {
   const c = normalizeCriteria(criteria)
-  return { filters: { ...c.documentFilters }, chunkFilters: { languages: c.chunkFilters.languages, classifications: c.chunkFilters.classifications } }
+  return { filters: { ...c.documentFilters }, chunkFilters: { ...c.chunkFilters } }
 }
 
 /**

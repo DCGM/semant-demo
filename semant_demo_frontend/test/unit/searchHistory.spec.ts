@@ -532,6 +532,7 @@ describe('Search page criteria', () => {
     vector: 'fake-small',
     userCollectionId: 'c1',
     filters: [{ id: 'year', minValue: 1900, maxValue: 1950 }, { id: 'language', values: ['deu', 'ces'] }],
+    entities: [],
     ...overrides
   })
 
@@ -550,9 +551,10 @@ describe('Search page criteria', () => {
       type: SearchType.hybrid,
       vector: 'fake-small',
       userCollectionId: 'c1',
-      filters: [{ id: 'language', values: ['ces', 'deu'] }, { id: 'year', minValue: 1900, maxValue: 1950 }]
+      filters: [{ id: 'language', values: ['ces', 'deu'] }, { id: 'year', minValue: 1900, maxValue: 1950 }],
+      entities: []
     })
-    expect(Object.keys(fromRequest).sort()).toEqual(['filters', 'type', 'userCollectionId', 'vector'])
+    expect(Object.keys(fromRequest).sort()).toEqual(['entities', 'filters', 'type', 'userCollectionId', 'vector'])
   })
 
   it('treats the same filters in another order as the same search', () => {
@@ -571,6 +573,8 @@ describe('Search page criteria', () => {
       { ...criteria(), vector: 3 },
       { ...criteria(), userCollectionId: '' },
       { ...criteria(), userCollectionId: undefined },
+      { ...criteria(), entities: undefined },
+      { ...criteria(), entities: ['Jan Novák'] },
       { ...criteria(), filters: 'year' },
       { ...criteria(), filters: [{ id: 'year', minValue: 1950, maxValue: 1900 }] },
       { ...criteria(), filters: [{ id: 'year', minValue: '1900', maxValue: 1950 }] },
@@ -588,8 +592,23 @@ describe('Search page criteria', () => {
       vector: 'fake-small',
       userCollectionId: 'c1',
       filterValues: { language: ['deu'], year: { min: 1800, max: 2000 } },
+      entities: [],
       dropped: []
     })
+  })
+
+  it('keeps the people of a search (#996), and converts the searches saved before there were any', () => {
+    const [a, b] = ['5e3a0000-0000-4000-8000-0000000e4101', '5e3a0000-0000-4000-8000-0000000e4102']
+    const saved = criteriaOfRequest({ query: 'gazette' }, [b, a])
+    expect(saved.entities).toEqual([a, b])
+    expect(searchHistoryCriteria.key(saved)).not.toBe(searchHistoryCriteria.key(criteriaOfRequest({ query: 'gazette' })))
+    expect(restoreSearch(saved, options)).toMatchObject({ entities: [a, b], dropped: [] })
+    const names = { [a]: 'Jan Novák', [b]: 'Unknown person' }
+    expect(describeCriteria(saved, { ...options, nameOf: id => names[id] })).toBe('People: Jan Novák, Unknown person')
+
+    const { entities, ...older } = criteria()
+    expect(entities).toEqual([])
+    expect(searchHistoryCriteria.parse(older, 1)).toEqual(criteria())
   })
 
   it('leaves out and names criteria that are no longer available', () => {
