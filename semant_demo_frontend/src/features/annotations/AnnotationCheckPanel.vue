@@ -1,109 +1,24 @@
 <template>
-  <div class="annotation-check-panel column no-wrap" data-testid="annotation-check-panel">
-    <div class="q-px-md q-pt-sm q-pb-sm check-head">
-      <q-btn-toggle
-        :model-value="scope"
-        :options="scopeOptions"
-        spread
-        dense
-        no-caps
-        unelevated
-        toggle-color="primary"
-        color="grey-2"
-        text-color="grey-9"
-        class="scope-toggle"
-        aria-label="Check"
-        :disable="busy"
-        data-testid="annotation-check-scope"
-        @update:model-value="(value: SetScope) => emit('update:scope', value)"
-      />
-      <div class="text-caption text-grey-8 q-mt-xs" data-testid="annotation-check-session-note">
-        <q-icon name="info" size="14px" class="q-mr-xs" aria-hidden="true" />
-        Session only: findings are suggestions to review, nothing is changed, and they are lost when you
-        reload or leave the page.
-      </div>
-    </div>
-
-    <q-separator />
-
-    <div class="col scroll q-px-md q-py-sm">
-      <!-- Choosing the check: shown until a check is planned. -->
-      <section v-if="!check.set.value" aria-label="Choose a check" data-testid="annotation-check-form">
-        <div v-if="!available" class="text-grey-7" data-testid="annotation-check-empty">{{ unavailableText }}</div>
-        <template v-else>
-          <div class="text-subtitle2">{{ setLabel }}</div>
-          <q-option-group
-            v-model="kind"
-            :options="kindOptions"
-            dense
-            class="q-mt-sm"
-            data-testid="annotation-check-kind"
-          />
-          <q-select
-            v-if="kind === CheckKind.tagFit"
-            v-model="tagId"
-            :options="tagOptions"
-            emit-value
-            map-options
-            dense
-            outlined
-            label="Tag"
-            class="q-mt-sm"
-            data-testid="annotation-check-tag"
-          />
-          <template v-else>
-            <q-select
-              v-model="attributeIds"
-              :options="attributeOptions"
-              emit-value
-              map-options
-              multiple
-              use-chips
-              dense
-              outlined
-              label="Attributes"
-              class="q-mt-sm"
-              :hint="attributeOptions.length ? 'Confirmed annotations with a value of these attributes are checked.' : 'This collection has no attributes.'"
-              data-testid="annotation-check-attributes"
-            />
-          </template>
-          <div class="text-caption text-grey-8 q-mt-sm">
-            The set is fixed when you plan the check. An AI model reviews the annotations in batches and
-            suggests which ones a person should look at again, with a reason.
-          </div>
-          <q-btn
-            unelevated
-            no-caps
-            color="primary"
-            icon="fact_check"
-            label="Plan check"
-            class="q-mt-sm"
-            :loading="resolving || check.planning.value"
-            :disable="!canPlan"
-            data-testid="annotation-check-plan"
-            @click="planCheck"
-          />
-          <q-banner v-if="formError" dense class="bg-red-1 text-negative q-mt-sm" role="alert">{{ formError }}</q-banner>
-        </template>
-      </section>
-
-      <template v-else>
+  <div class="annotation-check-panel" data-testid="annotation-check-panel">
+    <div class="check-card q-px-md q-py-sm">
         <!-- What is checked, and the plan before any model call. -->
-        <section aria-label="Check" data-testid="annotation-check-subject">
+        <section aria-label="Quality check" data-testid="annotation-check-subject">
           <div class="row items-center no-wrap">
-            <div class="col text-subtitle2" data-testid="annotation-check-label">{{ subjectLabel }}</div>
+            <q-icon name="fact_check" color="primary" size="18px" class="q-mr-xs" aria-hidden="true" />
+            <div class="col text-subtitle2 ellipsis" data-testid="annotation-check-label">{{ subjectLabel }}</div>
             <q-btn
-              v-if="!check.running.value"
+              v-if="!check.running.value && !check.planning.value"
               flat
+              round
               dense
-              no-caps
               size="sm"
-              color="primary"
-              icon="restart_alt"
-              label="New check"
-              data-testid="annotation-check-new"
-              @click="newCheck"
-            />
+              icon="close"
+              aria-label="Close the check"
+              data-testid="annotation-check-close"
+              @click="emit('close')"
+            >
+              <q-tooltip>Close the check (its findings are forgotten)</q-tooltip>
+            </q-btn>
           </div>
           <div v-if="check.planning.value" class="text-caption text-grey-7" role="status">Planning…</div>
           <div v-if="plan" class="text-caption text-grey-8 q-mt-xs" data-testid="annotation-check-plan-text">
@@ -182,21 +97,17 @@
           {{ configurationText }}
         </div>
 
-        <!-- The queue. -->
-        <section v-if="started" class="q-mt-md" aria-label="Findings" data-testid="annotation-check-findings">
-          <div class="row items-center no-wrap q-mb-xs">
-            <div class="col text-subtitle2">
-              Review suggested ({{ n(check.visible.value.length) }})
-            </div>
+        <!-- The queue: reviewed in the list (filter of the findings' annotations), each opening
+             in the Annotation panel; the reasons can also be read here. -->
+        <section v-if="started" class="q-mt-sm" aria-label="Findings" data-testid="annotation-check-findings">
+          <div v-if="check.visible.value.length" class="row items-center q-gutter-xs">
             <q-btn
-              flat
+              unelevated
               dense
               no-caps
-              size="sm"
               color="primary"
               icon="list"
-              label="Show in list"
-              :disable="!check.visible.value.length"
+              :label="`Review ${plural(check.visible.value.length, 'finding')} in the list`"
               data-testid="annotation-check-show-list"
               @click="emit('show-in-list', [...new Set(check.visible.value.map(f => f.annotation_id))])"
             />
@@ -204,20 +115,28 @@
               flat
               dense
               no-caps
-              size="sm"
               color="primary"
               icon="skip_next"
               label="Next"
-              :disable="!check.visible.value.length"
               data-testid="annotation-check-next"
               @click="openNext"
             />
           </div>
-          <div v-if="!check.visible.value.length && !check.running.value" class="text-caption text-grey-8" data-testid="annotation-check-none">
+          <div v-else-if="!check.running.value" class="text-caption text-grey-8" data-testid="annotation-check-none">
             {{ check.findings.value.length
               ? 'Every finding was dismissed.'
               : `None found by this method in the ${n(check.progress.value.checked)} checked annotations. This does not mean they are all correct.` }}
           </div>
+          <q-expansion-item
+            v-if="check.visible.value.length"
+            v-model="listOpen"
+            dense
+            dense-toggle
+            switch-toggle-side
+            header-class="findings-toggle text-caption q-px-none"
+            :label="`Reasons (${n(check.visible.value.length)})`"
+            data-testid="annotation-check-reasons"
+          >
           <q-list separator dense class="findings">
             <q-item
               v-for="finding in check.visible.value"
@@ -265,134 +184,52 @@
               </q-item-section>
             </q-item>
           </q-list>
+          </q-expansion-item>
         </section>
-      </template>
+        <div class="text-caption text-grey-7 q-mt-xs" data-testid="annotation-check-session-note">
+          Session only: suggestions to review, nothing is changed; lost when you reload or leave the page.
+        </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { CheckBound, CheckKind, type Attribute, type Tag } from 'src/generated/api'
 import { useQuotaStore } from 'src/features/quota/quotaStore'
-import { MAX_SELECTION } from './annotationSelectionStore'
-import type { AnnotationCheck, CheckOptions, QueuedFinding } from './useAnnotationCheck'
-import type { AnnotationSet, SetScope } from './useAnnotationSetChat'
+import type { AnnotationCheck, QueuedFinding } from './useAnnotationCheck'
 
 /**
- * The *Check* side of the workspace's *AI Chat* panel (#980): a session-only, read-only quality
- * check of the selected or all filtered annotations. The user chooses the check (one tag's fit, or
- * attribute values), sees the plan (how many, in how many batches, about what share of today's AI
- * allowance) and, over the limit, chooses the first annotations or a sample; then findings arrive
- * per batch. Each opens its annotation; the user acts with the existing controls, and a finding
- * whose annotation changed since the check is marked.
+ * The quality check's card at the top of the workspace's *AI Chat* panel (#980): a session-only,
+ * read-only check of a fixed set, started from the batch bar (*Check N*). It shows what is checked,
+ * the plan (how many, in how many batches, about what share of today's AI allowance) when the run
+ * waits for confirmation or, over the limit, for the first annotations or a sample; then progress,
+ * the outcome and the method. The findings are reviewed in the list (a filter of their
+ * annotations) and the Annotation panel; their reasons can also be read here.
  */
 const props = withDefaults(defineProps<{
   check: AnnotationCheck
-  scope: SetScope
-  /** Resolves the scope's set (as the set chat does). */
-  resolve(scope: SetScope): Promise<AnnotationSet>
-  selectionCount: number
-  filteredCount: number | null
-  topK?: { k: number, mode: string } | null
-  /** The selection or the filters changed since the check's set was fixed. */
+  /** The selection changed since the check's set was fixed. */
   setStale?: boolean
   tags: Tag[]
   attributes: Attribute[]
   /** The finding open in the Annotation panel. */
   activeKey?: string | null
-  /** A tag to choose first (the open annotation's). */
-  preferredTagId?: string | null
-}>(), { topK: null, setStale: false, activeKey: null, preferredTagId: null })
+}>(), { setStale: false, activeKey: null })
 
 const emit = defineEmits<{
-  'update:scope': [scope: SetScope]
   open: [finding: QueuedFinding]
   'show-in-list': [ids: string[]]
+  close: []
 }>()
 
 const quota = useQuotaStore()
 const n = (count: number) => count.toLocaleString('en')
 const plural = (count: number, word: string, words = `${word}s`) => `${n(count)} ${count === 1 ? word : words}`
 
-const kind = ref<CheckKind>(CheckKind.tagFit)
-const tagId = ref<string | null>(null)
-const attributeIds = ref<string[]>([])
-const resolving = ref(false)
-const formError = ref<string | null>(null)
-
-const kindOptions = [
-  { label: 'Tag fit: do the annotations fit the tag’s definition and examples?', value: CheckKind.tagFit },
-  { label: 'Attribute values: are the accepted values consistent with their definitions?', value: CheckKind.attributes }
-]
-const tagOptions = computed(() => props.tags.map(t => ({ label: t.name, value: t.id })))
-const activeAttributes = computed(() => props.attributes.filter(a => !a.retired))
-const attributeOptions = computed(() => activeAttributes.value.map(a => ({ label: a.name, value: a.id })))
-
-watch(() => [props.preferredTagId, props.tags.map(t => t.id).join()] as const, ([preferred]) => {
-  if (!tagId.value || !props.tags.some(t => t.id === tagId.value)) {
-    tagId.value = (preferred && props.tags.some(t => t.id === preferred)) ? preferred : props.tags[0]?.id ?? null
-  }
-}, { immediate: true })
-watch(() => activeAttributes.value.map(a => a.id).join(), () => {
-  // All of the collection's attributes by default; one deselected stays so.
-  attributeIds.value = activeAttributes.value.map(a => a.id)
-}, { immediate: true })
-
-const busy = computed(() => props.check.running.value || props.check.planning.value || resolving.value)
+const listOpen = ref(false)
 const started = computed(() => props.check.running.value || !!props.check.summary.value || props.check.findings.value.length > 0)
 const plan = computed(() => props.check.plan.value)
-
-const scopeOptions = computed(() => [
-  { label: `Selected (${n(props.selectionCount)})`, value: 'selection' },
-  {
-    label: props.topK ? `Top ${n(props.filteredCount ?? props.topK.k)}` : `All filtered${props.filteredCount != null ? ` (${n(props.filteredCount)})` : ''}`,
-    value: 'filters'
-  }
-])
-
-const tooMany = computed(() => props.scope === 'filters' && (props.filteredCount ?? 0) > MAX_SELECTION)
-const available = computed(() => props.scope === 'selection'
-  ? props.selectionCount > 0
-  : (props.filteredCount ?? 1) > 0 && !tooMany.value)
-const unavailableText = computed(() => props.scope === 'selection'
-  ? 'No annotations are selected. Check annotations in the list (also on other pages) to check them.'
-  : tooMany.value
-    ? `More than ${n(MAX_SELECTION)} annotations match. Narrow the filters, or check selected annotations.`
-    : 'No annotations match the current filters.')
-const setLabel = computed(() => props.scope === 'selection'
-  ? `Check ${plural(props.selectionCount, 'selected annotation')}`
-  : props.topK
-    ? `Check the top ${n(props.filteredCount ?? props.topK.k)} annotations by relevance`
-    : `Check all ${props.filteredCount != null ? plural(props.filteredCount, 'filtered annotation') : 'filtered annotations'}`)
-
-const canPlan = computed(() => !busy.value && available.value && (kind.value === CheckKind.tagFit
-  ? !!tagId.value
-  : attributeIds.value.length > 0))
-
-async function planCheck () {
-  formError.value = null
-  resolving.value = true
-  try {
-    const set = await props.resolve(props.scope)
-    const options: CheckOptions = {
-      kind: kind.value,
-      tagId: kind.value === CheckKind.tagFit ? tagId.value : null,
-      attributeIds: kind.value === CheckKind.attributes ? [...attributeIds.value] : [],
-      bound: CheckBound.all,
-      limit: null
-    }
-    await props.check.prepare(set, options)
-  } catch (e) {
-    formError.value = (e as { message?: string })?.message || 'The annotations could not be resolved.'
-  } finally {
-    resolving.value = false
-  }
-}
-
-function newCheck () {
-  props.check.reset()
-}
 
 const tagName = (id: string | null | undefined) => props.tags.find(t => t.id === id)?.name ?? 'Unknown tag'
 const attributeName = (id: string | null | undefined) => props.attributes.find(a => a.id === id)?.name ?? 'Unknown attribute'
@@ -494,13 +331,18 @@ function openNext () {
 
 <style scoped>
 .annotation-check-panel {
-  height: 100%;
-  min-height: 0;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+  background: #fafbfc;
 }
 
-.scope-toggle :deep(.q-btn) {
-  font-size: 12px;
-  padding: 2px 6px;
+/* A card, not a page: long reasons scroll inside, the chat below keeps its room. */
+.check-card {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.findings-toggle {
+  min-height: 28px;
 }
 
 .stale-notice {

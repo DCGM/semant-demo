@@ -27,6 +27,15 @@ export interface CheckOptions {
 
 /** Stream events are not in the OpenAPI schema: keep these in step with the backend's
  * `schemas.CheckFinding`, `CheckConfiguration` and `AnnotationCheckEvent`. */
+/** What the batch bar's *Check N* menu chose: one tag's fit, or the values of the given attributes. */
+export type CheckChoice =
+  | { kind: typeof CheckKind.tagFit, tagId: string }
+  | { kind: typeof CheckKind.attributes, attributeIds: string[] }
+
+/** A planned check this small starts without asking (#980); a larger one, or one over the limit,
+ * shows its plan first. */
+export const AUTO_START_BATCHES = 2
+
 export interface CheckFinding {
   annotation_id: string
   tag_id?: string | null

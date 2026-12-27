@@ -170,24 +170,24 @@ describe('AnnotationCheckPanel', () => {
     global: { plugins: [Quasar] },
     props: {
       check,
-      scope: 'selection',
-      resolve: async () => SET,
-      selectionCount: 3,
-      filteredCount: 10,
       tags: [{ id: 't1', name: 'Reform', shorthand: 'R', color: '#000', pictogram: '', definition: '', examples: [] }],
       attributes: [],
       ...props
     }
   })
 
-  it('plans the check of the selection and shows the plan before starting', async () => {
-    const wrapper = mountPanel()
-    expect(wrapper.find('[data-testid="annotation-check-session-note"]').text()).toContain('lost when you reload')
-    await wrapper.find('[data-testid="annotation-check-plan"]').trigger('click')
+  it('shows the plan of a check waiting for confirmation, and starts or closes it', async () => {
+    const check = useAnnotationCheck()
+    await check.prepare(SET, TAG_FIT)
+    const wrapper = mountPanel(check)
     await flushPromises()
     expect(planBodies[0]).toMatchObject({ check: 'tag_fit', tag_id: 't1', scope: 'selection' })
+    expect(wrapper.find('[data-testid="annotation-check-label"]').text()).toBe('Tag fit: Reform · 3 selected annotations')
     expect(wrapper.find('[data-testid="annotation-check-plan-text"]').text()).toContain('Checks 3 annotations in 2 batches of up to 2.')
+    expect(wrapper.find('[data-testid="annotation-check-session-note"]').text()).toContain('lost when you reload')
     expect(wrapper.find('[data-testid="annotation-check-start"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="annotation-check-close"]').trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
   it('says that no findings means none found by this method', async () => {
@@ -216,6 +216,10 @@ describe('AnnotationCheckPanel', () => {
     await running
     check.observe([{ id: 'a2', editVersion: 5, attributeVersion: 0 }])
     const wrapper = mountPanel(check)
+    await flushPromises()
+    // Reviewed in the list first; the reasons are folded below.
+    expect(wrapper.find('[data-testid="annotation-check-show-list"]').text()).toContain('Review 2 findings in the list')
+    await wrapper.find('[data-testid="annotation-check-reasons"] .q-item').trigger('click')
     await flushPromises()
 
     const items = wrapper.findAll('[data-testid="annotation-check-finding"]')

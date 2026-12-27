@@ -516,15 +516,20 @@ stored; persisted dismissals and applicable corrections are #981.
   reason, alternative and the annotation's `editVersion` / `attributeVersion` when checked. "No
   findings" means none found by this method in the checked annotations.
 
-In the workspace the *AI Chat* panel has *Ask* and *Check*; the batch bar's *Check N…* opens *Check*
-for the selection. *Check* chooses the scope and the check, shows the plan with its share of today's
-AI allowance and, over the limit, the bounded or sampled choice; findings arrive per batch, *Stop*
-keeps them. The queue (`useAnnotationCheck.ts`, in memory only) opens a finding's annotation in
-*Annotation*, where the finding is shown above the existing controls with *Next* and *Dismiss*;
-*Show in list* lists the findings' annotations (#821). A finding whose annotation's versions moved
-since the check is marked *Changed since check*. Dismissing is for the session; another collection or
-account forgets the check, and leaving or reloading the page with unreviewed findings or a running
-check asks first.
+In the workspace a check starts from the batch bar: *Check N* offers *Tag fit* for a tag (the
+selection's tags first) and *Attribute values* for one or all attributes; to check all filtered
+annotations, select all matches first. The check's card sits at the top of the *AI Chat* panel, above
+the conversation; there is one AI panel and no second mode. A check of at most
+`AUTO_START_BATCHES` (2) batches that needs no bound starts at once; a larger one shows its plan with
+its share of today's AI allowance and waits for *Check N annotations*, and one over the limit for the
+bounded or sampled choice. Findings arrive per batch, *Stop* keeps them, and a new check replaces
+unreviewed findings only after a confirmation. They are reviewed in the list: *Review N findings in
+the list* lists the findings' annotations (#821) and opens the first in *Annotation*, where the
+finding is shown above the existing controls with *Next* and *Dismiss*; the card's *Reasons* fold
+lists them all. The queue (`useAnnotationCheck.ts`) is in memory only. A finding whose annotation's
+versions moved since the check is marked *Changed since check*. Dismissing is for the session;
+closing the card, another collection or account forgets the check, and leaving or reloading the page
+with unreviewed findings or a running check asks first.
 
 ## Frontend state
 

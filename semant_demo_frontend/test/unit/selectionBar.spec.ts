@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { Quasar } from 'quasar'
 
 import SelectionBar from 'src/features/annotations/concordance/SelectionBar.vue'
 import type { ReviewReport } from 'src/features/annotations/concordance/annotationReviewStore'
-import { ReviewAction } from 'src/generated/api'
+import { CheckKind, ReviewAction, type Attribute, type Tag } from 'src/generated/api'
 
 // The workspace's selection and review bar (#459): explicit counts, hidden members, batch
 // actions naming their target count, and per-item results with a retry of failed items.
@@ -158,5 +158,38 @@ describe('SelectionBar', () => {
       error: null
     }
     expect(byTestId(mountBar({ report }), 'review-report').text()).toContain('Rejected 1 of 1 annotation.')
+  })
+
+  it('offers a quality check of the selection by tag fit or attribute values (#980)', async () => {
+    const tags = [{ id: 't1', name: 'Reform', color: '#f00' }, { id: 't2', name: 'Place', color: '#0f0' }] as Tag[]
+    const checkAttributes = [{ id: 'b1', name: 'Stance' }, { id: 'b2', name: 'Speaker' }] as Attribute[]
+    const wrapper = mount(SelectionBar, {
+      props: { ...base, selectedCount: 4, checkTags: tags, checkAttributes },
+      global: { plugins: [[Quasar, {}]] },
+      attachTo: document.body
+    })
+    expect(byTestId(wrapper, 'check-selection').text()).toContain('Check 4')
+    await byTestId(wrapper, 'check-selection').trigger('click')
+    await flushPromises()
+    const items = (id: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
+    const tagItems = items('check-tag-fit')
+    const allAttributes = items('check-attributes-all')
+    const oneAttribute = items('check-attribute')
+    expect(tagItems.map(i => i.textContent?.trim())).toEqual(['Reform', 'Place'])
+    expect(oneAttribute.map(i => i.textContent?.trim())).toEqual(['Stance', 'Speaker'])
+    tagItems[1]!.click()
+    allAttributes[0]!.click()
+    oneAttribute[0]!.click()
+    expect(wrapper.emitted('check')).toEqual([
+      [{ kind: CheckKind.tagFit, tagId: 't2' }],
+      [{ kind: CheckKind.attributes, attributeIds: ['b1', 'b2'] }],
+      [{ kind: CheckKind.attributes, attributeIds: ['b1'] }]
+    ])
+    wrapper.unmount()
+  })
+
+  it('disables the check while one is planned or run', () => {
+    const wrapper = mountBar({ selectedCount: 4, checkBusy: true })
+    expect(byTestId(wrapper, 'check-selection').attributes('disabled')).toBeDefined()
   })
 })

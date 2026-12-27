@@ -80,7 +80,10 @@
       @dismiss="review.dismiss"
       @undo="undoLast"
       @assign="assignSelection"
-      @check="openCheck('selection')"
+      :check-tags="checkTags"
+      :check-attributes="checkAttributes"
+      :check-busy="qualityCheck.running.value || qualityCheck.planning.value"
+      @check="runCheck"
       @assign-retry="retryAssign"
       @assign-show-changed="showChangedAssign"
       @assign-dismiss="assign.dismiss"
@@ -544,50 +547,26 @@
     </RightSidebarPanel>
 
     <!-- Asking AI (#679, #978): about the open annotation (one conversation per annotation), the
-         checked annotations or every filtered annotation. The workspace's only AI panel. -->
+         checked annotations or every filtered annotation. The workspace's only AI panel; a quality
+         check of the selection (#980) shows its card above the conversation. -->
     <RightSidebarPanel :id="AI_PANEL_ID" label="AI Chat" icon="forum" :order="2"
       :disabled="!selection.focused && !selection.size && !store.total && !setChat.set('selection') && !setChat.set('filters') && !qualityCheck.set.value"
       :not-default="!selection.focused"
       :busy="discussion.isStreaming.value || setChat.isStreaming.value || qualityCheck.running.value" fill>
       <div class="ai-panel column no-wrap">
-      <q-tabs
-        v-model="aiMode"
-        dense
-        no-caps
-        align="justify"
-        active-color="primary"
-        indicator-color="primary"
-        class="text-grey-8"
-        data-testid="ai-panel-mode"
-      >
-        <q-tab name="ask" icon="forum" label="Ask" data-testid="ai-mode-ask" />
-        <q-tab name="check" icon="fact_check" data-testid="ai-mode-check">
-          <div class="row items-center no-wrap">
-            Check
-            <q-badge v-if="qualityCheck.unreviewed.value" color="warning" text-color="black" class="q-ml-xs" :label="qualityCheck.unreviewed.value" />
-          </div>
-        </q-tab>
-      </q-tabs>
-      <q-separator />
+      <!-- The quality check (#980), started from the batch bar: a card above the conversation. -->
       <AnnotationCheckPanel
-        v-if="aiMode === 'check'"
-        class="col"
-        v-model:scope="checkScope"
+        v-if="qualityCheck.set.value"
         :check="qualityCheck"
-        :resolve="resolveChatSet"
-        :selection-count="selection.size"
-        :filtered-count="store.page ? store.total : null"
-        :top-k="rankedTopK"
         :set-stale="checkStale"
         :tags="tags"
         :attributes="attributesStore.attributes"
         :active-key="activeFindingKey"
-        :preferred-tag-id="selection.focused?.tagId ?? null"
         @open="openFinding"
         @show-in-list="showFindingsInList"
+        @close="closeCheck"
       />
       <AnnotationChatPanel
-        v-else
         class="col"
         v-model:scope="chatScope"
         :open-discussion="discussion"
@@ -644,7 +623,7 @@ import { QBtn, QBtnToggle, QPage, QSpace, QSpinner, QTooltip, useQuasar } from '
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
-  MemberState, ResultKind, RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type ComparisonPart, type Attribute, type AttributeAssignResult
+  CheckBound, MemberState, ResultKind, RetrievalMode, ReviewAction, SpanType, TextStatus, type AnnotationListRow, type ComparisonPart, type Attribute, type AttributeAssignResult
 } from 'src/generated/api'
 import { apiErrorMessage, captureSession, errorStatus } from 'src/shared/api'
 import { spanWriteWarning } from 'src/shared/writeOutcome'
@@ -656,7 +635,7 @@ import ChunkContextPanel from 'src/features/documents/ChunkContextPanel.vue'
 import AnnotationChatPanel, { type ChatScope } from 'src/features/annotations/AnnotationChatPanel.vue'
 import AnnotationCheckPanel from 'src/features/annotations/AnnotationCheckPanel.vue'
 import CheckFindingNotice from 'src/features/annotations/CheckFindingNotice.vue'
-import { useAnnotationCheck, type QueuedFinding } from 'src/features/annotations/useAnnotationCheck'
+import { AUTO_START_BATCHES, useAnnotationCheck, type CheckChoice, type QueuedFinding } from 'src/features/annotations/useAnnotationCheck'
 import { useAnnotationSetChat, type AnnotationSet, type SetScope } from 'src/features/annotations/useAnnotationSetChat'
 import useSpanDiscussion from 'src/features/annotations/useSpanDiscussion'
 import { useSpanConversations } from 'src/features/annotations/spanConversations'
@@ -1150,12 +1129,6 @@ onBeforeUnmount(() => setChat.cancel())
 // whose annotation's versions moved since the check is marked changed. Another collection or account
 // forgets it; leaving or reloading the page with unreviewed findings asks first.
 const qualityCheck = useAnnotationCheck()
-const aiMode = ref<'ask' | 'check'>('ask')
-const chosenCheckScope = ref<SetScope | null>(null)
-const checkScope = computed<SetScope>({
-  get: () => chosenCheckScope.value ?? (selection.size ? 'selection' : 'filters'),
-  set: (scope) => { chosenCheckScope.value = scope }
-})
 const activeFindingKey = ref<string | null>(null)
 const focusedFindings = computed(() => qualityCheck.about(selection.focused?.id))
 const checkStale = computed(() => {
@@ -1173,19 +1146,58 @@ watch(() => qualityCheck.findings.value.length, () => {
 watch(() => [userStore.getUserId ?? null, collectionId.value] as const, (now, old) => {
   if (old && (now[0] !== old[0] || now[1] !== old[1])) {
     qualityCheck.clear()
-    chosenCheckScope.value = null
     activeFindingKey.value = null
   }
 })
 onBeforeUnmount(() => qualityCheck.cancel())
 
-/** Shows the check in the AI panel, about `scope` (the batch bar's *Check…*). */
-function openCheck (scope?: SetScope) {
-  if (scope && !qualityCheck.set.value) chosenCheckScope.value = scope
+/** The tags the batch bar offers to check, those of the selected annotations listed here first. */
+const checkTags = computed(() => {
+  const counts = new Map<string, number>()
+  for (const r of store.rows) if (r.tagId && selection.ids.has(r.id)) counts.set(r.tagId, (counts.get(r.tagId) ?? 0) + 1)
+  return [...tags.value].sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))
+})
+const checkAttributes = computed(() => attributesStore.attributes.filter(a => !a.retired))
+
+/** Checks the selection (the batch bar's *Check N*): plans it, and starts at once when it is small;
+ * a larger run, or one over the limit, waits in the card for confirmation or a bounded choice.
+ * Unreviewed findings of an earlier check are replaced only when the user agrees. */
+async function runCheck (choice: CheckChoice) {
+  if (qualityCheck.unreviewed.value && !await confirmReplaceCheck()) return
+  activeFindingKey.value = null
   showCheckPanel()
+  let set: AnnotationSet
+  try {
+    set = await resolveChatSet('selection')
+  } catch (e) {
+    $q.notify({ type: 'negative', message: await apiErrorMessage(e, 'The selected annotations could not be resolved.') })
+    return
+  }
+  await qualityCheck.prepare(set, {
+    kind: choice.kind,
+    tagId: 'tagId' in choice ? choice.tagId : null,
+    attributeIds: 'attributeIds' in choice ? choice.attributeIds : [],
+    bound: CheckBound.all,
+    limit: null
+  })
+  const plan = qualityCheck.plan.value
+  if (plan?.toCheck && !plan.needsBound && plan.batches <= AUTO_START_BATCHES) void qualityCheck.start()
+}
+function confirmReplaceCheck () {
+  return new Promise<boolean>(resolve => {
+    $q.dialog({
+      title: 'Replace the quality check',
+      message: `The current check has ${plural(qualityCheck.unreviewed.value, 'finding')} you have not reviewed; a new check replaces them.`,
+      cancel: true,
+      ok: { label: 'Check again', color: 'primary', flat: false }
+    }).onOk(() => resolve(true)).onCancel(() => resolve(false)).onDismiss(() => resolve(false))
+  })
+}
+function closeCheck () {
+  qualityCheck.clear()
+  activeFindingKey.value = null
 }
 function showCheckPanel () {
-  aiMode.value = 'check'
   rightSidebar.open = true
   rightSidebar.activate(AI_PANEL_ID)
 }
@@ -1197,9 +1209,11 @@ function nextFinding () {
   const next = qualityCheck.next(activeFindingKey.value ?? focusedFindings.value[0]?.key ?? null)
   if (next) void openFinding(next)
 }
-/** Lists the findings' annotations in the list, with the other filters kept for going back (#821). */
-function showFindingsInList (ids: string[]) {
-  void store.setFilters(onlyChange(ids, 'Check findings', store.filters))
+/** Lists the findings' annotations in the list, with the other filters kept for going back (#821),
+ * and opens the first finding (or the next after the open one). */
+async function showFindingsInList (ids: string[]) {
+  await store.setFilters(onlyChange(ids, 'Check findings', store.filters))
+  nextFinding()
 }
 const LEAVE_WITH_FINDINGS = 'The quality check has findings you have not reviewed; they are lost when you leave. Leave anyway?'
 function warnBeforeUnload (event: BeforeUnloadEvent) {
@@ -1303,7 +1317,7 @@ async function openContext (row: AnnotationListRow) {
   // need it.
   const inView = (id: string) => rightSidebar.activePanelId === id && rightSidebar.open && !rightSidebar.miniState
   // A set conversation (#978) is not about the opened row: Annotation shows it.
-  const keepChat = inView(AI_PANEL_ID) && aiMode.value === 'ask' && chatScope.value === 'open'
+  const keepChat = inView(AI_PANEL_ID) && chatScope.value === 'open'
   if (!(exportRun.running.value && inView(EXPORT_PANEL_ID)) && !keepChat) rightSidebar.activate(CONTEXT_PANEL_ID)
   await opening
 }
