@@ -4,7 +4,7 @@ import {
 } from 'src/generated/api'
 import { filterGroups, withoutFilter } from 'src/features/analytics/corpusOverview'
 import { orderedValues, valueName } from 'src/features/attributes/attributeForm'
-import { clearSimilar, defaultFilters, type ConcordanceFilters } from './concordanceStore'
+import { clearSimilar, defaultFilters, withoutOnly, type ConcordanceFilters } from './concordanceStore'
 
 /** The fields of a lexical annotation query (#663), as the scope selector names them. */
 export const SCOPE_LABELS: Record<TextScope, string> = {
@@ -225,6 +225,10 @@ export function concordanceChips (f: ConcordanceFilters, tags: Tag[], documents:
   attributes: Attribute[]): ConcordanceChip[] {
   const chips: ConcordanceChip[] = []
   const tagNames = new Map(tags.map(t => [t.id, t.name]))
+  if (f.only) {
+    // First: it decides which annotations the other filters can show at all (#821).
+    chips.push({ key: 'only', group: 'Only', label: `${f.only.label} (${f.only.ids.length})`, remove: withoutOnly(f) })
+  }
   for (const id of f.tagIds) {
     chips.push({ key: `tag:${id}`, group: 'Tag', label: tagNames.get(id) ?? 'Unknown tag', remove: { tagIds: f.tagIds.filter(t => t !== id) } })
   }

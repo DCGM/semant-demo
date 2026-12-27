@@ -31,11 +31,15 @@ export function useSavedFilterDialogs () {
 
   return {
     run,
-    saveAs () {
+    /** Asks a name and saves the current filters; `saved` gets the new filter's id once it is saved. */
+    saveAs (savedAs?: (id: string) => void) {
       if (!saved.savable) return
       const active = saved.active
       askName(active ? 'Save as a new saved filter' : 'Save current filters', active ? `${active.name} (copy)` : '', 'Save',
-        name => run(() => saved.saveAs(name), `Saved “${name}”.`))
+        name => run(async () => {
+          await saved.saveAs(name)
+          if (saved.activeId) savedAs?.(saved.activeId)
+        }, `Saved “${name}”.`))
     },
     saveSelection () {
       const count = selection.size

@@ -66,7 +66,7 @@
           <q-item-section class="text-primary">
             Save current filters…
             <q-item-label v-if="concordance.fixed" caption>Not while a fixed selection is open; close it first</q-item-label>
-            <q-item-label v-else-if="!saved.savable" caption>Find similar ranks by one annotation and cannot be saved; go back to the previous view first</q-item-label>
+            <q-item-label v-else-if="!saved.savable" caption>{{ saved.unsavableReason }}</q-item-label>
             <q-item-label v-else caption>A live filter: lists what matches when opened</q-item-label>
           </q-item-section>
         </q-item>

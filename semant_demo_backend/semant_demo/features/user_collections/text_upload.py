@@ -2,7 +2,8 @@
 
 One request imports one or more UTF-8 ``.txt`` files, optionally with a CSV of their
 bibliographic metadata. Each file becomes a new ``Documents`` object (``public=false``) with
-ordered ``Chunks`` that carry their absolute positions (#463),
+ordered ``Chunks`` that carry their absolute positions (#463), their word counts where the
+store declares ``wordCount`` (#756),
 ``classification_provenance=UNPROCESSED`` (#590) and a vector for every configured search
 vector, and is linked to the collection.
 
@@ -42,11 +43,11 @@ from uuid import UUID, uuid4
 from semant_demo.adapters.weaviate.chunk_visibility import PROPERTY as DOCUMENT_PUBLIC
 from semant_demo.adapters.weaviate.classification_provenance import PROPERTY as PROVENANCE, UNPROCESSED
 from semant_demo.adapters.weaviate.have_vector import PROPERTY as HAVE_VECTOR
-from semant_demo.adapters.weaviate.documents import POSITION_PROPERTIES
+from semant_demo.adapters.weaviate.documents import POSITION_PROPERTIES, WORD_COUNT
 from semant_demo.adapters.weaviate.text_upload import StoredUploadChunk, UploadSchema
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
 from semant_demo.core.errors import ServiceUnavailableError
-from semant_demo.features.documents.positions import chunk_positions
+from semant_demo.features.documents.positions import chunk_positions, word_count
 from semant_demo.features.search.vectors import SearchVector, SearchVectors
 from semant_demo.features.user_collections import access, language_codes
 from semant_demo.features.user_collections.access import Principal
@@ -368,9 +369,10 @@ REQUIRED_CHUNK_PROPERTIES = {"text": "text", "order": "int", "end_paragraph": "b
 """What every uploaded chunk stores, with the declared type it needs."""
 OPTIONAL_CHUNK_PROPERTIES = {"yearIssued": "int", "language": "text"}
 """Copies of the document's year (the year filter, #153) and language, written when declared."""
-FLAG_CHUNK_PROPERTIES = {DOCUMENT_PUBLIC: "boolean", HAVE_VECTOR: "text[]"}
-"""Written when declared: ``documentPublic=false`` (the document is private, #793) and
-``haveVector`` listing the vectors written (#805), so no embedder selects the chunk again.
+FLAG_CHUNK_PROPERTIES = {DOCUMENT_PUBLIC: "boolean", HAVE_VECTOR: "text[]", WORD_COUNT: "int"}
+"""Written when declared: ``documentPublic=false`` (the document is private, #793),
+``haveVector`` listing the vectors written (#805), so no embedder selects the chunk again,
+and ``wordCount``, the words that start in the chunk (#756, ``positions.word_count``).
 Declared with another type, they refuse the upload."""
 DOCUMENT_PROPERTY_TYPES = {"title": ("text",), "public": ("boolean",), "author": ("text[]",),
                            "yearIssued": ("int", "number"), "language": ("text",)}
@@ -577,6 +579,8 @@ def _chunk_properties(prepared: PreparedFile, chunks: list[TextChunk], first_ord
             properties[DOCUMENT_PUBLIC] = False
         if HAVE_VECTOR in schema.chunk_properties:
             properties[HAVE_VECTOR] = sorted(vector_names)
+        if WORD_COUNT in schema.chunk_properties:
+            properties[WORD_COUNT] = word_count(position, chunk.text)
         result.append(properties)
     return result
 

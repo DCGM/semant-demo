@@ -628,7 +628,7 @@ application writes, an offline copy of a migrated store with active and inactive
 dry run of step 1 gives a store's own counts and inventory time; the write itself takes longer
 and was not measured at production size.
 
-## Chunk positions (`chunk_positions`, #463)
+## Chunk positions and word counts (`chunk_positions`, #463, #756)
 
 Annotation text, context and positions are derived from the anchor chunk's stored position
 in its document (`Chunks.startChar`, `startWord`, `wordOpenAtStart`,
@@ -638,30 +638,48 @@ derived data (`derive_annotation`), so run this command on a store before deploy
 New chunks get their positions when they are inserted ([`chunk_ingest`](#chunk-import-chunk_ingest-313),
 which needs this backfill done first: it continues from the stored tail).
 
+With `--word-counts` the same command also checks and fills `Chunks.wordCount` (#756), the
+words that start in each chunk, whose sum is the document's word count (#755). Without it, it
+handles the positions alone, as before #756: it neither reads, declares nor writes `wordCount`,
+and an undeclared `wordCount` does not affect the exit code, so a positions repair (e.g. before
+an import) never turns into a corpus-wide migration. Filling the word counts is a migration of
+its own that needs separate operator approval. Nothing needs them yet, and the backend starts
+without them. Chunks inserted while the property is declared get it from the upload or the
+import; chunks inserted before are filled by the next `--write --word-counts`.
+
 ```bash
 python -m semant_demo.maintenance.chunk_positions --check check.json             # read-only
 python -m semant_demo.maintenance.chunk_positions --write write.json --confirm-endpoint HOST:PORT
 python -m semant_demo.maintenance.chunk_positions --check check_after.json       # expect exit 0
+# the word counts, separately approved:
+python -m semant_demo.maintenance.chunk_positions --check words.json --word-counts
+python -m semant_demo.maintenance.chunk_positions --write words_write.json --word-counts --confirm-endpoint HOST:PORT
 ```
 
 It goes through the documents in id order; for each one it counts the chunks and their least
-and greatest `order`, reads the chunks in windows of 200 orders (order, text and positions,
-never vectors), and computes the positions in order with the shared calculator
-(`features/documents/positions.py`, the one the import uses). Only a fully valid document is
-written, and only its chunks without positions:
+and greatest `order`, reads the chunks in windows of 200 orders (order, text, positions and, with `--word-counts`,
+word counts; never vectors), and computes them in order with the shared calculator
+(`features/documents/positions.py`, the one the import and the upload use). The word counts
+need the text: the stored `startWord` differences cannot give a document's last chunk and are
+themselves checked by this pass. Only a fully valid document is written, and only the values
+its chunks lack:
 
-- `consistent` / `missing`: every chunk stores the computed position / some store none (written);
-- `conflict`: a chunk stores a different or partial position — reported, nothing of the
-  document written, never overwritten;
+- `consistent` / `missing`: every chunk stores the computed position (and word count) / some
+  store no position (or no word count) (written; counted in `chunks_missing` and
+  `word_counts_missing`);
+- `conflict`: a chunk stores a different or partial position (or a different word count) —
+  reported with the first such chunk, nothing of the document written, never overwritten;
 - `nonconsecutive`: a gap or a duplicate `order` — reported, nothing written; such a document
   violates the text model and is not renumbered or split (non-append resegmentation is
   [#354](https://github.com/DCGM/semant-demo/issues/354));
 - `no_chunks`: a document without chunks ([#281](https://github.com/DCGM/semant-demo/issues/281)).
 
 `--write` first declares the missing properties (`startChar`, `startWord` `int`;
-`wordOpenAtStart` `boolean`), an additive schema change through the alias's collection; a
-declared property of another type is refused before any write. A write is a merge of these
-three properties: text, references, vectors, memberships and annotations are not touched,
+`wordOpenAtStart` `boolean`; with `--word-counts` `wordCount` `int` without filter and range
+indexes, since it is read and summed, not filtered on), an additive schema change through the
+alias's collection that rebuilds no index; a handled property declared with another type is
+refused before any write. A write is a merge of these properties alone: text, references, vectors, memberships and
+annotations are not touched,
 and annotations are neither rewritten nor re-embedded (on documents with consecutive orders
 their #328 positions are already the absolute ones). Written positions are read back. Both
 modes are checkpointed per page of documents and resumable (documents whose read or write
@@ -669,7 +687,20 @@ failed are planned again first); a finished checkpoint is refused. Reported docu
 `CHECKPOINT.manifest.jsonl`. A complete pass compares the chunks reached through documents
 with all chunks of the collection (`chunks_not_reached`: chunks without a valid `document`
 reference are not positioned). Exit 0 only when every chunk was reached and stores its
-computed position, nothing is left to retry and no document was reported.
+computed position (and word count), nothing is left to retry and no document was reported.
+A checkpoint records whether the run handles word counts; resuming it with the other setting
+is refused. A checkpoint of a run from before #756 resumes without `--word-counts` only (it did
+not check the word counts of the documents before its cursor).
+
+Throughput, measured with `tests/integration/test_chunk_word_count_benchmark.py` (a local
+Weaviate 1.40.1, 200 synthetic documents of 50 chunks of 600 characters, positioned and without
+`wordCount`, `--word-counts`, default concurrency 8): `--check` about 5,500 chunks/s, `--write`
+about 700 chunks/s (one merge per chunk, read back). These are lower bounds on the time, not
+estimates: the benchmark collection has no vectors and none of the indexed properties of the
+production `Chunks`, while a merge rewrites the whole stored object, vectors included, so a
+production write is slower and grows the store's disk temporarily. On millions of chunks a
+check takes minutes and a write hours or more; measure time and disk use on a copy of the
+target before scheduling it.
 
 Procedure on a shared store (authorized per task): back up, stop every writer of chunks (no
 import, no backend writing annotations during `--write`), rehearse on a copy of the
@@ -677,7 +708,7 @@ development snapshot and compare its counts with a `--check` of the target, run 
 `--write`, then `--check` again with a new checkpoint, and restart the backend: it reads the
 positions only when `Chunks` declares them at startup (`bootstrap.detect_chunk_positions`).
 Record counts, reported documents and the backup id on the issue. A development store seeded
-before #463 is completed by the same command, or by `make dev-reset`.
+before #463 or #756 is completed by the same command, or by `make dev-reset`.
 
 ## Chunk classification status (`classification_provenance_schema`, #590)
 
@@ -707,19 +738,22 @@ python -m semant_demo.maintenance.classification_provenance_schema --apply --con
 ## Entity and mention collections (`entity_schema`, #944)
 
 Creates the corpus-wide `Entity` and `Mention` collections
-([DATABASE.md](DATABASE.md#collections-entity-and-mention-944)) in an existing store and declares the
+([DATABASE.md](DATABASE.md#collections-entity-and-mention-944)) and the import record `EntityImport`
+([#945](#peoplegator-snapshot-import-entity_import-945)) in an existing store and declares the
 [identity lists](DATABASE.md#identity-lists-entityids-995) `Documents.entityIds` and
 `Chunks.entityIds` (#995). Additive only: it creates whichever of them is missing, empty, and
 changes no other collection, property or object, so it needs no backup. Until it has run, the
 application starts normally and the entity endpoints answer as for a store without entities
-(startup logs a warning). Restart the application afterwards: it caches the schema.
+(startup logs a warning). No restart is needed afterwards: until both `Entity` and `Mention`
+exist the application checks for them again on every entity request, and from then on keeps them
+as present (hence the restart after a rollback, below).
 
 ```bash
 python -m semant_demo.maintenance.entity_schema           # read-only check
 python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:PORT
 ```
 
-- Repeatable: applying again creates nothing. An existing `Entity` or `Mention` is refused before
+- Repeatable: applying again creates nothing. An existing `Entity`, `Mention` or `EntityImport` is refused before
   anything is created when it lacks one of the properties, declares one differently (type,
   tokenization, indexes, text analysis), is multi-tenant or has a vectorizer module; so is an
   `entityIds` declared differently. Each needs a separate, reviewed migration.
@@ -728,7 +762,8 @@ python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:
   two and apply again.
 - Exit code 0 when everything exists as expected, 1 when the check finds something missing, 2
   when refused.
-- Rollback: delete the two collections, then restart the application: it keeps them as present
+- A store that has `Entity` and `Mention` from before #945 gets only `EntityImport`.
+- Rollback: delete the three collections, then restart the application: it keeps them as present
   once it has seen them. `entityIds` cannot be removed from a collection. Empty it first if it
   was filled: delete all mentions, run `entity_ids --write`, then delete the collections.
 - New test stores create them with the rest of the schema (`tests/weaviate_store.py`); the legacy
@@ -771,6 +806,127 @@ python -m semant_demo.maintenance.entity_ids --write docs.json --confirm-endpoin
   `chunks_without_document` counts the chunks with a list but no existing document; left alone.
 - Exit code 0 when every list is as derived, 1 when something differs, failed or was reported, 2
   when refused.
+
+## PeopleGator snapshot import (`entity_import`, #945)
+
+Imports the identities and the exactly located person mentions of a versioned PeopleGator snapshot
+into `Entity` and `Mention` ([DATABASE.md](DATABASE.md#collections-entity-and-mention-944)) for
+explicitly listed documents. PeopleGator runs outside semANT; there is no synchronization and no
+local editing: a newer snapshot is imported the same way and replaces what the same source
+imported into the same documents. Development and test stores only for now; corpus-scale and
+production imports are #87.
+
+```bash
+# read-only: plan per document and audit of earlier imports (exit 0: everything importable, nothing stale)
+python -m semant_demo.maintenance.entity_import --check check.json --source peoplegator:tb-local-v3 \
+    --snapshot SNAPSHOT --manifest manifest.json [--document-ids ids.txt]
+# import (needs entity_schema --apply first)
+python -m semant_demo.maintenance.entity_import --write write.json --confirm-endpoint HOST:PORT \
+    --source peoplegator:tb-local-v3 --snapshot SNAPSHOT --manifest manifest.json --document-ids ids.txt
+# audit only: which earlier imports are stale or did not finish
+python -m semant_demo.maintenance.entity_import --check audit.json --source peoplegator:tb-local-v3
+# remove the mentions of documents whose text changed and that no snapshot fits
+python -m semant_demo.maintenance.entity_import --write clear.json --confirm-endpoint HOST:PORT \
+    --source peoplegator:tb-local-v3 --clear-stale --document-ids ids.txt
+```
+
+It reads the page manifests and layout files of the page asset store (`PAGE_ASSETS_DIR`), the
+documents' chunks (text, positions, `layoutStart`; no vectors) and only the PAGE files and the
+manifest of the snapshot; never the run's Pickle checkpoints.
+
+- **Snapshot.** `SNAPSHOT/<documentId>/page_xml/<pageId>.xml`: PeopleGator's PAGE text mentions
+  ([format at 33ccb72](https://github.com/LIBCAS/PeopleGator/blob/33ccb724bc690c700facf6c32b33d418d9bb0f82/docs/OUTPUT_FORMATS.md#page-text-mentions)),
+  read as they are; the run folder is never written. A file's name is its semANT page id.
+- **Manifest.** A small JSON file, written once for the snapshot and kept outside the run folder
+  (the run's own manifest is free-form):
+
+  ```json
+  {"schema": "semant.entity-import-manifest", "version": 1,
+   "source": "peoplegator:tb-local-v3",
+   "identityInstance": "PeopleGatorApp 1f6bcdb (compose.dev.yaml), volume peoplegator-id3_postgres-data",
+   "runId": "semant-run-2026-12-12",
+   "producer": {"commit": "PeopleGator 8fe8b7e", "model": "...", "configuration": "files and digests",
+                "runTime": "2026-12-12/13"},
+   "documents": [{"documentId": "<uuid>", "inputFingerprint": "sha256:..."}]}
+  ```
+
+  `source` is the namespace of the identity ids (it must equal `--source`); `identityInstance` the
+  identity database that minted them. A snapshot whose instance differs from the one recorded for
+  earlier imports of the same `source` is **refused**: the same person would get two identities.
+  Give another instance its own namespace or a fresh store. Nothing in the PAGE files identifies
+  the instance, so the manifest must say it truthfully. `documents` are the documents covered.
+- **Mapping.** One `Entity` per `peoplegator_id`, id uuid5 of `<source>:<peoplegator_id>`: `name`
+  (the identity's, else the occurrence's), `description` (else `short_description`), `birthYear` /
+  `deathYear` (the year of a `YYYY`, `YYYY-MM` or `YYYY-MM-DD` date that exists, else absent),
+  `wikidataId` / `nkcrId` (`other_ids.wikidata_id` / `nlcr_authority_id`), `peoplegatorId`,
+  `source`, `runId`; no aliases (OCR surface forms are noisy and the name variants come from the
+  mentions). When occurrences disagree, the most frequent non-null value wins (one vote per
+  occurrence, ties by the lower value), over **all documents of the snapshot**, so a partial import
+  gives the same values as a full one; the report counts the conflicts. Only the identities the
+  imported mentions link are written; none is ever deleted. One `Mention` per located occurrence,
+  id uuid5 of `<source>:<documentId>:<documentStartChar>:<documentEndChar>`: `entityId` (empty when
+  the occurrence has no `peoplegator_id` or no `page_identity`), `entityType`, the anchor chunk and
+  offsets, text, contexts and positions as for an annotation, `yearIssued` and `documentPublic`
+  (true only for `Documents.public` exactly true) copied from the document, `source`, `runId`.
+  `confidence` is not copied. The page-local `mention_id` only groups the fragments of one
+  occurrence: it is an export ordinal, different in another export.
+- **Exact locations.** A fragment (page, line, code points of the line's text) is placed through
+  the chunks whose `layoutStart` is `exact`, by the walk the frontend does from an anchor, and its
+  text must equal the canonical text there (and the line's text must be semANT's). The fragments of a multipart occurrence become one
+  mention when they follow each other in the text, separated only by a line or region separator,
+  spaces or a hyphenation mark (at a chunk boundary, where chunks are joined without the separator, by
+  spaces or a hyphenation mark alone). Everything else is **skipped, never placed approximately**, with
+  one of these reasons in the report: `page_not_in_manifest`, `line_not_in_layout` (e.g. a line
+  dropped for low OCR confidence), `duplicate_line_id` (the line's id occurs twice on its page), `no_exact_anchor`,
+  `ambiguous_anchor` (the fragment is in the walk of an exactly anchored chunk whose walk overlaps another's
+  on a line, e.g. chunks `Jan Jan` and `Jan Jan X` anchored at 0 and 4 of the line `Jan Jan Jan X`: chunks
+  are disjoint in the text, so one anchor is wrong and neither chunk places anything; the report counts them
+  as `ambiguous_chunks`), `fragment_text_mismatch`, `unsupported_span`,
+  `incomplete_fragments`, `invalid_fragments`, `duplicate_span` (the same span as an earlier
+  occurrence; the first is kept). A line break at a chunk boundary has no separator in the
+  canonical text, so such a mention's text reads e.g. `vonPichler`.
+- **Writing** (per document, in this order): a provisional `EntityImport` record (status
+  `importing`, so the identity instance is known from the start), its identities (only those that
+  differ), its mentions (those that differ; then this source's other mentions of the document are
+  deleted), its identity lists (`entity_ids`), and last the `complete` record: source, identity instance,
+  run and producer, input fingerprint, the **canonical-text fingerprint** (SHA-256 over its chunks
+  in order as chunk id, `startChar`, text), `status` and the counts. A document with no mentions
+  gets a record too, which tells it apart from one never imported. The same snapshot imported again
+  writes no identities, mentions or lists; only each document's record is rewritten, with a new
+  `importedAt`. A newer one updates links on the same mention ids, adds and removes mentions and
+  clears stale list entries. Other documents and other sources are untouched.
+- **Document outcomes.** `planned` (check) or `imported`, else not imported: `missing_input` (the
+  snapshot does not cover it: never an empty replacement), `incomplete_input` (a page with a layout
+  has no PAGE file or no layout file, or a PAGE file is unreadable, e.g. a line's `text_entities` is not an
+  array of objects: never read as a page without mentions), `missing_document`, `no_pages` (no page manifest),
+  `no_chunk_positions` (run `chunk_positions`), `no_exact_anchors` (it has mentions but no chunk is
+  anchored exactly, or none is located and some are in no exactly anchored chunk: never an empty
+  replacement), `blocked` (mentions of **another** source do not
+  fit its current text, so its identity lists cannot be rebuilt; import or clear those first) or
+  `failed` (a read or write failed; the other documents go on). A write is refused when `Chunks`
+  does not declare `layoutStart`.
+- **Audit** (`--check`): the listed documents or, without `--document-ids`, the snapshot's, every
+  recorded one and every one with mentions of this source. It reports `stale` (the text or
+  chunking changed since the recorded import, or the document no longer exists), `cleared`
+  (stale and already cleared; reported only), `incomplete` (see below) and `outdated_copies` (the
+  document's `public` or `yearIssued` changed after the import, so the mentions' copies differ:
+  import it again, which rewrites them; visibility is not synchronized otherwise, #994).
+- **Changed text.** Mentions are only valid for the text they were located in, and the application
+  keeps returning a stale document's mentions until a write. Import a snapshot for it again (each
+  fragment is checked against the new text), or, without a fitting snapshot, `--clear-stale` it:
+  its mentions of this source are deleted, its lists rebuilt (unless the document is gone) and its
+  record marked `stale`.
+- **Interruptions.** Nothing is swapped atomically across documents. A write that stops leaves the
+  documents it finished complete and the current one without a new record; the audit reports it
+  (`incomplete`: a record still `importing`, mentions without a record or of another run, or lists
+  not as derived). Run the same
+  write again: each step is repeated and converges.
+- **Report** (a new file name for each run): endpoint, manifest, counts, per document its mention
+  and identity additions, changes and removals, the skipped mentions with page, `mention_id`,
+  reason and name, and the audit. Exit code 0 when everything was (or would be) imported and the
+  audit found nothing, 1 otherwise, 2 when refused: a missing collection (a write), another
+  `--source` than the manifest's, another identity instance, another `--confirm-endpoint`, a write
+  without `--document-ids` or an existing report file.
 
 ## Stored named vectors on chunks (`chunk_have_vector`, #805)
 
@@ -1335,7 +1491,7 @@ Never run a writing step against the only copy of `local_data/weaviate_semant_te
    docker run --rm --entrypoint sh \
      --mount type=bind,source="$(pwd)/local_data/weaviate_semant_test",target=/src,readonly \
      --mount type=bind,source="$COPY",target=/dst \
-     cr.weaviate.io/semitechnologies/weaviate:1.40.1 -c 'cp -a /src/. /dst/'
+     cr.weaviate.io/semitechnologies/weaviate:1.40.12 -c 'cp -a /src/. /dst/'
    ```
 
 2. Restart the development Weaviate and start the copy as a second instance with the

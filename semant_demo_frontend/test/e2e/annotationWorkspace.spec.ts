@@ -304,6 +304,31 @@ test.describe('switching annotations of one long document', () => {
     }
   })
 
+  test('the annotation stays in view when its passage arrives while the sidebar still opens (#918)', async ({ page }) => {
+    // The passage is answered at once, while the sidebar's opening is slowed down: it is scrolled
+    // to Brně at a narrow width, and the text reflows into fewer lines as the sidebar widens.
+    await longDocument(page, { length: 40, placed: { [novak]: 2, [brno]: 30 } })
+    await useViewport(page, 'wide')
+    await openWorkspace(page)
+    await page.addStyleTag({ content: '.q-drawer, .q-drawer * { transition-duration: 4s !important }' })
+    // The sidebar's width when the annotation first shows, noted in the page as it happens.
+    const shownAt = page.evaluate(() => new Promise<number>(resolve => {
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('[data-testid="chunk-context-mark"]')) return
+        observer.disconnect()
+        resolve(document.querySelector('.q-drawer--right')?.getBoundingClientRect().width ?? 0)
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+    }))
+    await row(page, 'Brně').click()
+    await expect(mark(page)).toHaveText('Brně')
+    const before = await shownAt
+    await sidebarExpanded(page)
+    const after = await page.evaluate(() => document.querySelector('.q-drawer--right')?.getBoundingClientRect().width ?? 0)
+    expect(after, `the passage arrived while the sidebar still widened: ${before} → ${after}`).toBeGreaterThan(before + 50)
+    await expect(mark(page)).toBeInViewport()
+  })
+
   test('scrolling near the start loads earlier text once, keeping the reading position (#780)', async ({ page }) => {
     const reads = await longDocument(page, { length: 40, placed: { [novak]: 2, [brno]: 20 } })
     await useViewport(page, 'wide')

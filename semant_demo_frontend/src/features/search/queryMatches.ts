@@ -5,6 +5,11 @@
  * without diacritics folding or morphology. The browser only marks them in the text it shows;
  * it never decides which results match.
  *
+ * A mark means "a query word BM25 matched, excluding common Czech function words" (#1029):
+ * BM25 searches "co", "se", "po" (the store has only the `en` stopwords), but marking them
+ * floods a natural-language query's results with noise. So marks are a subset of BM25's
+ * matches, never a superset; retrieval itself does not change.
+ *
  * The shown text is the server's display text: a hyphenated line break of the stored text is
  * joined there ("Mas-\naryk" shows "Masaryk"), but BM25 indexed two words, so the words are
  * split at the joins the server reports (`SearchResultChunk.textJoins`).
@@ -40,25 +45,126 @@ export function bm25Lower (word: string): string {
 }
 
 /**
- * The terms of a text query that BM25 searches, lowercase and distinct; `null` without a text
- * query. A query of stopwords alone has no terms (`[]`): it is a text query whose words occur
- * in no passage's text.
+ * Common Czech function words (pronouns, prepositions, conjunctions, particles, forms of "být"),
+ * which BM25 searches but results do not mark (#1029). Applied after `bm25Lower`, to whole
+ * query words: "Co" and "CO" are left unmarked, "Coufal" is marked.
  *
- * The one source of the terms results are marked with (#740 decision 4): when lexical search
- * changes its terms (morphological expansion, #880), they are to come from the search here.
+ * Based on Apache Lucene's Czech analyzer stop list,
+ * `lucene/analysis/common/src/resources/org/apache/lucene/analysis/cz/stopwords.txt`
+ * (Apache License 2.0), completed by word class: Lucene's list misses frequent forms ("že",
+ * "ne", "jsi", "mu", "této") and the older ones of the chronicles ("jest", "jenž", "týž"), so
+ * each class below holds all its forms. Left out of Lucene's list: content words that occur as
+ * names or are searched for ("dnes", "nový", "nové", "první", "strana", "zprávy", "zpět",
+ * "pravé", "téma"), the web-site words ("článku", "články", "napište", "tipy", "cz", "re",
+ * "neg", "pta"), the verbs "mít", "máte", "může" and "teto" ("aunt", Lucene's "této" without
+ * its accent). Not added, though function words, as they are also names or content words:
+ * "tito", "ano", "díky", "ob" (the river). Numerals are not function words here ("tři králové").
+ * Czech only: other languages' lists collide with Czech words (German "den").
  */
-export function searchTerms (query: string | null | undefined): string[] | null {
-  if (!query?.trim()) return null
-  const terms = new Set<string>()
-  for (const [word] of wordMatches(query.normalize('NFC'))) {
-    const lower = bm25Lower(word)
-    if (!BM25_STOPWORDS.has(lower)) terms.add(lower)
-  }
-  return [...terms]
+export const CZECH_FUNCTION_WORDS: ReadonlySet<string> = new Set([
+  // personal and reflexive pronouns
+  'já', 'mě', 'mne', 'mi', 'mně', 'mnou', 'ty', 'tebe', 'tě', 'tobě', 'ti', 'tebou', 'on', 'jeho',
+  'jej', 'ho', 'něho', 'něj', 'jemu', 'mu', 'němu', 'něm', 'jím', 'ním', 'ona', 'jí', 'ní', 'ji',
+  'ni', 'ono', 'my', 'nás', 'nám', 'námi', 'vy', 'vás', 'vám', 'vámi', 'oni', 'ony', 'jich', 'nich',
+  'jim', 'nim', 'je', 'ně', 'jimi', 'nimi', 'sebe', 'se', 'sobě', 'si', 'sebou',
+  // possessive pronouns
+  'můj', 'má', 'mé', 'moje', 'mého', 'mému', 'mém', 'mým', 'mou', 'mojí', 'mí', 'moji', 'mých',
+  'mými', 'tvůj', 'tvá', 'tvé', 'tvoje', 'tvého', 'tvému', 'tvém', 'tvým', 'tvou', 'tvojí', 'tví',
+  'tvoji', 'tvých', 'tvými', 'svůj', 'svá', 'své', 'svoje', 'svého', 'svému', 'svém', 'svým',
+  'svou', 'svojí', 'sví', 'svoji', 'svých', 'svými', 'náš', 'naše', 'našeho', 'našemu', 'našem',
+  'naším', 'naši', 'naší', 'našich', 'našim', 'našimi', 'váš', 'vaše', 'vašeho', 'vašemu', 'vašem',
+  'vaším', 'vaši', 'vaší', 'vašich', 'vašim', 'vašimi', 'její', 'jejího', 'jejímu', 'jejím',
+  'jejích', 'jejími', 'jejich',
+  // demonstrative pronouns ("tito" left out: Josip Broz Tito)
+  'ten', 'ta', 'to', 'toho', 'tomu', 'tom', 'tím', 'té', 'tu', 'tou', 'těch', 'těm', 'těmi', 'těmu',
+  'tento', 'tato', 'toto', 'tohoto', 'tomuto', 'tomto', 'tímto', 'této', 'tuto', 'touto', 'tyto',
+  'těchto', 'těmto', 'těmito', 'tenhle', 'tahle', 'tohle', 'tohohle', 'tomhle', 'tuhle', 'tyhle',
+  'těchhle', 'týž', 'táž', 'též', 'téhož', 'témuž', 'témž', 'tutéž', 'tentýž', 'tatáž', 'totéž',
+  'onen', 'oné', 'onoho', 'onomu', 'onom', 'oním', 'onu', 'onou', 'oněch', 'oněm', 'oněmi',
+  'takový', 'taková', 'takové', 'takového', 'takovému', 'takovém', 'takovým', 'takovou', 'takoví',
+  'takových',
+  // interrogative and relative pronouns
+  'kdo', 'koho', 'komu', 'kom', 'kým', 'co', 'čeho', 'čemu', 'čem', 'čím', 'čí', 'který', 'která',
+  'které', 'kterého', 'kterému', 'kterém', 'kterým', 'kterou', 'kteří', 'kterých', 'kterými',
+  'jenž', 'jež', 'jehož', 'jemuž', 'němuž', 'němž', 'jímž', 'jíž', 'již', 'jejž', 'jichž', 'nichž',
+  'jimž', 'nimž', 'jimiž', 'nimiž', 'jejíž', 'jejichž', 'což', 'jaký', 'jaká', 'jaké', 'jakého',
+  'jakému', 'jakém', 'jakým', 'jakou', 'jací', 'jakých', 'jakými',
+  // indefinite and negative pronouns
+  'něco', 'někdo', 'nic', 'nikdo', 'nějaký', 'nějaká', 'nějaké', 'nějakého', 'nějakým', 'nějakou',
+  'žádný', 'žádná', 'žádné', 'žádného', 'žádnou', 'nikoho', 'ničeho', 'ničím', 'něčeho', 'něčem',
+  'někoho', 'někomu', 'všechen', 'všechna', 'všechno', 'vše', 'všeho', 'všemu', 'všem', 'vším',
+  'všichni', 'všechny', 'všech', 'všemi', 'sám', 'sama', 'samo', 'sami', 'samy',
+  // forms of "být"
+  'být', 'jsem', 'jsi', 'jseš', 'jest', 'jsme', 'jste', 'jsou', 'byl', 'byla', 'bylo', 'byli',
+  'byly', 'budu', 'budeš', 'bude', 'budem', 'budeme', 'budete', 'budou', 'bych', 'bys', 'by',
+  'bychom', 'byste', 'abych', 'abys', 'aby', 'abychom', 'abyste', 'kdybych', 'kdybys', 'kdyby',
+  'kdybychom', 'kdybyste', 'není', 'nejsem', 'nejsi', 'nejsme', 'nejste', 'nejsou', 'nebyl',
+  'nebyla', 'nebylo', 'nebyli', 'nebyly', 'nebude', 'nebudou', 'buď', 'buďte', 'ses', 'sis',
+  // prepositions ("díky" left out: also "thanks")
+  'bez', 'beze', 'do', 'k', 'ke', 'ku', 'mezi', 'na', 'nad', 'nade', 'o', 'od', 'ode', 'po',
+  'pod', 'pode', 'pro', 'před', 'přede', 'přes', 'přese', 'při', 's', 'skrz', 'skrze', 'u', 'v',
+  've', 'z', 'ze', 'za', 'kromě', 'krom', 'mimo', 'naproti', 'proti', 'podle', 'podél', 'okolo',
+  'kolem', 'vedle', 'během', 'kvůli', 'vůči', 'dle', 'vyjma', 'včetně', 'ohledně',
+  // conjunctions
+  'a', 'i', 'ani', 'nebo', 'anebo', 'neb', 'či', 'ale', 'avšak', 'však', 'nýbrž', 'leč', 'ač',
+  'ačkoli', 'ačkoliv', 'třebaže', 'přestože', 'že', 'když', 'jestli', 'jestliže', 'li', 'pokud',
+  'zda', 'protože', 'poněvadž', 'neboť', 'tudíž', 'proto', 'tedy', 'totiž', 'jak', 'jako', 'jakoby',
+  'než', 'nežli', 'až', 'zatímco', 'jelikož', 'takže', 'tak', 'sice', 'ať', 'aniž', 'jakmile',
+  'přičemž', 'načež', 'jakož',
+  // particles and pronominal adverbs ("ano" left out: also a party's name)
+  'ne', 'už', 'ještě', 'také', 'taky', 'jen', 'jenom', 'pouze', 'snad', 'prý', 'asi', 'vždyť',
+  'přece', 'tam', 'zde', 'tady', 'teď', 'nyní', 'kde', 'kam', 'kdy', 'odkud', 'kudy', 'proč', 'pak',
+  'potom', 'tehdy', 'jinak', 'velmi',
+  // other common words of Lucene's list
+  'další', 'jiné', 'více',
+  // abbreviations ("r." for "roku", "č." for "číslo")
+  'atd', 'atp', 'aj', 'tj', 'tzv', 'např', 'resp', 'r', 'č'
+])
+
+/**
+ * The terms of a text query, lowercase and distinct (`searchTerms`):
+ * - `searched`: the terms BM25 searches, the query's words without the store's stopwords;
+ * - `marked`: the searched terms results mark, without `CZECH_FUNCTION_WORDS`.
+ */
+export interface QueryTerms {
+  searched: readonly string[]
+  marked: readonly string[]
 }
 
 /**
- * The ranges of the words of `text` that are one of `terms` (from `searchTerms`), in text order.
+ * The terms of a text query (`QueryTerms`); `null` without a text query. A query of stopwords
+ * alone searches nothing (`searched` is empty): it is a text query whose words occur in no
+ * passage's text. A query of function words alone searches them and marks nothing.
+ *
+ * The one source of the terms results are marked with (#740 decision 4): when lexical search
+ * changes its terms (morphological expansion, #880), they are to come from the search here,
+ * and the expanded terms go through the same function-word filter.
+ */
+export function searchTerms (query: string | null | undefined): QueryTerms | null {
+  if (!query?.trim()) return null
+  const searched = new Set<string>()
+  for (const [word] of wordMatches(query.normalize('NFC'))) {
+    const lower = bm25Lower(word)
+    if (!BM25_STOPWORDS.has(lower)) searched.add(lower)
+  }
+  return { searched: [...searched], marked: [...searched].filter(term => !CZECH_FUNCTION_WORDS.has(term)) }
+}
+
+/**
+ * Whether a result says that the query's words do not occur in its passage `text`: none of
+ * the searched terms occurs there (`marks` are its `termRanges` of the marked terms). Not said
+ * where BM25 matched only unmarked function words, nor for a query of function words alone,
+ * which marks nothing anywhere.
+ */
+export function saysNoWordMatch (text: string, terms: QueryTerms, joins: readonly number[], marks: readonly TextRange[]): boolean {
+  if (marks.length) return false
+  if (terms.searched.length && !terms.marked.length) return false
+  return !termRanges(text, terms.searched, joins).length
+}
+
+/**
+ * The ranges of the words of `text` that are one of `terms` (`marked` or `searched` of
+ * `searchTerms`), in text order.
  * `joins` are the offsets where the display text joined two stored words (`textJoins`, ascending):
  * a word is split there, so a part of it may be marked, as BM25 matched that part. Marked parts
  * of one word next to each other are one range: the reader sees one marked word.

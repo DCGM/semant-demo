@@ -152,7 +152,7 @@ Where the data lives:
 
 | Store | Location |
 |---|---|
-| Weaviate 1.40.1 | Docker container `semant-weaviate-local` on the Docker volume `semant-local-weaviate`; REST `127.0.0.1:8180`, gRPC `127.0.0.1:50151` |
+| Weaviate 1.40.12 | Docker container `semant-weaviate-local` on the Docker volume `semant-local-weaviate`; REST `127.0.0.1:8180`, gRPC `127.0.0.1:50151` |
 | SQLite (accounts, feedback, quota ledger and the other [SQL tables](DATABASE.md#sqlite-schema)) | `.dev-data/semant.db` (ignored by git), also generated configuration in `.dev-data/config/` and `feedback.log.jsonl` |
 
 The backend gets explicit settings (`python -m tests.local_dev environ` prints them), not
@@ -225,7 +225,7 @@ three ports apart. The development instance above stays one per machine.
 | `docker-preflight: the docker command is not installed` | No Docker CLI on `PATH` (e.g. a cloud agent session, or WSL without Docker Desktop integration). Install Docker, or use only [the checks that need no Docker](#which-checks-need-docker). |
 | `docker-preflight: the Docker daemon is not available` | The CLI works but the daemon is stopped, unreachable (`DOCKER_HOST`, `docker context`) or your user may not use its socket. Start Docker Desktop or `sudo systemctl start docker`, or join the `docker` group. |
 | `docker-preflight: the Docker daemon did not answer within 10 s` | The daemon is starting or hung (seen with Docker Desktop). Wait or restart it; `SEMANT_DOCKER_TIMEOUT=<seconds>` allows a slow one. Every probe and the read-only queries of the local-dev commands (`make dev-status` too) are bounded. |
-| `docker-preflight: could not pull cr.weaviate.io/...:1.40.1` | Docker works; the registry is blocked or down. See [Docker and the Weaviate image](#docker-and-the-weaviate-image). |
+| `docker-preflight: could not pull cr.weaviate.io/...:1.40.12` | Docker works; the registry is blocked or down. See [Docker and the Weaviate image](#docker-and-the-weaviate-image). |
 | `make setup` fails building `pyicu` (a message about `pkg-config` or `icu-i18n`) | The ICU headers or `pkg-config` are missing: install them ([prerequisites](#1-quick-start-the-seeded-local-application)) and run `make setup` again. There is no tested procedure without root; an `icu` stub that lets other tests import is not a PyICU install, so report the collation tests and `make deps-check` as not run. |
 | `... does not match semant_demo_backend/requirements-dev.lock` or `Frontend dependencies ... do not match package-lock.json` | `.venv` / `node_modules` predate a lock change (pull or branch switch). Run the printed repair command (`make setup`, or `npm ci` in `semant_demo_frontend`). `make deps-check` repeats the check without running anything else. |
 
@@ -245,21 +245,21 @@ the image is neither present nor pullable (the pull is bounded by
 `SEMANT_DOCKER_PULL_TIMEOUT`, default 600 s). With Docker available nothing else changes; the
 ownership checks of the stores run as before.
 
-Every launcher uses **Weaviate 1.40.1**, by default `cr.weaviate.io/semitechnologies/weaviate:1.40.1`.
+Every launcher uses **Weaviate 1.40.12**, by default `cr.weaviate.io/semitechnologies/weaviate:1.40.12`.
 When that registry is not reachable, choose another source of the same version yourself; the
 launchers never fall back to one on their own:
 
-- **Retag a copy.** Load or pull a 1.40.1 image you trust and give it the canonical name;
+- **Retag a copy.** Load or pull a 1.40.12 image you trust and give it the canonical name;
   the launchers then find it locally and pull nothing:
 
   ```bash
-  docker load -i weaviate-1.40.1.tar     # or: docker pull <mirror>/semitechnologies/weaviate:1.40.1
-  docker tag <that image> cr.weaviate.io/semitechnologies/weaviate:1.40.1
+  docker load -i weaviate-1.40.12.tar     # or: docker pull <mirror>/semitechnologies/weaviate:1.40.12
+  docker tag <that image> cr.weaviate.io/semitechnologies/weaviate:1.40.12
   ```
 
 - **Select a mirror explicitly** for one command or a shell:
-  `SEMANT_WEAVIATE_IMAGE=<mirror>/semitechnologies/weaviate:1.40.1 make test-integration`.
-  The tag must be `1.40.1` (a digest may follow it); `latest`, another version or a digest
+  `SEMANT_WEAVIATE_IMAGE=<mirror>/semitechnologies/weaviate:1.40.12 make test-integration`.
+  The tag must be `1.40.12` (a digest may follow it); `latest`, another version or a digest
   alone is refused. `scripts/with-test-weaviate.sh` also accepts the older
   `SEMANT_TEST_WEAVIATE_IMAGE` under the same rule. For `make dev-up` the image applies when
   the container is created; a stopped `semant-weaviate-local` is restarted from the image it
@@ -443,7 +443,7 @@ in the script's short registry; the workflow wiring is checked by
 
 ### Which checks need Docker
 
-| Needs no Docker | Needs Docker (a working daemon and the Weaviate 1.40.1 image) |
+| Needs no Docker | Needs Docker (a working daemon and the Weaviate 1.40.12 image) |
 |---|---|
 | `make setup`, `make deps-check`, `make check` (`check-backend`, `check-classifier`, `check-frontend`, `check-docs`, `api-check`), `make api-generate`, `make lock` / `lock-check` (network), `make e2e-dev-rebuild` | `make test-integration`, `make test-e2e`, `make e2e-dev-start` / `e2e-dev-restart`, `make dev-up` and the other `make dev-*` commands except `dev-frontend` |
 
@@ -544,7 +544,7 @@ Only with explicit authorization to use a **development** snapshot of the Weavia
 directory and the matching SQLite database (both from one consistent point in time).
 Snapshots are **not** created, validated or upgraded by the seeded environment, and the
 seeded commands never read or change them. A snapshot must suit the current schema and
-Weaviate 1.40.1; older snapshots need the migrations below. Never point this workflow at
+Weaviate 1.40.12; older snapshots need the migrations below. Never point this workflow at
 the shared server test store or production.
 
 The snapshot Weaviate uses the backend's default ports 8080/50051 and the container name
@@ -569,7 +569,7 @@ Both are **mutable development data**. They must not be committed.
 
 The copied Weaviate data should originate from a consistent snapshot and should initially be opened with the same Weaviate version used by the server test environment.
 
-The current test deployment uses **Weaviate 1.40.1** (#312).
+The current test deployment uses **Weaviate 1.40.12** (#312; patch upgrade in #1038).
 
 ### 5.2 Snapshot safety rules and migrations
 
@@ -618,10 +618,13 @@ provenance and checks no edit versions. Add them (existing spans keep an unknown
 Chunks without the positions of #463 (`startChar`, `startWord`, `wordOpenAtStart`) leave new or
 moved annotations without derived text (`derive_annotation` failures; the backend logs an error at
 startup). Add and fill them on the local copy, then restart the backend; a seeded development
-store from before #463 is fixed the same way (with its endpoint) or by `make dev-reset`:
+store from before #463 is fixed the same way (with its endpoint) or by `make dev-reset`. The
+same command with `--word-counts` adds the word counts of #756 (`wordCount`), which a store
+seeded before it lacks:
 
 ```bash
 ../.venv/bin/python -m semant_demo.maintenance.chunk_positions --write positions.json --confirm-endpoint localhost:8080
+../.venv/bin/python -m semant_demo.maintenance.chunk_positions --write words.json --word-counts --confirm-endpoint localhost:8080
 ```
 
 Automated tests never depend on this snapshot (section 4).
@@ -644,7 +647,7 @@ docker run --rm \
   -e CLUSTER_HOSTNAME=node1 \
   -e DISK_USE_READONLY_PERCENTAGE=90 \
   -e DISK_USE_WARNING_PERCENTAGE=50 \
-  cr.weaviate.io/semitechnologies/weaviate:1.40.1 \
+  cr.weaviate.io/semitechnologies/weaviate:1.40.12 \
   --host 0.0.0.0 \
   --port 8080 \
   --scheme http

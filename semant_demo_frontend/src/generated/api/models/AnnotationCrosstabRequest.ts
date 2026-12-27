@@ -113,6 +113,12 @@ export interface AnnotationCrosstabRequest {
     near?: NearFilter | null;
     /**
      * 
+     * @type {Array<string>}
+     * @memberof AnnotationCrosstabRequest
+     */
+    annotationIds?: Array<string> | null;
+    /**
+     * 
      * @type {string}
      * @memberof AnnotationCrosstabRequest
      */
@@ -156,6 +162,7 @@ export function AnnotationCrosstabRequestFromJSONTyped(json: any, ignoreDiscrimi
         'attributeValues': json['attribute_values'] == null ? undefined : json['attribute_values'],
         'attributeUnassigned': json['attribute_unassigned'] == null ? undefined : json['attribute_unassigned'],
         'near': json['near'] == null ? undefined : NearFilterFromJSON(json['near']),
+        'annotationIds': json['annotation_ids'] == null ? undefined : json['annotation_ids'],
         'rows': json['rows'],
         'columns': json['columns'],
     };
@@ -182,6 +189,7 @@ export function AnnotationCrosstabRequestToJSONTyped(value?: AnnotationCrosstabR
         'attribute_values': value['attributeValues'],
         'attribute_unassigned': value['attributeUnassigned'],
         'near': NearFilterToJSON(value['near']),
+        'annotation_ids': value['annotationIds'],
         'rows': value['rows'],
         'columns': value['columns'],
     };

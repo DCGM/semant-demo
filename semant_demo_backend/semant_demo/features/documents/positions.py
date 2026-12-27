@@ -15,6 +15,12 @@ anchor chunk and the text after it, never from the chunks before it:
 ``word_open_at_start`` (``Chunks.wordOpenAtStart``)
     Whether the last character of the preceding text is a word character. False for the
     first chunk; an empty chunk passes on the state it receives.
+``word_count`` (``Chunks.wordCount``, #756)
+    Words that start in this chunk: the next chunk's ``start_word`` minus this one's. A word
+    continued from the preceding chunk is not counted again, so a chunk holding only such a
+    continuation (or nothing) counts 0, and the counts of all chunks sum to the words of
+    the whole document text. It is not ``len(word_spans(text))`` of the chunk alone, and
+    not a count of model (tokenizer) tokens.
 
 A word is a maximal run of letters, combining marks, digits and format characters
 (Unicode categories L*, M*, N*, Cf: soft hyphen, zero-width joiners). Everything else
@@ -23,9 +29,10 @@ separates words: whitespace, punctuation including hyphens and apostrophes
 are segmented by the same rule; there is no spelling normalization. A chunk boundary
 separates nothing: a word split by one is one word.
 
-``next_position`` is the only implementation of these values: the operator backfill of
-existing chunks (``maintenance/chunk_positions.py``) and the insertion of new chunks
-(the chunk import of #313, the test and development seed) both use it. Stored values are
+``next_position`` and ``word_count`` are the only implementation of these values: the
+operator backfill of existing chunks (``maintenance/chunk_positions.py``) and the insertion
+of new chunks (the text upload, the chunk import of #313, the test and development seed)
+all use them. Stored values are
 never recomputed in place: chunks and their text do not change.
 """
 import re
@@ -78,15 +85,19 @@ DOCUMENT_START = ChunkPosition(0, 0, False)
 """The position of a document's first chunk."""
 
 
-def next_position(position: ChunkPosition, text: str) -> ChunkPosition:
-    """The position of the chunk that follows a chunk at ``position`` with ``text``.
+def word_count(position: ChunkPosition, text: str) -> int:
+    """The words that start in a chunk at ``position`` with ``text`` (``Chunks.wordCount``).
 
     A word character after a non-word character starts a word; at the start of ``text``
     it does only when no word is open there.
     """
     words = word_spans(text)
-    starts = len(words) - (bool(words) and words[0][0] == 0 and position.word_open_at_start)
-    return ChunkPosition(position.start_char + text_length(text), position.start_word + starts,
+    return len(words) - (bool(words) and words[0][0] == 0 and position.word_open_at_start)
+
+
+def next_position(position: ChunkPosition, text: str) -> ChunkPosition:
+    """The position of the chunk that follows a chunk at ``position`` with ``text``."""
+    return ChunkPosition(position.start_char + text_length(text), position.start_word + word_count(position, text),
                          is_word(text[-1]) if text else position.word_open_at_start)
 
 

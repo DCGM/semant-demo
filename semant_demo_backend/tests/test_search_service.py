@@ -577,7 +577,8 @@ def passages_request(text="Novák", **kwargs) -> PassageSearchRequest:
 
 
 async def passages(req, retrieval_limit=1000, chunks=None, user=OWNER, definitions=DEFINITIONS):
-    return await service.search_passages(backends(chunks), user, req, definitions, retrieval_limit)
+    return await service.search_passages(backends(chunks), user, req, definitions, retrieval_limit,
+                                         default_alpha=0.75)
 
 
 def read_request(ids, text="Novák", **kwargs) -> PassageReadRequest:
@@ -681,7 +682,8 @@ async def test_passages_use_the_selected_vector_and_report_it():
     chunks, second = FakeChunks(), FakeEmbeddings(10.0)
 
     response = await service.search_passages(backends(chunks, second=second), None,
-                                             passages_request(type="hybrid", vector="second"), DEFINITIONS, 100)
+                                             passages_request(type="hybrid", vector="second"), DEFINITIONS, 100,
+                                             default_alpha=0.75)
 
     [query] = chunks.queries
     assert (query.mode, query.target_vector, response.vector) == (SearchType.hybrid, "second_target", "second")

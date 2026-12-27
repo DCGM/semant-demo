@@ -6,6 +6,9 @@ docs/AdjacentChunks.md
 docs/AiSuggestionRunInfo.md
 docs/AnnotatedDocument.md
 docs/AnnotationChatScope.md
+docs/AnnotationComparison.md
+docs/AnnotationComparisonIdsRequest.md
+docs/AnnotationComparisonRequest.md
 docs/AnnotationCounts.md
 docs/AnnotationCrosstab.md
 docs/AnnotationCrosstabRequest.md
@@ -17,6 +20,7 @@ docs/AnnotationFilters.md
 docs/AnnotationFocus.md
 docs/AnnotationIds.md
 docs/AnnotationIdsRequest.md
+docs/AnnotationListRequest.md
 docs/AnnotationListRow.md
 docs/AnnotationOrigin.md
 docs/AnnotationPage.md
@@ -57,6 +61,9 @@ docs/CollectionPassages.md
 docs/CollectionPassagesRequest.md
 docs/CollectionPerson.md
 docs/CollectionStats.md
+docs/ComparisonFacet.md
+docs/ComparisonPart.md
+docs/ComparisonValue.md
 docs/CorpusDistributions.md
 docs/CorpusDistributionsRequest.md
 docs/CorpusOverview.md
@@ -132,6 +139,7 @@ docs/NearNeighbor.md
 docs/NearRelation.md
 docs/NominalFilterValue.md
 docs/PageChunks.md
+docs/PartCounts.md
 docs/Partnumber.md
 docs/PassageClassification.md
 docs/PassageReadRequest.md
@@ -235,6 +243,9 @@ models/AdjacentChunks.ts
 models/AiSuggestionRunInfo.ts
 models/AnnotatedDocument.ts
 models/AnnotationChatScope.ts
+models/AnnotationComparison.ts
+models/AnnotationComparisonIdsRequest.ts
+models/AnnotationComparisonRequest.ts
 models/AnnotationCounts.ts
 models/AnnotationCrosstab.ts
 models/AnnotationCrosstabRequest.ts
@@ -246,6 +257,7 @@ models/AnnotationFilters.ts
 models/AnnotationFocus.ts
 models/AnnotationIds.ts
 models/AnnotationIdsRequest.ts
+models/AnnotationListRequest.ts
 models/AnnotationListRow.ts
 models/AnnotationOrigin.ts
 models/AnnotationPage.ts
@@ -285,6 +297,9 @@ models/CollectionPassages.ts
 models/CollectionPassagesRequest.ts
 models/CollectionPerson.ts
 models/CollectionStats.ts
+models/ComparisonFacet.ts
+models/ComparisonPart.ts
+models/ComparisonValue.ts
 models/CorpusDistributions.ts
 models/CorpusDistributionsRequest.ts
 models/CorpusOverview.ts
@@ -359,6 +374,7 @@ models/NearNeighbor.ts
 models/NearRelation.ts
 models/NominalFilterValue.ts
 models/PageChunks.ts
+models/PartCounts.ts
 models/Partnumber.ts
 models/PassageClassification.ts
 models/PassageReadRequest.ts

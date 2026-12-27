@@ -317,9 +317,10 @@ async def test_a_mention_lacking_its_location_is_left_out_not_failing_the_page(
 
 @pytest.fixture
 async def without_entity_store(seeded_store, collection_names, store_token):
-    """``seeded_store`` without ``Entity`` and ``Mention``, as production after a deploy before the
-    schema command; the next ``seeded_store`` recreates them (its schema differs)."""
-    for name in (collection_names.mention_collection_name, collection_names.entity_collection_name):
+    """``seeded_store`` without ``Entity``, ``Mention`` and ``EntityImport``, as production after a
+    deploy before the schema command; the next ``seeded_store`` recreates them (its schema differs)."""
+    for name in (collection_names.entity_import_collection_name, collection_names.mention_collection_name,
+                 collection_names.entity_collection_name):
         await seeded_store.collections.delete(name)
     return seeded_store
 
@@ -342,17 +343,19 @@ async def test_the_schema_command_adds_the_collections_once_and_touches_nothing_
     others = {name: config for name, config in (await client.collections.list_all(simple=False)).items()}
 
     checked = await entity_schema.update(client, names, apply=False)
-    assert (checked["missing"], checked["created"]) == (["Entity", "Mention"], [])
+    assert (checked["missing"], checked["created"]) == (["Entity", "Mention", "EntityImport"], [])
     assert not await client.collections.exists("Entity")
 
     applied = await entity_schema.update(client, names, apply=True)
     again = await entity_schema.update(client, names, apply=True)
-    assert (applied["missing"], applied["created"]) == ([], ["Entity", "Mention"])
+    assert (applied["missing"], applied["created"]) == ([], ["Entity", "Mention", "EntityImport"])
     assert (again["missing"], again["created"]) == ([], [])
     after = await client.collections.list_all(simple=False)
     assert {name: after[name] for name in others} == others
     declared = {p.name for p in (await client.collections.get("Mention").config.get()).properties}
     assert {"entityId", "documentPublic", "yearIssued", "start", "end", "documentStartWord"} <= declared
+    recorded = {p.name for p in (await client.collections.get("EntityImport").config.get()).properties}
+    assert {"source", "identityInstance", "documentId", "textFingerprint", "status"} <= recorded
 
 
 async def test_the_schema_command_creates_only_the_missing_collection(without_entity_store, collection_names):
@@ -361,7 +364,7 @@ async def test_the_schema_command_creates_only_the_missing_collection(without_en
     await client.collections.get("Entity").data.insert({"type": "person", "name": "Kept"})
 
     applied = await entity_schema.update(client, names, apply=True)
-    assert applied["created"] == ["Mention"]
+    assert applied["created"] == ["Mention", "EntityImport"]
     kept = await client.collections.get("Entity").query.fetch_objects(
         filters=Filter.by_property("name").equal("Kept"))
     assert len(kept.objects) == 1

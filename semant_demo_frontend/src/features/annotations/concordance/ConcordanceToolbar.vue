@@ -736,8 +736,10 @@ function valueOptions (key: 'library' | 'language', label: (value: string) => st
   // without this filter (#667), 0 for a choice nothing matches now.
   const facet = facetOf(key)
   if (facet) for (const value of counts.keys()) counts.set(value, facet.byValue.get(value)?.count ?? 0)
+  // The documents' own counts are of every annotation: not shown for a list of fixed annotations (#821).
+  const counted = !!facet || !props.filters.only
   return [...counts].sort(([a], [b]) => label(a).localeCompare(label(b)))
-    .map(([value, count]) => ({ value, label: `${label(value)} (${props.facets ? countText(count) : count})` }))
+    .map(([value, count]) => ({ value, label: counted ? `${label(value)} (${props.facets ? countText(count) : count})` : label(value) }))
 }
 const libraryOptions = computed(() => valueOptions('library', libraryLabel))
 const languageOptions = computed(() => valueOptions('language', languageLabel))
@@ -754,10 +756,11 @@ function toYear (value: string | number | null): number | null {
 
 /** The annotations of the document under the whole query without the source filter (#667) when
  * read: 0 when none. Null (unknown, not shown) for a document the facet left out because it lists
- * the 500 documents with most annotations only: the older count of the choices would overstate it. */
+ * the 500 documents with most annotations only, or before the counts are read for a list of fixed
+ * annotations: the older count of the choices would overstate it. */
 function documentCount (d: AnnotatedDocument): number | null {
   const facet = facetOf('document')
-  if (!facet) return d.count
+  if (!facet) return props.filters.only ? null : d.count // of every annotation, not of the fixed ones (#821)
   return facet.byValue.get(d.id)?.count ?? (facet.truncated ? null : 0)
 }
 

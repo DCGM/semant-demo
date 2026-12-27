@@ -11,12 +11,12 @@ defineProps<{ parts: readonly MarkedPart[] }>()
 </script>
 
 <style scoped>
-/* Bold as well as the background: readable without colour. */
+/* Bold only, no background: a mark does not rely on colour (#740 decision 5), and a
+   transparent background overrides the browser's default yellow for <mark>. */
 .query-match {
-  background: #ffe58a;
+  background: transparent;
   color: inherit;
   font-weight: 700;
-  border-radius: 2px;
   padding: 0;
 }
 </style>
