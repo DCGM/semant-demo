@@ -153,6 +153,20 @@ async def admit(ledger: QuotaLedger, policy: QuotaPolicy, principal: QuotaPrinci
     return admission.operation_id
 
 
+async def check(ledger: QuotaLedger, policy: QuotaPolicy, principal: QuotaPrincipal, reserve_usd: float,
+                now: datetime.datetime | None = None) -> None:
+    """Raise ``QuotaExhausted`` when ``admit`` would refuse ``reserve_usd`` now; reserves nothing.
+
+    A cheap read to refuse early, before costly preparation (#1017); ``admit`` stays the
+    authoritative admission, since the allowance can change in between."""
+    if not 0 <= reserve_usd < float("inf"):
+        raise ValueError("A quota reservation must be a finite non-negative amount")
+    now = now or utc_now()
+    current = _status(policy, principal, await ledger.totals(principal.kind, principal.id, utc_day(now)), now)
+    if current.exhausted or current.used_micro_usd + usd_to_micro(reserve_usd) > current.limit_micro_usd:
+        raise QuotaExhausted(current)
+
+
 async def settle(ledger: QuotaLedger, operation_id: str, calls: list[CallRecord],
                  now: datetime.datetime | None = None) -> int | None:
     """Charge the operation's calls to its start day (see ``QuotaLedger.settle``)."""
@@ -175,6 +189,9 @@ class AllowanceBudget:
 
     async def admit(self, feature: str, reserve_usd: float) -> str:
         return await admit(self.ledger, self.policy, self.principal, feature, reserve_usd, now=self.clock())
+
+    async def check(self, feature: str, reserve_usd: float) -> None:
+        await check(self.ledger, self.policy, self.principal, reserve_usd, now=self.clock())
 
     async def settle(self, admission: str, operation: LlmOperation) -> None:
         calls = [CallRecord(feature=c.feature, tier=str(c.model.tier), provider=str(c.model.provider),

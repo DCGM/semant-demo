@@ -13,7 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PREFLIGHT = ROOT / "scripts" / "docker-preflight.sh"
-CANONICAL = "cr.weaviate.io/semitechnologies/weaviate:1.40.1"
+CANONICAL = "cr.weaviate.io/semitechnologies/weaviate:1.40.12"
 
 DOCKER_STUB = r"""#!/bin/sh
 echo "docker $*" >>"$CALLS"
@@ -128,7 +128,7 @@ def test_a_missing_image_is_pulled(env):
 
 @pytest.mark.parametrize("image", [
     "mirror.example/semitechnologies/weaviate:latest",
-    "mirror.example/semitechnologies/weaviate:1.40.0",
+    "mirror.example/semitechnologies/weaviate:1.40.1",
     "mirror.example:5000/semitechnologies/weaviate",
     "mirror.example/weaviate@sha256:" + "0" * 64,
 ])
@@ -136,13 +136,13 @@ def test_an_override_with_another_version_is_refused(env, image):
     result = _run(env, PREFLIGHT, "--image", SEMANT_WEAVIATE_IMAGE=image)
 
     assert result.returncode == 1
-    assert "is not tagged :1.40.1" in result.stderr
+    assert "is not tagged :1.40.12" in result.stderr
     assert "docker image" not in result.calls and "docker pull" not in result.calls
 
 
 @pytest.mark.parametrize("image", [
-    "mirror.example:5000/semitechnologies/weaviate:1.40.1",
-    "mirror.example/weaviate:1.40.1@sha256:" + "0" * 64,
+    "mirror.example:5000/semitechnologies/weaviate:1.40.12",
+    "mirror.example/weaviate:1.40.12@sha256:" + "0" * 64,
 ])
 def test_an_explicit_override_of_the_required_version_is_used(env, image):
     result = _run(env, PREFLIGHT, "--image", SEMANT_WEAVIATE_IMAGE=image)

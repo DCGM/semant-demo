@@ -1,12 +1,14 @@
 """Create, on explicit request, the corpus-wide entity store: the collections ``Entity`` and
-``Mention`` (#944) and the property ``entityIds`` of ``Documents`` and ``Chunks`` (#995).
+``Mention`` (#944), the import record ``EntityImport`` (#945) and the property ``entityIds`` of
+``Documents`` and ``Chunks`` (#995).
 
-Additive only: creates whichever of the two collections is missing, empty and as
+Additive only: creates whichever of the three collections is missing, empty and as
 ``adapters/weaviate/entities.py`` defines them, and declares ``entityIds``
 (``adapters/weaviate/entity_lists.py``) where it is missing, without values. Never changes, fills
 or deletes anything that exists. Never runs during a request or at startup: until it has run,
-the entity endpoints answer as for a store without entities. Restart the application afterwards:
-it keeps the properties it has seen.
+the entity endpoints answer as for a store without entities. No restart is needed afterwards:
+the application checks for ``Entity`` and ``Mention`` on every entity request until both exist, then
+keeps them as present (so deleting them again, the rollback, needs a restart).
 
 Check (read-only, the default) and apply::
 
@@ -14,7 +16,7 @@ Check (read-only, the default) and apply::
     python -m semant_demo.maintenance.entity_schema --apply --confirm-endpoint HOST:PORT
 
 Repeatable: applying again creates nothing. Refused before anything is created: an existing
-``Entity`` or ``Mention`` that lacks one of the properties, declares one differently (type,
+``Entity``, ``Mention`` or ``EntityImport`` that lacks one of the properties, declares one differently (type,
 tokenization, indexes, text analysis), is multi-tenant or has a vectorizer module; ``entityIds``
 declared differently (each needs a separate, reviewed migration); and a store without
 ``Documents`` or ``Chunks``. Rollback: ``docs/DATA_MAINTENANCE.md``.
@@ -121,7 +123,7 @@ async def _undeclared(client: WeaviateAsyncClient, names: CollectionNames) -> li
 
 
 async def update(client: WeaviateAsyncClient, names: CollectionNames, *, apply: bool) -> dict[str, Any]:
-    """The state of the two collections and of ``entityIds``, after creating what is missing with
+    """The state of the entity collections and of ``entityIds``, after creating what is missing with
     ``apply``. Raises ``Refused`` (nothing created) when something existing differs from the
     definition."""
     missing: list[str] = []

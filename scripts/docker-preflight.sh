@@ -19,7 +19,7 @@
 #                          docs/DEVELOPMENT.md, "Docker and the Weaviate image")
 
 # Same version as deployment (weaviate_utils/docker-compose.yml, docs/DEPLOYMENT.md).
-WEAVIATE_VERSION="1.40.1"
+WEAVIATE_VERSION="1.40.12"
 WEAVIATE_CANONICAL_IMAGE="cr.weaviate.io/semitechnologies/weaviate:$WEAVIATE_VERSION"
 
 _dp_say() { echo "docker-preflight: $*" >&2; }

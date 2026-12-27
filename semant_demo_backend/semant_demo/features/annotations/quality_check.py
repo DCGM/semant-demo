@@ -39,7 +39,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -487,14 +487,18 @@ class CheckRun:
 
 
 async def prepare_check(store: AnnotationStore, definitions: AttributeRepository | None, user: Principal | None,
-                        request: CheckAnnotationsRequest, provider: CheckChat, limits: CheckLimits) -> CheckRun:
+                        request: CheckAnnotationsRequest, provider: CheckChat, limits: CheckLimits,
+                        before_reading: Callable[[], Awaitable[None]] | None = None) -> CheckRun:
     """
     Check read access, read the set and plan the run, before anything is admitted or streamed: a
     denied request (401/404), an unknown tag or attribute (400) or a set of which nothing can be
-    read (404) makes no provider call.
+    read (404) makes no provider call. ``before_reading`` runs once access is granted, before the
+    set is read; it may refuse the request (the AI quota pre-check, #1017).
     """
     grant = await access.require_collection_read(store.collections, user, request.collection_id)
     cid = await service.use_tenant(store, grant)
+    if before_reading is not None:
+        await before_reading()
     tags = await store.tags.read_by_collection(cid)
     attributes: list[Attribute] = []
     if request.check == CheckKind.attributes:

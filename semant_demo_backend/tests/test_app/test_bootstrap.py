@@ -7,6 +7,7 @@ import pytest
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
+from semant_demo.adapters.llm.gateway import LlmGateway
 from semant_demo.bootstrap import AppResources
 from semant_demo.main import create_app
 from semant_demo.adapters.weaviate.client import WeaviateUnavailable
@@ -132,6 +133,24 @@ async def test_weaviate_is_connected_once_at_startup_and_closed_at_shutdown(tmp_
 
     assert len(clients) == 1 and clients[0].closed
     assert no_external_connections == []
+
+
+async def test_the_llm_gateway_is_closed_at_shutdown(tmp_path, no_external_connections, monkeypatch):
+    closed = []
+    original_close = LlmGateway.close
+
+    async def recording_close(self):
+        closed.append(self)
+        await original_close(self)
+
+    monkeypatch.setattr(LlmGateway, "close", recording_close)
+    app = create_app(make_test_config(tmp_path), weaviate_connector=offline_weaviate)
+
+    async with LifespanManager(app):
+        llm = app.state.resources.llm
+        assert closed == []
+
+    assert closed == [llm]
 
 
 async def test_startup_fails_without_weaviate_and_releases_resources(tmp_path, monkeypatch):

@@ -44,7 +44,7 @@ class StoreSpec:
     grpc_port: int | None = None
     token_file: Path = Path("~/.config/semant-demo/search-benchmark-store-token")
     """The ownership token, created on first use."""
-    weaviate_image: str = "cr.weaviate.io/semitechnologies/weaviate:1.40.1"
+    weaviate_image: str = "cr.weaviate.io/semitechnologies/weaviate:1.40.12"
     """The image of the application's Weaviate version."""
 
 

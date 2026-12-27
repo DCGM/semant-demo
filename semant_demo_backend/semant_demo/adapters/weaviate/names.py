@@ -15,5 +15,7 @@ class CollectionNames(BaseModel):
     """Corpus-wide identities (persons, ...) of located mentions (#944)."""
     mention_collection_name: str
     """Corpus-wide located mentions, each linked to at most one entity (#944)."""
+    entity_import_collection_name: str
+    """One record per imported document and entity source (#945); not read by the application."""
     user_collection_link_name: str
     tag_to_user_collection_link_name: str

@@ -145,13 +145,15 @@ instance until that vector is dropped.
 
 ### Weaviate 1.40 upgrade and dropping a named vector (#312)
 
-Both `docker-compose.database*.yml` pin Weaviate **1.40.1**. 1.40 refuses a query that names a
+Both `docker-compose.database*.yml` pin Weaviate **1.40.12** (a patch upgrade from 1.40.1
+in #1038: only the image tag changes; stop and start the database, then check as in step 2).
+1.40 refuses a query that names a
 property missing from the schema (1.34 ignored it); the app requests only the document
 properties the store has, so it runs on both versions. **Deploy the app before upgrading
 the database.** There is no downgrade: the backup is the rollback.
 
 1. Back up the data directory, deploy the app, stop Weaviate (`./update.sh database-down`).
-2. Start the pinned 1.40.1 (`./update.sh database-up`) on the same data; check the version,
+2. Start the pinned 1.40 version (`./update.sh database-up`) on the same data; check the version,
    aliases, schema and object counts.
 3. Drop a named vector (its index, its stored vectors and its schema entry; objects,
    properties and references stay) with
@@ -634,7 +636,7 @@ docker run -d --name weaviate-rehearsal -p 127.0.0.1:18090:8080 --memory 32g \
   -e AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true -e PERSISTENCE_DATA_PATH=/var/lib/weaviate \
   -e CLUSTER_HOSTNAME=node1 -e ENABLE_MODULES=backup-filesystem -e BACKUP_FILESYSTEM_PATH=/backups \
   -e LIMIT_RESOURCES=true -v /mnt/ssd2/weaviate_rehearsal:/var/lib/weaviate \
-  -v /mnt/rehearsal-469/weaviate_semant/backups:/backups cr.weaviate.io/semitechnologies/weaviate:1.40.1
+  -v /mnt/rehearsal-469/weaviate_semant/backups:/backups cr.weaviate.io/semitechnologies/weaviate:1.40.12
 WEAVIATE_URL=http://127.0.0.1:18090 deploy/weaviate_backup.py restore <newest auto-incr id> --confirm-endpoint 127.0.0.1:18090
 # Compare with production. Read-only, but it aggregates every collection and tenant; the
 # production counts move with any write since the backup, so compare outside write windows.
