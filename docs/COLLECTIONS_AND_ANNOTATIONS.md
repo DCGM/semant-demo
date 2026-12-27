@@ -516,8 +516,8 @@ stored; persisted dismissals and applicable corrections are #981.
   reason, alternative and the annotation's `editVersion` / `attributeVersion` when checked. "No
   findings" means none found by this method in the checked annotations.
 
-In the workspace a check starts from the batch bar: its compact *Check* button (an icon, so the
-actions keep to one line) offers *Tag fit* for a tag (the selection's tags first) and *Attribute
+In the workspace a check starts from the batch bar: *Check with AI*, in its first line (so the
+batch actions keep their line when the sidebar opens), offers *Tag fit* for a tag (the selection's tags first) and *Attribute
 values* for one or all attributes; to check all filtered annotations, select all matches first. The
 check has its own right-sidebar panel, *Check*, registered while a check exists; the *AI Chat* stays a
 chat. The panel keeps a steady layout: what is checked and the session note at the top, then one slot

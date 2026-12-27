@@ -41,6 +41,69 @@
         data-testid="clear-selection"
         @click="emit('clear')"
       />
+      <!-- In the first line, which has room: the batch actions below keep their line when the
+           sidebar opens beside the list for the check (#980). -->
+      <q-btn
+        v-if="selectedCount"
+        dense
+        flat
+        no-caps
+        color="primary"
+        icon="fact_check"
+        label="Check with AI"
+        :aria-label="`Check the ${selectedCount} selected with AI`"
+        :disable="running || checkBusy"
+        data-testid="check-selection"
+      >
+        <q-tooltip>Check the {{ selectedCount }} selected with AI: which may need another look</q-tooltip>
+        <q-menu anchor="bottom left" self="top left">
+        <q-list dense class="check-menu" role="menu" aria-label="Check the selected annotations">
+          <q-item-label header class="check-menu__note">
+            Check {{ selectedCount }} selected with AI: which may need another look. Nothing is changed.
+          </q-item-label>
+          <q-item-label header>Tag fit</q-item-label>
+          <q-item
+            v-for="tag in checkTags"
+            :key="tag.id"
+            v-close-popup
+            clickable
+            role="menuitem"
+            data-testid="check-tag-fit"
+            @click="emit('check', { kind: CheckKind.tagFit, tagId: tag.id })"
+          >
+            <q-item-section side>
+              <span class="check-menu__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
+            </q-item-section>
+            <q-item-section>{{ tag.name }}</q-item-section>
+          </q-item>
+          <template v-if="checkAttributes.length">
+            <q-separator spaced />
+            <q-item-label header>Attribute values</q-item-label>
+            <q-item
+              v-if="checkAttributes.length > 1"
+              v-close-popup
+              clickable
+              role="menuitem"
+              data-testid="check-attributes-all"
+              @click="emit('check', { kind: CheckKind.attributes, attributeIds: checkAttributes.map(a => a.id) })"
+            >
+              <q-item-section>All attributes</q-item-section>
+            </q-item>
+            <q-item
+              v-for="attribute in checkAttributes"
+              :key="attribute.id"
+              v-close-popup
+              clickable
+              role="menuitem"
+              data-testid="check-attribute"
+              @click="emit('check', { kind: CheckKind.attributes, attributeIds: [attribute.id] })"
+            >
+              <q-item-section>{{ attribute.name }}</q-item-section>
+            </q-item>
+          </template>
+        </q-list>
+        </q-menu>
+      </q-btn>
     </div>
 
     <div v-if="hiddenSelected" class="selection-bar__hidden" role="status" data-testid="hidden-selected">
@@ -106,66 +169,6 @@
         data-testid="assign-attribute"
         @click="emit('assign')"
       />
-      <!-- Compact (an icon), so the actions keep to one line (#980). -->
-      <q-btn
-        dense
-        flat
-        round
-        color="primary"
-        icon="fact_check"
-        :aria-label="`Check the ${selectedCount} selected with AI`"
-        :disable="running || checkBusy"
-        data-testid="check-selection"
-      >
-        <q-tooltip>Check the {{ selectedCount }} selected with AI: which may need another look</q-tooltip>
-        <q-menu anchor="bottom right" self="top right">
-        <q-list dense class="check-menu" role="menu" aria-label="Check the selected annotations">
-          <q-item-label header class="check-menu__note">
-            Check {{ selectedCount }} selected with AI: which may need another look. Nothing is changed.
-          </q-item-label>
-          <q-item-label header>Tag fit</q-item-label>
-          <q-item
-            v-for="tag in checkTags"
-            :key="tag.id"
-            v-close-popup
-            clickable
-            role="menuitem"
-            data-testid="check-tag-fit"
-            @click="emit('check', { kind: CheckKind.tagFit, tagId: tag.id })"
-          >
-            <q-item-section side>
-              <span class="check-menu__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
-            </q-item-section>
-            <q-item-section>{{ tag.name }}</q-item-section>
-          </q-item>
-          <template v-if="checkAttributes.length">
-            <q-separator spaced />
-            <q-item-label header>Attribute values</q-item-label>
-            <q-item
-              v-if="checkAttributes.length > 1"
-              v-close-popup
-              clickable
-              role="menuitem"
-              data-testid="check-attributes-all"
-              @click="emit('check', { kind: CheckKind.attributes, attributeIds: checkAttributes.map(a => a.id) })"
-            >
-              <q-item-section>All attributes</q-item-section>
-            </q-item>
-            <q-item
-              v-for="attribute in checkAttributes"
-              :key="attribute.id"
-              v-close-popup
-              clickable
-              role="menuitem"
-              data-testid="check-attribute"
-              @click="emit('check', { kind: CheckKind.attributes, attributeIds: [attribute.id] })"
-            >
-              <q-item-section>{{ attribute.name }}</q-item-section>
-            </q-item>
-          </template>
-        </q-list>
-        </q-menu>
-      </q-btn>
       <span v-if="running" class="selection-bar__progress" role="status" aria-live="polite">
         <q-spinner size="1.1em" color="primary" />
         {{ runningTarget ? `Saving ${progress} / ${runningTarget}…` : 'Updating search…' }}
