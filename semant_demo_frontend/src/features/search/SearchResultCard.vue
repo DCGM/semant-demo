@@ -74,11 +74,16 @@
         </button>
       </div>
 
-      <div class="q-mt-md" v-if="chunk.nerP?.length || chunk.nerG?.length || chunk.nerI?.length || chunk.nerM?.length || chunk.nerO?.length">
+      <EntityChips
+        :entities="people" label="People in this passage:" :filtered="filteredPeople" class="q-mt-md"
+        @filter="emit('filter-person', $event)"
+      />
+
+      <div class="q-mt-md" v-if="unlinkedPeople.length || chunk.nerG?.length || chunk.nerI?.length || chunk.nerM?.length || chunk.nerO?.length">
         <div class="text-subtitle2 text-grey-7 q-mb-xs">Named Entities</div>
         <div class="row q-gutter-sm">
-          <q-badge color="blue-1" text-color="blue-9" class="q-pa-sm" v-if="chunk.nerP?.length">
-            <strong>People:</strong>&nbsp;{{ chunk.nerP.join(', ') }}
+          <q-badge color="blue-1" text-color="blue-9" class="q-pa-sm" v-if="unlinkedPeople.length">
+            <strong>People:</strong>&nbsp;{{ unlinkedPeople.join(', ') }}
           </q-badge>
           <q-badge color="green-1" text-color="green-9" class="q-pa-sm" v-if="chunk.nerG?.length">
             <strong>Places:</strong>&nbsp;{{ chunk.nerG.join(', ') }}
@@ -101,7 +106,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { QBadge, QBtn, QCard, QCardSection, QCheckbox, QIcon, QSeparator, QTooltip } from 'quasar'
-import type { SearchFilter, SearchResultChunk } from 'src/generated/api'
+import type { EntityItem, SearchFilter, SearchResultChunk } from 'src/generated/api'
+import EntityChips from 'src/features/entities/EntityChips.vue'
 import ResultClassifications from './ResultClassifications.vue'
 import OriginalSourceLink from 'src/features/documents/OriginalSourceLink.vue'
 import DocumentRightsBadge from 'src/features/documents/DocumentRightsBadge.vue'
@@ -124,11 +130,14 @@ const props = withDefaults(defineProps<{
   /** Terms of the text query the result was found by (`searchTerms`); its `marked` terms are
    * marked in the passage. Null without a text query. */
   queryTerms?: QueryTerms | null
-}>(), { selected: false, highlighted: false, contextShown: false, queryTerms: null })
+  /** Ids of the people the search is filtered by. */
+  filteredPeople?: readonly string[]
+}>(), { selected: false, highlighted: false, contextShown: false, queryTerms: null, filteredPeople: () => [] })
 
 const emit = defineEmits<{
   'update:selected': [value: boolean]
   'view-context': []
+  'filter-person': [entity: EntityItem]
 }>()
 
 // Double-clicking the card or its text opens the result in its document. Controls keep
@@ -138,6 +147,11 @@ function onDoubleClick (event: MouseEvent) {
   if (target?.closest('button, a, input, [role="checkbox"]')) return
   emit('view-context')
 }
+
+const people = computed(() => props.chunk.entities ?? [])
+// Names recognized in the text but linked to nobody; next to the linked people they would mostly
+// repeat them, so they are shown only in a passage without any (#996).
+const unlinkedPeople = computed(() => (people.value.length ? [] : props.chunk.nerP ?? []))
 
 const title = computed(() => props.chunk.queryTitle || props.chunk.title || 'N/A')
 const sourceUrl = computed(() => originalSourceUrl(props.chunk.documentObject, props.chunk.startPageId))

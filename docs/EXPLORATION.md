@@ -67,6 +67,10 @@ returned as `SearchResultChunk`. Keep **Chunk** in the database, backend schemas
   without an identity stays applied as "Unknown person" and finds nothing: dropping the filter
   would show unfiltered results as filtered. Every place that rebuilds the criteria field by
   field must keep it (`exploreResults.spec.ts` lists them).
+  Passage and document search answers carry the identities of each result with their names, all
+  named by one read per page (`service._name_entities`), so the chips of the cards need no
+  request; a chip reads its identity when opened. A document's card tells the filtered people it
+  mentions anywhere from those of its best passage, which need not mention them.
 - **Collection scope.** The scope is a page setting, not part of the URL. The collection page
   hands it over in memory (`exploreHandoff`, #795: user and collection for one navigation,
   never in the URL, history state or local storage). It is used only once the user's

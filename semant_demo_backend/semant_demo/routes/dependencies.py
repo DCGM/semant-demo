@@ -119,7 +119,7 @@ async def get_saved_selection_store(connection: HTTPConnection) -> SavedSelectio
 
 async def get_search_backends(connection: HTTPConnection) -> SearchBackends:
     weaviate = _weaviate(connection)
-    return SearchBackends(chunks=weaviate.search, collections=weaviate.user_collections,
+    return SearchBackends(chunks=weaviate.search, collections=weaviate.user_collections, entities=weaviate.entities,
                           vectors=get_resources(connection).search_vectors)
 
 def get_search_vectors(connection: HTTPConnection) -> SearchVectors:

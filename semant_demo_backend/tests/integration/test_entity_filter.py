@@ -101,6 +101,7 @@ async def test_an_unknown_or_only_restrictedly_mentioned_person_finds_nothing(id
 
 async def test_a_store_without_the_lists_says_so_and_refuses_the_filter(legacy_documents, post, api_client):
     assert (await api_client.get("/api/search/filters")).json()["entities"] is False
+    assert [d["entity_count"] for d in (await post("search/documents", None, []))["items"]][:1] == [None]
     for text in (None, "x"):
         assert "entityIds" in (await post("search/documents", text, [seed.ANNA], status=422))["detail"]
 
@@ -118,3 +119,54 @@ async def test_lists_declared_while_the_application_runs_are_noticed(
 async def test_a_store_with_the_lists_offers_the_filter(identities, api_client):
     body = (await api_client.get("/api/search/filters")).json()
     assert body["entities"] is True and body["filters"]
+
+
+def names(refs) -> list[str]:
+    return [r["name"] for r in refs]
+
+
+async def test_a_passage_names_the_people_it_mentions_the_filtered_first(identities, post):
+    unfiltered = (await post("search/passages", "Seznam obyvatel", []))["items"][0]["entities"]
+    assert len(unfiltered) == 2 + len(seed.RESIDENTS)
+    assert names(unfiltered)[:3] == ["Alois Dvořák", "Anna Králová", "Antonín Černý"]
+    # By name, ignoring diacritics: "Štěpán" is among the S, not after the Z.
+    assert names(unfiltered).index("Štěpán Pokorný") < names(unfiltered).index("Terezie Horáková")
+
+    body = await post("search/passages", "Seznam obyvatel", [seed.KAREL])
+    page = await post("search/passages/read", "Seznam obyvatel", [seed.KAREL], ids=body["ranked_ids"])
+    for items in (body["items"], page["items"]):
+        assert names(items[0]["entities"])[:2] == ["Karel Havlíček", "Alois Dvořák"]
+        assert items[0]["entities"][0]["id"] == str(seed.KAREL)
+        assert "entity_ids" not in items[0] and "_entity_ids" not in items[0]
+
+
+async def test_a_document_names_the_filtered_people_and_counts_all(identities, post):
+    everyone = 2 + len(seed.RESIDENTS)
+    browsed = {i["document"]["id"]: i for i in (await post("search/documents", None, [seed.KAREL]))["items"]}
+    book = browsed[str(seed.TOWN_BOOK)]
+    assert (names(book["entities"]), book["entity_count"], book["chunk"]) == (["Karel Havlíček"], everyone, None)
+
+    # The best passage mentions nobody, the document does.
+    body = await post("search/documents", "povodeň", [seed.KAREL])
+    read = await post("search/documents/read", "povodeň", [seed.KAREL], ranked=body["ranked"])
+    for items in (body["items"], read["items"]):
+        assert (names(items[0]["entities"]), items[0]["entity_count"]) == (["Karel Havlíček"], everyone)
+        assert items[0]["chunk"]["entities"] == []
+
+
+async def test_identities_that_no_longer_exist_are_not_named(identities, post, seeded_store, collection_names):
+    await seeded_store.collections.get(collection_names.entity_collection_name).data.delete_by_id(seed.ANNA)
+    found = (await post("search/passages", "Seznam obyvatel", []))["items"][0]["entities"]
+    assert len(found) == 1 + len(seed.RESIDENTS) and "Anna Králová" not in names(found)
+
+
+async def test_results_stand_when_their_people_cannot_be_read(identities, post, api_app):
+    async def fail(ids):
+        raise RuntimeError("no answer")
+    entities = api_app.state.resources.weaviate.entities
+    entities.read_entities = fail
+    try:
+        assert (await post("search/passages", "Seznam obyvatel", []))["items"][0]["entities"] == []
+        assert documents(await post("search/documents", "povodeň", [seed.KAREL])) >= {str(seed.TOWN_BOOK)}
+    finally:
+        del entities.read_entities

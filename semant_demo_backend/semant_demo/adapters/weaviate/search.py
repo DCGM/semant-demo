@@ -15,7 +15,7 @@ from weaviate import WeaviateAsyncClient
 from weaviate.classes.aggregate import Metrics
 from weaviate.classes.query import Filter, QueryReference
 
-from semant_demo.adapters.weaviate import criteria
+from semant_demo.adapters.weaviate import criteria, entity_lists
 from semant_demo.adapters.weaviate.analytics import READ_BATCH
 from semant_demo.adapters.weaviate.chunk_visibility import PROPERTY as DOCUMENT_PUBLIC_FLAG
 from semant_demo.adapters.weaviate.documents import chunk_properties, public_documents
@@ -77,12 +77,24 @@ class ChunkSearchRepository:
     async def lists_entities(self) -> bool:
         """Whether both documents and chunks declare their lists of identities (#995). Missing lists
         are looked for again on every call, as ``entity_schema`` adds them to a running application."""
-        def declared(schema) -> bool:
-            return ENTITIES_PROPERTY in schema[0] and ENTITIES_PROPERTY in schema[2]
-        if declared(await self._declared()):
+        if await self._known_to_list_entities():
             return True
         self._schema = None
-        return declared(await self._declared())
+        return await self._known_to_list_entities()
+
+    async def _known_to_list_entities(self) -> bool:
+        """``lists_entities`` as last read from the schema."""
+        document_types, _, chunk_types, _ = await self._declared()
+        return ENTITIES_PROPERTY in document_types and ENTITIES_PROPERTY in chunk_types
+
+    async def document_entities(self, ids: Sequence[UUID]) -> dict[UUID, tuple[UUID, ...]] | None:
+        """The identities listed by each of the documents ``ids`` that exists; None when the store
+        does not declare the lists. Read with every document search, so missing lists are not looked
+        for again here; ``lists_entities``, asked by every visit of the Search page, does."""
+        if not await self._known_to_list_entities():
+            return None
+        listed = await entity_lists.read_listed(self.client, self.collectionNames.document_collection_name, ids)
+        return {document: tuple(UUID(str(i)) for i in entities) for document, entities in listed.items()}
 
     async def search(self, query: ChunkQuery) -> list[SearchResultChunk]:
         """Top ``query.limit`` chunks matching every condition, best first.
@@ -264,13 +276,15 @@ def _hit(obj) -> SearchResultChunk | None:
     if not doc_objs:
         return None
     first_doc = doc_objs[0]
-    return SearchResultChunk(
+    hit = SearchResultChunk(
         id=obj.uuid,
         **chunk_properties(obj.properties),
         document_object=Document(id=first_doc.uuid, **first_doc.properties),
         document=first_doc.uuid,
         metadata=classifications(obj.properties),
     )
+    hit._entity_ids = tuple(UUID(str(i)) for i in obj.properties.get(ENTITIES_PROPERTY) or ())
+    return hit
 
 
 def classifications(properties: Mapping[str, Any]) -> dict[str, list[str]]:

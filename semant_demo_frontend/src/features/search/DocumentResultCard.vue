@@ -33,6 +33,18 @@
         :aria-label="`Open document ${number} at its best-matching passage`"
         data-testid="document-result-evidence"
       >{{ excerpt.start > 0 ? '…' : '' }}<MarkedText :parts="excerptParts" />{{ excerpt.end < passage.length ? '…' : '' }}</router-link>
+      <!-- The document may mention the people of the filter elsewhere than in its best passage. -->
+      <EntityChips
+        :entities="hit.entities ?? []" label="Mentioned in this document:" :filtered="filteredPeople" class="q-mt-sm"
+        @filter="emit('filter-person', $event)"
+      />
+      <EntityChips
+        :entities="hit.chunk?.entities ?? []" label="People in this passage:" :filtered="filteredPeople" class="q-mt-sm"
+        @filter="emit('filter-person', $event)"
+      />
+      <div v-if="hit.entityCount" class="text-caption text-grey-8 q-mt-xs" data-testid="document-result-people">
+        {{ counted(hit.entityCount, 'person', 'people') }} mentioned in the whole document
+      </div>
       <div class="document-result__links text-caption">
         <OriginalSourceLink :document="document" />
       </div>
@@ -43,7 +55,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { QCard, QCardSection, QIcon } from 'quasar'
-import type { DocumentHit } from 'src/generated/api'
+import type { DocumentHit, EntityItem } from 'src/generated/api'
+import EntityChips from 'src/features/entities/EntityChips.vue'
+import { counted } from 'src/features/entities/entityPresentation'
 import OriginalSourceLink from 'src/features/documents/OriginalSourceLink.vue'
 import DocumentRightsBadge from 'src/features/documents/DocumentRightsBadge.vue'
 import { documentLink } from 'src/features/documents/workspace/documentLink'
@@ -51,7 +65,7 @@ import { markedParts } from 'src/shared/textMarks'
 import MarkedText from './MarkedText.vue'
 import { NO_WORD_MATCH, excerptWindow, saysNoWordMatch, termRanges, type QueryTerms } from './queryMatches'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   hit: DocumentHit
   /** 1-based position in the whole result list. */
   number: number
@@ -60,7 +74,10 @@ const props = defineProps<{
   /** Terms of the text query the result was found by (`searchTerms`); its `marked` terms are
    * marked in its passage. Null without a text query. */
   queryTerms?: QueryTerms | null
-}>()
+  /** Ids of the people the search is filtered by. */
+  filteredPeople?: readonly string[]
+}>(), { collectionId: null, queryTerms: null, filteredPeople: () => [] })
+const emit = defineEmits<{ 'filter-person': [entity: EntityItem] }>()
 
 /** Characters of the best-matching passage shown; the reader shows all of it. */
 const EXCERPT_LENGTH = 320

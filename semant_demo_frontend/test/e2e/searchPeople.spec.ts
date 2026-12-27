@@ -74,6 +74,22 @@ test('a recent search runs again with its person', async ({ page }) => {
   await expect(page.locator('.search-result')).toHaveCount(2)
 })
 
+test('a card opened at the bottom of the window is shown whole once it is loaded', async ({ page }) => {
+  await useViewport(page, 'wide')
+  await page.goto('/#/search?q=hejtman')
+  const chip = page.locator('.search-result').first().getByTestId('entity-chip').first()
+  await chip.scrollIntoViewIfNeeded()
+  const { y, height } = (await chip.boundingBox())!
+  // The window ends below the loading line, not below the loaded card.
+  await page.setViewportSize({ width: 1440, height: Math.ceil(y + height + 70) })
+  await page.route(`**/api/entities/${NOVAK}`, async route => {
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await route.continue()
+  })
+  await chip.click()
+  await expect(page.getByTestId('entity-popover').getByRole('button', { name: 'Filter by this person' })).toBeInViewport({ ratio: 1 })
+})
+
 test('the page of a person leads to their documents; a person that no longer exists finds none', async ({ page }) => {
   await page.goto(`/#/entities/${NOVAK}`)
   await page.getByRole('link', { name: 'Search with this person' }).click()
@@ -84,4 +100,32 @@ test('the page of a person leads to their documents; a person that no longer exi
   await expect(chips(page)).toContainText('Person: Unknown person')
   await expect(page.getByText('No documents match these filters.')).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`entities=${UNKNOWN}`))
+})
+
+test('a passage names its people; one opens their card, filters by them or leads to their page', async ({ page }) => {
+  await useViewport(page, 'wide')
+  await page.goto('/#/search?q=hejtman')
+  const chip = page.locator('.search-result').first().getByTestId('entity-chip').filter({ hasText: 'Jan Novák' })
+  await chip.click()
+  const card = page.getByTestId('entity-popover')
+  await expect(card).toContainText('1801–1875')
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(chip).toBeFocused()
+
+  await chip.click()
+  await card.getByRole('button', { name: 'Filter by this person' }).click()
+  await expect(chips(page)).toContainText('Person: Jan Novák (1801–1875)')
+  await expect(page).toHaveURL(new RegExp(`q=hejtman.*entities=${NOVAK}`))
+  await expect(page.locator('.search-result')).toHaveCount(2)
+
+  await page.getByTestId('results-mode-documents').click()
+  const result = page.locator('.document-result').first()
+  await expect(result.getByRole('group', { name: 'Mentioned in this document:' })).toContainText('Jan Novák')
+  await expect(result.getByTestId('document-result-people')).toHaveText('1 person mentioned in the whole document')
+  await result.getByTestId('entity-chip').first().click()
+  await card.getByRole('link', { name: 'Open details' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Jan Novák' })).toBeVisible()
+  await page.goBack()
+  await expect(result).toBeVisible()
 })
