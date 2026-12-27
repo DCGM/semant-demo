@@ -19,7 +19,7 @@ export function usePeople (ids: Ref<readonly string[]>) {
   const known = shallowReactive(new Map<string, EntityItem | null>())
   const unread = computed(() => [...new Set(ids.value)].filter(id => !known.has(id)).sort())
 
-  const { data, isError } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: computed(() => ['entities', 'named', unread.value] as const),
     queryFn: async ({ queryKey, signal }) => {
       const asked = queryKey[2]
@@ -36,6 +36,9 @@ export function usePeople (ids: Ref<readonly string[]>) {
     for (const id of answer.asked) known.set(id, found.get(id) ?? null)
   }, { immediate: true })
 
+  /** Reads again the names that could not be loaded; without a failure nothing. */
+  const retry = () => { if (isError.value && unread.value.length) void refetch() }
+
   /** Keeps an identity read elsewhere (a chosen candidate), so its name is known at once. */
   const remember = (entity: EntityItem) => { known.set(entity.id, entity) }
 
@@ -47,5 +50,5 @@ export function usePeople (ids: Ref<readonly string[]>) {
     return isError.value ? 'Name could not be loaded' : 'Loading name…'
   }
 
-  return { remember, nameOf, personOf: (id: string) => known.get(id) ?? null }
+  return { remember, retry, nameOf, personOf: (id: string) => known.get(id) ?? null }
 }

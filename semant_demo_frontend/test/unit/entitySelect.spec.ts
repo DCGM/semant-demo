@@ -49,12 +49,28 @@ describe('the People field', () => {
     list.mockResolvedValue(answer([NOVAK, NAMESAKE], 25))
     field()
     await type(' nov ')
-    expect(list.mock.lastCall?.[0]).toEqual({ q: 'nov', type: 'person', prefix: true, figures: true, limit: 20 })
+    expect(list.mock.lastCall?.[0]).toEqual({ q: 'nov', type: 'person', prefix: true, figures: true, limit: 20, offset: 0 })
     await until(() => shown('entity-option').length === 2)
     expect(shown('entity-option')).toEqual([
       'Jan Novák (1801–1875)hejtman3 mentions, published 1851–1860', 'Jan Novák' + 'lékař' + '1 mention, published in 1878'])
     expect(shown('entity-select-scope')).toEqual(['Mentions are counted over the whole corpus.'])
     expect(shown('entity-select-more')[0]).toContain('23 more people')
+  })
+
+  it('shows the rest of many people of one name, and can retry', async () => {
+    list.mockResolvedValueOnce(answer([NOVAK], 2))
+    field()
+    await type('jan novák')
+    await until(() => shown('entity-select-more').length === 1)
+    const showMore = () => document.querySelector<HTMLElement>('[data-testid="entity-select-more"]')!.click()
+    list.mockRejectedValueOnce(failure(400, 'busy'))
+    showMore()
+    await until(() => shown('entity-select-more')[0]?.includes('busy'))
+    list.mockResolvedValueOnce(answer([NAMESAKE], 2))
+    showMore()
+    await until(() => shown('entity-option').length === 2)
+    expect(list.mock.lastCall?.[0]).toMatchObject({ q: 'jan novák', offset: 1 })
+    expect(shown('entity-select-more')).toEqual([])
   })
 
   it('adds the chosen person by id to those already chosen, and hands over what is known of them', async () => {
@@ -109,11 +125,16 @@ describe('the names of people held by id', () => {
     expect(list.mock.calls.map(([request]) => request)).toEqual([{ ids: ['e1', 'gone'], limit: MAX_IDS }])
   })
 
-  it('that could not be loaded are not called unknown', async () => {
+  it('that could not be loaded are not called unknown and can be read again', async () => {
     list.mockRejectedValue(failure(400, 'x'))
     const { people } = names(['e1'])
     await until(() => people.nameOf('e1') !== 'Loading name…')
     expect(people.nameOf('e1')).toBe('Name could not be loaded')
+    list.mockResolvedValue(answer([NOVAK]))
+    people.retry()
+    await until(() => people.nameOf('e1') === 'Jan Novák (1801–1875)')
+    people.retry()
+    expect(list).toHaveBeenCalledTimes(2)
   })
 
   it('are read in batches the server accepts', async () => {

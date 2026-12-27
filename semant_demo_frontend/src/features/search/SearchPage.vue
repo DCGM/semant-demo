@@ -1296,6 +1296,7 @@ function resultsCurrent (location: ExploreLocation): boolean {
  * changed collection scope), which searches or counts again.
  */
 function onApplied (location: ExploreLocation, { reason, invalid }: { reason: AppliedReason, invalid: string[] }, again = false) {
+  if (reason === 'apply') people.retry()
   if (invalid.length) {
     Notify.create({ message: `Left out of the search because they are not valid: ${invalid.join(', ')}`, position: 'top', color: 'warning' })
   }

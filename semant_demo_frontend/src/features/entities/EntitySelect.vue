@@ -23,9 +23,15 @@
       </q-item>
     </template>
     <template #after-options>
-      <q-item-label v-if="more" header class="q-py-xs text-caption" data-testid="entity-select-more">
-        {{ counted(more, 'more person', 'more people') }}. Type more of the name to find them.
-      </q-item-label>
+      <!-- People of one name cannot be narrowed by it, so the rest can be read too. -->
+      <q-item v-if="more" clickable :disable="loadingMore" data-testid="entity-select-more" @click="showMore">
+        <q-item-section>
+          <q-item-label class="text-primary">Show more ({{ counted(more, 'more person', 'more people') }})</q-item-label>
+          <q-item-label caption :class="{ 'text-negative': moreError }">
+            {{ moreError || 'Or type more of the name, or a word of the description.' }}
+          </q-item-label>
+        </q-item-section>
+      </q-item>
     </template>
     <template #no-option>
       <q-item>
@@ -54,7 +60,7 @@ const props = withDefaults(defineProps<{
 /** `chosen`: what is known of a chosen identity, before its id is in the model. */
 const emit = defineEmits<{ 'update:modelValue': [ids: string[]], chosen: [entity: EntityItem] }>()
 
-/** Candidates shown at once; typing more of the name narrows them. */
+/** Candidates read at once. */
 const SHOWN = 20
 const MIN_LETTERS = 2
 
@@ -63,6 +69,8 @@ interface Option { id: string, name: string, entity?: EntityItem }
 const field = ref<InstanceType<typeof QSelect> | null>(null)
 const options = shallowRef<Option[]>([])
 const more = ref(0)
+const loadingMore = ref(false)
+const moreError = ref('')
 const error = ref('')
 const typed = ref('')
 const chosen = computed<Option[]>(() => props.modelValue.map(id => ({ id, name: props.nameOf(id) })))
@@ -75,6 +83,14 @@ const note = computed(() => {
 const api = useApi().default
 const client = useQueryClient()
 
+const candidates = (words: string, offset: number) => client.fetchQuery({
+  queryKey: ['entities', 'candidates', words, offset],
+  queryFn: ({ signal }) => api.listEntitiesApiEntitiesGet(
+    { q: words, type: 'person', prefix: true, figures: true, limit: SHOWN, offset }, { signal }),
+  meta: SHARED_QUERY
+})
+const optionOf = (entity: EntityItem): Option => ({ id: entity.id, name: nameWithYears(entity), entity })
+
 // Quasar ignores the `update` of a search that a later one has replaced.
 async function search (text: string, update: (callback: () => void) => void) {
   const words = text.trim()
@@ -82,12 +98,7 @@ async function search (text: string, update: (callback: () => void) => void) {
   let failed = ''
   if (words.length >= MIN_LETTERS) {
     try {
-      found = await client.fetchQuery({
-        queryKey: ['entities', 'candidates', words],
-        queryFn: ({ signal }) => api.listEntitiesApiEntitiesGet(
-          { q: words, type: 'person', prefix: true, figures: true, limit: SHOWN }, { signal }),
-        meta: SHARED_QUERY
-      })
+      found = await candidates(words, 0)
     } catch (e) {
       failed = await apiErrorMessage(e, 'People could not be searched. Type again to retry.')
     }
@@ -96,8 +107,26 @@ async function search (text: string, update: (callback: () => void) => void) {
     typed.value = words
     error.value = failed
     more.value = found.total - found.items.length
-    options.value = found.items.map(entity => ({ id: entity.id, name: nameWithYears(entity), entity }))
+    moreError.value = ''
+    options.value = found.items.map(optionOf)
   })
+}
+
+async function showMore () {
+  const shown = options.value
+  loadingMore.value = true
+  moreError.value = ''
+  try {
+    const next = await candidates(typed.value, shown.length)
+    if (options.value !== shown) return // another name was typed meanwhile
+    options.value = [...shown, ...next.items.map(optionOf)]
+    more.value = next.items.length ? Math.max(0, next.total - options.value.length) : 0
+  } catch (e) {
+    const failed = await apiErrorMessage(e, 'More people could not be loaded. Click to retry.')
+    if (options.value === shown) moreError.value = failed
+  } finally {
+    loadingMore.value = false
+  }
 }
 
 /** "13 mentions, published 1851–1860": what tells people of the same name apart. */
