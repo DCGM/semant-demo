@@ -11,9 +11,14 @@ The cases, by constant:
 - ``FORGOTTEN``: no mention, no description; ``HIDDEN``: mentioned only in the restricted document;
 - an unresolved mention ("Karel" in *Dopisy z Prahy*).
 
-``MEMOIR``, a fourth public document, is only in the development store: the browser tests count the
-corpus' three. In it ``NAMESAKE`` is mentioned over two lines, ``KAREL`` across a chunk boundary and
-``ANNA`` more often than one page of a list holds.
+Two more public documents are only in the development store (``memoir``): the browser tests count the
+corpus' three.
+
+- ``MEMOIR``: ``NAMESAKE`` is mentioned over two lines, ``KAREL`` across a chunk boundary and ``ANNA``
+  more often than one page of a list holds;
+- ``TOWN_BOOK`` (#996): its first chunk mentions ``ANNA``, ``KAREL`` and the ``RESIDENTS``, more
+  identities than a result shows at once; its last one, about a flood, mentions nobody, so a search
+  for *povodeň* finds the document by a passage far from the people it is filtered by.
 """
 from collections.abc import Sequence
 from uuid import UUID, uuid5
@@ -48,7 +53,18 @@ MEMOIR_ENTITIES: dict[UUID, dict] = {
     ANNA: {"name": "Anna Králová", "description": "stálá zákaznice"},
 }
 
-SECRET, MEMOIR = UUID("5e3a0000-0000-4000-8000-0000000e4201"), UUID("5e3a0000-0000-4000-8000-0000000e4202")
+RESIDENTS: dict[UUID, tuple[str, str]] = {
+    UUID(f"5e3a0000-0000-4000-8000-0000000e43{i:02d}"): resident for i, resident in enumerate((
+        ("Josef Novotný", "pekař"), ("Josef Nováček", "švec"), ("Josefa Nová", "švadlena"), ("Václav Adámek", "kovář"),
+        ("František Bílek", "mlynář"), ("Antonín Černý", "řezník"), ("Alois Dvořák", "učitel"), ("Rudolf Fiala", "krejčí"),
+        ("Eduard Hájek", "truhlář"), ("Terezie Horáková", "porodní bába"), ("Matěj Jelínek", "hostinský"),
+        ("Vojtěch Kolář", "bednář"), ("Kateřina Králová", "vdova"), ("Tomáš Kučera", "sedlák"), ("Ludvík Malý", "poštmistr"),
+        ("Barbora Marková", "hokynářka"), ("Ignác Němec", "hrobník"), ("Štěpán Pokorný", "kostelník"),
+        ("Jakub Procházka", "forman"), ("Magdalena Růžičková", "služka"), ("Prokop Sedláček", "zedník"),
+        ("Hynek Svoboda", "starosta"), ("Ondřej Urban", "hajný"), ("Vilém Zeman", "lékárník")), start=1)}
+"""Name and occupation of the people listed in ``TOWN_BOOK``."""
+
+SECRET, MEMOIR, TOWN_BOOK = (UUID(f"5e3a0000-0000-4000-8000-0000000e42{i:02d}") for i in range(1, 4))
 ACCOUNT_LINES = 45
 """Lines of the memoir's account, each with one mention of ``ANNA``."""
 
@@ -56,6 +72,8 @@ DOCUMENTS: dict[UUID, dict] = {
     SECRET: {"title": "Důvěrná smlouva", "yearIssued": 1860, "language": "ces", "documentType": "BOOK", "public": False},
     MEMOIR: {"title": "Paměti kupce", "author": ["Josef Kupec"], "yearIssued": 1878, "language": "ces",
              "documentType": "BOOK", "public": True},
+    TOWN_BOOK: {"title": "Pamětní kniha města", "yearIssued": 1885, "language": "ces", "documentType": "BOOK",
+                "public": True},
 }
 TEXTS: dict[UUID, tuple[str, ...]] = {
     SECRET: ("Smlouvu podepsali Jan Novák a svědek Petr Skrytý.",),
@@ -63,6 +81,12 @@ TEXTS: dict[UUID, tuple[str, ...]] = {
         "Dne 4. května přišel do krámu Jan\nNovák, lékař ze Lhoty, a s ním Karel Hav",
         "líček z Prahy. Jan Novák vyprávěl o cestě do Brna.\n",
         "Účet za rok 1877.\n" + "".join(f"Položka {i}: Anna Králová zaplatila {i} zl.\n" for i in range(1, ACCOUNT_LINES + 1)),
+    ),
+    TOWN_BOOK: (
+        "Seznam obyvatel: Karel Havlíček, novinář; Anna Králová, kupcová; "
+        + "; ".join(f"{name}, {occupation}" for name, occupation in RESIDENTS.values()) + ".\n",
+        "Škola byla vystavěna z darů občanů a otevřena na podzim.\n",
+        "Na jaře přišla velká povodeň. Voda strhla most a zaplavila dolní náměstí.\n",
     ),
 }
 
@@ -98,7 +122,14 @@ def mention_object(uuid: UUID, document: UUID, chunks: Sequence[tuple[UUID, str]
 
 
 def _documents(memoir: bool) -> list[UUID]:
-    return [SECRET, MEMOIR] if memoir else [SECRET]
+    return [SECRET, MEMOIR, TOWN_BOOK] if memoir else [SECRET]
+
+
+def _entities(memoir: bool) -> dict[UUID, dict]:
+    if not memoir:
+        return ENTITIES
+    return ENTITIES | MEMOIR_ENTITIES | {i: {"name": name, "description": f"{occupation}, uveden v seznamu obyvatel"}
+                                         for i, (name, occupation) in RESIDENTS.items()}
 
 
 def _mentions(corpus: Corpus, memoir: bool) -> list[DataObject]:
@@ -115,7 +146,9 @@ def _mentions(corpus: Corpus, memoir: bool) -> list[DataObject]:
     if memoir:
         places += [(MEMOIR, 0, "Jan\nNovák", 0, NAMESAKE), (MEMOIR, 0, "Karel Havlíček", 0, KAREL),
                    (MEMOIR, 1, "Jan Novák", 0, NAMESAKE),
-                   *((MEMOIR, 2, "Anna Králová", i, ANNA) for i in range(ACCOUNT_LINES))]
+                   *((MEMOIR, 2, "Anna Králová", i, ANNA) for i in range(ACCOUNT_LINES)),
+                   (TOWN_BOOK, 0, "Karel Havlíček", 0, KAREL), (TOWN_BOOK, 0, "Anna Králová", 0, ANNA),
+                   *((TOWN_BOOK, 0, name, 0, i) for i, (name, _) in RESIDENTS.items())]
     return [mention_object(uuid5(NAMESPACE, f"{document}:{anchor}:{needle}:{occurrence}"), document, chunks[document],
                            anchor, needle, occurrence=occurrence, entity=entity,
                            year=properties[document].get("yearIssued"), public=properties[document]["public"])
@@ -144,7 +177,7 @@ def seeded_ids(corpus: Corpus, *, memoir: bool) -> dict[str, set[str]]:
     return {
         "documents": {str(d) for d in documents},
         "chunks": {str(chunk_id(d, i)) for d in documents for i in range(len(TEXTS[d]))},
-        "entities": {str(e) for e in (ENTITIES | MEMOIR_ENTITIES if memoir else ENTITIES)},
+        "entities": {str(e) for e in _entities(memoir)},
         "mentions": {str(m.uuid) for m in _mentions(corpus, memoir)},
     }
 
@@ -157,12 +190,12 @@ async def seed_entities(client: WeaviateAsyncClient, names: CollectionNames, cor
 
     documents = _documents(memoir)
     mentions = _mentions(corpus, memoir)
-    entities = ENTITIES | MEMOIR_ENTITIES if memoir else ENTITIES
+    entities = _entities(memoir)
     for collection, objects in (
             (names.document_collection_name, [DataObject(uuid=d, properties=DOCUMENTS[d]) for d in documents]),
             (names.chunks_collection_name, [c for d in documents for c in _chunks(names, d)]),
             (names.entity_collection_name, [
-                DataObject(uuid=i, properties={"type": "person", **p, "peoplegatorId": f"synthetic-{i.hex[-2:]}",
+                DataObject(uuid=i, properties={"type": "person", **p, "peoplegatorId": f"synthetic-{i.hex[-4:]}",
                                                "source": "test", "runId": "test-run"}) for i, p in entities.items()]),
             (names.mention_collection_name, mentions)):
         result = await client.collections.get(collection).data.insert_many(objects)

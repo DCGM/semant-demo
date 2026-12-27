@@ -6,6 +6,7 @@ collection and the document's link to it make a restricted or unknown document r
 import asyncio
 import hashlib
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -60,6 +61,7 @@ async def browse_documents(collection_id: str | None = None,
                            languages: list[str] = Query(default=[]),
                            chunk_languages: list[str] = Query(default=[]),
                            chunk_classifications: list[str] = Query(default=[]),
+                           entities: list[UUID] = Query(default=[]),
                            documents: DocumentRepository = Depends(get_documents),
                            collections: UserCollectionRepository = Depends(get_user_collections),
                            vocabulary: ChunkVocabulary = Depends(get_chunk_vocabulary),
@@ -81,6 +83,10 @@ async def browse_documents(collection_id: str | None = None,
         different chunks. They are answered from the documents' chunk-value summaries, as last
         recomputed: a document never recomputed matches no chunk filter, and a corpus database
         without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).
+
+        ``entities`` are ids of identities (``GET /api/entities``), also a chunk filter: a document
+        matches when at least one of them is mentioned anywhere in it (#996). A corpus database
+        without the documents' identity lists rejects it (422).
     """
     try:
         filters = DocumentFilters(year_min=year_min, year_max=year_max, title_contains=title_contains,
@@ -88,10 +94,11 @@ async def browse_documents(collection_id: str | None = None,
     except ValidationError as e:
         raise _query_error(e.errors()) from e
     try:
-        chunk_filters = ChunkFilters.from_query(chunk_languages, chunk_classifications)
+        chunk_filters = ChunkFilters.from_query(chunk_languages, chunk_classifications, entities)
     except ValidationError as e:
-        errors = [{**error, "loc": ("chunk_languages" if error["loc"][:1] == ("languages",) else "chunk_classifications",
-                                    *error["loc"][1:])} for error in e.errors()]
+        parameters = {"languages": "chunk_languages", "entities": "entities"}
+        errors = [{**error, "loc": (parameters.get(str(error["loc"][0]), "chunk_classifications"), *error["loc"][1:])}
+                  for error in e.errors()]
         raise _query_error(errors) from e
     except ValueError as e:
         raise _query_error([{"type": "invalid_filter", "loc": ("chunk_classifications",), "msg": str(e),

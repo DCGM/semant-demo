@@ -56,6 +56,12 @@ class SearchFiltersResponse(BaseModel):
     filters: list[SearchFilter]
 
 
+class AvailableSearchFilters(SearchFiltersResponse):
+    """The configured filters, and which of the others this corpus database can answer."""
+    entities: bool
+    """Whether ``ChunkFilters.entities`` can be used: documents and chunks list their identities (#995)."""
+
+
 class SearchVectorInfo(BaseModel):
     """A configured search vector as clients see it (``vectors.py``)."""
     id: str

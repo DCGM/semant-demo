@@ -128,7 +128,7 @@ async def test_documents_count_per_dimension_and_passages_only_same_chunk_matche
     # A client naming letters_2 does not get it counted under the same-chunk filter.
     assert [m["id"] for m in passages["members"]] == [ids.chunk["letters_1"]]
     assert (passages["total_count"], passages["missing_count"]) == (1, 1)
-    assert passages["criteria"]["chunk_filters"] == {"languages": [], "classifications": {
+    assert passages["criteria"]["chunk_filters"] == {"languages": [], "entities": [], "classifications": {
         "communicative_mode": ["interaction"]}}
 
 

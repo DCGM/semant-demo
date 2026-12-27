@@ -44,7 +44,7 @@ What "in the collection" means differs by results mode, on purpose:
 | Shared submitted query and filters | **Search criteria** | Backend `SearchCriteria`; frontend `searchCriteria` |
 | Optional free-text input | **Text query** | `SearchCriteria.text_query` (TypeScript `textQuery`) |
 | Bibliographic restrictions | **Document filters** | `DocumentFilters` |
-| Restrictions on stored chunks | **Passage filters** in UI | `ChunkFilters` (chunk language, configured classifications) |
+| Restrictions on stored chunks | **Passage filters** in UI | `ChunkFilters` (chunk language, configured classifications, identities mentioned) |
 | Statistics page | **Corpus overview** | `/corpus`, `CorpusOverviewPage.vue` |
 | Source reading | **Document reader** | the application-wide reader ([#351](https://github.com/DCGM/semant-demo/issues/351)) |
 
@@ -116,8 +116,9 @@ endpoint's request, and collections, tags and annotations are not criteria.
 - **Document filters** refer to document metadata (year, source library, title, document
   language). **Passage language** is `Chunks.language`, not `Documents.language`; the two
   are never merged, in filters or statistics.
-- **Chunk filters** match the chunk language and the configured classifications; no year, no
-  named entities, and missing values cannot be selected. How they apply depends on the unit
+- **Chunk filters** match the chunk language, the configured classifications and the
+  **identities** mentioned (#996, below); no year, and missing values cannot be selected. How they
+  apply depends on the unit
   (decided on [#526](https://github.com/DCGM/semant-demo/issues/526#issuecomment-6549472480)):
   - **Passages: same chunk.** The passage itself satisfies every chunk filter, and its
     document every document filter.
@@ -133,6 +134,13 @@ endpoint's request, and collections, tags and annotations are not criteria.
   They may be stale between runs, which is accepted without a warning; a document never
   recomputed matches no chunk filter; a store without them rejects chunk filters on document
   endpoints (422).
+- **Identities** (`ChunkFilters.entities`, ids of the corpus' identities, `GET /api/entities`)
+  follow the same two rules. A passage must itself mention one of them (`Chunks.entityIds`); a
+  document qualifies when one is mentioned **anywhere in it** (`Documents.entityIds`), so the
+  passage that matches a text query may be a different one. Identities are told apart by id, never
+  by searching a name in the text. An unknown id matches nothing. The lists are kept with the
+  imported mentions ([DATABASE](DATABASE.md)), not with the chunk-value summaries; a store
+  without them rejects the filter (422), and `GET /api/search/filters` says so (`entities`).
 - Restrictions apply **inside the retrieval or counting query**, never by discarding hits from
   an already limited top k and calling the rest complete.
 - The exact matching of each filter (tokenization, years, titles, the accepted

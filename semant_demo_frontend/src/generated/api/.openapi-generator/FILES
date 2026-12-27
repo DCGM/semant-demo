@@ -43,6 +43,7 @@ docs/AttributeChange.md
 docs/AttributeChangeValue.md
 docs/AttributeValue.md
 docs/AuthApi.md
+docs/AvailableSearchFilters.md
 docs/BearerResponse.md
 docs/BulkUpdateSpansRequest.md
 docs/BulkUpdateSpansResponse.md
@@ -184,7 +185,6 @@ docs/SearchChatRequest.md
 docs/SearchCriteria.md
 docs/SearchFilter.md
 docs/SearchFilterInput.md
-docs/SearchFiltersResponse.md
 docs/SearchRequest.md
 docs/SearchResponse.md
 docs/SearchResultChunk.md
@@ -281,6 +281,7 @@ models/AttributeAssignResult.ts
 models/AttributeChange.ts
 models/AttributeChangeValue.ts
 models/AttributeValue.ts
+models/AvailableSearchFilters.ts
 models/BearerResponse.ts
 models/BulkUpdateSpansRequest.ts
 models/BulkUpdateSpansResponse.ts
@@ -421,7 +422,6 @@ models/SearchChatRequest.ts
 models/SearchCriteria.ts
 models/SearchFilter.ts
 models/SearchFilterInput.ts
-models/SearchFiltersResponse.ts
 models/SearchRequest.ts
 models/SearchResponse.ts
 models/SearchResultChunk.ts

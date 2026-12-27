@@ -9,6 +9,7 @@ Name | Type
 ------------ | -------------
 `languages` | Array&lt;string&gt;
 `classifications` | { [key: string]: Array&lt;string&gt;; }
+`entities` | Array&lt;string&gt;
 
 ## Example
 
@@ -19,6 +20,7 @@ import type { ChunkFilters } from ''
 const example = {
   "languages": null,
   "classifications": null,
+  "entities": null,
 } satisfies ChunkFilters
 
 console.log(example)

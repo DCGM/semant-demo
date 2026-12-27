@@ -398,7 +398,7 @@ async def test_passages_answer_a_page_with_its_coverage_anonymously(tmp_path):
     assert body["ranked_ids"] == [str(UUID(int=1)), str(UUID(int=2))]
     assert {k: body[k] for k in ("read_count", "retrieval_limit", "bounded", "total_count")} == {
         "read_count": 1, "retrieval_limit": 2, "bounded": True, "total_count": None}
-    assert body["criteria"]["chunk_filters"] == {"languages": ["ces"], "classifications": {}}
+    assert body["criteria"]["chunk_filters"] == {"languages": ["ces"], "classifications": {}, "entities": []}
     assert body["vector"] is None
 
 
@@ -583,7 +583,7 @@ async def test_documents_answer_a_page_of_the_whole_matching_population_anonymou
                                  "bounded", "order", "ranked", "retrieval")} == {
         "offset": 0, "next_offset": 1, "total_count": 3, "eligible_count": 3, "retrieval_limit": MAX_QUERY_RESULTS,
         "bounded": False, "order": "year_asc", "ranked": None, "retrieval": None}
-    assert body["criteria"]["chunk_filters"] == {"languages": ["ces"], "classifications": {}}  # configured spelling
+    assert body["criteria"]["chunk_filters"] == {"languages": ["ces"], "classifications": {}, "entities": []}  # configured spelling
     [call] = _YearOrderedDocuments.calls
     assert (call["limit"], call["offset"], call["collection_id"]) == (1, 0, None)
     year, language = call["conditions"]

@@ -4,6 +4,7 @@ shared filters, their predicates, and the Weaviate filters they become
 tests/integration/test_search_criteria.py; the DocumentFilters rules in test_corpus_analytics.py.
 """
 import unicodedata
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -20,6 +21,7 @@ from semant_demo.features.search.schemas import ChunkQuery, SearchRequest, Searc
 
 VOCABULARY = ChunkVocabulary(languages=("ces", "deu"), classifications={
     "complexity": ("very_easy", "easy", "moderate"), "style": ("formal", "informal")})
+ONE, TWO = UUID("5e3a0000-0000-4000-8000-0000000e4101"), UUID("5e3a0000-0000-4000-8000-0000000e4102")
 
 
 ##########
@@ -41,6 +43,8 @@ def test_chunk_filters_are_trimmed_deduplicated_and_sorted():
     ({"languages": [f"l{i}" for i in range(51)]}, "at most 50 items"),
     ({"classifications": {"style": [f"s{i}" for i in range(51)]}}, "at most 50 values"),
     ({"year_min": 1900}, "Extra inputs are not permitted"),     # no year among chunk filters
+    ({"entities": ["Jan Novák"]}, "valid UUID"),
+    ({"entities": [str(UUID(int=i)) for i in range(51)]}, "at most 50 items"),
     ({"unknown": ["x"]}, "Extra inputs are not permitted"),     # no "missing value" either
 ])
 def test_invalid_chunk_filters_are_rejected(data, message):
@@ -61,6 +65,24 @@ def test_chunk_filters_from_query_parameters_group_values_by_classification():
 def test_chunk_filters_from_query_need_a_classification_and_a_value(item):
     with pytest.raises(ValueError, match="<classification>:<value>"):
         ChunkFilters.from_query([], [item])
+
+
+def test_identities_alone_are_a_chunk_filter_that_validation_keeps():
+    # #996: a filter lost on the way would show unfiltered results as filtered.
+    filters = ChunkFilters.model_validate({"entities": [str(TWO).upper(), str(ONE), str(TWO)]})
+    assert filters.entities == [ONE, TWO] and not filters.is_empty()
+    assert ChunkFilters.from_query([], [], [TWO, ONE]) == filters
+    assert validate_chunk_filters(filters, VOCABULARY) == filters
+
+
+def test_identities_are_matched_on_the_chunk_and_on_the_documents_own_list():
+    filters = ChunkFilters(languages=["ces"], entities=[TWO, ONE])
+    listed = CategoryIn("entityIds", (str(ONE), str(TWO)))
+    assert chunk_conditions(filters, VOCABULARY)[-1] == listed
+    assert document_level_conditions(None, filters, VOCABULARY) == (
+        filters, [CategoryIn("chunk_language", ("ces",), others=("deu",)), listed])  # no summary of it
+    with pytest.raises(UnavailableFilter, match="entityIds"):
+        parts([listed], {})
 
 
 def test_text_queries_are_searched_composed():

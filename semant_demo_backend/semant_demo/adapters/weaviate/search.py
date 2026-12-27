@@ -20,6 +20,7 @@ from semant_demo.adapters.weaviate.analytics import READ_BATCH
 from semant_demo.adapters.weaviate.chunk_visibility import PROPERTY as DOCUMENT_PUBLIC_FLAG
 from semant_demo.adapters.weaviate.documents import chunk_properties, public_documents
 from semant_demo.adapters.weaviate.names import CollectionNames
+from semant_demo.features.documents.criteria import ENTITIES_PROPERTY
 from semant_demo.features.search.filters import TASK_CLASSES
 from semant_demo.features.search.schemas import ChunkQuery, FieldCondition, Op, SearchType, SearchResultChunk
 from semant_demo.features.documents.schemas import Document
@@ -72,6 +73,11 @@ class ChunkSearchRepository:
                 self.client, self.collectionNames.chunks_collection_name)
             self._schema = (document_types, document_tokenizations, chunk_types, chunk_tokenizations)
         return self._schema
+
+    async def lists_entities(self) -> bool:
+        """Whether both documents and chunks declare their lists of identities (#995)."""
+        document_types, _, chunk_types, _ = await self._declared()
+        return ENTITIES_PROPERTY in document_types and ENTITIES_PROPERTY in chunk_types
 
     async def search(self, query: ChunkQuery) -> list[SearchResultChunk]:
         """Top ``query.limit`` chunks matching every condition, best first.

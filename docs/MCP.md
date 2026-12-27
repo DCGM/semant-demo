@@ -56,7 +56,8 @@ rejected, never ignored. Each calls the same service as the corresponding REST e
 Filters are semANT's search criteria ([EXPLORATION.md](EXPLORATION.md#shared-criteria-and-matching)):
 `document_filters` (`year_min`, `year_max`, `title_contains`, `libraries`, `languages`) apply
 to the document's bibliographic metadata; `chunk_filters` (`languages`, `classifications`:
-classification → values, as configured in `SEARCH_FILTERS_CONFIG`) must hold on the returned
+classification → values, as configured in `SEARCH_FILTERS_CONFIG`; `entities`: ids of identified
+persons, #996; no tool lists them yet, #998) must hold on the returned
 passage itself in `search_passages`, and per filter on some passage of the document in
 `search_documents`. Example:
 

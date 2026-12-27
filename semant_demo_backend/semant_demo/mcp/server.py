@@ -275,8 +275,8 @@ DocumentFiltersArg = Annotated[DocumentFilters | None, Field(
     description="Bibliographic filters on the document: publication years (inclusive), title words, source "
                 "library codes, document languages. Different filters AND, values of one filter OR.")]
 ChunkFiltersArg = Annotated[ChunkFilters | None, Field(
-    description="Filters on passages: passage languages and configured classifications (classification -> "
-                "accepted values).")]
+    description="Filters on passages: passage languages, configured classifications (classification -> "
+                "accepted values) and entities (ids of identified persons mentioned in the passage).")]
 Mode = Annotated[SearchType, Field(
     description="hybrid (default): keywords and meaning; text: keywords (BM25) only; vector: meaning only.")]
 VectorArg = Annotated[str | None, Field(max_length=100, description="Configured search vector id; default if omitted.")]
@@ -333,7 +333,8 @@ def build_server(config: Config, corpus: Callable[[], Corpus | None]) -> FastMCP
                                    ChunkFilters | None, Field(
                                        description="Passage filters, per filter: some passage of the document has "
                                                    "one of the values (different filters may be met by different "
-                                                   "passages).")] = None,
+                                                   "passages). entities: ids of identified persons, any of whom "
+                                                   "is mentioned anywhere in the document.")] = None,
                                mode: Mode = SearchType.hybrid, vector: VectorArg = None, alpha: Alpha = None,
                                limit: Limit = 10, offset: Annotated[int, Field(
                                    ge=0, le=MAX_QUERY_RESULTS,

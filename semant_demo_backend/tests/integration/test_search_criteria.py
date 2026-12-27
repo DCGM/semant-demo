@@ -157,7 +157,8 @@ async def test_search_applies_criteria_filters_and_echoes_them_normalized(api_cl
     assert response.status_code == 200
     body = response.json()
     assert {by_id[r["id"]] for r in body["results"]} == {"chronicle_2"}
-    assert body["search_request"]["chunk_filters"] == {"languages": ["ces"], "classifications": {"style": ["informal"]}}
+    assert body["search_request"]["chunk_filters"] == {
+        "languages": ["ces"], "classifications": {"style": ["informal"]}, "entities": []}
 
 
 @pytest.mark.parametrize("criteria, status, message", [

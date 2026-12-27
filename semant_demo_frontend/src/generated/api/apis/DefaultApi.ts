@@ -40,6 +40,7 @@ import type {
   AttributeAssignRequest,
   AttributeAssignResult,
   AttributeChange,
+  AvailableSearchFilters,
   BulkUpdateSpansRequest,
   BulkUpdateSpansResponse,
   Collection,
@@ -113,7 +114,6 @@ import type {
   RetrievalMode,
   SavedSelection,
   SearchChatRequest,
-  SearchFiltersResponse,
   SearchRequest,
   SearchResponse,
   SearchVectorsResponse,
@@ -193,6 +193,8 @@ import {
     AttributeAssignResultToJSON,
     AttributeChangeFromJSON,
     AttributeChangeToJSON,
+    AvailableSearchFiltersFromJSON,
+    AvailableSearchFiltersToJSON,
     BulkUpdateSpansRequestFromJSON,
     BulkUpdateSpansRequestToJSON,
     BulkUpdateSpansResponseFromJSON,
@@ -339,8 +341,6 @@ import {
     SavedSelectionToJSON,
     SearchChatRequestFromJSON,
     SearchChatRequestToJSON,
-    SearchFiltersResponseFromJSON,
-    SearchFiltersResponseToJSON,
     SearchRequestFromJSON,
     SearchRequestToJSON,
     SearchResponseFromJSON,
@@ -435,6 +435,7 @@ export interface BrowseDocumentsApiDocumentsBrowseGetRequest {
     languages?: Array<string>;
     chunkLanguages?: Array<string>;
     chunkClassifications?: Array<string>;
+    entities?: Array<string>;
 }
 
 export interface BulkUpdateTagSpansApiTagSpansBulkUpdatePostRequest {
@@ -1112,13 +1113,14 @@ export interface DefaultApiInterface {
      * @param {Array<string>} [languages] 
      * @param {Array<string>} [chunkLanguages] 
      * @param {Array<string>} [chunkClassifications] 
+     * @param {Array<string>} [entities] 
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
      */
     browseDocumentsApiDocumentsBrowseGetRequestOpts(requestParameters: BrowseDocumentsApiDocumentsBrowseGetRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Browses the corpus with pagination, filtering and sorting options. With ``collection_id`` only that collection\'s documents are browsed, which needs read access to it.  ``year_min``, ``year_max``, ``title_contains``, ``libraries`` and ``languages`` are the shared document filters (``DocumentFilters``; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. ``title``, ``author``, ``publisher`` and ``document_type`` are older substring filters. A filter on a property this corpus database does not record is rejected (422).  ``chunk_languages`` and ``chunk_classifications`` are the shared chunk filters (``ChunkFilters``): chunk languages, and ``<classification>:<value>`` pairs such as ``complexity:easy`` (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\' chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).
+     * Browses the corpus with pagination, filtering and sorting options. With ``collection_id`` only that collection\'s documents are browsed, which needs read access to it.  ``year_min``, ``year_max``, ``title_contains``, ``libraries`` and ``languages`` are the shared document filters (``DocumentFilters``; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. ``title``, ``author``, ``publisher`` and ``document_type`` are older substring filters. A filter on a property this corpus database does not record is rejected (422).  ``chunk_languages`` and ``chunk_classifications`` are the shared chunk filters (``ChunkFilters``): chunk languages, and ``<classification>:<value>`` pairs such as ``complexity:easy`` (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\' chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).  ``entities`` are ids of identities (``GET /api/entities``), also a chunk filter: a document matches when at least one of them is mentioned anywhere in it (#996). A corpus database without the documents\' identity lists rejects it (422).
      * @summary Browse Documents
      * @param {string} [collectionId] 
      * @param {number} [limit] 
@@ -1136,6 +1138,7 @@ export interface DefaultApiInterface {
      * @param {Array<string>} [languages] 
      * @param {Array<string>} [chunkLanguages] 
      * @param {Array<string>} [chunkClassifications] 
+     * @param {Array<string>} [entities] 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
@@ -1143,7 +1146,7 @@ export interface DefaultApiInterface {
     browseDocumentsApiDocumentsBrowseGetRaw(requestParameters: BrowseDocumentsApiDocumentsBrowseGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<DocumentBrowse>>;
 
     /**
-     * Browses the corpus with pagination, filtering and sorting options. With ``collection_id`` only that collection\'s documents are browsed, which needs read access to it.  ``year_min``, ``year_max``, ``title_contains``, ``libraries`` and ``languages`` are the shared document filters (``DocumentFilters``; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. ``title``, ``author``, ``publisher`` and ``document_type`` are older substring filters. A filter on a property this corpus database does not record is rejected (422).  ``chunk_languages`` and ``chunk_classifications`` are the shared chunk filters (``ChunkFilters``): chunk languages, and ``<classification>:<value>`` pairs such as ``complexity:easy`` (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\' chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).
+     * Browses the corpus with pagination, filtering and sorting options. With ``collection_id`` only that collection\'s documents are browsed, which needs read access to it.  ``year_min``, ``year_max``, ``title_contains``, ``libraries`` and ``languages`` are the shared document filters (``DocumentFilters``; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. ``title``, ``author``, ``publisher`` and ``document_type`` are older substring filters. A filter on a property this corpus database does not record is rejected (422).  ``chunk_languages`` and ``chunk_classifications`` are the shared chunk filters (``ChunkFilters``): chunk languages, and ``<classification>:<value>`` pairs such as ``complexity:easy`` (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\' chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).  ``entities`` are ids of identities (``GET /api/entities``), also a chunk filter: a document matches when at least one of them is mentioned anywhere in it (#996). A corpus database without the documents\' identity lists rejects it (422).
      * Browse Documents
      */
     browseDocumentsApiDocumentsBrowseGet(requestParameters: BrowseDocumentsApiDocumentsBrowseGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DocumentBrowse>;
@@ -2169,18 +2172,19 @@ export interface DefaultApiInterface {
     getAvailableSearchFiltersApiSearchFiltersGetRequestOpts(): Promise<runtime.RequestOpts>;
 
     /**
-     * 
+     * The configured search filters, and whether passages and documents can be filtered by the identities they mention (``entities``).
      * @summary Get Available Search Filters
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
      */
-    getAvailableSearchFiltersApiSearchFiltersGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SearchFiltersResponse>>;
+    getAvailableSearchFiltersApiSearchFiltersGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AvailableSearchFilters>>;
 
     /**
+     * The configured search filters, and whether passages and documents can be filtered by the identities they mention (``entities``).
      * Get Available Search Filters
      */
-    getAvailableSearchFiltersApiSearchFiltersGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SearchFiltersResponse>;
+    getAvailableSearchFiltersApiSearchFiltersGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AvailableSearchFilters>;
 
     /**
      * Creates request options for getAvailableSearchVectorsApiSearchVectorsGet without sending the request
@@ -4377,6 +4381,10 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             queryParameters['chunk_classifications'] = requestParameters['chunkClassifications'];
         }
 
+        if (requestParameters['entities'] != null) {
+            queryParameters['entities'] = requestParameters['entities'];
+        }
+
         const headerParameters: runtime.HTTPHeaders = {};
 
         if (this.configuration && this.configuration.accessToken) {
@@ -4396,7 +4404,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Browses the corpus with pagination, filtering and sorting options. With ``collection_id`` only that collection\'s documents are browsed, which needs read access to it.  ``year_min``, ``year_max``, ``title_contains``, ``libraries`` and ``languages`` are the shared document filters (``DocumentFilters``; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. ``title``, ``author``, ``publisher`` and ``document_type`` are older substring filters. A filter on a property this corpus database does not record is rejected (422).  ``chunk_languages`` and ``chunk_classifications`` are the shared chunk filters (``ChunkFilters``): chunk languages, and ``<classification>:<value>`` pairs such as ``complexity:easy`` (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\' chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).
+     * Browses the corpus with pagination, filtering and sorting options. With ``collection_id`` only that collection\'s documents are browsed, which needs read access to it.  ``year_min``, ``year_max``, ``title_contains``, ``libraries`` and ``languages`` are the shared document filters (``DocumentFilters``; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. ``title``, ``author``, ``publisher`` and ``document_type`` are older substring filters. A filter on a property this corpus database does not record is rejected (422).  ``chunk_languages`` and ``chunk_classifications`` are the shared chunk filters (``ChunkFilters``): chunk languages, and ``<classification>:<value>`` pairs such as ``complexity:easy`` (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\' chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).  ``entities`` are ids of identities (``GET /api/entities``), also a chunk filter: a document matches when at least one of them is mentioned anywhere in it (#996). A corpus database without the documents\' identity lists rejects it (422).
      * Browse Documents
      */
     async browseDocumentsApiDocumentsBrowseGetRaw(requestParameters: BrowseDocumentsApiDocumentsBrowseGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<DocumentBrowse>> {
@@ -4407,7 +4415,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Browses the corpus with pagination, filtering and sorting options. With ``collection_id`` only that collection\'s documents are browsed, which needs read access to it.  ``year_min``, ``year_max``, ``title_contains``, ``libraries`` and ``languages`` are the shared document filters (``DocumentFilters``; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. ``title``, ``author``, ``publisher`` and ``document_type`` are older substring filters. A filter on a property this corpus database does not record is rejected (422).  ``chunk_languages`` and ``chunk_classifications`` are the shared chunk filters (``ChunkFilters``): chunk languages, and ``<classification>:<value>`` pairs such as ``complexity:easy`` (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\' chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).
+     * Browses the corpus with pagination, filtering and sorting options. With ``collection_id`` only that collection\'s documents are browsed, which needs read access to it.  ``year_min``, ``year_max``, ``title_contains``, ``libraries`` and ``languages`` are the shared document filters (``DocumentFilters``; repeat a list parameter for alternatives): they select the same documents as the Analytics counts for them. ``title``, ``author``, ``publisher`` and ``document_type`` are older substring filters. A filter on a property this corpus database does not record is rejected (422).  ``chunk_languages`` and ``chunk_classifications`` are the shared chunk filters (``ChunkFilters``): chunk languages, and ``<classification>:<value>`` pairs such as ``complexity:easy`` (repeat a parameter for alternatives). A document matches when, for each filter, some chunk of it has one of the values; different filters may be met by different chunks. They are answered from the documents\' chunk-value summaries, as last recomputed: a document never recomputed matches no chunk filter, and a corpus database without the summaries rejects chunk filters (422). An unconfigured value is rejected (400).  ``entities`` are ids of identities (``GET /api/entities``), also a chunk filter: a document matches when at least one of them is mentioned anywhere in it (#996). A corpus database without the documents\' identity lists rejects it (422).
      * Browse Documents
      */
     async browseDocumentsApiDocumentsBrowseGet(requestParameters: BrowseDocumentsApiDocumentsBrowseGetRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DocumentBrowse> {
@@ -6709,19 +6717,21 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
+     * The configured search filters, and whether passages and documents can be filtered by the identities they mention (``entities``).
      * Get Available Search Filters
      */
-    async getAvailableSearchFiltersApiSearchFiltersGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SearchFiltersResponse>> {
+    async getAvailableSearchFiltersApiSearchFiltersGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AvailableSearchFilters>> {
         const requestOptions = await this.getAvailableSearchFiltersApiSearchFiltersGetRequestOpts();
         const response = await this.request(requestOptions, initOverrides);
 
-        return new runtime.JSONApiResponse(response, (jsonValue) => SearchFiltersResponseFromJSON(jsonValue));
+        return new runtime.JSONApiResponse(response, (jsonValue) => AvailableSearchFiltersFromJSON(jsonValue));
     }
 
     /**
+     * The configured search filters, and whether passages and documents can be filtered by the identities they mention (``entities``).
      * Get Available Search Filters
      */
-    async getAvailableSearchFiltersApiSearchFiltersGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SearchFiltersResponse> {
+    async getAvailableSearchFiltersApiSearchFiltersGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AvailableSearchFilters> {
         const response = await this.getAvailableSearchFiltersApiSearchFiltersGetRaw(initOverrides);
         return await response.value();
     }

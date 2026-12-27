@@ -82,6 +82,16 @@ class SearchBackends:
     vectors: SearchVectors
 
 
+async def entity_filter_available(backends: SearchBackends) -> bool:
+    """Whether searches can be filtered by identity (``ChunkFilters.entities``). True when the store
+    cannot be asked now: the filter is then offered, and a search that uses it reports the failure."""
+    try:
+        return await backends.chunks.lists_entities()
+    except Exception as e:
+        logger.warning("Could not read whether the store lists identities: %s", type(e).__name__)
+        return True
+
+
 async def retrieve(backends: SearchBackends, user: Principal | None, request: SearchRequest,
                    filter_definitions: SearchFiltersResponse | None = None) -> SearchResponse:
     """Authorized retrieval without summaries.

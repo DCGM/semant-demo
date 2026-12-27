@@ -35,6 +35,12 @@ export interface ChunkFilters {
      * @memberof ChunkFilters
      */
     classifications?: { [key: string]: Array<string>; };
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof ChunkFilters
+     */
+    entities?: Array<string>;
 }
 
 /**
@@ -56,6 +62,7 @@ export function ChunkFiltersFromJSONTyped(json: any, ignoreDiscriminator: boolea
         
         'languages': json['languages'] == null ? undefined : json['languages'],
         'classifications': json['classifications'] == null ? undefined : json['classifications'],
+        'entities': json['entities'] == null ? undefined : json['entities'],
     };
 }
 
@@ -72,6 +79,7 @@ export function ChunkFiltersToJSONTyped(value?: ChunkFilters | null, ignoreDiscr
         
         'languages': value['languages'],
         'classifications': value['classifications'],
+        'entities': value['entities'],
     };
 }
 
