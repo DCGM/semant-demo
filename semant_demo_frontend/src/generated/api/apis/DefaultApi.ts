@@ -739,6 +739,9 @@ export interface ListCollectionAnnotationsApiUserCollectionsCollectionIdAnnotati
 export interface ListEntitiesApiEntitiesGetRequest {
     q?: string;
     type?: string | null;
+    prefix?: boolean;
+    ids?: Array<string>;
+    figures?: boolean;
     birthYearMin?: number | null;
     birthYearMax?: number | null;
     deathYearMin?: number | null;
@@ -2755,6 +2758,9 @@ export interface DefaultApiInterface {
      * Creates request options for listEntitiesApiEntitiesGet without sending the request
      * @param {string} [q] words of the name, an alias or the description
      * @param {string} [type] e.g. person; all types without it
+     * @param {boolean} [prefix] search while typing: the last word of q may be the beginning of a word
+     * @param {Array<string>} [ids] only these identities; all without it
+     * @param {boolean} [figures] with the number and years of the mentions
      * @param {number} [birthYearMin] 
      * @param {number} [birthYearMax] 
      * @param {number} [deathYearMin] 
@@ -2767,10 +2773,13 @@ export interface DefaultApiInterface {
     listEntitiesApiEntitiesGetRequestOpts(requestParameters: ListEntitiesApiEntitiesGetRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.  With ``prefix`` the last word of ``q``, from two letters, also finds names and aliases (not descriptions) with a word that begins with it; they follow the whole-word matches, by name. ``ids`` reads the given identities, e.g. to name those of a saved filter; an id that does not exist is left out. ``figures`` adds ``mention_count``, ``first_year`` and ``last_year``, over all documents of the corpus.
      * @summary List Entities
      * @param {string} [q] words of the name, an alias or the description
      * @param {string} [type] e.g. person; all types without it
+     * @param {boolean} [prefix] search while typing: the last word of q may be the beginning of a word
+     * @param {Array<string>} [ids] only these identities; all without it
+     * @param {boolean} [figures] with the number and years of the mentions
      * @param {number} [birthYearMin] 
      * @param {number} [birthYearMax] 
      * @param {number} [deathYearMin] 
@@ -2784,7 +2793,7 @@ export interface DefaultApiInterface {
     listEntitiesApiEntitiesGetRaw(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityList>>;
 
     /**
-     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.  With ``prefix`` the last word of ``q``, from two letters, also finds names and aliases (not descriptions) with a word that begins with it; they follow the whole-word matches, by name. ``ids`` reads the given identities, e.g. to name those of a saved filter; an id that does not exist is left out. ``figures`` adds ``mention_count``, ``first_year`` and ``last_year``, over all documents of the corpus.
      * List Entities
      */
     listEntitiesApiEntitiesGet(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityList>;
@@ -7964,6 +7973,18 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             queryParameters['type'] = requestParameters['type'];
         }
 
+        if (requestParameters['prefix'] != null) {
+            queryParameters['prefix'] = requestParameters['prefix'];
+        }
+
+        if (requestParameters['ids'] != null) {
+            queryParameters['ids'] = requestParameters['ids'];
+        }
+
+        if (requestParameters['figures'] != null) {
+            queryParameters['figures'] = requestParameters['figures'];
+        }
+
         if (requestParameters['birthYearMin'] != null) {
             queryParameters['birth_year_min'] = requestParameters['birthYearMin'];
         }
@@ -8002,7 +8023,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.  With ``prefix`` the last word of ``q``, from two letters, also finds names and aliases (not descriptions) with a word that begins with it; they follow the whole-word matches, by name. ``ids`` reads the given identities, e.g. to name those of a saved filter; an id that does not exist is left out. ``figures`` adds ``mention_count``, ``first_year`` and ``last_year``, over all documents of the corpus.
      * List Entities
      */
     async listEntitiesApiEntitiesGetRaw(requestParameters: ListEntitiesApiEntitiesGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityList>> {
@@ -8013,7 +8034,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.
+     * Identities, also those without mentions, by name. With ``q``, those with every word of it in the name, an alias or the description (whole words, ignoring case and diacritics), most relevant first; its first 1,000 results can be paged through. The year ranges are inclusive; an identity whose year is not known matches none.  With ``prefix`` the last word of ``q``, from two letters, also finds names and aliases (not descriptions) with a word that begins with it; they follow the whole-word matches, by name. ``ids`` reads the given identities, e.g. to name those of a saved filter; an id that does not exist is left out. ``figures`` adds ``mention_count``, ``first_year`` and ``last_year``, over all documents of the corpus.
      * List Entities
      */
     async listEntitiesApiEntitiesGet(requestParameters: ListEntitiesApiEntitiesGetRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityList> {

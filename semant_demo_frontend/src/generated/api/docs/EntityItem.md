@@ -17,6 +17,9 @@ Name | Type
 `wikidataId` | string
 `nkcrId` | string
 `peoplegatorId` | string
+`mentionCount` | number
+`firstYear` | number
+`lastYear` | number
 
 ## Example
 
@@ -35,6 +38,9 @@ const example = {
   "wikidataId": null,
   "nkcrId": null,
   "peoplegatorId": null,
+  "mentionCount": null,
+  "firstYear": null,
+  "lastYear": null,
 } satisfies EntityItem
 
 console.log(example)

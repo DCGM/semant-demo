@@ -28,6 +28,12 @@ class EntityItem(BaseModel):
     wikidata_id: str | None = None
     nkcr_id: str | None = None
     peoplegator_id: str | None = None
+    mention_count: int | None = None
+    """This and the years are of its mentions in all documents, also restricted ones; null in a list
+    that was not asked for them."""
+    first_year: int | None = None
+    """The earliest ``yearIssued`` among the documents of its mentions; null without years."""
+    last_year: int | None = None
 
 
 class EntityList(BaseModel):
@@ -76,9 +82,6 @@ class EntityDetail(EntityItem):
     all documents, also restricted ones, so they may exceed what the mention list shows."""
     mention_count: int
     document_count: int
-    first_year: int | None = None
-    """The earliest ``yearIssued`` among the documents of its mentions; None without years."""
-    last_year: int | None = None
     name_variants: list[NameVariant]
     """Spellings, most frequent first (at most ``VARIANT_LIMIT``)."""
     top_sources: list[EntitySource]
