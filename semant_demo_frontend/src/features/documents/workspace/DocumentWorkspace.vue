@@ -28,6 +28,7 @@
         @line-select="emit('lineSelect', $event)"
         @line-focus="emit('lineFocus', $event)"
         @loaded="emit('loaded', $event)"
+        @assets-changed="emit('assetsChanged')"
       />
     </aside>
     <div
@@ -104,6 +105,8 @@ const emit = defineEmits<{
   lineSelect: [target: ScanTarget]
   lineFocus: [target: ScanTarget]
   loaded: [info: { available: boolean, pageCount: number, pages: DocumentPage[] }]
+  /** A re-import replaced page files of the open document (#595): it must be reloaded. */
+  assetsChanged: []
 }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -185,8 +188,10 @@ onBeforeUnmount(() => observer?.disconnect())
 /** The scan viewer's smart focus (opens the page, focuses the lines). */
 const focus = async (request: FocusRequest): Promise<boolean> => (await pane.value?.focus(request)) ?? false
 const currentPage = () => pane.value?.currentPage ?? null
+/** The text/scan correspondence found replaced page files (#595): the scan viewer stops too. */
+const markAssetsChanged = () => pane.value?.markAssetsChanged()
 
-defineExpose({ focus, currentPage })
+defineExpose({ focus, currentPage, markAssetsChanged })
 
 </script>
 

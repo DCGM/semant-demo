@@ -2,7 +2,7 @@ import { computed, nextTick, ref, shallowRef, watch, type Ref } from 'vue'
 import type { DocumentPage } from 'src/generated/api'
 import { isAbortError } from 'src/shared/api'
 import type { FocusRequest, ScanHighlight, ScanTarget } from '../scan/DocumentImagePane.vue'
-import type { LayoutCache } from '../scan/pageAssets'
+import { ASSETS_CHANGED_MESSAGE, isAssetsChanged, type LayoutCache } from '../scan/pageAssets'
 import { pageName } from '../scan/pageNavigation'
 import { coversPage } from './pageChunks'
 import type { ChunkPageMarks } from '../viewer/documentTextPane'
@@ -52,6 +52,8 @@ export interface TextScanSyncOptions<T extends SyncChunk> {
   focusScan: (request: FocusRequest) => Promise<boolean>
   /** Brings a place in the text into view smartly, once the chunk is shown. */
   revealText: (at: { chunkId: string, start: number }) => void
+  /** A layout read found the document's page files replaced (#595): the scan viewer must stop too. */
+  onAssetsChanged?: () => void
 }
 
 export const NOTICES = {
@@ -61,7 +63,8 @@ export const NOTICES = {
   lineLookupIncomplete: 'This line was not found in the passages read for this page; the page has more than could be searched.',
   pageWithoutText: 'No document text is known on this page.',
   coarsePage: 'The text of this page has no line positions: it is shown from the passage that covers the page.',
-  layoutFailed: 'The text lines of a page could not be loaded.'
+  layoutFailed: 'The text lines of a page could not be loaded.',
+  assetsChanged: ASSETS_CHANGED_MESSAGE
 } as const
 
 export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>) {
@@ -87,9 +90,16 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
 
   const pageIds = computed(() => o.pages.value.map(p => p.pageId))
   const pageIndex = computed(() => new Map(pageIds.value.map((id, i) => [id, i])))
-  const available = computed(() => o.pages.value.length > 0)
+  /**
+   * A re-import replaced page files of the open document (#595). Its maps, and the chunks'
+   * anchors they were made from, belong to the old layouts: nothing is mapped or shown any more
+   * until the document is opened again (a new `pages`).
+   */
+  const assetsChanged = ref(false)
+  const available = computed(() => o.pages.value.length > 0 && !assetsChanged.value)
 
   watch(o.pages, () => {
+    assetsChanged.value = false
     cancel()
     clearCitationScan()
     marking?.abort()
@@ -137,7 +147,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     if (known) return known
     const pages = o.pages.value
     const result = await mapChunk(chunk, pageIds.value, layoutOf(signal))
-    if (pages === o.pages.value) maps.value = new Map(maps.value).set(chunk.id, result)
+    if (pages === o.pages.value && !assetsChanged.value) maps.value = new Map(maps.value).set(chunk.id, result)
     return result
   }
 
@@ -152,7 +162,30 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     return chunks.filter(c => byChunk[c.id]).map(c => ({ chunk: c, ...byChunk[c.id] }))
   }
 
+  /**
+   * Stops the correspondence for good (#595): pending interactions give up, and what was shown
+   * from the old files (highlights, citation outline, text focus, page marks) goes. Called when
+   * the scan viewer finds replaced files, and by a layout read of ours that finds them.
+   */
+  function stopForChangedAssets () {
+    if (assetsChanged.value) return
+    assetsChanged.value = true
+    cancel()
+    clearCitationScan()
+    marking?.abort()
+    maps.value = new Map()
+    firstLines.clear()
+    scanHighlights.value = []
+    textFocus.value = null
+    notice.value = NOTICES.assetsChanged
+    o.onAssetsChanged?.()
+  }
+
   const failed = (signal: AbortSignal, e: unknown) => {
+    if (isAssetsChanged(e)) {
+      stopForChangedAssets()
+      return
+    }
     if (signal.aborted || isAbortError(e)) return
     notice.value = NOTICES.layoutFailed
   }
@@ -268,7 +301,8 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
         ownPage = null
       }
     } catch (e) {
-      if (!signal.aborted && !isAbortError(e)) {
+      if (isAssetsChanged(e)) stopForChangedAssets()
+      else if (!signal.aborted && !isAbortError(e)) {
         citationScanHighlights.value = []
         if (leads()) notice.value = NOTICES.layoutFailed
       }
@@ -297,6 +331,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
 
   /** Scan to text: marks the line's text and brings it into view. */
   async function showLineInText (target: ScanTarget): Promise<void> {
+    if (!available.value) return
     const signal = begin()
     const index = pageIndex.value.get(target.pageId)
     if (index === undefined) return
@@ -346,6 +381,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
    */
   async function onScanPage (page: DocumentPage, index: number, { follow = true } = {}): Promise<void> {
     currentPageId.value = page.pageId
+    if (!available.value) return
     void prepareMarks(index)
     if (!follow || ownPage === page.pageId) return
     const signal = begin()
@@ -392,6 +428,7 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
   /** Builds the maps of the shown chunks near page `index`, for its marks in the text. */
   async function prepareMarks (index: number): Promise<void> {
     marking?.abort()
+    if (!available.value) return
     const controller = new AbortController()
     marking = controller
     const near = o.chunks.value.filter(c => c.layoutStart && !maps.value.has(c.id) && c.fromPage != null && c.toPage != null &&
@@ -399,7 +436,8 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     for (const chunk of near) {
       try {
         await mapOf(chunk, controller.signal)
-      } catch {
+      } catch (e) {
+        if (isAssetsChanged(e)) stopForChangedAssets()
         return
       }
       if (controller.signal.aborted) return
@@ -448,7 +486,9 @@ export function useTextScanSync<T extends SyncChunk> (o: TextScanSyncOptions<T>)
     onScanPage,
     isOwnPageChange,
     interactionCount,
-    cancel
+    cancel,
+    assetsChanged,
+    stopForChangedAssets
   }
 }
 

@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { nextTick, ref, shallowRef } from 'vue'
 
 import type { DocumentPage } from 'src/generated/api'
-import { createLayoutCache } from 'src/features/documents/scan/pageAssets'
+import { AssetsChangedError, createLayoutCache } from 'src/features/documents/scan/pageAssets'
 import { parsePageLayout, type PageLayout } from 'src/features/documents/scan/pageLayout'
 import { NOTICES, useTextScanSync, type SyncChunk } from 'src/features/documents/correspondence/useTextScanSync'
 import DocumentTextPane from 'src/features/documents/viewer/DocumentTextPane.vue'
@@ -43,12 +43,13 @@ const CHUNKS: SyncChunk[] = [
   { id: 'c2', order: 2, fromPage: 3, toPage: 3, text: 'Bez kotvy.' }
 ]
 
-function setup (options: { chunks?: SyncChunk[], pageChunks?: (order: number) => Promise<SyncChunk[]>, complete?: boolean, delay?: Record<string, Promise<void>> } = {}) {
+function setup (options: { chunks?: SyncChunk[], pageChunks?: (order: number) => Promise<SyncChunk[]>, complete?: boolean, delay?: Record<string, Promise<void>>, replaced?: string[] } = {}) {
   const reads: string[] = []
   const layouts = createLayoutCache(async (p, signal) => {
     reads.push(p.pageId)
     await options.delay?.[p.pageId]
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    if (options.replaced?.includes(p.pageId)) throw new AssetsChangedError() // its URL answered 410 (#595)
     return LAYOUTS[p.pageId]
   })
   const chunks = shallowRef<SyncChunk[]>(options.chunks ?? CHUNKS)
@@ -57,8 +58,9 @@ function setup (options: { chunks?: SyncChunk[], pageChunks?: (order: number) =>
   const revealText = vi.fn()
   const read = options.pageChunks ?? (() => Promise.resolve([] as SyncChunk[]))
   const pageChunks = vi.fn(async (order: number) => ({ chunks: await read(order), complete: options.complete ?? true }))
-  const sync = useTextScanSync({ pages, layouts: () => layouts, chunks, pageChunks, focusScan, revealText })
-  return { sync, reads, focusScan, revealText, pageChunks, chunks, pages }
+  const onAssetsChanged = vi.fn()
+  const sync = useTextScanSync({ pages, layouts: () => layouts, chunks, pageChunks, focusScan, revealText, onAssetsChanged })
+  return { sync, reads, focusScan, revealText, pageChunks, chunks, pages, onAssetsChanged }
 }
 
 describe('useTextScanSync', () => {
@@ -295,6 +297,63 @@ describe('useTextScanSync', () => {
     await nextTick()
     expect(sync.notice.value).toBe('')
     expect(sync.available.value).toBe(false)
+  })
+})
+
+describe('useTextScanSync after a re-import replaced page files (#595)', () => {
+  it('drops everything shown from the old files and ignores every later interaction', async () => {
+    const { sync, focusScan, revealText, reads, onAssetsChanged } = setup()
+    await sync.onScanPage(PAGES[0], 0, { follow: false })
+    await sync.showCitationOnScan({ chunkId: 'c0', start: 0, end: CHUNKS[0].text.length })
+    await sync.showLineInText({ pageId: 'p1', lineId: 'r1-l0' })
+    await sync.showTextOnScan({ chunkId: 'c0', start: 0, end: 3 })
+    expect(sync.scanHighlights.value.length && sync.citationScanHighlights.value.length).toBeTruthy()
+    expect(Object.keys(sync.pageMarks.value)).not.toHaveLength(0)
+    const before = { focus: focusScan.mock.calls.length, reveal: revealText.mock.calls.length, reads: reads.length }
+
+    sync.stopForChangedAssets() // the scan viewer found replaced files
+    sync.stopForChangedAssets()
+
+    expect(onAssetsChanged).toHaveBeenCalledTimes(1)
+    expect(sync.assetsChanged.value).toBe(true)
+    expect(sync.notice.value).toBe(NOTICES.assetsChanged)
+    expect([sync.scanHighlights.value, sync.citationScanHighlights.value, sync.textFocus.value]).toEqual([[], [], null])
+    expect(sync.pageMarks.value).toEqual({})
+    // No correspondence is built again from the old anchors, nor an interaction completed.
+    await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: 3 })
+    await sync.showCitationOnScan({ chunkId: 'c1', start: 0, end: 3 })
+    await sync.showLineInText({ pageId: 'p1', lineId: 'r1-l0' })
+    await sync.onScanPage(PAGES[3], 3)
+    expect([sync.scanHighlights.value, sync.citationScanHighlights.value, sync.textFocus.value]).toEqual([[], [], null])
+    expect({ focus: focusScan.mock.calls.length, reveal: revealText.mock.calls.length, reads: reads.length }).toEqual(before)
+    expect(sync.notice.value).toBe(NOTICES.assetsChanged)
+  })
+
+  it('stops when its own layout read answers 410, and an interaction waiting meanwhile shows nothing', async () => {
+    let release: () => void = () => undefined
+    const slow = new Promise<void>(resolve => { release = resolve })
+    const { sync, focusScan, onAssetsChanged } = setup({ delay: { p0: slow }, replaced: ['p1'] })
+    const citation = sync.showCitationOnScan({ chunkId: 'c0', start: 0, end: CHUNKS[0].text.length })
+    await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: 3 }) // reads p1: replaced
+    release()
+    await citation
+
+    expect(onAssetsChanged).toHaveBeenCalledTimes(1)
+    expect(sync.notice.value).toBe(NOTICES.assetsChanged)
+    expect([sync.scanHighlights.value, sync.citationScanHighlights.value]).toEqual([[], []])
+    expect(focusScan).not.toHaveBeenCalled()
+  })
+
+  it('works again with the document opened anew (new pages)', async () => {
+    const { sync, pages, focusScan } = setup()
+    sync.stopForChangedAssets()
+    pages.value = PAGES.map(p => ({ ...p }))
+    await nextTick()
+
+    await sync.showTextOnScan({ chunkId: 'c1', start: 0, end: 3 })
+    expect(sync.assetsChanged.value).toBe(false)
+    expect(sync.scanHighlights.value).toHaveLength(1)
+    expect(focusScan).toHaveBeenCalledTimes(1)
   })
 })
 

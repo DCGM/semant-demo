@@ -23,26 +23,61 @@ export function readDocumentPages (documentId: string, collectionId: string | nu
 export const URL_REFRESH_MARGIN_MS = 2 * 60 * 1000
 
 /**
- * Puts the asset URLs of `fresh` (a manifest read again) into the matching `pages` in place, so
- * every holder of those page objects (the scan viewer, the text/scan correspondence) uses the new
- * signed URLs without its state being reset. Pages missing from `fresh` keep their URLs.
+ * The file an asset URL names: the URL without its signature (`access`), which changes with
+ * every read of a restricted document's manifest while the file, named by its revision (`v`,
+ * #595), stays the same.
  */
-export function replaceAssetUrls (pages: DocumentPage[], fresh: DocumentPage[]): void {
+export function assetFile (url: string | null | undefined): string | null {
+  if (!url) return null
+  const at = url.indexOf('?')
+  if (at < 0) return url
+  const params = new URLSearchParams(url.slice(at + 1))
+  params.delete('access')
+  return `${url.slice(0, at)}?${params.toString()}`
+}
+
+const ASSET_URLS = ['imageUrl', 'layoutUrl', 'thumbnailUrl'] as const
+
+/**
+ * Renews the signed asset URLs of `pages` from `fresh` (the manifest read again) in place, so
+ * every holder of those page objects (the scan viewer, the text/scan correspondence) uses them
+ * without its state being reset. Only while every page names the same files: when a re-import
+ * replaced any of them (#595), nothing changes and the result is false: the open document's
+ * scans, lines and text anchors belong to the old files, and it must be reloaded.
+ */
+export function replaceAssetUrls (pages: DocumentPage[], fresh: DocumentPage[]): boolean {
   const byId = new Map(fresh.map(p => [p.pageId, p]))
-  for (const page of pages) {
+  const same = pages.length === fresh.length && pages.every(page => {
     const next = byId.get(page.pageId)
-    if (!next) continue
-    page.imageUrl = next.imageUrl
-    page.layoutUrl = next.layoutUrl
-    page.thumbnailUrl = next.thumbnailUrl
+    return !!next && ASSET_URLS.every(key => assetFile(page[key]) === assetFile(next[key]))
+  })
+  if (!same) return false
+  for (const page of pages) {
+    const next = byId.get(page.pageId)!
+    for (const key of ASSET_URLS) page[key] = next[key]
+  }
+  return true
+}
+
+/** An asset request named a file a re-import has replaced since (410, #595): reload the document. */
+export class AssetsChangedError extends Error {
+  constructor () {
+    super('The page files of this document were replaced; reload the document.')
+    this.name = 'AssetsChangedError'
   }
 }
+
+export const isAssetsChanged = (e: unknown): e is AssetsChangedError => e instanceof AssetsChangedError
+
+/** What the scan viewer and the text/scan correspondence say once the page files changed. */
+export const ASSETS_CHANGED_MESSAGE = 'The page scans of this document were updated. Reload the document to see them.'
 
 async function fetchLayout (page: DocumentPage, signal?: AbortSignal): Promise<PageLayout> {
   if (!page.layoutUrl) throw new Error('The page has no layout')
   // No token: a public document's URL needs none, another's is signed (#279); the backend
   // revalidates layout files (ETag).
   const response = await fetch(assetUrl(page.layoutUrl), { credentials: API_CREDENTIALS, signal })
+  if (response.status === 410) throw new AssetsChangedError()
   if (!response.ok) throw await apiErrorFromResponse(response)
   return parsePageLayout(await response.json(), page.pageId)
 }

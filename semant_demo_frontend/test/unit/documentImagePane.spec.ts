@@ -342,16 +342,23 @@ describe('DocumentImagePane', () => {
       expect(w.emitted('navigate')).toBeUndefined()
     })
 
-    it('reads the URLs again when a signed scan fails near their expiry, not otherwise', async () => {
+    it('reads the URLs again when a signed scan fails near their expiry, and a failed file once otherwise', async () => {
       const w = await openSigned()
       w.find('img.scan-view__image').element.dispatchEvent(new Event('error'))
       await flushPromises()
-      expect(manifestReads()).toHaveLength(1) // a fresh URL that fails: no repeated reads
+      // A fresh URL that fails: one read tells a replaced file (#595) from an unavailable scan.
+      expect(manifestReads()).toHaveLength(2)
+      manifestReads()[1].answer(signed('t2', 30 * MINUTE))
+      await flushPromises()
+      w.find('img.scan-view__image').element.dispatchEvent(new Event('error'))
+      await flushPromises()
+      expect(manifestReads()).toHaveLength(2) // the same file failing again: no repeated reads
 
       vi.setSystemTime(Date.now() + 31 * MINUTE) // the computer slept past the timer
       w.find('img.scan-view__image').element.dispatchEvent(new Event('error'))
       await flushPromises()
-      expect(manifestReads()).toHaveLength(2)
+      expect(manifestReads()).toHaveLength(3)
+      expect(w.find('[data-testid="assets-changed"]').exists()).toBe(false)
     })
 
     it('needs no refresh for a public document', async () => {
@@ -359,6 +366,114 @@ describe('DocumentImagePane', () => {
       vi.advanceTimersByTime(60 * MINUTE)
       await flushPromises()
       expect(manifestReads()).toHaveLength(1)
+    })
+  })
+
+  describe('page files replaced by a re-import (#595)', () => {
+    const MINUTE = 60 * 1000
+    /** The manifest with each asset URL at revision `rev`, signed with `token` when given. */
+    const revised = (rev: (pageId: string) => string, token?: string, expiresIn = 30 * MINUTE) => ({
+      ...MANIFEST,
+      access_expires_at: token ? new Date(Date.now() + expiresIn).toISOString() : null,
+      pages: MANIFEST.pages.map(p => {
+        const url = (u: string | null) => u && `${u}?v=${rev(p.page_id)}${token ? `&access=${token}` : ''}`
+        return { ...p, image_url: url(p.image_url), layout_url: url(p.layout_url), thumbnail_url: url(p.thumbnail_url) }
+      })
+    })
+    const manifestReads = () => calls.filter(c => c.url.pathname === `/api/documents/${DOC}/pages`)
+    const r1 = () => 'r1'
+    const lineCount = (w: VueWrapper) => w.findAll('polygon.scan-line').length
+
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
+    afterEach(() => { vi.useRealTimers() })
+
+    async function openRevised (manifest: unknown, props: Record<string, unknown> = {}) {
+      wrapper = mount(DocumentImagePane, {
+        props: { documentId: DOC, pageId: 'p1', ...props },
+        global: { plugins: [[Quasar, {}]] },
+        attachTo: document.body
+      })
+      await flushPromises()
+      manifestReads()[0].answer(manifest)
+      await flushPromises()
+      await answerLayout('p1')
+      loadImage(wrapper)
+      await flushPromises()
+      return wrapper
+    }
+
+    it('renews signed URLs of unchanged files and keeps the page, its lines and its layout', async () => {
+      const w = await openRevised(revised(r1, 't1'), { collectionId: 'col-1' })
+      const before = lineCount(w)
+      vi.advanceTimersByTime(28 * MINUTE + 1)
+      await flushPromises()
+      manifestReads()[1].answer(revised(r1, 't2'))
+      await flushPromises()
+      loadImage(w) // the same file by its renewed signature
+      await flushPromises()
+
+      expect(w.find('img.scan-view__image').attributes('src')).toMatch(/p1\/image\?v=r1&access=t2$/)
+      expect(lineCount(w)).toBe(before)
+      expect(before).toBeGreaterThan(0)
+      expect(calls.filter(c => c.url.pathname.endsWith('/layout'))).toHaveLength(1) // not read again
+      expect(w.emitted('assetsChanged')).toBeUndefined()
+    })
+
+    it('asks for a reload, and shows no scan or lines, when a signed refresh names replaced files', async () => {
+      const w = await openRevised(revised(r1, 't1'), { collectionId: 'col-1' })
+      vi.advanceTimersByTime(28 * MINUTE + 1)
+      await flushPromises()
+      // Only another page's layout was replaced: the open document is still stopped as a whole.
+      manifestReads()[1].answer(revised(id => (id === 'p2' ? 'r2' : 'r1'), 't2'))
+      await flushPromises()
+
+      expect(w.emitted('assetsChanged')).toHaveLength(1)
+      expect(w.find('[data-testid="assets-changed"]').text()).toContain('Reload the document')
+      expect(w.find('img.scan-view__image').exists()).toBe(false)
+      expect(lineCount(w)).toBe(0)
+      expect(await (w.vm as unknown as { focus: (r: object) => Promise<boolean> }).focus({ pageId: 'p2', lineIds: ['p2-l1'] })).toBe(false)
+      expect(calls.filter(c => c.url.pathname.endsWith('/p2/layout'))).toHaveLength(0)
+      vi.advanceTimersByTime(60 * MINUTE)
+      await flushPromises()
+      expect(manifestReads()).toHaveLength(2) // no more refreshes
+    })
+
+    it('drops a focus request waiting for a layout that answers 410, and asks for a reload', async () => {
+      const w = await openRevised(revised(r1))
+      const pane = w.vm as unknown as { focus: (r: object) => Promise<boolean> }
+      const waiting = pane.focus({ pageId: 'p2', lineIds: ['p2-l1'] })
+      await flushPromises()
+      callTo(`/api/documents/${DOC}/pages/p2/layout`)!.answer({ detail: 'replaced' }, 410)
+      await flushPromises()
+
+      expect(await waiting).toBe(false)
+      expect(w.emitted('assetsChanged')).toHaveLength(1)
+      expect(w.find('[data-testid="assets-changed"]').exists()).toBe(true)
+    })
+
+    it('finds a public document\'s replaced scan through the manifest when its image fails', async () => {
+      const w = await openRevised(revised(r1))
+      w.find('img.scan-view__image').element.dispatchEvent(new Event('error')) // the old URL: 410
+      await flushPromises()
+      expect(manifestReads()).toHaveLength(2)
+      manifestReads()[1].answer(revised(id => (id === 'p1' ? 'r2' : 'r1')))
+      await flushPromises()
+
+      expect(w.emitted('assetsChanged')).toHaveLength(1)
+      expect(w.find('img.scan-view__image').exists()).toBe(false)
+    })
+
+    it('reads everything anew when the document is opened again', async () => {
+      const w = await openRevised(revised(r1), { collectionId: 'col-1' })
+      ;(w.vm as unknown as { markAssetsChanged: () => void }).markAssetsChanged()
+      await flushPromises()
+      await w.setProps({ collectionId: null })
+      await flushPromises()
+      manifestReads()[1].answer(revised(() => 'r2'))
+      await flushPromises()
+
+      expect(w.find('[data-testid="assets-changed"]').exists()).toBe(false)
+      expect(w.find('img.scan-view__image').attributes('src')).toMatch(/p1\/image\?v=r2$/)
     })
   })
 })
