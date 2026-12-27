@@ -5598,7 +5598,7 @@ example().catch(console.error);
 
 Read Document Page Asset
 
-Returns one asset of a page: &#x60;&#x60;image&#x60;&#x60; (the scan) or &#x60;&#x60;thumbnail&#x60;&#x60; (&#x60;&#x60;image/jpeg&#x60;&#x60;), or &#x60;&#x60;layout&#x60;&#x60; (the page layout file, &#x60;&#x60;application/json&#x60;&#x60;, docs/PAGE_LAYOUT.md). A public document\&#39;s assets need nothing else; another document\&#39;s need the &#x60;&#x60;access&#x60;&#x60; of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers &#x60;&#x60;If-None-Match&#x60;&#x60; with 304, after the same checks. The manifest\&#39;s URLs carry the file\&#39;s revision (&#x60;&#x60;v&#x60;&#x60;), which is also the &#x60;&#x60;ETag&#x60;&#x60;: a re-imported file has a new URL.
+Returns one asset of a page: &#x60;&#x60;image&#x60;&#x60; (the scan) or &#x60;&#x60;thumbnail&#x60;&#x60; (&#x60;&#x60;image/jpeg&#x60;&#x60;), or &#x60;&#x60;layout&#x60;&#x60; (the page layout file, &#x60;&#x60;application/json&#x60;&#x60;, docs/PAGE_LAYOUT.md). A public document\&#39;s assets need nothing else; another document\&#39;s need the &#x60;&#x60;access&#x60;&#x60; of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers &#x60;&#x60;If-None-Match&#x60;&#x60; with 304, after the same checks. The manifest\&#39;s URLs carry the file\&#39;s revision (&#x60;&#x60;v&#x60;&#x60;), which is also the &#x60;&#x60;ETag&#x60;&#x60;: a re-imported file has a new URL, and a URL naming an earlier revision is refused (410, after the same checks) rather than given the new file or a 304; without &#x60;&#x60;v&#x60;&#x60; the current file is served.
 
 ### Example
 
@@ -5620,7 +5620,7 @@ async function example() {
     pageId: pageId_example,
     // 'image' | 'layout' | 'thumbnail'
     kind: kind_example,
-    // string | The file\'s revision in the URLs of the page manifest (#595); the current file is served whatever it says. (optional)
+    // string | The file\'s revision in the URLs of the page manifest (#595); 410 when the file has been replaced since. (optional)
     v: v_example,
     // string | The signed access of a page manifest read through a collection; needed for a document that is not public. (optional)
     access: access_example,
@@ -5646,7 +5646,7 @@ example().catch(console.error);
 | **documentId** | `string` |  | [Defaults to `undefined`] |
 | **pageId** | `string` |  | [Defaults to `undefined`] |
 | **kind** | `image`, `layout`, `thumbnail` |  | [Defaults to `undefined`] [Enum: image, layout, thumbnail] |
-| **v** | `string` | The file\&#39;s revision in the URLs of the page manifest (#595); the current file is served whatever it says. | [Optional] [Defaults to `undefined`] |
+| **v** | `string` | The file\&#39;s revision in the URLs of the page manifest (#595); 410 when the file has been replaced since. | [Optional] [Defaults to `undefined`] |
 | **access** | `string` | The signed access of a page manifest read through a collection; needed for a document that is not public. | [Optional] [Defaults to `undefined`] |
 
 ### Return type
@@ -5669,6 +5669,7 @@ No authorization required
 | **200** | The page scan or thumbnail (JPEG) or the page layout file (JSON). |  -  |
 | **304** | Not modified (&#x60;&#x60;If-None-Match&#x60;&#x60;). |  -  |
 | **404** | Unknown document, or the asset is not available. |  -  |
+| **410** | &#x60;&#x60;v&#x60;&#x60; names an earlier revision of the file: a re-import replaced it. Reload the document\&#39;s page manifest. |  -  |
 | **422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)

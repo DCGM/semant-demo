@@ -347,7 +347,7 @@ The mount uses `create_host_path: false`: a deploy fails when the directory is m
 instead of silently serving an empty store. The assets are derived from the originals in the
 library share and can be regenerated; they are not backed up. An import into a mounted store
 is visible at once (no restart): a page view opened after the import gets the new files under
-new URLs, and unchanged files keep theirs
+new URLs, unchanged files keep theirs, and a view left open asks for a reload
 ([browser cache after a re-import](../docs/DATA_MAINTENANCE.md#page-assets-browser-cache), #595).
 
 ### SQLite database directory (#406)

@@ -164,15 +164,16 @@ is "not found" before any file is touched.
   the user still has the collection route; signing out or account deactivation does not end it.
   Each asset URL carries the file's revision (`?v=`, a fingerprint of its modification time
   and size, #595): a file replaced by a re-import gets a new URL, an unchanged one keeps its
-  URL, so a page view opened after an import never pairs a cached old scan with a new layout,
-  and the frontend's layout cache takes the revision as part of its key. When a signed manifest
-  read again names a new layout for the page shown, the scan viewer reads its lines again (a
-  focus request still waiting for the old layout gives up). The text/scan correspondence keeps,
-  with each chunk's map, the layout file of every page it read (also of a page without a
-  layout) and uses a map only while those are still the pages' files: a map of a replaced file
-  is built again, a search or highlight whose maps were replaced before it showed anything
-  starts again from the new files, and what was shown from the old files (highlights, citation
-  outline, text focus, notice) is removed.
+  URL and cached copies, so a page view opened after an import never pairs a cached old scan
+  with a new layout. An open document is not switched to new files: its scans, lines and the
+  chunks' anchors all belong to the files it opened with. Renewing signed URLs keeps its state
+  while every page names the same files; when the renewed manifest names a replaced file, or an
+  asset request answers 410, the scan viewer and the text/scan correspondence stop (pending
+  focus requests and interactions give up, highlights, citation outline, text focus and page
+  marks go, nothing is mapped again) and ask the reader to reload the document. A scan that
+  fails to load makes the viewer read the manifest once per file to tell a replaced file from
+  an unavailable one (an image cannot see the 410), also for a public document, whose manifest
+  is otherwise not read again.
   `Cache-Control: no-cache`; through a collection `private, no-store`.
 - `GET /api/documents/{document_id}/pages/{page_id}/{image|layout|thumbnail}[?access=]`: the
   file (`image/jpeg` or `application/json`), 404 when absent or not readable. A public
@@ -181,8 +182,9 @@ is "not found" before any file is touched.
   layout file with its anchors is seen). A restricted document's assets are
   `private, no-store`. All carry an `ETag` (the file's revision, as in the manifest's `v`) and
   answer `If-None-Match` with 304 (weak comparison: a proxy's `W/"..."` and `*` match), after
-  the same checks. `v` is only a cache key: a URL of an
-  older manifest gets the current file. Operating a re-import:
+  the same checks. A `v` that is no longer the file's revision is refused with 410 (after the
+  same checks, `Cache-Control: no-store`): a URL of an older manifest never gets the new file
+  or a 304. Without `v` the current file is served. Operating a re-import:
   [DATA_MAINTENANCE.md](DATA_MAINTENANCE.md#page-assets-browser-cache).
 - `GET /api/documents/{document_id}/chunks/by_page?page=N&limit=20[&collection_id=]` (at most 50):
   `PageChunks`, the chunks whose `from_page`..`to_page` includes page `N`, in document

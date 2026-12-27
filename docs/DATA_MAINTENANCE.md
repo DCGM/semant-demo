@@ -278,9 +278,10 @@ python -m semant_demo.maintenance.page_import anchors --check check_after.json -
   (`image_kept`, `thumbnail_kept`, `layout_unchanged` in the report) keeps its URL and the
   browsers' copy. Assets are `no-cache` ([PAGE_LAYOUT.md](PAGE_LAYOUT.md#page-asset-store-and-reads-541)), so every use is
   revalidated anyway (304 when unchanged). A browser sees the new scan, thumbnail and layout as
-  soon as it opens (or reloads) the document; a page view left open shows the old set until
-  then (a restricted document's view takes the new URLs at its next signed-URL refresh, within
-  30 minutes). Pages viewed while an import is running can mix old and new files: check a
+  soon as it opens (or reloads) the document. A document left open is not switched: once it
+  meets a replaced file (an old URL answers 410, or a restricted document's signed-URL refresh,
+  within 30 minutes, names new files), its scan view and text/scan correspondence stop and ask
+  the reader to reload. Pages viewed while an import is running can mix old and new files: check a
   re-import after it has finished. Nothing has to be purged in a browser or a reverse proxy,
   as long as the proxy keeps the query string in its cache key (the default of nginx and
   common CDNs). Copying a store with tools that keep modification times (`rsync -a`, `cp -p`)

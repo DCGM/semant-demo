@@ -17,6 +17,12 @@
       <q-icon name="hide_image" size="22px" class="q-mr-sm" />
       This document has no page scans; it can be read as text only.
     </div>
+    <!-- #595: the open document's scans, lines and text anchors belong to replaced files. -->
+    <div v-else-if="assetsChanged" class="image-pane__message" role="alert" data-testid="assets-changed">
+      <q-icon name="update" size="22px" class="q-mr-sm" color="primary" />
+      {{ ASSETS_CHANGED_MESSAGE }}
+      <q-btn flat dense no-caps color="primary" label="Reload" class="q-ml-sm" data-testid="assets-changed-reload" @click="reload" />
+    </div>
 
     <template v-else>
       <div class="image-pane__toolbar" role="toolbar" aria-label="Page scan controls">
@@ -114,7 +120,8 @@ import { apiErrorMessage, isAbortError } from 'src/shared/api'
 import ScanPageView, { type LineHighlight } from './ScanPageView.vue'
 import PageThumbnailStrip from './PageThumbnailStrip.vue'
 import {
-  URL_REFRESH_MARGIN_MS, assetUrl, createLayoutCache, layoutRevision, readDocumentPages, replaceAssetUrls, type LayoutCache
+  ASSETS_CHANGED_MESSAGE, URL_REFRESH_MARGIN_MS, assetFile, assetUrl, createLayoutCache, isAssetsChanged, readDocumentPages,
+  replaceAssetUrls, type LayoutCache
 } from './pageAssets'
 import { adjacentLine, findPage, pageName } from './pageNavigation'
 import type { PageLayout } from './pageLayout'
@@ -174,6 +181,8 @@ const emit = defineEmits<{
   lineFocus: [target: ScanTarget]
   /** The manifest was read; `available` false: a text-only document. */
   loaded: [info: { available: boolean, pageCount: number, pages: DocumentPage[] }]
+  /** A re-import replaced page files of the open document (#595): it must be reloaded. */
+  assetsChanged: []
 }>()
 
 const pages = ref<DocumentPage[]>([])
@@ -190,6 +199,8 @@ const jumpText = ref('')
 const jumpError = ref<string | null>(null)
 const view = ref<InstanceType<typeof ScanPageView> | null>(null)
 const viewport = ref<HTMLElement | null>(null)
+/** The page files changed under the open document (#595): nothing is shown from them any more. */
+const assetsChanged = ref(false)
 
 let cache: LayoutCache = props.layoutCache ?? createLayoutCache()
 let manifestController: AbortController | null = null
@@ -221,6 +232,8 @@ async function loadManifest () {
   const controller = new AbortController()
   manifestController = controller
   manifestState.value = 'loading'
+  assetsChanged.value = false
+  checkedFailures.clear()
   pages.value = []
   try {
     const result = await readDocumentPages(props.documentId, props.collectionId, controller.signal)
@@ -238,8 +251,10 @@ async function loadManifest () {
 }
 
 // Signed asset URLs (a restricted document read through a collection, #279) expire after 30
-// minutes: the manifest is read again shortly before, and at once when a signed scan fails to
-// load (a sleeping computer may miss the timer). Only the URLs change, on the same page objects.
+// minutes: the manifest is read again shortly before, and at once when a scan fails to load (a
+// sleeping computer may miss the timer). Only the URLs change, on the same page objects, and
+// only while they name the same files: a re-import that replaced any (#595; also the 410 of an
+// asset URL naming an old file, which an image reports only as an error) stops the view.
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 let refreshing: Promise<void> | null = null
 let urlsExpireAt: number | null = null
@@ -260,16 +275,10 @@ function refreshUrls (): Promise<void> {
   refreshing = (async () => {
     try {
       const result = await readDocumentPages(documentId, collectionId)
-      if (documentId !== props.documentId || collectionId !== props.collectionId) return
-      const shown = currentPage.value
-      const before = shown ? layoutRevision(shown) : null
-      replaceAssetUrls(pages.value, result.pages)
-      // A re-import replaced the layout of the page shown (#595): its new scan loads by its new
-      // URL, so its lines are read again, never the old ones drawn over the new scan.
-      if (shown && shown === currentPage.value && layoutRevision(shown) !== before) {
-        focusGeneration++ // a focus request waiting for the old layout gives up: its lines are gone
-        activeLineId.value = null
-        layoutLoad = loadLayout(shown)
+      if (documentId !== props.documentId || collectionId !== props.collectionId || assetsChanged.value) return
+      if (!replaceAssetUrls(pages.value, result.pages)) {
+        markAssetsChanged()
+        return
       }
       scheduleRefresh(result.accessExpiresAt ?? null)
     } catch (e) {
@@ -282,10 +291,43 @@ function refreshUrls (): Promise<void> {
   return refreshing
 }
 
+/** Scans whose failure has been checked against the manifest (by file): not checked again. */
+const checkedFailures = new Set<string>()
+
 function onImageState (state: 'loading' | 'loaded' | 'error') {
   imageState.value = state
-  // Only URLs about to expire (or expired) are read again: another failure would only repeat.
-  if (state === 'error' && urlsExpireAt !== null && Date.now() > urlsExpireAt - URL_REFRESH_MARGIN_MS) void refreshUrls()
+  if (state !== 'error') return
+  // URLs about to expire (or expired) are read again. Otherwise the manifest is read once per
+  // failed file to tell a replaced one (#595) from a scan that is simply unavailable (the URLs
+  // then stay and the scan says so itself): a repeated failure would only repeat the answer.
+  const file = assetFile(currentPage.value?.imageUrl)
+  const expiring = urlsExpireAt !== null && Date.now() > urlsExpireAt - URL_REFRESH_MARGIN_MS
+  if (!expiring && (!file || checkedFailures.has(file))) return
+  if (file) checkedFailures.add(file)
+  void refreshUrls()
+}
+
+/**
+ * The open document's page files were replaced (#595): its lines and any focus request still
+ * waiting for them are dropped, nothing more is read, and the pane asks for a reload instead
+ * of mixing old and new files. A document opened (or reloaded) afterwards reads them anew.
+ */
+function markAssetsChanged () {
+  if (assetsChanged.value || !pages.value.length) return
+  assetsChanged.value = true
+  focusGeneration++
+  layoutController?.abort()
+  layoutLoad = Promise.resolve(null)
+  layout.value = null
+  activeLineId.value = null
+  announcement.value = ''
+  if (refreshTimer) clearTimeout(refreshTimer)
+  refreshTimer = null
+  emit('assetsChanged')
+}
+
+function reload () {
+  window.location.reload()
 }
 
 function indexOf (pageId: string | null | undefined): number | null {
@@ -313,13 +355,14 @@ async function loadLayout (page: DocumentPage): Promise<PageLayout | null> {
     return result
   } catch (e) {
     if (controller.signal.aborted || isAbortError(e)) return null
-    if (controller === layoutController) layoutState.value = 'error'
+    if (isAssetsChanged(e)) markAssetsChanged()
+    else if (controller === layoutController) layoutState.value = 'error'
     return null
   }
 }
 
 function showPage (index: number, { force = false } = {}): Promise<PageLayout | null> {
-  if (index < 0 || index >= pages.value.length) return Promise.resolve(null)
+  if (index < 0 || index >= pages.value.length || assetsChanged.value) return Promise.resolve(null)
   // The page is shown already: its layout, also while it is still loading.
   if (!force && index === currentIndex.value && currentPage.value) return layoutLoad
   currentIndex.value = index
@@ -365,7 +408,7 @@ function jump () {
 async function focus (request: FocusRequest): Promise<boolean> {
   const generation = ++focusGeneration
   const index = indexOf(request.pageId)
-  if (index === null) return false
+  if (index === null || assetsChanged.value) return false
   const pageLayout = await showPage(index)
   if (generation !== focusGeneration || !pageLayout) return !request.lineIds?.length && generation === focusGeneration
   if (!request.lineIds?.length) return true
@@ -444,7 +487,7 @@ onBeforeUnmount(() => {
   if (refreshTimer) clearTimeout(refreshTimer)
 })
 
-defineExpose({ focus, goToPage, currentPage, layout, view })
+defineExpose({ focus, goToPage, currentPage, layout, view, assetsChanged, markAssetsChanged })
 </script>
 
 <style scoped>

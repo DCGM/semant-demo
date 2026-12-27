@@ -45,7 +45,7 @@ def asset_url(document_id: UUID, page_id: UUID, kind: AssetKind, token: str | No
               revision: str | None = None) -> str:
     """The URL of a page asset. ``revision`` (``v``, the file's revision) makes a replaced file
     a new URL, so no browser or proxy cache, nor a client's cache keyed by URL, gives the old
-    file for it (#595); the asset route serves the current file whatever ``v`` says."""
+    file for it (#595); the asset route refuses a ``v`` that is no longer the file's (410)."""
     query = [f"v={revision}"] if revision else []
     if token:
         query.append(f"access={quote(token, safe='')}")

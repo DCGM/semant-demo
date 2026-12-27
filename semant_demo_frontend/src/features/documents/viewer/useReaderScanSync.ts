@@ -21,6 +21,7 @@ export interface ReaderScanSyncOptions {
   loadSpans: (chunkIds: string[]) => Promise<void>
   focusScan: TextScanSyncOptions<CollectionChunk>['focusScan']
   revealText: TextScanSyncOptions<CollectionChunk>['revealText']
+  onAssetsChanged?: TextScanSyncOptions<CollectionChunk>['onAssetsChanged']
 }
 
 export function useReaderScanSync (o: ReaderScanSyncOptions) {
@@ -62,7 +63,8 @@ export function useReaderScanSync (o: ReaderScanSyncOptions) {
     chunks: o.chunkWindow.displayChunks,
     pageChunks,
     focusScan: o.focusScan,
-    revealText: o.revealText
+    revealText: o.revealText,
+    onAssetsChanged: o.onAssetsChanged
   })
 
   return { pages, layouts, sync }

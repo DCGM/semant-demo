@@ -38,6 +38,7 @@
       @navigate="onScanNavigate"
       @page-change="onScanPage"
       @loaded="onScanLoaded"
+      @assets-changed="scanSync.sync.stopForChangedAssets()"
       @line-select="scanSync.sync.showLineInText"
       @line-focus="scanSync.sync.showLineInText"
     >
@@ -579,7 +580,8 @@ const scanSync = useReaderScanSync({
   chunkWindow,
   loadSpans: (chunkIds) => tagSpans.loadSpansForChunksInCollection(chunkIds, props.collectionId),
   focusScan: (request) => workspacePane.value?.focus(request) ?? Promise.resolve(false),
-  revealText: (at) => { textPane.value?.revealRange(at) }
+  revealText: (at) => { textPane.value?.revealRange(at) },
+  onAssetsChanged: () => workspacePane.value?.markAssetsChanged()
 })
 /** The top of the text's scroller covered by the span gutter's scrollbar (sticky at its top). */
 const READER_COVERED_TOP = 20

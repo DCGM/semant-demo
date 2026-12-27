@@ -229,8 +229,8 @@ PUBLIC_ASSET_CACHE_CONTROL = "public, no-cache"
 304) on every use, which checks the document's rights again: a document that stops being
 public (#279) is never served from a cache afterwards. A layout file is also replaced when a
 document is re-imported with other parameters. A re-imported file also gets a new URL in the
-page manifest (``v``, #595), so a page view read after the import never pairs a cached old
-scan with a new layout."""
+page manifest (``v``, #595), and a URL of the old file is refused (410), so a page view never
+pairs a cached old scan with a new layout."""
 RESTRICTED_ASSET_CACHE_CONTROL = "private, no-store"
 """A restricted or unknown document's assets (signed URLs) are never stored by any cache."""
 
@@ -248,12 +248,14 @@ def _not_modified(header: str, etag: str) -> bool:
     responses={200: {"content": {"image/jpeg": {}, "application/json": {}},
                      "description": "The page scan or thumbnail (JPEG) or the page layout file (JSON)."},
                304: {"description": "Not modified (``If-None-Match``)."},
-               404: {"description": "Unknown document, or the asset is not available."}},
+               404: {"description": "Unknown document, or the asset is not available."},
+               410: {"description": "``v`` names an earlier revision of the file: a re-import replaced it. "
+                                    "Reload the document's page manifest."}},
 )
 async def read_document_page_asset(document_id: str, page_id: str, kind: AssetKind, request: Request,
                                    v: str | None = Query(
                                        default=None, description="The file's revision in the URLs of the page manifest "
-                                                                 "(#595); the current file is served whatever it says."),
+                                                                 "(#595); 410 when the file has been replaced since."),
                                    access: str | None = Query(
                                        default=None, description="The signed access of a page manifest read through "
                                                                  "a collection; needed for a document that is not public."),
@@ -267,15 +269,21 @@ async def read_document_page_asset(document_id: str, page_id: str, kind: AssetKi
     document's assets need nothing else; another document's need the ``access`` of its URL in
     a manifest read through a collection. 404 when it is not available or not readable.
     Answers ``If-None-Match`` with 304, after the same checks. The manifest's URLs carry the
-    file's revision (``v``), which is also the ``ETag``: a re-imported file has a new URL.
+    file's revision (``v``), which is also the ``ETag``: a re-imported file has a new URL, and
+    a URL naming an earlier revision is refused (410, after the same checks) rather than given
+    the new file or a 304; without ``v`` the current file is served.
     """
-    del v  # Only a cache key: a URL of an older manifest gets the current file.
     path, public = await pages.read_page_asset(documents, collections, assets, document_id, page_id, kind, access,
                                                signer)
     stat = await asyncio.to_thread(path.stat)
-    etag = f'"{file_revision(stat)}"'
-    headers = {"Cache-Control": PUBLIC_ASSET_CACHE_CONTROL if public else RESTRICTED_ASSET_CACHE_CONTROL,
-               "ETag": etag}
+    revision = file_revision(stat)
+    cache_control = PUBLIC_ASSET_CACHE_CONTROL if public else RESTRICTED_ASSET_CACHE_CONTROL
+    if v is not None and v != revision:
+        # The client's page (scan, lines, text anchors) belongs to the old file: never mix them.
+        raise HTTPException(status_code=410, headers={"Cache-Control": "no-store"},
+                            detail="This page asset was replaced by a re-import; reload the document.")
+    etag = f'"{revision}"'
+    headers = {"Cache-Control": cache_control, "ETag": etag}
     if _not_modified(request.headers.get("if-none-match", ""), etag):
         return Response(status_code=304, headers=headers)
     return FileResponse(path, media_type=MEDIA_TYPES[kind], headers=headers, stat_result=stat)

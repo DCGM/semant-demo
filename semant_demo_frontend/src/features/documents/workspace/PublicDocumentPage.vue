@@ -36,6 +36,7 @@
       @navigate="onNavigate"
       @page-change="onScanPage"
       @loaded="onLoaded"
+      @assets-changed="sync.stopForChangedAssets()"
       @line-select="onLine"
       @line-focus="onLine"
     >
@@ -243,7 +244,8 @@ const sync = useTextScanSync({
   chunks: text.chunks,
   pageChunks: text.pageChunks,
   focusScan: (request) => workspacePane.value?.focus(request) ?? Promise.resolve(false),
-  revealText: (at) => { textPane.value?.revealRange(at) }
+  revealText: (at) => { textPane.value?.revealRange(at) },
+  onAssetsChanged: () => workspacePane.value?.markAssetsChanged()
 })
 
 const back = computed(() => returnLink(route.query.from))

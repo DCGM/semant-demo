@@ -370,7 +370,8 @@ async def test_assets_answer_conditional_requests(client, store):
 
 async def test_a_reimported_asset_is_fetched_at_its_new_url_and_an_unchanged_one_revalidated(client, store):
     """#595 over HTTP: the manifest's URL is the asset's ETag; after a re-import the manifest
-    names the new file, and a request with the old ETag gets it, not a 304."""
+    names the new file, and a request with the old ETag gets it, not a 304. The old manifest's
+    URL is refused (410): its page belongs to the old file, never to the new one."""
     async def manifest_page():
         response = await client.get(f"/api/documents/{DOC}/pages")
         assert response.status_code == 200
@@ -391,8 +392,11 @@ async def test_a_reimported_asset_is_fetched_at_its_new_url_and_an_unchanged_one
     assert (fresh.status_code, fresh.content) == (200, JPEG + b"\x00")
     assert fresh.headers["etag"] == '"' + new["image_url"].split("?v=")[1] + '"'
     assert fresh.headers["cache-control"] == "public, no-cache"
-    # An old manifest's URL still works: it gets the current file.
-    assert (stale_url.status_code, stale_url.content) == (200, JPEG + b"\x00")
+    assert (stale_url.status_code, stale_url.headers["cache-control"]) == (410, "no-store")
+    assert "etag" not in stale_url.headers and JPEG not in stale_url.content
+    # Without a revision the current file is served, as before #595.
+    plain = await client.get(old["image_url"].split("?")[0])
+    assert (plain.status_code, plain.content) == (200, JPEG + b"\x00")
 
 
 @pytest.mark.parametrize("header", ['W/"{etag}"', '"other", W/"{etag}"', "*"])
@@ -539,6 +543,19 @@ async def _restricted_image_url(client, signed_in, user=OWNER) -> str:
     assert timedelta(minutes=29) < expires - datetime.now(UTC) <= timedelta(minutes=30)
     signed_in["user"] = None  # the browser loads the image without a token
     return manifest.json()["pages"][0]["image_url"]
+
+
+async def test_a_stale_revision_is_refused_only_after_the_access_checks(client, store, signed_in):
+    """#595 review: a stale ``v`` says nothing about a document the caller may not read (404 as
+    before); with valid access it is refused (410), never served the new file or a 304."""
+    url = await _restricted_image_url(client, signed_in)
+    current = await client.get(url)
+    _replace_later(store, PAGE_1, "image", JPEG + b"\x00", RESTRICTED)
+
+    stale = await client.get(url, headers={"If-None-Match": current.headers["etag"]})
+    unsigned = await client.get(url.split("&access=")[0])
+
+    assert (current.status_code, stale.status_code, unsigned.status_code) == (200, 410, 404)
 
 
 @pytest.mark.parametrize("user", [OWNER, SHARED])

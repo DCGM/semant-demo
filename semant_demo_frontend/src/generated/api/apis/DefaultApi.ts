@@ -2922,7 +2922,7 @@ export interface DefaultApiInterface {
      * @param {string} documentId 
      * @param {string} pageId 
      * @param {'image' | 'layout' | 'thumbnail'} kind 
-     * @param {string} [v] The file\&#39;s revision in the URLs of the page manifest (#595); the current file is served whatever it says.
+     * @param {string} [v] The file\&#39;s revision in the URLs of the page manifest (#595); 410 when the file has been replaced since.
      * @param {string} [access] The signed access of a page manifest read through a collection; needed for a document that is not public.
      * @throws {RequiredError}
      * @memberof DefaultApiInterface
@@ -2930,12 +2930,12 @@ export interface DefaultApiInterface {
     readDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGetRequestOpts(requestParameters: ReadDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGetRequest): Promise<runtime.RequestOpts>;
 
     /**
-     * Returns one asset of a page: ``image`` (the scan) or ``thumbnail`` (``image/jpeg``), or ``layout`` (the page layout file, ``application/json``, docs/PAGE_LAYOUT.md). A public document\'s assets need nothing else; another document\'s need the ``access`` of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers ``If-None-Match`` with 304, after the same checks. The manifest\'s URLs carry the file\'s revision (``v``), which is also the ``ETag``: a re-imported file has a new URL.
+     * Returns one asset of a page: ``image`` (the scan) or ``thumbnail`` (``image/jpeg``), or ``layout`` (the page layout file, ``application/json``, docs/PAGE_LAYOUT.md). A public document\'s assets need nothing else; another document\'s need the ``access`` of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers ``If-None-Match`` with 304, after the same checks. The manifest\'s URLs carry the file\'s revision (``v``), which is also the ``ETag``: a re-imported file has a new URL, and a URL naming an earlier revision is refused (410, after the same checks) rather than given the new file or a 304; without ``v`` the current file is served.
      * @summary Read Document Page Asset
      * @param {string} documentId 
      * @param {string} pageId 
      * @param {'image' | 'layout' | 'thumbnail'} kind 
-     * @param {string} [v] The file\&#39;s revision in the URLs of the page manifest (#595); the current file is served whatever it says.
+     * @param {string} [v] The file\&#39;s revision in the URLs of the page manifest (#595); 410 when the file has been replaced since.
      * @param {string} [access] The signed access of a page manifest read through a collection; needed for a document that is not public.
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
@@ -2944,7 +2944,7 @@ export interface DefaultApiInterface {
     readDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGetRaw(requestParameters: ReadDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>>;
 
     /**
-     * Returns one asset of a page: ``image`` (the scan) or ``thumbnail`` (``image/jpeg``), or ``layout`` (the page layout file, ``application/json``, docs/PAGE_LAYOUT.md). A public document\'s assets need nothing else; another document\'s need the ``access`` of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers ``If-None-Match`` with 304, after the same checks. The manifest\'s URLs carry the file\'s revision (``v``), which is also the ``ETag``: a re-imported file has a new URL.
+     * Returns one asset of a page: ``image`` (the scan) or ``thumbnail`` (``image/jpeg``), or ``layout`` (the page layout file, ``application/json``, docs/PAGE_LAYOUT.md). A public document\'s assets need nothing else; another document\'s need the ``access`` of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers ``If-None-Match`` with 304, after the same checks. The manifest\'s URLs carry the file\'s revision (``v``), which is also the ``ETag``: a re-imported file has a new URL, and a URL naming an earlier revision is refused (410, after the same checks) rather than given the new file or a 304; without ``v`` the current file is served.
      * Read Document Page Asset
      */
     readDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGet(requestParameters: ReadDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void>;
@@ -8313,7 +8313,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Returns one asset of a page: ``image`` (the scan) or ``thumbnail`` (``image/jpeg``), or ``layout`` (the page layout file, ``application/json``, docs/PAGE_LAYOUT.md). A public document\'s assets need nothing else; another document\'s need the ``access`` of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers ``If-None-Match`` with 304, after the same checks. The manifest\'s URLs carry the file\'s revision (``v``), which is also the ``ETag``: a re-imported file has a new URL.
+     * Returns one asset of a page: ``image`` (the scan) or ``thumbnail`` (``image/jpeg``), or ``layout`` (the page layout file, ``application/json``, docs/PAGE_LAYOUT.md). A public document\'s assets need nothing else; another document\'s need the ``access`` of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers ``If-None-Match`` with 304, after the same checks. The manifest\'s URLs carry the file\'s revision (``v``), which is also the ``ETag``: a re-imported file has a new URL, and a URL naming an earlier revision is refused (410, after the same checks) rather than given the new file or a 304; without ``v`` the current file is served.
      * Read Document Page Asset
      */
     async readDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGetRaw(requestParameters: ReadDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -8324,7 +8324,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Returns one asset of a page: ``image`` (the scan) or ``thumbnail`` (``image/jpeg``), or ``layout`` (the page layout file, ``application/json``, docs/PAGE_LAYOUT.md). A public document\'s assets need nothing else; another document\'s need the ``access`` of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers ``If-None-Match`` with 304, after the same checks. The manifest\'s URLs carry the file\'s revision (``v``), which is also the ``ETag``: a re-imported file has a new URL.
+     * Returns one asset of a page: ``image`` (the scan) or ``thumbnail`` (``image/jpeg``), or ``layout`` (the page layout file, ``application/json``, docs/PAGE_LAYOUT.md). A public document\'s assets need nothing else; another document\'s need the ``access`` of its URL in a manifest read through a collection. 404 when it is not available or not readable. Answers ``If-None-Match`` with 304, after the same checks. The manifest\'s URLs carry the file\'s revision (``v``), which is also the ``ETag``: a re-imported file has a new URL, and a URL naming an earlier revision is refused (410, after the same checks) rather than given the new file or a 304; without ``v`` the current file is served.
      * Read Document Page Asset
      */
     async readDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGet(requestParameters: ReadDocumentPageAssetApiDocumentsDocumentIdPagesPageIdKindGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
