@@ -1,0 +1,31 @@
+# Czech morphology pilot (#880): the local BM25 baseline on the preview dataset v1-preview3 (#883).
+# It repeats the saved run's `text` configuration to check the local setup, and adds `text-only`,
+# the comparison point for the experiment's normalized fields. The dataset holds production-derived
+# text: it, its runs and its reports stay outside Git. Workflow: docs/SEARCH_BENCHMARK.md#runner.
+#
+#   cd semant_demo_backend
+#   CONFIG=semant_demo/configs/search_benchmark/czech_morphology_880.v1-preview3.yaml
+#   python -m semant_demo.benchmarks.search_relevance.runner run --config $CONFIG --run-id 880-v1-preview3-bm25
+
+dataset: ~/semant-search-benchmark/datasets/v1-preview3
+runs_dir: ~/semant-search-benchmark/runs
+
+store:
+  name: semant-search-benchmark-880-v1preview3   # a store holds one dataset: one name per dataset
+  # With Podman, start the container by hand (see czech_morphology_880.fixture.yaml) and uncomment:
+  # host: 127.0.0.1
+  # rest_port: 18081
+  # grpc_port: 15052
+
+bm25_properties:
+  default: null              # the application's own BM25 properties
+  text-only: {text: 1.0}     # original chunk text only
+
+depth: 100
+
+grid:
+  modes: [text]
+  properties: [default, text-only]
+
+budget:
+  concurrency: 1             # one search at a time: clean latency figures

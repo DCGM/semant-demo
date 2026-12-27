@@ -9,3 +9,5 @@ ruff==0.14.0
 pillow==12.0.0
 # Search relevance benchmark reports (#728): plots saved as PNG/SVG; not needed at runtime.
 matplotlib==3.10.3
+# Search relevance benchmark, Czech morphology pilot (#880): lemma dictionary; not needed at runtime.
+simplemma==2.0.0
