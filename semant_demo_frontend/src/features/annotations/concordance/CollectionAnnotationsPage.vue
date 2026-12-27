@@ -1201,9 +1201,12 @@ function showCheckPanel () {
   rightSidebar.open = true
   rightSidebar.activate(AI_PANEL_ID)
 }
-function openFinding (finding: QueuedFinding) {
+/** Opens a finding's annotation in *Annotation* (also from the AI panel, which a conversation about
+ * the open annotation would keep in view): the finding is shown there above the controls. */
+async function openFinding (finding: QueuedFinding) {
   activeFindingKey.value = finding.key
-  return openById(finding.annotation_id, 'finding', store.rows.find(r => r.id === finding.annotation_id))
+  await openById(finding.annotation_id, 'finding', store.rows.find(r => r.id === finding.annotation_id))
+  if (selection.focused?.id === finding.annotation_id) rightSidebar.activate(CONTEXT_PANEL_ID)
 }
 function nextFinding () {
   const next = qualityCheck.next(activeFindingKey.value ?? focusedFindings.value[0]?.key ?? null)
