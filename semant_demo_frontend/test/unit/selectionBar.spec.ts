@@ -200,7 +200,9 @@ describe('SelectionBar', () => {
     const checkTags = [{ id: 't1', name: 'Reform', color: '#f00' }] as Tag[]
     expect(await texts({ checkTags, checkTagCounts: new Map([['t1', 3]]) }, 'check-tag-count')).toEqual(['3'])
     expect(await texts({ checkTags, checkTagCounts: null }, 'check-tag-count')).toEqual([])
-    expect(await texts({ checkTags: [], checkTagCounts: new Map() }, 'check-no-tags')).toHaveLength(1)
+    expect(await texts({ checkTags: [], checkTagCounts: new Map(), tags: checkTags }, 'check-no-tags'))
+      .toEqual(['All the selected are rejected; a tag check leaves those out.'])
+    expect(await texts({ checkTags: [], checkTagCounts: null, tags: [] }, 'check-no-tags')).toEqual(['This collection has no tags.'])
   })
 
   it('disables the check while one is planned or run', () => {

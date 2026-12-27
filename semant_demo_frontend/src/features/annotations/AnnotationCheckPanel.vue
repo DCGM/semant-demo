@@ -121,7 +121,8 @@
     <!-- 3. The findings: picking one highlights its row and the panel stays (on a phone,
          where the panel covers the list, it opens); *Open* shows it in Annotation to act on it. -->
     <section v-if="started" class="col column no-wrap" aria-label="Findings" data-testid="annotation-check-findings">
-      <div class="row items-center no-wrap q-px-sm q-py-xs">
+      <!-- No header, Next or Show in list while there is no finding to go through. -->
+      <div v-if="check.findings.value.length" class="row items-center no-wrap q-px-sm q-py-xs" data-testid="annotation-check-findings-head">
         <div class="col text-subtitle2">Review suggested ({{ n(check.visible.value.length) }})</div>
         <q-btn
           flat
@@ -169,7 +170,7 @@
         />
       </div>
       <div class="col scroll">
-        <div v-if="!check.visible.value.length && !check.running.value" class="q-px-sm text-caption text-grey-8" data-testid="annotation-check-none">
+        <div v-if="!check.visible.value.length && !check.running.value" class="q-px-sm text-caption text-grey-8" :class="{ 'q-pt-sm': !check.findings.value.length }" data-testid="annotation-check-none">
           {{ check.findings.value.length
             ? 'Every finding was dismissed.'
             : `None found by this method in the ${n(check.progress.value.checked)} checked annotations. This does not mean they are all correct.` }}

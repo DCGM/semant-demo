@@ -62,7 +62,7 @@
             </q-item-label>
             <q-item-label header>Tag fit</q-item-label>
             <q-item-label v-if="!checkTags.length" caption class="q-px-md q-pb-sm" data-testid="check-no-tags">
-              All the selected are rejected; a tag check leaves those out.
+              {{ tags.length ? 'All the selected are rejected; a tag check leaves those out.' : 'This collection has no tags.' }}
             </q-item-label>
             <q-item
               v-for="tag in checkTags"

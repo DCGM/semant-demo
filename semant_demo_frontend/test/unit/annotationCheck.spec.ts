@@ -302,6 +302,9 @@ describe('AnnotationCheckPanel', () => {
     const wrapper = mountPanel(check)
     await flushPromises()
     expect(wrapper.find('[data-testid="annotation-check-none"]').text()).toContain('None found by this method in the 3 checked annotations')
+    // Nothing to go through: no header, Next or Show in list.
+    expect(wrapper.find('[data-testid="annotation-check-findings-head"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="annotation-check-next"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="annotation-check-summary"]').text()).toContain('Check complete. Checked 3 of 3.')
   })
 
