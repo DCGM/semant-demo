@@ -680,8 +680,10 @@ backups to `/mnt/zfs1/weaviate_semant_test/backups`, mounted at the same
 `BACKUP_FILESYSTEM_PATH` by `docker-compose.database-test.yml`. That root holds only
 **manual** backups, taken before a migration or maintenance write on the test store (for example
 `pre-594-layoutstart-20261104`, `test-pr715-pre-sortkeys-2026-11-16`). None of the above applies
-to it: `weaviate_backup.py` and its cron entry act on production only, so there is no schedule
-or retention, and whoever takes a test backup deletes it once it is no longer needed.
+to it: the scheduled backup job (the cron entry running `weaviate_backup.py`) targets production
+only. The script itself accepts other endpoints and is also used for restore rehearsals, but no
+schedule or retention runs on the test store, and whoever takes a test backup deletes it once it
+is no longer needed.
 
 ### Restoring production from a backup
 
