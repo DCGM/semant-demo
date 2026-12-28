@@ -14,6 +14,7 @@ services:
       - "127.0.0.1:50053:50051"
     volumes:
       - /mnt/ssd2/weaviate_semant_test:/var/lib/weaviate
+      - /mnt/zfs1/weaviate_semant_test/backups:/var/lib/weaviate/backups
     restart: always
     stop_grace_period: 120s
     environment:
@@ -31,6 +32,8 @@ services:
       # Rewrite each replace-bucket segment (e.g. lsm/objects) without superseded objects,
       # at most once per 24 h per segment; 0 (Weaviate default) disables it (#793 follow-up).
       PERSISTENCE_LSM_SEGMENTS_CLEANUP_INTERVAL_HOURS: "24"
+      ENABLE_MODULES: backup-filesystem
+      BACKUP_FILESYSTEM_PATH: /var/lib/weaviate/backups
     mem_limit: 32g
     memswap_limit: 0g
     networks:
