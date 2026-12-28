@@ -71,6 +71,7 @@ def _resources(config, args, opened: list) -> Resources:
     settings = Config()
     usage = UsageTotals()
     llm = LlmGateway(config.catalog(), ProviderSettings.from_config(settings), usage)
+    opened.append(llm)
 
     async def source():
         from semant_demo.adapters.weaviate.client import connect_weaviate

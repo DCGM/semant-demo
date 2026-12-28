@@ -64,7 +64,7 @@ async def search_passages(req: PassageSearchRequest, backends: SearchBackends = 
     A filter on a property this corpus database does not record is rejected (422)."""
     try:
         return await service.search_passages(backends, current_user, req, available_filters,
-                                             config.SEARCH_PASSAGES_LIMIT)
+                                             config.SEARCH_PASSAGES_LIMIT, default_alpha=config.SEARCH_HYBRID_ALPHA)
     except UnavailableFilter as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
@@ -110,7 +110,8 @@ async def search_documents(req: DocumentSearchRequest, documents: DocumentReposi
     limits = DocumentLimits(browse=MAX_QUERY_RESULTS, metadata=config.SEARCH_DOCUMENTS_METADATA_LIMIT,
                             chunks=config.SEARCH_DOCUMENTS_CHUNK_LIMIT)
     try:
-        return await service.search_documents(documents, backends, current_user, req, vocabulary, limits)
+        return await service.search_documents(documents, backends, current_user, req, vocabulary, limits,
+                                              default_alpha=config.SEARCH_HYBRID_ALPHA)
     except UnavailableFilter as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 

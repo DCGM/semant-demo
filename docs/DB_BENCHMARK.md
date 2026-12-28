@@ -100,6 +100,11 @@ Profiles are YAML files in `semant_demo/configs/db_benchmark/` (a name) or any p
 - `smoke` — every scenario kind a few times at concurrency 1 and 2 (seconds; used by the
   integration test).
 
+Hybrid scenarios run at `alpha` 0.5 (a scenario's `alpha`, default 0.5), the Search default
+before #892, so that runs stay comparable with earlier baselines; the scenario descriptions
+"Search page default" refer to that earlier default. Passage and document search now default
+to `SEARCH_HYBRID_ALPHA` (0.75).
+
 Override the top-level limits with `--concurrency 1,5`, `--requests`, `--max-seconds`,
 `--timeout`, `--max-qps`, `--seed` and `--level-inputs`, and select scenarios with
 `--scenarios a,b`.

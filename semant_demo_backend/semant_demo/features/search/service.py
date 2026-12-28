@@ -166,11 +166,18 @@ async def search(backends: SearchBackends, summarizer: Summarizer, user: Princip
     return response
 
 
+def hybrid_alpha(requested: float | None, default: float) -> float:
+    """The hybrid weighting of a passage or document search (#892): ``requested`` when the request
+    gives one (0 and 1 included), otherwise ``default``, the configured ``SEARCH_HYBRID_ALPHA``."""
+    return default if requested is None else requested
+
+
 async def search_passages(backends: SearchBackends, user: Principal | None, request: PassageSearchRequest,
-                          filter_definitions: SearchFiltersResponse | None, retrieval_limit: int,
-                          ) -> PassageSearchResponse:
+                          filter_definitions: SearchFiltersResponse | None, retrieval_limit: int, *,
+                          default_alpha: float) -> PassageSearchResponse:
     """A passage search (#605, #611): its ranking, once, and its first page; access, vector
-    selection and filter validation as in ``retrieve``.
+    selection and filter validation as in ``retrieve``. A request without ``hybrid_search_alpha``
+    ranks with ``default_alpha`` (``hybrid_alpha``).
 
     The ranking is the ids of the best ``retrieval_limit`` passages (one more, to tell whether
     the limit cut it), read without properties; only the first ``request.limit`` of them are
@@ -184,7 +191,8 @@ async def search_passages(backends: SearchBackends, user: Principal | None, requ
     criteria = request.criteria
     normalized, query, vector = await _passage_query(
         backends, user, criteria, request.user_collection_id, filter_definitions, limit=retrieval_limit + 1,
-        type=request.type, hybrid_search_alpha=request.hybrid_search_alpha, vector=request.vector)
+        type=request.type, hybrid_search_alpha=hybrid_alpha(request.hybrid_search_alpha, default_alpha),
+        vector=request.vector)
     ranked = list(dict.fromkeys(await backends.chunks.ranked_ids(query)))  # each once, in rank order
     bounded = len(ranked) > retrieval_limit
     ranked = ranked[:retrieval_limit]
@@ -506,13 +514,14 @@ class DocumentLimits:
 
 async def search_documents(documents: DocumentRepository, backends: SearchBackends, user: Principal | None,
                            request: DocumentSearchRequest, vocabulary: ChunkVocabulary,
-                           limits: DocumentLimits) -> DocumentSearchResponse:
+                           limits: DocumentLimits, *, default_alpha: float) -> DocumentSearchResponse:
     """Documents matching search criteria (#606, #607), with what the result covers.
 
     The filters decide which documents are eligible, as for document browsing and Analytics
     (``documents.service.browse_scope``): document filters on the document, chunk filters per
     dimension on its chunk-value summaries. Without a text query those are the results, paged in
-    a stable order (``_browse_documents``); with one, they are ranked (``_rank_documents``).
+    a stable order (``_browse_documents``); with one, they are ranked (``_rank_documents``), the
+    chunks with ``default_alpha`` when the request gives no ``hybrid_search_alpha`` (``hybrid_alpha``).
     """
     start = time()
     criteria = request.criteria
@@ -524,7 +533,8 @@ async def search_documents(documents: DocumentRepository, backends: SearchBacken
         response = await _browse_documents(documents, backends.collections, user, request, criteria, vocabulary,
                                            limits.browse)
     else:
-        response = await _rank_documents(documents, backends, user, request, criteria, vocabulary, limits)
+        response = await _rank_documents(documents, backends, user, request, criteria, vocabulary, limits,
+                                         hybrid_alpha(request.hybrid_search_alpha, default_alpha))
     response.time_spent = time() - start
     return response
 
@@ -559,7 +569,7 @@ async def _browse_documents(documents: DocumentRepository, collections: UserColl
 
 async def _rank_documents(documents: DocumentRepository, backends: SearchBackends, user: Principal | None,
                           request: DocumentSearchRequest, criteria: SearchCriteria, vocabulary: ChunkVocabulary,
-                          limits: DocumentLimits) -> DocumentSearchResponse:
+                          limits: DocumentLimits, alpha: float) -> DocumentSearchResponse:
     """A text query (#607): one ranking of distinct eligible documents, and its first page.
 
     Eligibility restricts both retrievals inside the query, before any limit applies; the text
@@ -580,7 +590,7 @@ async def _rank_documents(documents: DocumentRepository, backends: SearchBackend
         vocabulary)
     text = criteria.text_query or ""
     chunk_query = ChunkQuery(
-        text=text, mode=request.type, limit=limits.chunks + 1, alpha=request.hybrid_search_alpha,
+        text=text, mode=request.type, limit=limits.chunks + 1, alpha=alpha,
         document_collection_id=scope, readable_collection_id=scope, document_conditions=tuple(conditions),
         vector=await _embed_text(vector, request.type, text),
         target_vector=None if request.type == SearchType.text else vector.target_vector)

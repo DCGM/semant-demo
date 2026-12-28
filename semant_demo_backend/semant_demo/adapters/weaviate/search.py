@@ -182,9 +182,12 @@ class ChunkSearchRepository:
             if res_year.properties["yearIssued"].maximum is not None:
                 max_year = int(res_year.properties["yearIssued"].maximum)
 
+        # The count must be asked for too: weaviate-client < 4.25 asks gRPC for the top
+        # occurrences only when it is, and Weaviate >= 1.40.6 returns none otherwise (#1057).
         res_lang = await documents.aggregate.over_all(
             filters=public_documents(),
-            return_metrics=[Metrics("language").text(top_occurrences_value=True, limit=1000)]
+            return_metrics=[Metrics("language").text(top_occurrences_count=True, top_occurrences_value=True,
+                                                     limit=1000)]
         )
         languages = []
         if "language" in res_lang.properties and res_lang.properties["language"].top_occurrences:

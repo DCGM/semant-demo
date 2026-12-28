@@ -71,6 +71,9 @@ class FakeOperation:
         self.ended = None
         """As ``OperationScope.ended``: no calls are made, so none is summarized."""
 
+    async def check(self) -> None:
+        self.events.append("check")
+
     async def admit(self) -> None:
         self.events.append("admit")
 

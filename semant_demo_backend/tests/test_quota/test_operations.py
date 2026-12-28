@@ -350,3 +350,25 @@ async def test_guests_and_accounts_are_charged_separately(transport, ledger):
 
     assert (await totals(ledger, GUEST)).charged_micro_usd == (await totals(ledger, ACCOUNT)).charged_micro_usd > 0
 
+
+async def test_a_check_refuses_what_admission_would_refuse_and_reserves_nothing(transport, ledger, tmp_path):
+    llm = gateway(transport, catalog=catalog(reserve_usd=0.01))
+
+    await llm.operation("chat", budget(ledger)).check()
+    with pytest.raises(QuotaExhausted):
+        await llm.operation("chat", budget(ledger, guest_usd=0.005)).check()
+    assert (await totals(ledger)).used_micro_usd == 0
+    assert rows(tmp_path / "quota.db", "SELECT count(*) FROM llm_quota_operation") == [(0,)]
+
+    await spend_all(ledger)
+    with pytest.raises(QuotaExhausted):
+        await llm.operation("chat", budget(ledger)).check()
+    assert len(transport.paths) == 0
+
+
+async def test_a_check_is_skipped_for_a_budget_without_one(transport):
+    class AdmitOnly:
+        async def admit(self, feature, reserve_usd):
+            raise AssertionError("a check must not admit")
+
+    await gateway(transport, catalog=catalog()).operation("chat", AdmitOnly()).check()

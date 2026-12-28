@@ -30,6 +30,10 @@ admission and execution contract (below).
 - **One gateway.** Every backend-owned LLM call goes through `LlmGateway`
   (`adapters/llm/gateway.py`, built at startup). The exceptions are Topicer, which runs its own
   models and reports their usage, and speech, which is an audio endpoint, not a chat call.
+  At shutdown `LlmGateway.close()` closes the provider clients it owns (Google models, the test
+  transport's client); OpenAI-compatible models share LangChain's process-wide client, and
+  `ChatOllama` has no public way to close its own, so an Ollama run may warn at exit
+  ([#586](https://github.com/DCGM/semant-demo/issues/586)).
 - **The server defines what may run.** Clients never choose an LLM model or tier for a gateway
   feature: a feature has permitted tiers and a default in the tier catalog, and a RAG
   configuration chooses a permitted tier server-side (a configuration naming a model, or a tier
@@ -156,7 +160,7 @@ A new LLM feature must run its calls in an operation with the request's budget.
 | Chat assistant (`/api/rag/chat`, `/api/rag/explain`) | before the stream or pipeline | 429 |
 | `/api/question`, `/api/translation` | before the model call, signed in or not | 429 |
 | Span chat (`/api/ai/discuss_span`) | after the access check, before the stream | 429 |
-| Annotation-set chat (`/api/ai/discuss_annotations`, #978) | after the access and membership checks, before the stream | 429 |
+| Annotation-set chat (`/api/ai/discuss_annotations`, #978) | after the access and membership checks, before the stream; a quota check that reserves nothing runs after the access check, before the set is read (#1017) | 429; an exhausted allowance reads no annotations |
 | Speech segment (`/api/tts/segment`) | per segment, after the source is read, before the provider call | 429 |
 | Search titles and summaries (`POST /api/search`) | only when requested | results without titles or summaries, a warning and `quota_exhausted`; never 429 |
 | Topicer suggestions | per unit (below) | the first unit: 429; a later one ends the run as partial |
