@@ -406,7 +406,7 @@ share an id. `--bootstrap N` (default 2000, 0: no CIs) and `--seed` (default 728
 bootstrap; the same inputs and seed give the same numbers.
 
 - `report` writes `report.md` (summary; a Conclusions section that only says conclusions are
-  written by people in a separate document, never generated; provenance, configurations, metric definitions, overall table with CIs, the query language ×
+  written by people in a separate document, never generated; provenance, configurations, metric definitions, overall table with CIs, a second rank-metrics table, the query language ×
   source language matrices, same/cross language, query style, source chunk properties such as
   `ocr_quality` or a chunk title, latency, limitations; configurations are shown by readable
   names such as "Hybrid bge-m3, α=0.75, relativeScore fusion", with their ids in the
@@ -433,11 +433,31 @@ A query is scored against the qrels of its intent (its translations share them; 
 | Hit@10 (source) | 1 when one of `Intent.source_chunk_ids` is in the top 10 |
 | Recall@20, Recall@50 | share of the intent's judged relevant chunks (grade ≥ 1) in the top 20 / 50 |
 | unjudged@10 | share of the returned top-10 chunks without a qrel for the intent |
+| Success@1 | 1 if the top result is relevant (grade ≥ 1), else 0 |
+| Success@10 | 1 if any of the top 10 is relevant, else 0; unlike Hit@10 it needs no known source chunk |
+| MRR@10 | 1 / rank of the first relevant result in the top 10, 0 without one |
+| MAP@20 | sum of precision@i over the relevant ranks i ≤ 20, divided by min(R, 20) |
+| R-Prec | precision at rank R |
+| bpref | 1/R × Σ over the retrieved relevant chunks of 1 − min(n, R) / min(R, N) |
 
-An intent without a relevant qrel has no nDCG, P or recall, and one without a source chunk no
-Hit@10; those values are left out of the means and counted. Failed searches
+R is the number of the intent's judged relevant chunks (grade ≥ 1); in bpref, n is the number
+of judged non-relevant (grade 0) chunks ranked above the relevant chunk and N the intent's
+number of judged non-relevant chunks. The rank metrics (#1067) are in their own report table,
+so the main table stays readable; JSON and CSV have them next to the others (`success@1`,
+`success@10`, `mrr@10`, `map@20`, `r-prec`, `bpref`, each also `_condensed`).
+
+**bpref** follows Buckley & Voorhees (2004) and `trec_eval`: relevant chunks that were not
+retrieved add 0, so the sum is divided by R (a mean over only the retrieved relevant chunks would
+give 1 to a ranking that finds one relevant chunk at the top and misses the rest). It looks only
+at judged chunks, so unjudged chunks do not move it: it is the metric that stays robust when the
+judgements are incomplete, and its condensed value equals the standard one (the report says so
+instead of hiding the column). An intent without a judged non-relevant chunk has no bpref.
+
+An intent without a relevant qrel has no nDCG, P, recall or rank metric, and one without a source
+chunk no Hit@10; those values are left out of the means and counted. Failed searches
 (`RunResult.error`) and queries missing from a run are counted per configuration and left out
-of the means. A query is scored with its own language's grade where a qrel was judged per query
+of the means. A configuration that keeps fewer chunks than a cutoff (its depth) has no Recall@20
+(below 20), MAP@20 (below 20) or Recall@50 (below 50). An empty ranking scores 0. A query is scored with its own language's grade where a qrel was judged per query
 language, otherwise with the intent's `grade`; the examples show the same grades.
 `--exclude-inconsistent` leaves out intents with a `consistent: false` qrel; the report always
 says how many such intents there are and how many were left out.

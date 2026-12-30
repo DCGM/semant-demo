@@ -26,11 +26,14 @@ from . import plots
 from .analysis import (CROSS, SAME, SCORED, UNKNOWN, Configuration, Row, aggregate, inconsistent_intents,
                        intent_means, latency, paired, query_grades, rows_by_configuration, score, slice_names)
 from .contracts import ContractError, Dataset, Run, load_dataset, load_run
-from .metrics import BOOTSTRAP_SAMPLES, COVERAGE_METRIC, METRICS, RELEVANCE_METRICS, SEED
+from .metrics import (BOOTSTRAP_SAMPLES, COVERAGE_METRIC, METRICS, RANK_METRICS, RELEVANCE_METRICS, SEED,
+                      VARIANT_EQUAL_METRICS)
 
 PRIMARY = "ndcg@10"
 LABELS = {"ndcg@10": "nDCG@10", "p@10": "P@10", "p2@10": "P@10 (grade 2)", "hit@10": "Hit@10 (source)",
-          "recall@20": "Recall@20", "recall@50": "Recall@50", COVERAGE_METRIC: "unjudged@10"}
+          "recall@20": "Recall@20", "recall@50": "Recall@50", COVERAGE_METRIC: "unjudged@10",
+          "success@1": "Success@1", "success@10": "Success@10", "mrr@10": "MRR@10", "map@20": "MAP@20",
+          "r-prec": "R-Prec", "bpref": "bpref"}
 REPORT_SECTIONS = ("Summary", "Conclusions", "Dataset and runs", "Configurations", "Metrics and unjudged results",
                    "Overall", "Query language × source language", "Same language and cross language",
                    "Query style", "Source chunk properties", "Latency", "Examples", "Limitations", "Files")
@@ -249,7 +252,7 @@ def limitations(dataset: Dataset, configs: Sequence[Configuration], unjudged: di
     shallow = [c.label for c in configs if c.config.depth < 50]
     if shallow:
         lines.append(f"- Depth below 50 ({', '.join(shallow)}): these configurations keep too few chunks for "
-                     "Recall@50, which is not shown for them (likewise Recall@20 below depth 20).")
+                     "Recall@50, which is not shown for them (likewise Recall@20 and MAP@20 below depth 20).")
     lines += [f"- Dataset: {text}" for text in dataset.manifest.limitations]
     return lines
 
@@ -290,8 +293,8 @@ def query_counts(configs: Sequence[Configuration], aggregates: Sequence[dict[str
     no_relevant = max(e["no_relevant"] for e in overall.values())
     if no_relevant:
         lines.append(f"- {no_relevant} queries belong to intents with no chunk judged relevant (grade ≥ 1), so "
-                     "they have no nDCG@10, P@10 or recall; they are left out of those means (Hit@10 and "
-                     "unjudged@10 still count them).")
+                     "they have no nDCG@10, P@10, recall or rank metric; they are left out of those means "
+                     "(Hit@10 and unjudged@10 still count them).")
     return lines
 
 
@@ -311,7 +314,27 @@ def overall_tables(configs: Sequence[Configuration], aggregates: Sequence[dict[s
             *table(head, standard), "",
             "**Condensed scores**: unjudged chunks are removed from each ranking before scoring.", "",
             *table(["configuration", *(label(m) for m in RELEVANCE_METRICS)], condensed_rows), "",
+            "### Rank metrics", "", *rank_tables(configs, aggregates, names), "",
             "### Effect of unjudged results", "", *unjudged_effect(configs, aggregates, names, dataset, rows)]
+
+
+def rank_tables(configs: Sequence[Configuration], aggregates: Sequence[dict[str, Any]],
+                names: dict[str, str]) -> list[str]:
+    """Where the first relevant chunk lands and how the whole relevant set is ranked (#1067), in a table
+    of their own so the main one stays readable."""
+    head = ["configuration", *(label(m) for m in RANK_METRICS)]
+    standard, condensed_rows = [], []
+    for c in configs:
+        e = find(aggregates, c.label, "overall", "all")
+        standard.append([names[c.label], *(with_ci(e["metrics"][m]) for m in RANK_METRICS)])
+        condensed_rows.append([names[c.label], *(with_ci(e["metrics"][f"{m}_condensed"]) for m in RANK_METRICS)])
+    equal = ", ".join(label(m) for m in VARIANT_EQUAL_METRICS)
+    return ["Success@1, Success@10 and MRR@10 show where the first relevant chunk lands; MAP@20 and R-Prec how "
+            "the whole judged relevant set is ranked; bpref compares relevant with judged non-relevant chunks "
+            "only. Definitions in \"Metrics and unjudged results\". Mean with its 95% CI.", "",
+            "**Standard scores** (primary):", "", *table(head, standard), "",
+            f"**Condensed scores**: {equal} ignores unjudged chunks by definition, so its condensed value equals "
+            "the standard one.", "", *table(head, condensed_rows)]
 
 
 def unjudged_counts(dataset: Dataset, rows: Sequence[Row]) -> tuple[dict[str, dict[str, int]], int, int]:
@@ -704,8 +727,18 @@ METRIC_TEXT = [
     "- **Recall@20, Recall@50**: share of the intent's judged relevant chunks (grade ≥ 1) in the top 20 / 50; "
     "not shown for a configuration that keeps fewer chunks (its depth).",
     "- **unjudged@10**: share of the returned top-10 chunks without a qrel for the intent.",
-    "- Queries whose intent has no relevant qrel have no nDCG, P or recall; intents without a source chunk have "
-    "no Hit@10. Means leave them out, and the tables count them.",
+    "- **Rank metrics** (R is the number of the intent's judged relevant chunks, grade ≥ 1): **Success@1** is 1 "
+    "when the top result is relevant; **Success@10** is 1 when any of the top 10 is (unlike Hit@10 it needs no "
+    "source chunk); **MRR@10** is 1 / rank of the first relevant chunk in the top 10, 0 without one; **MAP@20** is "
+    "the sum of precision@i over the relevant ranks i ≤ 20, divided by min(R, 20) (not shown below depth 20); "
+    "**R-Prec** is the precision at rank R.",
+    "- **bpref** (Buckley & Voorhees 2004): 1/R × the sum over the retrieved relevant chunks of "
+    "1 − min(n, R) / min(R, N), where n is the number of judged non-relevant (grade 0) chunks ranked above it and "
+    "N the intent's number of judged non-relevant chunks. It ignores unjudged chunks, so it does not depend on "
+    "them and its condensed value equals the standard one; an intent without a judged non-relevant chunk has no "
+    "bpref.",
+    "- Queries whose intent has no relevant qrel have no nDCG, P, recall or rank metric; intents without a source "
+    "chunk have no Hit@10. Means leave them out, and the tables count them.",
     "- **Unjudged results.** The **standard** variant (primary) treats an unjudged chunk as not relevant; the "
     "**condensed** variant removes unjudged chunks from the ranking before scoring. Both are scores based on "
     "incomplete pooled judgements, not bounds: a relevant chunk found by more grading raises the ideal ranking "

@@ -13,7 +13,12 @@ and the recall denominator, so the true nDCG or recall can be lower or higher. O
 an unjudged chunk as a miss against a fixed denominator, so its standard value is a lower bound.
 
 A metric is None when it is undefined for the intent (no relevant qrel, no source chunk, nothing
-returned); means leave such values out and say how many values they average.
+returned, and for bpref no judged non-relevant chunk); means leave such values out and say how many
+values they average. An empty ranking scores 0 on the metrics that count relevant hits.
+
+The rank metrics (#1067) show where the first relevant chunk lands (Success@k, MRR@10) and how the
+whole relevant set is ranked (MAP@20, R-Prec); bpref (Buckley & Voorhees 2004) uses only judged
+chunks, so it does not move when unjudged chunks are added or removed and its two variants are equal.
 """
 from __future__ import annotations
 
@@ -32,7 +37,13 @@ RELEVANCE_METRICS = ("ndcg@10", "p@10", "p2@10", "hit@10", "recall@20", "recall@
 """Computed in both variants; the condensed one is named ``<metric>_condensed``."""
 COVERAGE_METRIC = "unjudged@10"
 """Only meaningful for the standard ranking (a condensed ranking has no unjudged chunk)."""
-METRICS = (*RELEVANCE_METRICS, *(f"{m}_condensed" for m in RELEVANCE_METRICS), COVERAGE_METRIC)
+MAP_K = 20
+RANK_METRICS = ("success@1", "success@10", "mrr@10", "map@20", "r-prec", "bpref")
+"""Computed in both variants too (#1067); bpref ignores unjudged chunks, so its variants are equal."""
+VARIANT_EQUAL_METRICS = ("bpref",)
+METRICS = (*RELEVANCE_METRICS, *(f"{m}_condensed" for m in RELEVANCE_METRICS), COVERAGE_METRIC,
+           *RANK_METRICS, *(f"{m}_condensed" for m in RANK_METRICS))
+"""New metrics are appended, so existing JSON/CSV columns keep their order."""
 
 
 def gain(grade: int) -> float:
@@ -87,6 +98,72 @@ def unjudged_rate(ranked: Sequence[Hashable], grades: Mapping[Hashable, int], k:
     return sum(1 for c in top if c not in grades) / len(top)
 
 
+def _relevant(grades: Mapping[Hashable, int]) -> set[Hashable]:
+    return {c for c, g in grades.items() if g >= 1}
+
+
+def success(ranked: Sequence[Hashable], grades: Mapping[Hashable, int], k: int = K) -> float | None:
+    """1 when a relevant chunk (grade >= 1) is in the top k, else 0; None when the intent has none.
+    Unlike ``hit`` it needs no known source chunk."""
+    relevant = _relevant(grades)
+    if not relevant:
+        return None
+    return 1.0 if relevant.intersection(ranked[:k]) else 0.0
+
+
+def reciprocal_rank(ranked: Sequence[Hashable], grades: Mapping[Hashable, int], k: int = K) -> float | None:
+    """1 / rank of the first relevant chunk in the top k, 0 without one; None when the intent has none."""
+    relevant = _relevant(grades)
+    if not relevant:
+        return None
+    return next((1 / rank for rank, c in enumerate(ranked[:k], 1) if c in relevant), 0.0)
+
+
+def average_precision(ranked: Sequence[Hashable], grades: Mapping[Hashable, int], k: int = MAP_K) -> float | None:
+    """Sum of precision@i over the ranks i <= k holding a relevant chunk, divided by min(R, k), where R
+    is the intent's number of judged relevant chunks; None when it has none."""
+    relevant = _relevant(grades)
+    if not relevant:
+        return None
+    found, total = 0, 0.0
+    for rank, c in enumerate(ranked[:k], 1):
+        if c in relevant:
+            found += 1
+            total += found / rank
+    return total / min(len(relevant), k)
+
+
+def r_precision(ranked: Sequence[Hashable], grades: Mapping[Hashable, int]) -> float | None:
+    """Precision at rank R (the intent's number of judged relevant chunks); empty slots count as
+    misses. None when the intent has no relevant chunk."""
+    relevant = _relevant(grades)
+    if not relevant:
+        return None
+    return len(relevant.intersection(ranked[:len(relevant)])) / len(relevant)
+
+
+def bpref(ranked: Sequence[Hashable], grades: Mapping[Hashable, int]) -> float | None:
+    """Buckley & Voorhees (2004): ``1/R * sum over the retrieved relevant chunks r of
+    1 - min(n_r, R) / min(R, N)``, where n_r is the number of judged non-relevant (grade 0) chunks
+    ranked above r and N the intent's number of judged non-relevant chunks. Relevant chunks that were
+    not retrieved add 0, so the sum is divided by R, as in the paper and ``trec_eval``. Unjudged chunks
+    are ignored. None without a relevant or without a judged non-relevant chunk."""
+    r = len(_relevant(grades))
+    n_total = sum(1 for g in grades.values() if g == 0)
+    if r == 0 or n_total == 0:
+        return None
+    above, total = 0, 0.0
+    for c in ranked:
+        grade = grades.get(c)
+        if grade is None:
+            continue
+        if grade >= 1:
+            total += 1 - min(above, r) / min(r, n_total)
+        else:
+            above += 1
+    return total / r
+
+
 def condensed(ranked: Sequence[Hashable], grades: Mapping[Hashable, int]) -> list[Hashable]:
     """The ranking without its unjudged chunks."""
     return [c for c in ranked if c in grades]
@@ -105,6 +182,12 @@ def query_metrics(ranked: Sequence[Hashable], grades: Mapping[Hashable, int],
         found[f"hit@{K}{suffix}"] = hit(ranking, sources, K)
         for k in RECALL_KS:
             found[f"recall@{k}{suffix}"] = recall(ranking, grades, k)
+        found[f"success@1{suffix}"] = success(ranking, grades, 1)
+        found[f"success@{K}{suffix}"] = success(ranking, grades, K)
+        found[f"mrr@{K}{suffix}"] = reciprocal_rank(ranking, grades, K)
+        found[f"map@{MAP_K}{suffix}"] = average_precision(ranking, grades, MAP_K)
+        found[f"r-prec{suffix}"] = r_precision(ranking, grades)
+        found[f"bpref{suffix}"] = bpref(ranking, grades)
     found[COVERAGE_METRIC] = unjudged_rate(ranked, grades, K)
     return found
 
