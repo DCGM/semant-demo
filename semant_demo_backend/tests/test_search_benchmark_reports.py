@@ -89,6 +89,106 @@ def test_query_metrics_in_both_variants():
     assert nothing["unjudged@10"] is None
 
 
+# ---- rank metrics (#1067) -------------------------------------------------------------------
+
+GRADES = {"a": 2, "b": 1, "c": 0}  # R = 2 relevant, N = 1 judged non-relevant
+FILLER = [f"x{i}" for i in range(10)]  # unjudged
+
+
+def test_success_at_k_needs_any_relevant_chunk_not_the_source():
+    assert m.success(["c", "a"], GRADES, 1) == 0.0
+    assert m.success(["b", "c"], GRADES, 1) == 1.0
+    assert m.success(["c", "a"], GRADES, 10) == 1.0
+    assert m.success(FILLER + ["a"], GRADES, 10) == 0.0  # rank 11
+    assert m.success(["c"], GRADES, 10) == 0.0  # fewer results than k, none relevant
+    assert m.success([], GRADES, 10) == 0.0
+    assert m.success(["a"], {"a": 0}, 10) is None  # no relevant qrel
+
+
+def test_reciprocal_rank_of_the_first_relevant_chunk_in_the_top_k():
+    assert m.reciprocal_rank(["c", "x", "b", "a"], GRADES) == pytest.approx(1 / 3)
+    assert m.reciprocal_rank(["a"], GRADES) == 1.0
+    assert m.reciprocal_rank(FILLER[:9] + ["b"], GRADES) == pytest.approx(0.1)
+    assert m.reciprocal_rank(FILLER + ["a"], GRADES) == 0.0
+    assert m.reciprocal_rank([], GRADES) == 0.0
+    assert m.reciprocal_rank(["c"], {"c": 0}) is None
+
+
+def test_average_precision_at_20_divides_by_min_r_and_the_cutoff():
+    grades = {"a": 2, "b": 1, "d": 1, "c": 0}  # R = 3
+    # relevant at ranks 1 and 3: (1/1 + 2/3) / 3; fewer results than 20
+    assert m.average_precision(["a", "c", "b"], grades) == pytest.approx((1 + 2 / 3) / 3)
+    assert m.average_precision(["c", "x"], grades) == 0.0
+    assert m.average_precision([], grades) == 0.0
+    # R = 25 > 20: ten relevant chunks at the top give 10 / min(25, 20)
+    many = {f"r{i}": 1 for i in range(25)}
+    assert m.average_precision([f"r{i}" for i in range(10)], many) == pytest.approx(0.5)
+    # all 20 slots relevant is a perfect score although 5 relevant chunks are below the cutoff
+    assert m.average_precision([f"r{i}" for i in range(25)], many) == pytest.approx(1.0)
+    assert m.average_precision([f"x{i}" for i in range(20)] + ["r0"], many) == 0.0  # rank 21
+    assert m.average_precision(["c"], {"c": 0}) is None
+
+
+def test_r_precision_is_precision_at_the_number_of_relevant_chunks():
+    grades = {"a": 2, "b": 1, "d": 1, "c": 0}  # R = 3
+    assert m.r_precision(["a", "x", "b", "d"], grades) == pytest.approx(2 / 3)
+    assert m.r_precision(["a"], grades) == pytest.approx(1 / 3)  # fewer results than R
+    assert m.r_precision(["c", "x"], grades) == 0.0
+    many = {f"r{i}": 1 for i in range(25)}  # R larger than every other cutoff
+    assert m.r_precision([f"r{i}" for i in range(20)], many) == pytest.approx(20 / 25)
+    assert m.r_precision(["c"], {"c": 0}) is None
+
+
+def test_bpref_counts_judged_non_relevant_chunks_above_each_relevant_one():
+    grades = {"a": 2, "b": 1, "c": 0, "d": 0, "e": 0}  # R = 2, N = 3, min(R, N) = 2
+    # a has 1 judged non-relevant above it: 1 - 1/2; b has 3, capped at R = 2: 1 - 2/2
+    assert m.bpref(["c", "x", "a", "d", "e", "b"], grades) == pytest.approx((0.5 + 0) / 2)
+    # a relevant chunk not retrieved adds 0, the sum is still divided by R
+    assert m.bpref(["a"], grades) == pytest.approx(0.5)
+    assert m.bpref(["a", "b"], grades) == 1.0
+    assert m.bpref(["c", "d"], grades) == 0.0  # no relevant result returned
+    assert m.bpref([], grades) == 0.0
+    # N < R: the denominator is min(R, N) = N
+    assert m.bpref(["c", "a", "b"], {"a": 1, "b": 1, "c": 0}) == pytest.approx(0.0)
+    assert m.bpref(["a", "c", "b"], {"a": 1, "b": 1, "c": 0}) == pytest.approx(0.5)
+
+
+def test_bpref_ignores_unjudged_chunks_and_needs_a_judged_non_relevant_one():
+    grades = {"a": 2, "b": 1, "c": 0, "d": 0, "e": 0}
+    plain = m.bpref(["c", "a", "d", "e", "b"], grades)
+    assert m.bpref(["x", "c", "y", "a", "z", "d", "e", "w", "b"], grades) == plain
+    assert m.bpref(["x", "y"], grades) == 0.0  # only unjudged results
+    assert m.bpref(["a", "b"], {"a": 2, "b": 1}) is None  # no judged non-relevant chunk
+    assert m.bpref(["c"], {"c": 0}) is None  # no relevant chunk
+
+
+def test_rank_metrics_in_both_variants():
+    # x and y unjudged; R = 2 (a, b), no judged non-relevant chunk so no bpref
+    found = m.query_metrics(["x", "a", "y"], {"a": 2, "b": 1}, ["a"])
+    assert found["success@1"] == 0.0 and found["success@1_condensed"] == 1.0
+    assert found["success@10"] == found["success@10_condensed"] == 1.0
+    assert found["mrr@10"] == pytest.approx(0.5) and found["mrr@10_condensed"] == 1.0
+    assert found["map@20"] == pytest.approx(0.5 / 2) and found["map@20_condensed"] == pytest.approx(1 / 2)
+    assert found["r-prec"] == pytest.approx(1 / 2) and found["r-prec_condensed"] == pytest.approx(1 / 2)
+    assert found["bpref"] is None and found["bpref_condensed"] is None
+    judged = m.query_metrics(["x", "c", "a"], {"a": 2, "c": 0}, [])
+    assert judged["bpref"] == judged["bpref_condensed"] == 0.0
+    assert judged["r-prec"] == 0.0 and judged["r-prec_condensed"] == 0.0  # condensed: [c, a], R = 1
+    assert judged["mrr@10"] == pytest.approx(1 / 3) and judged["mrr@10_condensed"] == pytest.approx(1 / 2)
+    unjudged_only = m.query_metrics(["x", "y"], {"a": 2, "c": 0}, [])
+    assert all(unjudged_only[k] == 0.0 for k in m.RANK_METRICS)
+    assert all(unjudged_only[f"{k}_condensed"] == 0.0 for k in m.RANK_METRICS)
+    nothing = m.query_metrics(["x"], {"c": 0}, [])  # no relevant qrel
+    assert all(nothing[k] is None and nothing[f"{k}_condensed"] is None for k in m.RANK_METRICS)
+
+
+def test_new_metrics_are_appended_after_the_existing_ones():
+    # existing JSON/CSV columns keep their position
+    assert m.METRICS[:13] == ("ndcg@10", "p@10", "p2@10", "hit@10", "recall@20", "recall@50", "ndcg@10_condensed",
+                              "p@10_condensed", "p2@10_condensed", "hit@10_condensed", "recall@20_condensed",
+                              "recall@50_condensed", "unjudged@10")
+
+
 def test_percentile_ignores_missing_values():
     assert m.percentile([1.0, None, 3.0], 50) == 2.0
     assert m.percentile([None], 95) is None
@@ -208,6 +308,18 @@ def test_report_writes_markdown_tables_and_plots(tmp_path, dataset, run):
     assert {r["configuration"] for r in summary} == {"bm25", "vector"}
     assert any(r["slice"] == "language pair" and r["group"] == "ces→deu" for r in summary)
     assert len(read_csv(out / "queries.csv")) == 18 and len(read_csv(out / "latency.csv")) == 2
+    # rank metrics (#1067): their own table, standard and condensed, and in JSON and CSV with CIs
+    assert "### Rank metrics" in text
+    rank_head = "| configuration | Success@1 | Success@10 | MRR@10 | MAP@20 | R-Prec | bpref |"
+    assert text.count(rank_head) == 2 and "its condensed value equals the standard one" in text
+    assert "| configuration | nDCG@10 | P@10 | P@10 (grade 2) | Hit@10 (source) | Recall@20 | Recall@50 | unjudged@10 |" in text
+    overall = next(e for e in doc["aggregates"] if e["configuration"] == "bm25" and e["slice"] == "overall")
+    for metric in ("success@1", "success@10", "mrr@10", "r-prec", "bpref", "mrr@10_condensed", "bpref_condensed"):
+        assert overall["metrics"][metric]["mean"] is not None and overall["metrics"][metric]["low"] is not None
+    assert overall["metrics"]["map@20"]["n"] == 0  # the fixture keeps 5 chunks, too few for MAP@20
+    assert {"success@1", "mrr@10", "map@20", "r-prec", "bpref", "bpref_condensed"} <= set(doc["queries"][0])
+    assert {"mrr@10_mean", "mrr@10_low", "mrr@10_high", "mrr@10_n", "bpref_condensed_mean"} <= set(summary[0])
+    assert "r-prec_condensed" in read_csv(out / "queries.csv")[0]
     for name in ("ndcg_by_configuration", "language_matrix", "latency"):
         assert (out / "plots" / f"{name}.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
         assert (out / "plots" / f"{name}.svg").read_text(encoding="utf-8").lstrip().startswith("<?xml")
@@ -270,6 +382,9 @@ def test_compare_two_configurations_of_two_runs(tmp_path, dataset, run):
     assert ndcg["delta"] == pytest.approx(ndcg["b"] - ndcg["a"]) and ndcg["low"] <= ndcg["delta"] <= ndcg["high"]
     rows = read_csv(out / "comparison.csv")
     assert {r["slice"] for r in rows} >= {"overall", "language pair", "language match", "style"}
+    mrr = next(e for e in doc["overall"] if e["metric"] == "mrr@10")  # rank metrics are paired too (#1067)
+    assert mrr["n"] == 8 and mrr["delta"] == pytest.approx(mrr["b"] - mrr["a"]) and mrr["low"] <= mrr["high"]
+    assert {r["metric"] for r in rows if r["slice"] == "overall"} >= {"success@1", "bpref", "r-prec_condensed"}
     for name in ("delta_language_matrix", "delta_by_slice", "latency"):
         assert (out / "plots" / f"{name}.png").is_file() and (out / "plots" / f"{name}.svg").is_file()
 
@@ -305,6 +420,8 @@ def test_recall_is_not_shown_for_configurations_that_keep_fewer_chunks(dataset, 
     _, rows = score(dataset, [run])  # the fixture's configurations keep 5 chunks
     scored = [r for r in rows if r.status == SCORED]
     assert scored and all(r.metrics["recall@20"] is None and r.metrics["recall@50"] is None for r in scored)
+    assert all(r.metrics["map@20"] is None and r.metrics["map@20_condensed"] is None for r in scored)
+    assert all(r.metrics["mrr@10"] is not None for r in scored if r.intent_id == "fire-lhota")
     assert all(r.metrics["ndcg@10"] is not None for r in scored if r.intent_id == "fire-lhota")
 
 

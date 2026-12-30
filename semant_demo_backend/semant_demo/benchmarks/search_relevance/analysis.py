@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from .contracts import CorpusChunk, Dataset, Intent, Run, RunConfiguration
-from .metrics import (BOOTSTRAP_SAMPLES, METRICS, RECALL_KS, SEED, clustered_mean, percentile,
+from .metrics import (BOOTSTRAP_SAMPLES, MAP_K, METRICS, RECALL_KS, SEED, clustered_mean, percentile,
                       query_metrics, stable_seed)
 
 SCORED, FAILED, MISSING = "scored", "failed", "missing"
@@ -157,6 +157,8 @@ def score(dataset: Dataset, runs: Sequence[Run], exclude_inconsistent: bool = Fa
                     for k in RECALL_KS:  # a configuration keeping fewer than k chunks has no Recall@k
                         if config.config.depth < k:
                             row.metrics[f"recall@{k}"] = row.metrics[f"recall@{k}_condensed"] = None
+                    if config.config.depth < MAP_K:
+                        row.metrics[f"map@{MAP_K}"] = row.metrics[f"map@{MAP_K}_condensed"] = None
             rows.append(row)
     return configs, rows
 
