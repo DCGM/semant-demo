@@ -218,11 +218,14 @@ runs/<run_id>/
 
 A `RunConfiguration` names its `mode` (`text`, `vector`, `hybrid`), `alpha` and `fusion`
 (`relativeScore`, `ranked`) for hybrid, the `vector` searched (`VectorSpec`: model, named
-vector, query prefix, document template), the BM25 `properties` with boosts and the `depth`
-kept. A `RunResult` has the `hits` (chunk id and score, best first, each chunk once), the query
-embedding and search times in milliseconds, or an `error` (a class or short reason, never text)
-and no hits. `environment` records the git revision, Weaviate version, store schema and
-embedding endpoints.
+vector, query prefix, document template), the BM25 `properties` with boosts, the `depth`
+kept and the `query_normalizer` of its keyword query (#1068; set when its BM25 properties name an
+[extra field](#extra-fields-and-cost)). A `RunResult` has the `hits` (chunk id and score, best first, each chunk once), the query
+embedding, search and query preprocessing (`preprocess_ms`, 0 without a normalizer, absent in runs
+saved before #1068) times in milliseconds, or an `error` (a class or short reason, never text)
+and no hits. `environment` records the git revision, Weaviate version, store schema,
+embedding endpoints, the extra fields' ingestion (`fields`) and the store's size on disk
+(`index_size`).
 
 ## Guarantees
 
@@ -358,6 +361,44 @@ settings under two ids, is refused. The budget's subsets are deterministic for a
 intents first (`intents`, `max_intents`, so translations stay together), then `languages`, then
 `max_queries`. Metadata filters are not configurable: the benchmark measures relevance only.
 
+### Extra fields and cost
+
+What a configuration costs to store and to prepare (#1068), for lexical variants such as a folded,
+stemmed or lemmatized text field (#880). `fields` declares extra searchable text fields of the
+chunks, each a chunk property (`source`: `text` or `title`) normalized at ingestion by a named
+normalizer (`benchmarks/search_relevance/normalizers.py`; `main` has only `lowercase`, #880 adds
+its normalizers with `register`):
+
+```yaml
+fields:
+  text_lower: {source: text, normalizer: lowercase}
+bm25_properties:
+  lower: {text_lower: 1.0}      # its configurations normalize the query with `lowercase` too
+```
+
+- **Ingestion.** After loading and the vectors, `ensure_field` adds the property (tokenized as its
+  source) and writes every chunk's normalized text, timing the normalizer alone; the store records
+  the field (source, normalizer and version, chunks, time) in its marker, so a later session or
+  run reports the time measured when the field was written. Another normalizer or version under
+  the same name is refused: use another field name or recreate the store.
+- **Queries.** A configuration whose BM25 properties name extra fields normalizes its keyword query
+  with their normalizer (fields of different normalizers in one property set are refused); the
+  vector part of a hybrid search embeds the query as written. The time is each result's
+  `preprocess_ms`, not part of `embed_ms` or `search_ms`.
+- **Default properties.** The application's default BM25 properties (`default`) never include an
+  extra field, so adding one changes no other configuration's ranking.
+- **Index size.** After loading the corpus, vectors and fields, before searching, the runner lists
+  the files of the store container's volume (`docker exec <name> find /var/lib/weaviate -type f
+  -exec stat -c '%s %n' {} +`, read only) and attributes them (`sizes.py`) to each collection: its
+  objects, vector indexes, property indexes and other files, and the index buckets of each
+  searchable text field (`<collection>/<shard>/lsm/property_<name>[_searchable|…]`). A field whose
+  buckets are not found is listed in `unseparated` and counted in the collection total only; a
+  field's values kept in the object store are not attributed to it. A store given by
+  `store.host` (also the tests' instance) is never read: `index_size` says why it is unavailable.
+
+`semant_demo/configs/search_benchmark/czech_morphology_880.fixture.yaml` runs the synthetic fixture
+with one extra `lowercase` field. The report's Cost section shows the numbers.
+
 ### Incremental runs
 
 A run is identified by its run id (`--run-id`, required) under the runs directory; the runner prints whether it starts a new run or continues one.
@@ -408,13 +449,13 @@ bootstrap; the same inputs and seed give the same numbers.
 - `report` writes `report.md` (summary; a Conclusions section that only says conclusions are
   written by people in a separate document, never generated; provenance, configurations, metric definitions, overall table with CIs, the query language ×
   source language matrices, same/cross language, query style, source chunk properties such as
-  `ocr_quality` or a chunk title, latency, limitations; configurations are shown by readable
+  `ocr_quality` or a chunk title, latency, cost, limitations; configurations are shown by readable
   names such as "Hybrid bge-m3, α=0.75, relativeScore fusion", with their ids in the
   Configurations table), `examples.md` (the best and worst intents per configuration, with
   their top chunks and grades; the overall section also shows how unjudged chunks move each
   configuration: its standard and condensed rank), `plots/*.png|svg` (nDCG@10 by configuration, language matrices, latency), `report.json`
   (everything), `summary.csv` (every slice and metric), `queries.csv` (every query's status and
-  metrics) and `latency.csv`.
+  metrics), `latency.csv` and `cost.csv` (index sizes and preprocessing times per configuration).
 - `compare` writes `comparison.md`, `comparison.json`, `comparison.csv` and plots: A and B side
   by side with the delta B − A and its paired CI, overall and per slice, sample sizes, judged
   coverage and the latency trade-off.
@@ -457,3 +498,14 @@ its translations are not independent. `compare` pairs the queries both configura
 and bootstraps the mean delta over the same resampled intents. Latency is reported as p50 and
 p95 of `embed_ms`, `search_ms` and their sum over successful searches; it is measured on the
 benchmark's isolated store and does not predict production-scale latency.
+
+**Cost.** Per configuration: the chunks collection's size on disk (the run's store, shared by its
+configurations), its extra fields with their index size and its share of the `text` field's index,
+the ingestion normalization time of those fields per 1,000 chunks (0 without extra fields) and the
+query normalization time p50 and p95 over the report's scored queries, as latency (0 without a
+query normalizer; "–" without a successful search), plus each run's store by collection and
+field. A resumed or extended run takes the fields any of its sessions wrote (a later record
+wins) and the latest session's size measurement (the latest one that could read the disk), so a
+session that only finishes the run, or runs a config without the field, loses nothing. Sizes come from the benchmark's small isolated store after loading and do not
+predict production index size exactly (#374, #128). A run saved before #1068 still reports: its
+Cost section says the numbers were not recorded.

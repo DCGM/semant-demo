@@ -218,6 +218,10 @@ class RunConfiguration(_Record):
     """BM25 properties with their boosts; None: the application's default properties."""
     depth: int = Field(100, ge=1)
     """Ranked chunks kept per query."""
+    query_normalizer: str | None = None
+    """The normalizer (``normalizers.py``) of the keyword query, set when the BM25 properties name
+    an extra field normalized with it (#1068); None: the query is searched as written. The vector
+    part of a hybrid search always embeds the query as written."""
 
     @model_validator(mode="after")
     def _consistent(self) -> "RunConfiguration":
@@ -235,6 +239,8 @@ class RunConfiguration(_Record):
             raise ValueError(f"{self.configuration_id}: a hybrid configuration needs alpha")
         if self.mode != "hybrid" and (self.alpha is not None or self.fusion is not None):
             raise ValueError(f"{self.configuration_id}: alpha and fusion apply to hybrid only")
+        if self.query_normalizer is not None and self.mode == "vector":
+            raise ValueError(f"{self.configuration_id}: a query normalizer applies to text and hybrid only")
         return self
 
 
@@ -251,6 +257,9 @@ class RunResult(_Record):
     embed_ms: float | None = Field(None, ge=0)
     """Query embedding time; None for BM25."""
     search_ms: float | None = Field(None, ge=0)
+    preprocess_ms: float | None = Field(None, ge=0)
+    """Query normalization time (``RunConfiguration.query_normalizer``), 0 without one; None in runs
+    saved before #1068. Not part of ``embed_ms`` or ``search_ms``."""
     error: str | None = None
     """The failure's class or a short reason (never query or chunk text); hits are then empty."""
 

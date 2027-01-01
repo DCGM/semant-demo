@@ -37,7 +37,7 @@ from uuid import UUID, uuid5
 
 import httpx
 from weaviate import WeaviateAsyncClient
-from weaviate.classes.config import Configure, VectorDistances
+from weaviate.classes.config import Configure, DataType, Property, VectorDistances
 from weaviate.classes.data import DataObject
 from weaviate.classes.query import HybridFusion
 
@@ -46,14 +46,15 @@ from semant_demo.adapters.weaviate.chunk_visibility import PROPERTY as DOCUMENT_
 from semant_demo.adapters.weaviate.client import connect_weaviate
 from semant_demo.adapters.weaviate.names import CollectionNames
 from semant_demo.adapters.weaviate.user_collections import UserCollectionRepository
-from semant_demo.benchmarks.search_relevance import container, schema
+from semant_demo.benchmarks.search_relevance import container, schema, sizes
 from semant_demo.benchmarks.search_relevance.embeddings import BatchEmbeddings
 from semant_demo.benchmarks.search_relevance.search import BenchmarkChunkSearch
 from semant_demo.benchmarks.search_relevance.contracts import CorpusChunk, Dataset, RunConfiguration, VectorSpec
 from semant_demo.benchmarks.search_relevance.embedding_cache import (
     EmbeddingCache, check_template, input_hash, render, valid_embedding)
+from semant_demo.benchmarks.search_relevance.normalizers import get_normalizer
 from semant_demo.benchmarks.search_relevance.store_api import (
-    EmbeddingEndpoint, LoadReport, SearchOutcome, Searcher, StoreSpec, VectorReport)
+    EmbeddingEndpoint, FieldReport, FieldSpec, LoadReport, SearchOutcome, Searcher, StoreSpec, VectorReport)
 from semant_demo.config import Config
 from semant_demo.features.documents.criteria import SearchCriteria
 from semant_demo.features.search.schemas import PassageSearchRequest, SearchType
@@ -76,6 +77,11 @@ EMBED_ATTEMPTS = 4
 """Tries of one embedding batch; transport errors, 429 and 5xx are retried."""
 VECTOR_NAME = re.compile(r"^[_A-Za-z][_A-Za-z0-9]*$")
 """Weaviate builds GraphQL names from vector names (``VectorSettings.target_vector``, #385)."""
+FIELD_NAME = re.compile(r"^[a-z][A-Za-z0-9_]*$")
+"""An extra field's property name (Weaviate lower-cases a property's first letter)."""
+NORMALIZE_BATCH = 256
+"""Chunk texts given to a normalizer at once."""
+SEARCHABLE_TYPES = {DataType.TEXT.value, DataType.TEXT_ARRAY.value}
 FUSIONS = {"relativeScore": HybridFusion.RELATIVE_SCORE, "ranked": HybridFusion.RANKED}
 
 
@@ -89,6 +95,10 @@ class StoreDatasetMismatch(RuntimeError):
 
 class StoreVectorMismatch(RuntimeError):
     """The named vector exists with another model, template or dimensions, or not by this store."""
+
+
+class StoreFieldMismatch(RuntimeError):
+    """The extra field exists with another source or normalizer, or not by this store."""
 
 
 # ---- ownership ----------------------------------------------------------------------------
@@ -260,8 +270,13 @@ class WeaviateBenchmarkStore:
 
     def __init__(self, client: WeaviateAsyncClient, token: str, names: CollectionNames, *,
                  embedding_transport: httpx.AsyncBaseTransport | None = None, retry_delay: float = 1.0,
-                 endpoint: str = ""):
+                 endpoint: str = "", container_spec: StoreSpec | None = None):
         self.client = client
+        self.container_spec = container_spec
+        """The spec of the store's own container, whose volume ``index_sizes`` reads; None for a
+        given instance (``StoreSpec.host``), whose disk is never read."""
+        self._default_properties: tuple[list[str] | None] | None = None
+        """The application's default BM25 properties without the extra fields (cached)."""
         self._token = token
         self.names = names
         self.embedding_transport = embedding_transport
@@ -495,6 +510,130 @@ class WeaviateBenchmarkStore:
                 await asyncio.sleep(self.retry_delay * 2 ** (attempt - 1))
         raise AssertionError("unreachable")
 
+    # ---- extra fields ---------------------------------------------------------------------
+
+    async def ensure_field(self, spec: FieldSpec) -> FieldReport:
+        """Add the extra field ``spec.name`` (a text property tokenized as its source) if missing
+        and write every chunk's ``spec.source`` normalized by ``spec.normalizer``, timing the
+        normalizer alone. Recorded in the marker with that time, so a later session reports the
+        time measured when the field was written. Another source or normalizer (version) under
+        the name, or a property the store did not add, is refused (``StoreFieldMismatch``); an
+        interrupted write is redone whole."""
+        normalizer = get_normalizer(spec.normalizer)
+        if not FIELD_NAME.match(spec.name):
+            raise ValueError(f"Invalid field name {spec.name!r}: a lower-case letter, then letters, digits and '_'")
+        await verify(self.client, self._token)
+        dataset = await self._record(DATASET)
+        if dataset is None or dataset.get("state") != "loaded":
+            raise RuntimeError("Load a dataset before adding fields.")
+        chunks = self._collection(self.names.chunks_collection_name)
+        record_id = uuid5(_RECORDS, f"field:{spec.name}")
+        identity = {"source": spec.source, "normalizer": normalizer.name, "normalizer_version": normalizer.version}
+        report = FieldReport(field=spec.name, source=spec.source, normalizer=normalizer.name,
+                             normalizer_version=normalizer.version)
+        record = await self._record(record_id)
+        properties = {p.name: p for p in (await chunks.config.get()).properties}
+        if record is not None:
+            held = json.loads(record["info"])
+            if {k: held.get(k) for k in identity} != identity:
+                raise StoreFieldMismatch(
+                    f"Field {spec.name} holds {held.get('source')} normalized by {held.get('normalizer')} "
+                    f"{held.get('normalizer_version')}, not {spec.source} by {normalizer.name} {normalizer.version}. "
+                    "Use another field name or recreate the store.")
+            if record.get("state") == "ready":
+                report.chunks, report.normalize_ms = int(held.get("chunks", 0)), float(held.get("normalize_ms", 0.0))
+                return report
+        elif spec.name in properties:
+            raise StoreFieldMismatch(f"Property {spec.name} exists but was not added by ensure_field.")
+        source = properties.get(spec.source)
+        if source is None or getattr(source.data_type, "value", source.data_type) != DataType.TEXT.value:
+            raise ValueError(f"Field {spec.name}: {spec.source} is not a text property of the chunks")
+        if record is None:
+            await self._write_record(record_id, "field", spec.name, "writing", identity)
+        if spec.name not in properties:
+            await chunks.config.add_property(Property(name=spec.name, data_type=DataType.TEXT,
+                                                      tokenization=source.tokenization))
+        self._default_properties = None
+
+        texts: list[tuple[UUID, str]] = [(UUID(str(obj.uuid)), obj.properties.get(spec.source) or "")
+                                         async for obj in chunks.iterator(return_properties=[spec.source])]
+        values: list[str] = []
+        for start in range(0, len(texts), NORMALIZE_BATCH):
+            batch = [text for _, text in texts[start:start + NORMALIZE_BATCH]]
+            began = perf_counter()
+            normalized = normalizer.normalize(batch)
+            report.normalize_ms += (perf_counter() - began) * 1000
+            if len(normalized) != len(batch) or not all(isinstance(v, str) for v in normalized):
+                raise RuntimeError(f"Normalizer {normalizer.name} did not return one text per input")
+            values += normalized
+        report.chunks, report.written_now = len(texts), True
+
+        await verify(self.client, self._token)
+        writes = asyncio.Semaphore(WRITE_CONCURRENCY)
+
+        async def write(chunk_id: UUID, value: str) -> None:
+            async with writes:
+                await chunks.data.update(uuid=chunk_id, properties={spec.name: value})
+
+        await asyncio.gather(*(write(chunk_id, value) for (chunk_id, _), value in zip(texts, values)))
+        await self._write_record(record_id, "field", spec.name, "ready",
+                                 {**identity, "chunks": report.chunks, "normalize_ms": report.normalize_ms})
+        return report
+
+    async def _extra_fields(self) -> dict[str, dict[str, Any]]:
+        """Field name -> its record (source, normalizer, chunks, normalize_ms, state)."""
+        found = {}
+        async for obj in self._collection(schema.MARKER).iterator():
+            if obj.properties.get("kind") == "field":
+                found[obj.properties["name"]] = {**json.loads(obj.properties["info"]),
+                                                 "state": obj.properties.get("state")}
+        return found
+
+    async def default_properties(self) -> list[str] | None:
+        """The BM25 properties of a configuration with the application's default (None): None
+        (every searchable text property, as the application) while the store has no extra
+        field, else those properties without the extra fields, so adding a field never changes
+        another configuration's search."""
+        if self._default_properties is None:
+            extra = await self._extra_fields()
+            if not extra:
+                self._default_properties = (None,)
+            else:
+                config = await self._collection(self.names.chunks_collection_name).config.get()
+                self._default_properties = ([p.name for p in config.properties
+                                             if getattr(p.data_type, "value", p.data_type) in SEARCHABLE_TYPES
+                                             and p.index_searchable and p.name not in extra],)
+        return self._default_properties[0]
+
+    # ---- size on disk ---------------------------------------------------------------------
+
+    async def index_sizes(self) -> dict[str, Any]:
+        """``store_api.BenchmarkStore.index_sizes``: the files of the store's own container
+        volume (``container.list_data_files``) attributed by ``sizes.summarize`` to the
+        application's collections and their searchable text fields. A given instance, Docker
+        failing or a listing of another format gives ``available: False`` with the reason."""
+        if self.container_spec is None:
+            return {"available": False,
+                    "reason": "a given instance (store.host): only the store's own container volume is measured"}
+        try:
+            listing = await asyncio.to_thread(container.list_data_files, self.container_spec)
+            files = sizes.parse_listing(listing)
+        except (container.ContainerError, ValueError, OSError) as e:
+            return {"available": False, "reason": f"{type(e).__name__}: {str(e)[:300]}"}
+        configs = await self.client.collections.list_all(simple=False)
+        layouts = {}
+        for name in schema.app_collections(self.names):
+            config = configs.get(name)
+            if config is None:
+                continue
+            layouts[name] = sizes.CollectionLayout(
+                properties=[p.name for p in config.properties],
+                searchable_text=[p.name for p in config.properties if p.index_searchable
+                                 and getattr(p.data_type, "value", p.data_type) in SEARCHABLE_TYPES])
+        return {"available": True, "measured": _now().isoformat(),
+                "volume": container.volume_name(self.container_spec),
+                "chunks_collection": self.names.chunks_collection_name, **sizes.summarize(files, layouts)}
+
     # ---- search ---------------------------------------------------------------------------
 
     def searcher(self, configuration: RunConfiguration, endpoint: EmbeddingEndpoint | None) -> Searcher:
@@ -503,7 +642,9 @@ class WeaviateBenchmarkStore:
         query prefix and depth (the ranking's ``retrieval_limit``; the first ``FIRST_PAGE``
         passages are read in full, as the application's first page). Query
         embeddings come from ``endpoint``. ``embed_ms`` is the query embedding's time (None for
-        BM25), ``search_ms`` the rest of the search."""
+        BM25), ``search_ms`` the rest of the search, ``preprocess_ms`` the query normalization of
+        ``configuration.query_normalizer`` (the keyword query only; 0 without one). The default
+        BM25 properties leave the extra fields out (``default_properties``)."""
         mode = SearchType(configuration.mode)
         vector = configuration.vector
         if mode != SearchType.text and endpoint is None:
@@ -517,10 +658,20 @@ class WeaviateBenchmarkStore:
         vector_id = vector.id if vector is not None else "bm25"
         target = vector.target_vector if vector is not None else "default"
         depth = configuration.depth
+        normalizer = get_normalizer(configuration.query_normalizer) if configuration.query_normalizer else None
 
         async def search(query: str) -> SearchOutcome:
             embedder = _TimedEmbedder(client) if client is not None else _NoEmbedder()
-            chunks = BenchmarkChunkSearch(self.client, self.names, fusion=fusion, query_properties=properties)
+            searched = properties
+            if searched is None and mode != SearchType.vector:
+                searched = await self.default_properties()
+            keywords, preprocess_ms = None, 0.0
+            if normalizer is not None:
+                began = perf_counter()
+                keywords = normalizer.one(query)
+                preprocess_ms = (perf_counter() - began) * 1000
+            chunks = BenchmarkChunkSearch(self.client, self.names, fusion=fusion, query_properties=searched,
+                                          keyword_query=keywords)
             backends = SearchBackends(
                 chunks=chunks, collections=UserCollectionRepository(self.client, self.names, None),
                 vectors=SearchVectors([SearchVector(vector_id, vector_id, "", target, embedder)], vector_id))
@@ -535,7 +686,7 @@ class WeaviateBenchmarkStore:
             embed_ms = embedder.ms if isinstance(embedder, _TimedEmbedder) else None
             ranked = [UUID(str(i)) for i in response.ranked_ids]
             return SearchOutcome(hits=[(i, hit_score(mode, chunks.scores.get(i))) for i in ranked], embed_ms=embed_ms,
-                                 search_ms=max(0.0, total - (embed_ms or 0.0)))
+                                 search_ms=max(0.0, total - (embed_ms or 0.0)), preprocess_ms=preprocess_ms)
 
         return search
 
@@ -555,6 +706,7 @@ class WeaviateBenchmarkStore:
             "schema_version": schema.SCHEMA_VERSION,
             "collections": await schema.describe_collections(self.client, self.names),
             "vectors": vectors,
+            "fields": await self._extra_fields(),
             "dataset": None if dataset is None else {**json.loads(dataset["info"]), "state": dataset.get("state")},
         }
 
@@ -615,4 +767,5 @@ async def open_store(spec: StoreSpec, *, embedding_transport: httpx.AsyncBaseTra
         await client.close()
         raise
     return WeaviateBenchmarkStore(client, token, config.collectionNames, embedding_transport=embedding_transport,
-                                  endpoint="given instance" if spec.host is not None else f"container {spec.name}")
+                                  endpoint="given instance" if spec.host is not None else f"container {spec.name}",
+                                  container_spec=None if spec.host is not None else spec)

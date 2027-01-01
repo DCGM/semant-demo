@@ -12,7 +12,8 @@ from semant_demo.benchmarks.search_relevance import runner
 from semant_demo.benchmarks.search_relevance.contracts import ContractError, load_run
 from semant_demo.benchmarks.search_relevance.runner_config import (
     ConfigError, RunnerConfig, expand, load_config, select, select_queries)
-from semant_demo.benchmarks.search_relevance.store_api import LoadReport, SearchOutcome, VectorReport
+from semant_demo.benchmarks.search_relevance.normalizers import get_normalizer
+from semant_demo.benchmarks.search_relevance.store_api import FieldReport, LoadReport, SearchOutcome, VectorReport
 from tests import search_benchmark_fixture as fixture
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -34,6 +35,8 @@ class FakeStore:
         self.dataset = dataset
         self.calls: list[tuple[str, str]] = []
         self.vectors: list = []
+        self.fields: list = []
+        self.sizes = {"available": False, "reason": "a fake store has no disk"}
         self.searchers: dict[str, object] = {}
         self.in_flight = self.max_in_flight = 0
         self.closed = False
@@ -46,6 +49,16 @@ class FakeStore:
     async def ensure_vector(self, spec, endpoint, cache_dir):
         self.vectors.append((spec, endpoint, cache_dir))
         return VectorReport(vector=spec.target_vector, embedded=len(self.dataset.corpus))
+
+    async def ensure_field(self, spec):
+        self.fields.append(spec)
+        return FieldReport(field=spec.name, source=spec.source, normalizer=spec.normalizer,
+                           normalizer_version=get_normalizer(spec.normalizer).version,
+                           chunks=len(self.dataset.corpus), normalize_ms=1.5 * len(self.dataset.corpus),
+                           written_now=True)
+
+    async def index_sizes(self):
+        return self.sizes
 
     def searcher(self, configuration, endpoint):
         self.searchers[configuration.configuration_id] = endpoint
@@ -66,7 +79,8 @@ class FakeStore:
                 f"{configuration.configuration_id}|{text}|{c}".encode()).hexdigest())
             hits = [(c, 1.0 / (r + 1)) for r, c in enumerate(ranked)]
             return SearchOutcome(hits=hits[:1] + hits + list(self.extra_hits),  # a repeated chunk is dropped
-                                 embed_ms=None if configuration.mode == "text" else 4.0, search_ms=2.0)
+                                 embed_ms=None if configuration.mode == "text" else 4.0, search_ms=2.0,
+                                 preprocess_ms=0.5 if configuration.query_normalizer else 0.0)
         return search
 
     async def describe(self):

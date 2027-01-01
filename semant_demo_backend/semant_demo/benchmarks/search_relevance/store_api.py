@@ -17,6 +17,10 @@ they can be developed and tested against a fake. Rules every implementation keep
 * **Vectors.** One named vector per ``VectorSpec``. Document embeddings are cached on disk by
   (model, document template, text hash), so recreating a store or adding a model never embeds a
   text twice; the query prefix does not change document vectors.
+* **Extra fields.** ``ensure_field`` adds a searchable text property holding another property
+  normalized (``normalizers.py``, #1068) and records the normalization time; the application's
+  default BM25 properties never include an extra field, so adding one changes no other
+  configuration.
 * **Search.** ``searcher`` returns the application's passage search
   (``features/search/service.search_passages``) over this store for one configuration, with the
   fusion type and BM25 properties the configuration sets.
@@ -65,6 +69,8 @@ class SearchOutcome:
     """Ranked (chunk id, score), best first."""
     embed_ms: float | None
     search_ms: float
+    preprocess_ms: float = 0.0
+    """Query normalization (``RunConfiguration.query_normalizer``); not in the other two."""
 
 
 Searcher = Callable[[str], Awaitable[SearchOutcome]]
@@ -90,12 +96,42 @@ class VectorReport:
     """Failure class -> count; failed chunks have no vector (reported, never written empty)."""
 
 
+@dataclass(frozen=True)
+class FieldSpec:
+    """An extra searchable text field of ``Chunks``: ``source`` normalized by ``normalizer``."""
+    name: str
+    source: str
+    normalizer: str
+    """A name of ``normalizers.NORMALIZERS``."""
+
+
+@dataclass
+class FieldReport:
+    field: str
+    source: str
+    normalizer: str
+    normalizer_version: str
+    chunks: int = 0
+    """Chunks normalized (when the field was written; recorded in the store)."""
+    normalize_ms: float = 0.0
+    """Time spent in the normalizer only (no reading or writing), for those chunks."""
+    written_now: bool = False
+    """Written in this session; otherwise the figures are the store's record of when it was."""
+
+
 class BenchmarkStore(Protocol):
     async def load(self, dataset: Dataset) -> LoadReport: ...
 
     async def ensure_vector(self, spec: VectorSpec, endpoint: EmbeddingEndpoint, cache_dir: Path) -> VectorReport: ...
 
+    async def ensure_field(self, spec: FieldSpec) -> FieldReport: ...
+
     def searcher(self, configuration: RunConfiguration, endpoint: EmbeddingEndpoint | None) -> Searcher: ...
+
+    async def index_sizes(self) -> dict[str, Any]:
+        """The store's size on disk by collection and searchable text field (``sizes.py``), or
+        ``{"available": False, "reason": ...}`` when its disk cannot be read."""
+        ...
 
     async def describe(self) -> dict[str, Any]:
         """Weaviate version, collections and their schema, named vectors, loaded dataset."""

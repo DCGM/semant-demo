@@ -43,6 +43,8 @@ class Row:
     metrics: dict[str, float | None] = field(default_factory=dict)
     embed_ms: float | None = None
     search_ms: float | None = None
+    preprocess_ms: float | None = None
+    """Query normalization time (#1068); None in runs saved before it."""
     error: str | None = None
     slices: dict[str, str] = field(default_factory=dict)
     """Slice name -> this query's group in it (language pair, style, source attributes, …)."""
@@ -147,6 +149,7 @@ def score(dataset: Dataset, runs: Sequence[Run], exclude_inconsistent: bool = Fa
             result = results.get((config.label, query.query_id))
             if result is not None:
                 row.embed_ms, row.search_ms, row.error = result.embed_ms, result.search_ms, result.error
+                row.preprocess_ms = result.preprocess_ms
                 if result.error is not None:
                     row.status = FAILED
                 else:

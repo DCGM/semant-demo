@@ -1,0 +1,33 @@
+# Search benchmark runner on the synthetic fixture with one extra normalized field (#1068, for #880).
+# Fields: benchmarks/search_relevance/runner_config.py; docs/SEARCH_BENCHMARK.md#extra-fields-and-cost.
+#
+#   python -m tests.search_benchmark_fixture ~/semant-search-benchmark/fixture    # writes .../fixture/dataset
+#   python -m semant_demo.benchmarks.search_relevance.runner run --config czech_morphology_880.fixture.yaml --run-id fixture-880
+#
+# `text_lower` is `text` normalized by the trivial `lowercase` normalizer: it measures the cost of
+# an extra field (its index size, its normalization time at ingestion and per query) without any
+# Czech normalizer. #880 adds folded, stemmed and lemmatized fields the same way, with its own
+# normalizers. Text (BM25) configurations only, so no embedding endpoint is needed.
+
+dataset: ~/semant-search-benchmark/fixture/dataset
+runs_dir: ~/semant-search-benchmark/fixture/runs
+cache_dir: ~/.cache/semant-demo/search-benchmark/embeddings
+
+store:
+  name: semant-search-benchmark-fixture   # its own container and volume; never another instance
+
+fields:
+  text_lower: {source: text, normalizer: lowercase}
+
+bm25_properties:
+  default: null                # the application's properties; never an extra field
+  lower: {text_lower: 1.0}     # BM25 on the extra field; the query is normalized by `lowercase` too
+
+depth: 10
+
+grid:
+  modes: [text]
+  properties: [default, lower]
+
+budget:
+  concurrency: 1               # latency and preprocessing times without contention

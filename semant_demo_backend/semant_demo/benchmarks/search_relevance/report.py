@@ -26,6 +26,7 @@ from . import plots
 from .analysis import (CROSS, SAME, SCORED, UNKNOWN, Configuration, Row, aggregate, inconsistent_intents,
                        intent_means, latency, paired, query_grades, rows_by_configuration, score, slice_names)
 from .contracts import ContractError, Dataset, Run, load_dataset, load_run
+from .cost import COST_HEAD, cost, cost_markdown, cost_rows
 from .metrics import BOOTSTRAP_SAMPLES, COVERAGE_METRIC, METRICS, RELEVANCE_METRICS, SEED
 
 PRIMARY = "ndcg@10"
@@ -33,7 +34,7 @@ LABELS = {"ndcg@10": "nDCG@10", "p@10": "P@10", "p2@10": "P@10 (grade 2)", "hit@
           "recall@20": "Recall@20", "recall@50": "Recall@50", COVERAGE_METRIC: "unjudged@10"}
 REPORT_SECTIONS = ("Summary", "Conclusions", "Dataset and runs", "Configurations", "Metrics and unjudged results",
                    "Overall", "Query language × source language", "Same language and cross language",
-                   "Query style", "Source chunk properties", "Latency", "Examples", "Limitations", "Files")
+                   "Query style", "Source chunk properties", "Latency", "Cost", "Examples", "Limitations", "Files")
 COMPARE_SECTIONS = ("Summary", "Conclusions", "Dataset and runs", "Configurations", "Overall",
                     "Sample sizes and judged coverage", "Query language × source language", "Slices",
                     "Latency trade-off", "Limitations", "Files")
@@ -240,6 +241,8 @@ def limitations(dataset: Dataset, configs: Sequence[Configuration], unjudged: di
         "language).",
         "- Latency is measured on the benchmark's isolated, smaller store; it does not predict production-scale "
         "latency or memory (#374, #394).",
+        "- Index sizes (Cost) are measured on the same small isolated store, after loading; they do not predict "
+        "production index size exactly (other data, segment compaction, schema, #374, #128).",
         f"- Intents with qrels whose per-language grades disagree (`consistent: false`): {inconsistent}; a query "
         f"is scored with its own language's grade where one was judged, otherwise with the intent's `grade`. "
         f"Left out of this report: {excluded}.",
@@ -560,6 +563,7 @@ def build_report(dataset: Dataset, runs: Sequence[Run], out: Path, *, exclude_in
     configs, rows = score(dataset, runs, exclude_inconsistent)
     aggregates = aggregate(configs, rows, seed=seed, samples=samples)
     times = latency(configs, rows)
+    costs = cost(configs, runs, rows)
     inconsistent = len(inconsistent_intents(dataset))
     excluded = inconsistent if exclude_inconsistent else 0
     labels = [c.label for c in configs]
@@ -620,6 +624,7 @@ def build_report(dataset: Dataset, runs: Sequence[Run], out: Path, *, exclude_in
                                                                                               "total_ms")
                                                          for q in ("p50", "p95"))] for t in times]), "",
            f"![Latency]({rel(images['latency'][0])})", "",
+           "## Cost", "", *cost_markdown(costs, names, table), "",
            "## Examples", "",
            f"`examples.md`: per configuration, the {example_count} best and worst intents by mean nDCG@10, each "
            "with its best or worst query, its top 10 chunks with their grades and the relevant chunks it missed.", ""]
@@ -643,6 +648,7 @@ def build_report(dataset: Dataset, runs: Sequence[Run], out: Path, *, exclude_in
            "- `summary.csv`: every slice and metric (mean, CI, counts) per configuration.",
            "- `queries.csv`: every query's status and metrics per configuration.",
            "- `latency.csv`: latency percentiles per configuration.",
+           "- `cost.csv`: index sizes and preprocessing times per configuration.",
            f"- `plots/`: {', '.join(sorted(p.name for ps in images.values() for p in ps))}.", ""]
     (out / "report.md").write_text("\n".join(md), encoding="utf-8")
     (out / "examples.md").write_text("\n".join(example_md), encoding="utf-8")
@@ -655,13 +661,14 @@ def build_report(dataset: Dataset, runs: Sequence[Run], out: Path, *, exclude_in
            "configurations": [{"label": c.label, "run_id": c.run_id, **c.config.model_dump(mode="json")}
                               for c in configs],
            "settings": settings, "inconsistent_intents": inconsistent, "excluded_intents": excluded,
-           "aggregates": aggregates, "latency": times, "examples": example_docs,
+           "aggregates": aggregates, "latency": times, "cost": costs, "examples": example_docs,
            "queries": [query_record(r) for r in rows]}
     write_json(out / "report.json", doc)
     write_summary_csv(out / "summary.csv", aggregates)
     write_csv(out / "queries.csv", QUERY_HEAD, [[query_record(r)[k] for k in QUERY_HEAD] for r in rows])
     write_csv(out / "latency.csv", list(times[0]) if times else ["configuration"],
               [list(t.values()) for t in times])
+    write_csv(out / "cost.csv", COST_HEAD, cost_rows(costs))
     return doc
 
 
