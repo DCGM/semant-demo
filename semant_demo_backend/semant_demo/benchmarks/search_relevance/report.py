@@ -24,9 +24,11 @@ from uuid import UUID
 
 from . import plots
 from .analysis import (CROSS, SAME, SCORED, UNKNOWN, Configuration, Row, aggregate, inconsistent_intents,
-                       intent_means, latency, paired, query_grades, rows_by_configuration, score, slice_names)
+                       intent_means, latency, paired, query_grades, rows_by_configuration, score, score_variant,
+                       slice_names, summarize)
 from .contracts import ContractError, Dataset, Run, load_dataset, load_run
 from .metrics import BOOTSTRAP_SAMPLES, COVERAGE_METRIC, METRICS, RELEVANCE_METRICS, SEED
+from .query_variants import NO_DIACRITICS
 
 PRIMARY = "ndcg@10"
 LABELS = {"ndcg@10": "nDCG@10", "p@10": "P@10", "p2@10": "P@10 (grade 2)", "hit@10": "Hit@10 (source)",
@@ -42,6 +44,8 @@ TOP = 10
 MISSED = 5
 SLICE_SECTIONS = {"language match": "Same language and cross language", "style": "Query style"}
 LANGUAGE_SLICES = ("language pair", "query language", "source language")
+NO_DIACRITICS_SECTION = "Queries without diacritics"
+"""Shown, after "Source chunk properties", only when a run holds derived queries (#1069)."""
 
 
 def label(metric: str) -> str:
@@ -549,6 +553,85 @@ def report_summary(dataset: Dataset, configs: Sequence[Configuration], aggregate
     return lines
 
 
+# ---- queries without diacritics (#1069) ---------------------------------------------------
+
+def no_diacritics(dataset: Dataset, configs: Sequence[Configuration], rows: Sequence[Row],
+                  variant_configs: Sequence[Configuration], variant_rows: Sequence[Row], names: dict[str, str], *,
+                  seed: int = SEED, samples: int = BOOTSTRAP_SAMPLES) -> tuple[list[str], dict[str, Any]]:
+    """The slice of derived queries without diacritics: per configuration run with it, the copies
+    next to their originals with the same metrics, and the paired delta copy − original overall and
+    per query language (the CI resamples intents: a copy is in its original's intent cluster)."""
+    originals = {r.derived_from for r in variant_rows}
+    by_configuration = rows_by_configuration(rows)
+    copies_by_configuration = rows_by_configuration(variant_rows)
+    variant_labels = [c.label for c in variant_configs]
+    included = {r.query_id for r in rows}  # the dataset queries the report scores (after any exclusion)
+    all_queries = Counter(dataset.queries[q].language for q in included)
+    with_copy = Counter(dataset.queries[q].language for q in originals)
+    summaries, comparisons = [], []
+    for config_label in variant_labels:
+        mine, copies = by_configuration.get(config_label, []), copies_by_configuration.get(config_label, [])
+        for group, selected in (("original queries", mine),
+                                ("originals with a copy", [r for r in mine if r.query_id in originals]),
+                                ("without diacritics", copies)):
+            summaries.append({"configuration": config_label, "group": group,
+                              **summarize(selected, key=(config_label, NO_DIACRITICS, group), seed=seed, samples=samples)})
+        for language in ["all", *sorted({r.query_language for r in copies})]:
+            def where(row: Row, language: str = language) -> bool:
+                return language == "all" or row.query_language == language
+            for metric in METRICS:
+                comparisons.append({"configuration": config_label, "query_language": language,
+                                    **paired(mine, [r for r in copies if where(r)], metric,
+                                             key=(config_label, NO_DIACRITICS, language), seed=seed, samples=samples,
+                                             where=where, match=lambda r: r.derived_from)})
+
+    def summary(config: str, group: str) -> dict[str, Any]:
+        return next(e for e in summaries if (e["configuration"], e["group"]) == (config, group))
+
+    def comparison(config: str, language: str, metric: str) -> dict[str, Any]:
+        return next(e for e in comparisons
+                    if (e["configuration"], e["query_language"], e["metric"]) == (config, language, metric))
+
+    others = [names[c.label] for c in configs if c.label not in set(variant_labels)]
+    md = [f"Every dataset query whose text has diacritics was also searched without them (runner config "
+          f"`query_variants: [{NO_DIACRITICS}]`): letters lose their combining marks (ž → z, ů → u, ä → a, case "
+          f"kept) and letters that are not a base letter with a mark are spelled as Weaviate's `asciiFold` spells "
+          "them (ß → ss, ł → l, ø → o, æ → ae, …). A copy keeps its original's intent and language, so the intent's qrels judge it. "
+          "Copies are counted only in this section, never in the others.", "",
+          f"- Queries with a copy: {len(originals)} of {len(included)} ("
+          + ", ".join(f"{lang} {with_copy[lang]} of {n}" for lang, n in sorted(all_queries.items())) + ").",
+          *([f"- Run without copies, so not in this section: {', '.join(others)}."] if others else []), "",
+          "### Next to the original queries", "",
+          "Standard scores, mean with its 95% CI, of all original queries, of the originals that have a copy, and "
+          "of the copies without diacritics.", "",
+          *table(["configuration", "query set", "scored", *(label(m) for m in RELEVANCE_METRICS),
+                  label(COVERAGE_METRIC)],
+                 [[names[c], group, e["scored"], *(with_ci(e["metrics"][m]) for m in (*RELEVANCE_METRICS,
+                                                                                         COVERAGE_METRIC))]
+                  for c in variant_labels
+                  for group in ("original queries", "originals with a copy", "without diacritics")
+                  for e in [summary(c, group)]]), "",
+          "### Paired: without diacritics − original", "",
+          "Each copy paired with its original query, over the pairs both scored: the means and the delta "
+          "copy − original with its 95% CI (intents resampled). A negative delta is what a configuration loses "
+          "when the diacritics are missing.", ""]
+    head = ["configuration", "query language", "pairs", "intents", "nDCG@10 original", "nDCG@10 copy",
+            "Δ nDCG@10", "95% CI", "Hit@10 original", "Hit@10 copy", "Δ Hit@10"]
+    lines = []
+    for c in variant_labels:
+        for language in dict.fromkeys(e["query_language"] for e in comparisons if e["configuration"] == c):
+            ndcg, hit = comparison(c, language, PRIMARY), comparison(c, language, "hit@10")
+            lines.append([names[c], language, ndcg["n"], ndcg["clusters"], number(ndcg["a"]), number(ndcg["b"]),
+                          signed(ndcg["delta"]), delta_ci(ndcg), number(hit["a"]), number(hit["b"]),
+                          signed(hit["delta"])])
+    md += [*table(head, lines), "",
+           "`no_diacritics.csv` has every metric of both tables; `no_diacritics_queries.csv` every copy's status "
+           "and metrics."]
+    doc = {"variant": NO_DIACRITICS, "configurations": variant_labels, "queries_with_copy": len(originals),
+           "summaries": summaries, "paired": comparisons}
+    return md, doc
+
+
 CONCLUSIONS = ("_This report states measurements only; it draws no conclusions. Conclusions (which configuration "
                "to recommend, what the cross-language results show, which follow-up experiments are worth running) "
                "are written by people from these numbers, in a separate document._")
@@ -611,6 +694,12 @@ def build_report(dataset: Dataset, runs: Sequence[Run], out: Path, *, exclude_in
         md += [f"### {slice_}", "", *slice_table(configs, aggregates, slice_, names), ""]
     if not extra:
         md += ["No source chunk property varies across the intents.", ""]
+    variant_configs, variant_rows = score_variant(dataset, runs, NO_DIACRITICS, exclude_inconsistent)
+    variant_doc = None
+    if variant_configs and variant_rows:  # none left when every copied intent is excluded
+        variant_md, variant_doc = no_diacritics(dataset, configs, rows, variant_configs, variant_rows, names,
+                                                seed=seed, samples=samples)
+        md += [f"## {NO_DIACRITICS_SECTION}", "", *variant_md, ""]
     md += ["## Latency", "",
            "Milliseconds over the successful searches: query embedding (`embed_ms`, none for BM25), search "
            "(`search_ms`) and their sum per query.", "",
@@ -643,6 +732,10 @@ def build_report(dataset: Dataset, runs: Sequence[Run], out: Path, *, exclude_in
            "- `summary.csv`: every slice and metric (mean, CI, counts) per configuration.",
            "- `queries.csv`: every query's status and metrics per configuration.",
            "- `latency.csv`: latency percentiles per configuration.",
+           *(["- `no_diacritics.csv`: the queries without diacritics next to the originals, and paired with "
+              "them, every metric.",
+              "- `no_diacritics_queries.csv`: every query without diacritics' status and metrics per configuration."]
+             if variant_doc else []),
            f"- `plots/`: {', '.join(sorted(p.name for ps in images.values() for p in ps))}.", ""]
     (out / "report.md").write_text("\n".join(md), encoding="utf-8")
     (out / "examples.md").write_text("\n".join(example_md), encoding="utf-8")
@@ -657,6 +750,9 @@ def build_report(dataset: Dataset, runs: Sequence[Run], out: Path, *, exclude_in
            "settings": settings, "inconsistent_intents": inconsistent, "excluded_intents": excluded,
            "aggregates": aggregates, "latency": times, "examples": example_docs,
            "queries": [query_record(r) for r in rows]}
+    if variant_doc is not None:
+        doc["no_diacritics"] = {**variant_doc, "queries": [variant_record(r) for r in variant_rows]}
+        write_no_diacritics_csv(out, variant_doc, variant_rows)
     write_json(out / "report.json", doc)
     write_summary_csv(out / "summary.csv", aggregates)
     write_csv(out / "queries.csv", QUERY_HEAD, [[query_record(r)[k] for k in QUERY_HEAD] for r in rows])
@@ -674,6 +770,27 @@ def query_record(row: Row) -> dict[str, Any]:
             "query_language": row.query_language, "source_language": row.source_language, "style": row.style,
             "status": row.status, "error": row.error, "embed_ms": row.embed_ms, "search_ms": row.search_ms,
             **{m: row.metrics.get(m) for m in METRICS}}
+
+
+def write_no_diacritics_csv(out: Path, doc: dict[str, Any], rows: Sequence[Row]) -> None:
+    """``no_diacritics.csv`` (the summaries and the paired deltas, every metric) and
+    ``no_diacritics_queries.csv`` (each copy's row, with the query it was derived from)."""
+    head = ["configuration", "table", "group", "metric", "mean", "low", "high", "n", "clusters", "original",
+            "copy", "queries", "scored", "intents"]
+    lines = [[e["configuration"], "summary", e["group"], m, v["mean"], v["low"], v["high"], v["n"], v["clusters"],
+              None, None, e["queries"], e["scored"], e["intents"]]
+             for e in doc["summaries"] for m, v in e["metrics"].items()]
+    lines += [[e["configuration"], "paired", e["query_language"], e["metric"], e["delta"], e["low"], e["high"],
+               e["n"], e["clusters"], e["a"], e["b"], None, None, None] for e in doc["paired"]]
+    write_csv(out / "no_diacritics.csv", head, lines)
+    query_head = [*QUERY_HEAD, "derived_from", "variant"]
+    write_csv(out / "no_diacritics_queries.csv", query_head,
+              [[variant_record(r)[k] for k in query_head] for r in rows])
+
+
+def variant_record(row: Row) -> dict[str, Any]:
+    """A derived query's record: ``query_record`` with the query it copies and the variant."""
+    return {**query_record(row), "derived_from": row.derived_from, "variant": row.variant}
 
 
 def write_summary_csv(path: Path, aggregates: Sequence[dict[str, Any]]) -> None:

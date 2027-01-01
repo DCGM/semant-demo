@@ -221,7 +221,10 @@ A `RunConfiguration` names its `mode` (`text`, `vector`, `hybrid`), `alpha` and 
 vector, query prefix, document template), the BM25 `properties` with boosts and the `depth`
 kept. A `RunResult` has the `hits` (chunk id and score, best first, each chunk once), the query
 embedding and search times in milliseconds, or an `error` (a class or short reason, never text)
-and no hits. `environment` records the git revision, Weaviate version, store schema and
+and no hits. A result of a query the runner derived (`query_variants`, below) also has `variant`
+(`no-diacritics`) and `derived_from` (the dataset query it copies); its `query_id` is the original's
+with the variant appended (`fire-lhota.ces:no-diacritics`). Runs saved without these fields load
+unchanged. `environment` records the git revision, Weaviate version, store schema and
 embedding endpoints.
 
 ## Guarantees
@@ -348,6 +351,7 @@ grid:
 configurations:                                 # by hand, in addition to the grid
   - {configuration_id: vector.qwen.depth-20, mode: vector, vector: qwen, query_prefix: instruct, depth: 20}
 budget: {languages: null, intents: null, max_intents: null, max_queries: null, seed: 0, concurrency: 4, max_qps: 20}
+query_variants: []                              # e.g. [no-diacritics]; see Query variants
 ```
 
 Grid configurations get ids from their settings, so adding a value to the grid never renames
@@ -357,6 +361,25 @@ one: `text`, `text.b-text-title`, `vector.qwen.p-instruct`,
 settings under two ids, is refused. The budget's subsets are deterministic for a seed: whole
 intents first (`intents`, `max_intents`, so translations stay together), then `languages`, then
 `max_queries`. Metadata filters are not configurable: the benchmark measures relevance only.
+
+### Query variants
+
+`query_variants: [no-diacritics]` (#1069) runs every selected query whose text has diacritics a
+second time without them, as people often type Czech and German (`zena` for `žena`, `Muller` for
+`Müller`). The copies are derived when the run starts (`query_variants.py`; no model, no new dataset
+version), after the budget selected the queries, so the budget counts dataset queries only. A copy
+keeps its original's intent and language, so the intent's qrels judge it and it is in its intent's
+bootstrap cluster. A query the rule does not change (most English queries) gets no copy. The rule
+matches Weaviate's `asciiFold` (#880), checked against Weaviate 1.40:
+
+1. Letters lose their combining marks (Unicode NFD without the nonspacing marks): `ž` → `z`,
+   `ů` → `u`, `ä` → `a`, `Ř` → `R`; case is kept.
+2. A letter that is not a base letter with a mark is spelled as `asciiFold` spells it: `ß` → `ss`,
+   `ẞ` → `SS`, `ł` → `l`, `ø` → `o`, `đ` → `d`, `æ` → `ae`, `œ` → `oe`, `þ` → `th`, `ı` → `i`
+   (`query_variants.FOLDED`); anything else stays.
+
+Without the switch, runs are as before. Switching it on for an existing run adds only the copies'
+searches. The manifest's `environment` records `query_variants` and `queries_derived`.
 
 ### Incremental runs
 
@@ -414,7 +437,13 @@ bootstrap; the same inputs and seed give the same numbers.
   their top chunks and grades; the overall section also shows how unjudged chunks move each
   configuration: its standard and condensed rank), `plots/*.png|svg` (nDCG@10 by configuration, language matrices, latency), `report.json`
   (everything), `summary.csv` (every slice and metric), `queries.csv` (every query's status and
-  metrics) and `latency.csv`.
+  metrics) and `latency.csv`. When a run holds queries without diacritics (`query_variants`), a section
+  **Queries without diacritics** shows, per configuration run with them, the copies next to all
+  original queries and to the originals that have a copy (every metric), and the paired delta
+  copy − original with its intent-bootstrap CI, overall and per query language; it also counts the
+  queries with a copy per language. Copies are counted nowhere else, so every other section, `summary.csv`
+  and `queries.csv` are those of the same run without them; `no_diacritics.csv` and
+  `no_diacritics_queries.csv` hold the slice. `compare` leaves copies out.
 - `compare` writes `comparison.md`, `comparison.json`, `comparison.csv` and plots: A and B side
   by side with the delta B − A and its paired CI, overall and per slice, sample sizes, judged
   coverage and the latency trade-off.

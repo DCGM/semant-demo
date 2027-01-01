@@ -12,9 +12,10 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from .contracts import CorpusChunk, Dataset, Intent, Run, RunConfiguration
+from .contracts import CorpusChunk, Dataset, Intent, Query, Run, RunConfiguration, RunResult
 from .metrics import (BOOTSTRAP_SAMPLES, METRICS, RECALL_KS, SEED, clustered_mean, percentile,
                       query_metrics, stable_seed)
+from .query_variants import Variant, derive_queries
 
 SCORED, FAILED, MISSING = "scored", "failed", "missing"
 MAX_GROUPS = 12
@@ -46,6 +47,9 @@ class Row:
     error: str | None = None
     slices: dict[str, str] = field(default_factory=dict)
     """Slice name -> this query's group in it (language pair, style, source attributes, …)."""
+    derived_from: str | None = None
+    """For a derived query (``query_variants``, #1069): the dataset query it copies."""
+    variant: str | None = None
 
 
 def configurations(runs: Sequence[Run]) -> list[Configuration]:
@@ -116,48 +120,95 @@ def query_grades(dataset: Dataset) -> Callable[[str, str], dict[UUID, int]]:
     return of
 
 
-def score(dataset: Dataset, runs: Sequence[Run], exclude_inconsistent: bool = False
-          ) -> tuple[list[Configuration], list[Row]]:
-    """One row per (configuration, query) of the dataset, in the order of the configurations and
-    query ids; the intents with inconsistent qrels are left out when asked."""
-    configs = configurations(runs)
+def _results(runs: Sequence[Run], configs: Sequence[Configuration], variant: str | None = None
+             ) -> dict[tuple[str, str], RunResult]:
+    """(configuration label, query id) -> result of the variant's derived queries (None: of the
+    dataset's own queries), in one pass over each run's results. A dataset query may have a
+    derived query's id, so the id alone does not say which a result is."""
+    results = {}
+    labels = {(c.run_id, c.config.configuration_id): c.label for c in configs}
+    for run in runs:
+        for result in run.results:
+            label = labels.get((run.manifest.run_id, result.configuration_id))
+            if label is not None and result.variant == variant:
+                results[label, result.query_id] = result
+    return results
+
+
+def _scorer(dataset: Dataset, exclude_inconsistent: bool) -> Callable[..., Row | None]:
+    """A function that scores one query of a configuration as a row (None for a left-out intent)."""
     grades_of = query_grades(dataset)
     skipped = inconsistent_intents(dataset) if exclude_inconsistent else set()
     attributes = source_slices(dataset)
-    results = {}
-    labels = {(c.run_id, c.config.configuration_id): c.label for c in configs}
-    for run in runs:  # one pass over each run's results
-        for result in run.results:
-            label = labels.get((run.manifest.run_id, result.configuration_id))
-            if label is not None:
-                results[label, result.query_id] = result
+
+    def row_of(config: Configuration, query: Query, result: RunResult | None, **fields: Any) -> Row | None:
+        intent = dataset.intents[query.intent_id]
+        if intent.intent_id in skipped:
+            return None
+        source = intent.source_language
+        slices = {"language pair": f"{query.language}→{source or UNKNOWN}",
+                  "query language": query.language, "source language": source or UNKNOWN,
+                  "language match": UNKNOWN if source is None else SAME if query.language == source else CROSS,
+                  "style": intent.style, **attributes[intent.intent_id]}
+        row = Row(config.label, query.query_id, intent.intent_id, query.language, source, intent.style,
+                  MISSING, slices=slices, **fields)
+        if result is not None:
+            row.embed_ms, row.search_ms, row.error = result.embed_ms, result.search_ms, result.error
+            if result.error is not None:
+                row.status = FAILED
+            else:
+                row.status = SCORED
+                row.ranked = [h.chunk_id for h in result.hits]
+                row.metrics = query_metrics(row.ranked, grades_of(intent.intent_id, query.language),
+                                            intent.source_chunk_ids)
+                for k in RECALL_KS:  # a configuration keeping fewer than k chunks has no Recall@k
+                    if config.config.depth < k:
+                        row.metrics[f"recall@{k}"] = row.metrics[f"recall@{k}_condensed"] = None
+        return row
+    return row_of
+
+
+def score(dataset: Dataset, runs: Sequence[Run], exclude_inconsistent: bool = False
+          ) -> tuple[list[Configuration], list[Row]]:
+    """One row per (configuration, query) of the dataset, in the order of the configurations and
+    query ids; the intents with inconsistent qrels are left out when asked. Results of derived
+    queries (``RunResult.variant``) are not dataset queries: they are scored by ``score_variant``."""
+    configs = configurations(runs)
+    row_of = _scorer(dataset, exclude_inconsistent)
+    results = _results(runs, configs)
     rows = []
     for config in configs:
         for query in sorted(dataset.queries.values(), key=lambda q: q.query_id):
-            intent = dataset.intents[query.intent_id]
-            if intent.intent_id in skipped:
+            row = row_of(config, query, results.get((config.label, query.query_id)))
+            if row is not None:
+                rows.append(row)
+    return configs, rows
+
+
+def variant_configurations(runs: Sequence[Run], variant: str) -> list[Configuration]:
+    """The configurations with at least one result of the variant's derived queries: those whose
+    runs were run with it (a run saved before #1069, or without the switch, has none)."""
+    found = {(run.manifest.run_id, r.configuration_id) for run in runs for r in run.results if r.variant == variant}
+    return [c for c in configurations(runs) if (c.run_id, c.config.configuration_id) in found]
+
+
+def score_variant(dataset: Dataset, runs: Sequence[Run], variant: Variant, exclude_inconsistent: bool = False
+                  ) -> tuple[list[Configuration], list[Row]]:
+    """One row per (configuration run with the variant, derived query): every dataset query the
+    variant changes gets a copy, judged by its intent's qrels; a copy the run lacks is ``missing``.
+    The copy's slices are its original's (the same intent and language)."""
+    configs = variant_configurations(runs, variant)
+    row_of = _scorer(dataset, exclude_inconsistent)
+    results = _results(runs, configs, variant)
+    copies = derive_queries(sorted(dataset.queries.values(), key=lambda q: q.query_id), (variant,))
+    rows = []
+    for config in configs:
+        for query_id, (copy, original, _) in copies.items():
+            if query_id in dataset.queries:  # a dataset query's id: the runner never derives it
                 continue
-            source = intent.source_language
-            slices = {"language pair": f"{query.language}→{source or UNKNOWN}",
-                      "query language": query.language, "source language": source or UNKNOWN,
-                      "language match": UNKNOWN if source is None else SAME if query.language == source else CROSS,
-                      "style": intent.style, **attributes[intent.intent_id]}
-            row = Row(config.label, query.query_id, intent.intent_id, query.language, source, intent.style,
-                      MISSING, slices=slices)
-            result = results.get((config.label, query.query_id))
-            if result is not None:
-                row.embed_ms, row.search_ms, row.error = result.embed_ms, result.search_ms, result.error
-                if result.error is not None:
-                    row.status = FAILED
-                else:
-                    row.status = SCORED
-                    row.ranked = [h.chunk_id for h in result.hits]
-                    row.metrics = query_metrics(row.ranked, grades_of(intent.intent_id, query.language),
-                                                intent.source_chunk_ids)
-                    for k in RECALL_KS:  # a configuration keeping fewer than k chunks has no Recall@k
-                        if config.config.depth < k:
-                            row.metrics[f"recall@{k}"] = row.metrics[f"recall@{k}_condensed"] = None
-            rows.append(row)
+            row = row_of(config, copy, results.get((config.label, query_id)), derived_from=original, variant=variant)
+            if row is not None:
+                rows.append(row)
     return configs, rows
 
 
@@ -244,13 +295,15 @@ def intent_means(rows: Iterable[Row], metric: str = "ndcg@10") -> dict[str, floa
 
 def paired(rows_a: Iterable[Row], rows_b: Iterable[Row], metric: str, *, key: tuple[Any, ...],
            seed: int = SEED, samples: int = BOOTSTRAP_SAMPLES,
-           where: Callable[[Row], bool] = lambda row: True) -> dict[str, Any]:
+           where: Callable[[Row], bool] = lambda row: True,
+           match: Callable[[Row], str] = lambda row: row.query_id) -> dict[str, Any]:
     """A and B means and the delta B - A over the queries both scored with a value of the metric,
-    with an intent-bootstrap CI of the delta (the same intents resampled for both)."""
+    with an intent-bootstrap CI of the delta (the same intents resampled for both). ``match`` gives
+    the query id of A a row of B is paired with (a derived query: its original)."""
     by_query = {r.query_id: r for r in rows_a if r.status == SCORED and where(r)}
     pairs = []
     for b in rows_b:
-        a = by_query.get(b.query_id)
+        a = by_query.get(match(b))
         if a is None or b.status != SCORED or a.metrics.get(metric) is None or b.metrics.get(metric) is None:
             continue
         pairs.append((b.intent_id, a.metrics[metric], b.metrics[metric]))

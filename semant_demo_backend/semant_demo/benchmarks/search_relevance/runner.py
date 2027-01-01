@@ -41,6 +41,7 @@ from pydantic import ValidationError
 from semant_demo.benchmarks.search_relevance.contracts import (
     ID_PATTERN, MANIFEST, ContractError, Dataset, DatasetRef, Hit, Query, Run, RunConfiguration, RunResult,
     load_dataset, load_run, to_json, write_run)
+from semant_demo.benchmarks.search_relevance.query_variants import derive_queries
 from semant_demo.benchmarks.search_relevance.runner_config import (
     ConfigError, RunnerConfig, expand, load_config, select, select_queries)
 from semant_demo.benchmarks.search_relevance.shareable import shareable
@@ -68,15 +69,27 @@ class Plan:
     configurations: list[RunConfiguration]
     """The configurations to run in this session."""
     queries: list[Query]
+    """The selected dataset queries and their derived copies, by id."""
     config_path: Path | None = None
     config_sha256: str | None = None
+    derived: dict[str, tuple[str, str]] = field(default_factory=dict)
+    """Derived query id -> (the dataset query it copies, the variant)."""
 
 
 def make_plan(config: RunnerConfig, *, config_path: Path | None = None, config_sha256: str | None = None,
               only: list[str] | None = None, dataset: Dataset | None = None) -> Plan:
+    """The configurations and queries to run; the copies of ``query_variants`` are derived from the
+    queries the budget selected, so the budget counts dataset queries only."""
     configurations = select(expand(config), only)
     dataset = dataset or load_dataset(config.dataset)
-    return Plan(config, dataset, configurations, select_queries(dataset, config.budget), config_path, config_sha256)
+    queries = select_queries(dataset, config.budget)
+    copies = derive_queries(queries, config.query_variants)
+    clash = sorted(set(copies) & set(dataset.queries))
+    if clash:
+        raise ConfigError(f"derived query ids are dataset query ids: {', '.join(clash[:5])}")
+    queries = sorted([*queries, *(copy for copy, _, _ in copies.values())], key=lambda q: q.query_id)
+    return Plan(config, dataset, configurations, queries, config_path, config_sha256,
+                {i: (original, variant) for i, (_, original, variant) in copies.items()})
 
 
 # ---- run state (finished work) ------------------------------------------------------------
@@ -196,9 +209,12 @@ class RateLimiter:
 
 
 async def search_one(searcher: Searcher, configuration: RunConfiguration, query: Query,
-                     dataset: Dataset) -> RunResult:
-    """One search as a result: hits truncated to the depth, each chunk once, or the error class."""
-    key = {"configuration_id": configuration.configuration_id, "query_id": query.query_id}
+                     dataset: Dataset, derived: tuple[str, str] | None = None) -> RunResult:
+    """One search as a result: hits truncated to the depth, each chunk once, or the error class.
+    ``derived`` (original query id, variant) marks the result of a derived query."""
+    key: dict[str, Any] = {"configuration_id": configuration.configuration_id, "query_id": query.query_id}
+    if derived is not None:
+        key["derived_from"], key["variant"] = derived
     try:
         outcome = await searcher(query.text)
     except Exception as e:  # recorded, never raised: one failure must not stop the run
@@ -223,7 +239,8 @@ async def search_one(searcher: Searcher, configuration: RunConfiguration, query:
 
 
 async def search_all(work: list[tuple[RunConfiguration, Query]], searchers: dict[str, Searcher], dataset: Dataset,
-                     concurrency: int, limiter: RateLimiter, record: Callable[[RunResult], None]) -> None:
+                     concurrency: int, limiter: RateLimiter, record: Callable[[RunResult], None],
+                     derived: dict[str, tuple[str, str]] | None = None) -> None:
     """Every search of ``work`` with at most ``concurrency`` in flight; ``record`` gets each result
     as it finishes. An exception other than a search failure (an interruption) stops all."""
     queue = iter(work)
@@ -231,7 +248,8 @@ async def search_all(work: list[tuple[RunConfiguration, Query]], searchers: dict
     async def worker() -> None:
         for configuration, query in queue:
             await limiter.wait()
-            record(await search_one(searchers[configuration.configuration_id], configuration, query, dataset))
+            record(await search_one(searchers[configuration.configuration_id], configuration, query, dataset,
+                                    (derived or {}).get(query.query_id)))
 
     workers = [asyncio.create_task(worker()) for _ in range(min(concurrency, len(work)))]
     try:
@@ -323,7 +341,9 @@ async def execute(plan: Plan, directory: Path, run_id: str, open_store: OpenStor
         "store_spec": _jsonable(asdict(spec)),
         "embedding_endpoints": {v: _jsonable(asdict(config.endpoint(v))) for v in vector_ids},
         "budget": config.budget.model_dump(mode="json"),
-        "queries_selected": len(plan.queries),
+        "queries_selected": len(plan.queries) - len(plan.derived),
+        **({"query_variants": list(config.query_variants), "queries_derived": len(plan.derived)}
+           if config.query_variants else {}),
         "configurations_run": [c.configuration_id for c in plan.configurations],
         "searches": len(work), "resumed": len(state.results)}
     # Nothing is recorded before the store is ready: a session that fails to open the store or to
@@ -356,7 +376,7 @@ async def execute(plan: Plan, directory: Path, run_id: str, open_store: OpenStor
                     state.results[(result.configuration_id, result.query_id)] = result
                     progress.add(result)
                 await search_all(work, searchers, dataset, config.budget.concurrency,
-                                 RateLimiter(config.budget.max_qps), record)
+                                 RateLimiter(config.budget.max_qps), record, plan.derived)
         finally:
             await store.close()
     environment["finished"] = _now()
@@ -403,11 +423,16 @@ def describe_configuration(c: RunConfiguration) -> str:
 
 
 def dry_run(plan: Plan, directory: Path, run_id: str, retry_failed: bool, out: Callable[[str], None]) -> None:
-    languages = Counter(q.language for q in plan.queries)
+    selected = [q for q in plan.queries if q.query_id not in plan.derived]
+    languages = Counter(q.language for q in selected)
     out(f"dataset {plan.dataset.manifest.dataset_id} {plan.dataset.manifest.version}: "
-        f"{len(plan.queries)} queries selected of {len(plan.dataset.queries)} "
+        f"{len(selected)} queries selected of {len(plan.dataset.queries)} "
         f"({', '.join(f'{k} {v}' for k, v in sorted(languages.items()))}), "
-        f"{len({q.intent_id for q in plan.queries})} intents")
+        f"{len({q.intent_id for q in selected})} intents")
+    if plan.config.query_variants:
+        copies = Counter(q.language for q in plan.queries if q.query_id in plan.derived)
+        out(f"query variants {', '.join(plan.config.query_variants)}: {len(plan.derived)} derived queries "
+            f"({', '.join(f'{k} {v}' for k, v in sorted(copies.items())) or 'none'})")
     state = read_state(directory, plan.dataset, repair=False) if directory.exists() else RunState()
     state.adopt(plan.configurations)
     todo = Counter(c.configuration_id for c, _ in pending(plan, state, retry_failed))
