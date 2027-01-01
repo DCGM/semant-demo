@@ -44,7 +44,12 @@ vectors:
     query_prefixes:
       none: ""
 
-# Named BM25 property sets with boosts; `default` is the application's own properties.
+# Extra searchable text fields, normalized at ingestion (#1068; docs/SEARCH_BENCHMARK.md#extra-fields-and-cost).
+# A property set naming one normalizes its configurations' queries the same way, e.g.
+#   fields: {text_lower: {source: text, normalizer: lowercase}}
+#   bm25_properties: {lower: {text_lower: 1.0}}
+
+# Named BM25 property sets with boosts; `default` is the application's own properties (never an extra field).
 bm25_properties:
   default: null
   text-title: {text: 1.0, title: 2.0}

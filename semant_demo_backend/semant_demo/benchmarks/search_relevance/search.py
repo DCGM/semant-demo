@@ -29,8 +29,12 @@ class BenchmarkChunkSearch(ChunkSearchRepository):
     """One search's repository (it records that search's scores)."""
 
     def __init__(self, client: WeaviateAsyncClient, names: CollectionNames, *, fusion: HybridFusion | None = None,
-                 query_properties: Sequence[str] | None = None):
+                 query_properties: Sequence[str] | None = None, keyword_query: str | None = None):
         super().__init__(client, names)
+        self.keyword_query = keyword_query
+        """The BM25 query (and the keyword part of a hybrid one) when it differs from the query as
+        written, e.g. normalized for an extra field (#1068); the vector part embeds the query as
+        written. None: the query as written, as the application."""
         self.fusion = fusion
         """Hybrid fusion; None: Weaviate's default (relative score), as the application."""
         self.query_properties = list(query_properties) if query_properties is not None else None
@@ -41,14 +45,15 @@ class BenchmarkChunkSearch(ChunkSearchRepository):
     async def _ranked(self, query: ChunkQuery, **returned):
         chunks = self.client.collections.get(self.collectionNames.chunks_collection_name)
         common = dict(limit=query.limit, filters=await self._filter(query), return_metadata=SCORES, **returned)
+        keywords = self.keyword_query if self.keyword_query is not None else query.text
         if query.mode == SearchType.text:
-            result = await chunks.query.bm25(query=query.text, query_properties=self.query_properties, **common)
+            result = await chunks.query.bm25(query=keywords, query_properties=self.query_properties, **common)
         elif query.mode == SearchType.vector:
             vector, target = _vector(query)
             result = await chunks.query.near_vector(near_vector=vector, target_vector=target, **common)
         elif query.mode == SearchType.hybrid:
             vector, target = _vector(query)
-            result = await chunks.query.hybrid(query=query.text, alpha=query.alpha, vector=vector,
+            result = await chunks.query.hybrid(query=keywords, alpha=query.alpha, vector=vector,
                                                target_vector=target, fusion_type=self.fusion,
                                                query_properties=self.query_properties, **common)
         else:

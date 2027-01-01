@@ -13,6 +13,11 @@ depend on what else the grid holds (adding an alpha never renames an existing co
     hybrid.qwen.a0.5.ranked.p-none.b-titles
 
 Metadata filters are not part of a configuration: the benchmark measures relevance only (#727).
+
+**Extra fields** (#1068): ``fields`` adds searchable text fields to the store's chunks, each a
+property normalized at ingestion by a named normalizer (``normalizers.py``). A BM25 property set
+may name them; a configuration searching such a field normalizes its keyword query with the
+field's normalizer (``RunConfiguration.query_normalizer``).
 """
 from __future__ import annotations
 
@@ -27,11 +32,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from semant_demo.benchmarks.search_relevance.contracts import (
     ID_PATTERN, LANGUAGE_PATTERN, Dataset, Query, RunConfiguration, VectorSpec)
-from semant_demo.benchmarks.search_relevance.store_api import EmbeddingEndpoint, StoreSpec
+from semant_demo.benchmarks.search_relevance.normalizers import NORMALIZERS
+from semant_demo.benchmarks.search_relevance.store_api import EmbeddingEndpoint, FieldSpec, StoreSpec
 
 NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]*$"
 """A vector, query prefix or property set name: one segment of a configuration id (no dots)."""
 ENV_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*$"
+FIELD_PATTERN = r"^[a-z][A-Za-z0-9_]*$"
+"""An extra field's property name (Weaviate lower-cases a property's first letter)."""
+CHUNK_TEXT_PROPERTIES = ("text", "title")
+"""The chunk properties an extra field can be normalized from."""
 DEFAULT_PROPERTIES = "default"
 """The property set that means the application's own BM25 properties (``properties: None``)."""
 Mode = Literal["text", "vector", "hybrid"]
@@ -105,6 +115,22 @@ class VectorSettings(_Model):
                           max_input_tokens=self.max_input_tokens)
 
 
+class FieldSettings(_Model):
+    """An extra searchable text field of the chunks: ``source`` normalized by ``normalizer``."""
+    source: Literal["text", "title"] = "text"
+    normalizer: str
+
+    @field_validator("normalizer")
+    @classmethod
+    def _known(cls, value: str) -> str:
+        if value not in NORMALIZERS:
+            raise ValueError(f"unknown normalizer {value} (known: {', '.join(sorted(NORMALIZERS))})")
+        return value
+
+    def spec(self, name: str) -> FieldSpec:
+        return FieldSpec(name=name, source=self.source, normalizer=self.normalizer)
+
+
 class Grid(_Model):
     """Every combination of these settings becomes a configuration; vector and hybrid ones for
     each vector (``vectors``; default all) and each of its selected query prefixes."""
@@ -172,8 +198,11 @@ class RunnerConfig(_Model):
     endpoints: dict[Name, EndpointSettings] = Field(default_factory=dict)
     """Vector id -> where its model is served."""
     vectors: dict[Name, VectorSettings] = Field(default_factory=dict)
+    fields: dict[str, FieldSettings] = Field(default_factory=dict)
+    """Extra searchable text fields by property name, normalized at ingestion (#1068)."""
     bm25_properties: dict[Name, dict[str, float] | None] = Field(default_factory=dict)
-    """Named BM25 property sets with boosts; ``default`` is the application's (null)."""
+    """Named BM25 property sets with boosts; ``default`` is the application's (null), which never
+    includes an extra field."""
     depth: int = Field(100, ge=1)
     grid: Grid | None = None
     configurations: tuple[ExplicitConfiguration, ...] = ()
@@ -183,6 +212,11 @@ class RunnerConfig(_Model):
     def _references(self) -> "RunnerConfig":
         _names(self.vectors, "vector")
         _names(self.bm25_properties, "property set")
+        bad = [n for n in self.fields if not re.match(FIELD_PATTERN, n)]
+        if bad:
+            raise ValueError(f"field names are a lower-case letter, then letters, digits and '_': {', '.join(bad)}")
+        if set(self.fields) & set(CHUNK_TEXT_PROPERTIES):
+            raise ValueError("an extra field cannot be named after a chunk property")
         if self.bm25_properties.get(DEFAULT_PROPERTIES, None) is not None:
             raise ValueError(f"bm25_properties.{DEFAULT_PROPERTIES} is the application's set: leave it null")
         for name, properties in self.bm25_properties.items():
@@ -210,6 +244,15 @@ class RunnerConfig(_Model):
         if name not in self.bm25_properties:
             raise ConfigError(f"unknown BM25 property set {name}")
         return self.bm25_properties[name]
+
+    def query_normalizer(self, properties: dict[str, float] | None) -> str | None:
+        """The normalizer of the keyword query of a configuration searching ``properties``: the
+        one of the extra fields among them (several must share one), None without any."""
+        found = {self.fields[name].normalizer for name in properties or () if name in self.fields}
+        if len(found) > 1:
+            raise ConfigError(f"BM25 properties {', '.join(sorted(properties or ()))} name fields of different "
+                              f"normalizers ({', '.join(sorted(found))}): one query cannot be normalized for both")
+        return next(iter(found), None)
 
     def endpoint(self, vector_id: str) -> EmbeddingEndpoint:
         if vector_id not in self.endpoints:
@@ -319,7 +362,8 @@ def expand(config: RunnerConfig) -> list[RunConfiguration]:
             if mode == "text":
                 for name in dict.fromkeys(grid.properties):
                     add(make(configuration_id=configuration_id("text", properties=name), mode="text",
-                             properties=config.property_set(name), depth=config.depth))
+                             properties=config.property_set(name), depth=config.depth,
+                             query_normalizer=config.query_normalizer(config.property_set(name))))
                 continue
             for vector_id in dict.fromkeys(vector_ids):
                 if vector_id not in config.vectors:
@@ -337,17 +381,18 @@ def expand(config: RunnerConfig) -> list[RunConfiguration]:
                                 add(make(configuration_id=configuration_id("hybrid", vector_id, alpha, fusion, prefix,
                                                                            name),
                                          mode="hybrid", alpha=alpha, fusion=fusion, vector=spec,
-                                         properties=config.property_set(name), depth=config.depth))
+                                         properties=config.property_set(name), depth=config.depth,
+                                         query_normalizer=config.query_normalizer(config.property_set(name))))
     for explicit in config.configurations:
         spec = None
         if explicit.mode != "text":
             spec, _ = _vector(config, explicit.vector, explicit.query_prefix)
         elif explicit.vector is not None or explicit.query_prefix is not None:
             raise ConfigError(f"{explicit.configuration_id}: a text configuration has no vector")
+        properties = None if explicit.mode == "vector" else config.property_set(explicit.properties)
         add(make(configuration_id=explicit.configuration_id, mode=explicit.mode, alpha=explicit.alpha,
-                 fusion=explicit.fusion, vector=spec,
-                 properties=None if explicit.mode == "vector" else config.property_set(explicit.properties),
-                 depth=explicit.depth or config.depth))
+                 fusion=explicit.fusion, vector=spec, properties=properties, depth=explicit.depth or config.depth,
+                 query_normalizer=config.query_normalizer(properties)))
     by_settings: dict[str, str] = {}
     for configuration in found.values():
         key = configuration.model_dump_json(exclude={"configuration_id"})

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from semant_demo.benchmarks.search_relevance.sizes import DATA_PATH
 from semant_demo.benchmarks.search_relevance.store_api import StoreSpec
 
 LABEL_KEY = "org.semant.purpose"
@@ -61,10 +62,10 @@ def run_arguments(spec: StoreSpec, rest_port: int, grpc_port: int) -> list[str]:
         "--stop-timeout", "120",
         "-p", f"{LOOPBACK}:{rest_port}:8080",
         "-p", f"{LOOPBACK}:{grpc_port}:50051",
-        "--mount", f"type=volume,source={volume_name(spec)},target=/var/lib/weaviate",
+        "--mount", f"type=volume,source={volume_name(spec)},target={DATA_PATH}",
         "-e", "QUERY_DEFAULTS_LIMIT=25",
         "-e", "AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true",
-        "-e", "PERSISTENCE_DATA_PATH=/var/lib/weaviate",
+        "-e", f"PERSISTENCE_DATA_PATH={DATA_PATH}",
         "-e", "DEFAULT_VECTORIZER_MODULE=none",
         "-e", "CLUSTER_HOSTNAME=node1",
         "-e", "DISABLE_TELEMETRY=true",
@@ -163,3 +164,22 @@ def wait_ready(endpoint: Endpoint, name: str, timeout: float = READY_TIMEOUT) ->
             raise ContainerError(f"Weaviate in {name} did not become ready within {timeout:.0f} s "
                                  f"(docker logs {name}).")
         time.sleep(0.5)
+
+
+def listing_arguments(spec: StoreSpec) -> list[str]:
+    """``docker exec`` listing every file of the store's data volume with its size in bytes
+    (``sizes.parse_listing``); read only, with the image's own ``find`` and ``stat``."""
+    return ["docker", "exec", spec.name, "find", DATA_PATH, "-type", "f", "-exec", "stat", "-c", "%s %n", "{}", "+"]
+
+
+def list_data_files(spec: StoreSpec) -> str:
+    """The listing of ``listing_arguments`` (blocking). Only the store's own container: one
+    without the benchmark's label or of another image is refused (``ContainerError``)."""
+    if shutil.which("docker") is None:
+        raise ContainerError("The Docker CLI is not installed.")
+    existing = _inspect("container", spec.name)
+    if existing is None:
+        raise ContainerError(f"No container named {spec.name}.")
+    check_existing(spec, existing)
+    result = _docker(*listing_arguments(spec)[1:])
+    return result.stdout

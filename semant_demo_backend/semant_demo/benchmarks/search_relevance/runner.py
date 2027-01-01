@@ -14,6 +14,11 @@ an interrupted run resumes, and configurations added to the config (or picked wi
 results through ``write_run`` and the partial files are removed. A run of another dataset, or a
 configuration id whose settings changed, is refused.
 
+**Cost** (#1068). After the vectors, the config's extra fields are written normalized
+(``ensure_field``; ``environment.fields`` keeps their ingestion time), then the store's size on
+disk is recorded (``environment.index_size``) before the first search; each result keeps its
+query preprocessing time (``preprocess_ms``).
+
 **Safety.** The runner reaches Weaviate only through ``BenchmarkStore``, which writes only to an
 instance holding the benchmark's ownership marker. Embedding keys are read from environment
 variables named in the config and never written; errors record the exception class only, never
@@ -217,7 +222,8 @@ async def search_one(searcher: Searcher, configuration: RunConfiguration, query:
         if len(hits) == configuration.depth:
             break
     try:
-        return RunResult(**key, hits=tuple(hits), embed_ms=outcome.embed_ms, search_ms=outcome.search_ms, error=error)
+        return RunResult(**key, hits=tuple(hits), embed_ms=outcome.embed_ms, search_ms=outcome.search_ms,
+                         preprocess_ms=outcome.preprocess_ms, error=error)
     except ValidationError:
         return RunResult(**key, error="InvalidOutcome")
 
@@ -343,7 +349,13 @@ async def execute(plan: Plan, directory: Path, run_id: str, open_store: OpenStor
                         f"vector {vector_id}: {sum(report.failed.values())} chunks could not be embedded "
                         f"{report.failed}; fix the model or endpoint and rerun (embeddings made so far are "
                         "cached). An HTTP400 often means a setting the server refuses, e.g. `dimensions`")
+            # Extra fields (#1068): every declared one, normalized at ingestion and timed.
+            environment["fields"] = {}
+            for name, settings in config.fields.items():
+                environment["fields"][name] = _jsonable(asdict(await store.ensure_field(settings.spec(name))))
             environment["store"] = _jsonable(await store.describe())
+            # After loading, vectors and fields, before searching: the store's size on disk.
+            environment["index_size"] = _jsonable(await store.index_sizes())
             _write_partial_state(directory, dataset, state, environment)
             to_search = {c.configuration_id for c, _ in work}
             searchers = {c.configuration_id: store.searcher(c, config.endpoint(c.vector.id) if c.vector else None)
