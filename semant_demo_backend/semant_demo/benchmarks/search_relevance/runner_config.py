@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from semant_demo.benchmarks.search_relevance.contracts import (
     ID_PATTERN, LANGUAGE_PATTERN, Dataset, Query, RunConfiguration, VectorSpec)
+from semant_demo.benchmarks.search_relevance.query_variants import Variant
 from semant_demo.benchmarks.search_relevance.store_api import EmbeddingEndpoint, StoreSpec
 
 NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]*$"
@@ -178,6 +179,9 @@ class RunnerConfig(_Model):
     grid: Grid | None = None
     configurations: tuple[ExplicitConfiguration, ...] = ()
     budget: Budget = Budget()
+    query_variants: tuple[Variant, ...] = ()
+    """Copies of the selected queries to run too (#1069): ``no-diacritics`` runs every query with
+    diacritics again without them (``query_variants.py``). Default none: the dataset's queries only."""
 
     @model_validator(mode="after")
     def _references(self) -> "RunnerConfig":
@@ -200,6 +204,8 @@ class RunnerConfig(_Model):
         without = sorted(set(self.vectors) - set(self.endpoints))
         if without:
             raise ValueError(f"vectors without an endpoint: {', '.join(without)} (endpoints.<vector id>)")
+        if len(set(self.query_variants)) != len(self.query_variants):
+            raise ValueError("query_variants: each variant once")
         if self.grid is None and not self.configurations:
             raise ValueError("neither a grid nor configurations")
         return self

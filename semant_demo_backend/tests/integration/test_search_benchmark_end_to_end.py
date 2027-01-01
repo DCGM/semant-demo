@@ -15,9 +15,11 @@ from semant_demo.benchmarks.search_relevance.config import GeneratorConfig, load
 from semant_demo.benchmarks.search_relevance.contracts import load_dataset, load_run
 from semant_demo.benchmarks.search_relevance.llm import UsageTotals
 from semant_demo.benchmarks.search_relevance.pipeline import Generator, Resources
+from semant_demo.benchmarks.search_relevance.query_variants import NO_DIACRITICS, derive_queries
 from semant_demo.benchmarks.search_relevance.report import build_report, load
 from semant_demo.benchmarks.search_relevance.runner_config import load_config as load_runner_config
 from semant_demo.benchmarks.search_relevance.store import open_store
+from tests import search_benchmark_fixture
 from tests.corpus import load_corpus
 from tests.fake_providers import create_fake_provider_app
 from tests.test_search_benchmark_generator import FakeSource, catalog, source_chunks
@@ -142,3 +144,36 @@ async def test_generate_run_and_report_on_a_real_benchmark_store(instance, store
     assert "## Overall" in report or "Overall" in report
     assert summary and (tmp_path / "report" / "summary.csv").exists()
     assert any((tmp_path / "report" / "plots").glob("*.png"))
+
+
+async def test_queries_without_diacritics_run_and_report_on_a_real_benchmark_store(
+        instance, store_endpoint, providers, tmp_path):
+    """#1069: the synthetic fixture's dataset, whose Czech and German queries have diacritics, run
+    with ``query_variants: [no-diacritics]`` in the real store (BM25 without folding), then reported."""
+    dataset = search_benchmark_fixture.build_dataset(tmp_path / "dataset")
+    config = {**runner_config(store_endpoint, tmp_path, tmp_path / "dataset"),
+              "grid": {"modes": ["text", "vector"], "query_prefixes": {"fake": ["plain"]}},
+              "query_variants": [NO_DIACRITICS]}
+    path = tmp_path / "runner.yaml"
+    path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+    settings, sha = load_runner_config(path)
+    run = await runner.execute(runner.make_plan(settings, config_path=path, config_sha256=sha),
+                               tmp_path / "runs" / "copies", "copies", store_opener(providers), log=lambda line: None)
+    copies = derive_queries(dataset.queries.values(), (NO_DIACRITICS,))
+    assert {copy.text for copy, _, _ in copies.values()} >= {"obecni rada nova skola", "Eisenbahn Prag Wien Eroffnung"}
+    derived = {(r.configuration_id, r.query_id): r for r in run.results if r.variant is not None}
+    assert set(derived) == {(c, q) for c in ("text", "vector.fake.p-plain") for q in copies}
+    assert run.manifest.counts["failed"] == 0
+    assert all(r.derived_from == copies[r.query_id][1] for r in derived.values())
+    # BM25 without folding: "obecni" no longer matches the council chunk's "Obecní", only "rada" does.
+    original = next(r for r in run.results if (r.configuration_id, r.query_id) == ("text", "school-council.ces"))
+    copy = derived["text", "school-council.ces:no-diacritics"]
+    council = search_benchmark_fixture.chunk_id(3)
+    assert original.hits[0].chunk_id == copy.hits[0].chunk_id == council
+    assert copy.hits[0].score < original.hits[0].score
+
+    loaded_dataset, runs = load(tmp_path / "dataset", [run.directory])
+    summary = build_report(loaded_dataset, runs, tmp_path / "report", samples=200)
+    assert "## Queries without diacritics" in (tmp_path / "report" / "report.md").read_text(encoding="utf-8")
+    assert summary["no_diacritics"]["queries_with_copy"] == len(copies)
+    assert all(q["query_id"] in dataset.queries for q in summary["queries"])  # copies never in the overall rows

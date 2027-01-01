@@ -15,6 +15,7 @@ from uuid import UUID
 from semant_demo.benchmarks.search_relevance.contracts import (
     CorpusChunk, Dataset, DocumentInfo, Hit, Intent, Qrel, Query, Run, RunResult, VectorSpec, write_dataset,
     write_run)
+from semant_demo.benchmarks.search_relevance.query_variants import NO_DIACRITICS, derive_queries
 
 CREATED = datetime(2026, 11, 20, tzinfo=timezone.utc)
 JUDGE = "fixture-judge"
@@ -118,9 +119,11 @@ def build_dataset(directory: Path) -> Dataset:
     return write_dataset(directory, MANIFEST, corpus(), INTENTS, queries(), qrels())
 
 
-def build_run(directory: Path, dataset: Dataset) -> Run:
+def build_run(directory: Path, dataset: Dataset, no_diacritics: bool = False, run_id: str = "fixture-run") -> Run:
     """BM25 ranks a query's same-language chunks first; the vector ranks the source chunk first.
-    One vector search failed; one hit (chunk 5 for a fire query) is not graded."""
+    One vector search failed; one hit (chunk 5 for a fire query) is not graded. ``no_diacritics``
+    adds the copies of the queries with diacritics (#1069): BM25 finds nothing for them, the vector
+    ranks as for the original."""
     results = []
     for query in dataset.queries.values():
         intent = dataset.intents[query.intent_id]
@@ -137,7 +140,13 @@ def build_run(directory: Path, dataset: Dataset) -> Run:
         results.append(RunResult(configuration_id="vector", query_id=query.query_id,
                                  hits=tuple(Hit(chunk_id=i, score=0.9 - 0.1 * r) for r, i in enumerate(relevant + rest)),
                                  embed_ms=5.0, search_ms=3.0))
-    return write_run(directory, {"run_id": "fixture-run", "created": CREATED, "dataset": dataset.ref(),
+    if no_diacritics:
+        for copy_id, (_, original, variant) in derive_queries(dataset.queries.values(), (NO_DIACRITICS,)).items():
+            vector = next(r for r in results if (r.configuration_id, r.query_id) == ("vector", original))
+            marks = {"query_id": copy_id, "derived_from": original, "variant": variant}
+            results += [RunResult(configuration_id="bm25", search_ms=2.0, **marks),
+                        vector.model_copy(update=marks)]
+    return write_run(directory, {"run_id": run_id, "created": CREATED, "dataset": dataset.ref(),
                                  "configurations": CONFIGURATIONS, "environment": {"weaviate": "fixture"}},
                      results, dataset)
 

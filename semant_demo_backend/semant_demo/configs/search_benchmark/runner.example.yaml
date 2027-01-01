@@ -79,3 +79,8 @@ budget:
   seed: 0
   concurrency: 4               # searches in flight (latency is measured under this load)
   max_qps: 20                  # searches started per second at most
+
+# Copies of the selected queries to run too (#1069); default none. no-diacritics runs every query
+# with diacritics also without them (`zena` for `žena`), judged by the same qrels; the report
+# shows them in their own section, never in the overall results.
+query_variants: []             # e.g. [no-diacritics]

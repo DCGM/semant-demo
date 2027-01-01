@@ -238,6 +238,11 @@ class RunConfiguration(_Record):
         return self
 
 
+def variant_query_id(query_id: str, variant: str) -> str:
+    """The id of a query's copy in a variant, e.g. ``fire-lhota.ces:no-diacritics``."""
+    return f"{query_id}:{variant}"
+
+
 class Hit(_Record):
     chunk_id: UUID
     score: float | None = None
@@ -253,9 +258,19 @@ class RunResult(_Record):
     search_ms: float | None = Field(None, ge=0)
     error: str | None = None
     """The failure's class or a short reason (never query or chunk text); hits are then empty."""
+    variant: Literal["no-diacritics"] | None = None
+    """Set for a query the runner derived from a dataset query (#1069); never counted with the
+    dataset's own queries."""
+    derived_from: str | None = Field(None, pattern=ID_PATTERN)
+    """The dataset query a derived query is a copy of (its intent's qrels judge it)."""
 
     @model_validator(mode="after")
     def _hits(self) -> "RunResult":
+        if (self.variant is None) != (self.derived_from is None):
+            raise ValueError(f"{self.configuration_id}/{self.query_id}: variant and derived_from go together")
+        if self.variant is not None and self.query_id != variant_query_id(self.derived_from, self.variant):
+            raise ValueError(f"{self.configuration_id}/{self.query_id}: a derived query's id is "
+                             f"{variant_query_id(self.derived_from, self.variant)}")
         ids = [hit.chunk_id for hit in self.hits]
         if len(set(ids)) != len(ids):
             raise ValueError(f"{self.configuration_id}/{self.query_id}: a chunk is ranked twice")
@@ -520,8 +535,11 @@ def check_run(manifest: RunManifest, results: Iterable[RunResult], dataset: Data
         if len(result.hits) > configuration.depth:
             raise ContractError(f"result {key}: {len(result.hits)} hits, depth {configuration.depth}")
         if dataset is not None:
-            if result.query_id not in dataset.queries:
+            if result.variant is None and result.query_id not in dataset.queries:
                 raise ContractError(f"result {key}: unknown query")
+            if result.variant is not None and (result.derived_from not in dataset.queries
+                                               or result.query_id in dataset.queries):
+                raise ContractError(f"result {key}: derived from an unknown query, or named as a dataset query")
             outside = [str(h.chunk_id) for h in result.hits if h.chunk_id not in dataset.corpus]
             if outside:
                 raise ContractError(f"result {key}: chunks not in the dataset: {', '.join(outside[:3])}")
